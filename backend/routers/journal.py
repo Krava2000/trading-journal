@@ -1,13 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from pydantic import BaseModel
 from datetime import datetime
+from pathlib import Path
+import uuid
 from ..database import get_db
 from ..models import DailyNote, User
 from ..auth import get_current_user
 
 router = APIRouter(prefix="/journal", tags=["journal"])
+
+UPLOADS_DIR = Path(__file__).parent.parent / "uploads" / "journal"
 
 
 class DailyNoteIn(BaseModel):
@@ -67,3 +72,19 @@ def delete_note(date: str, db: Session = Depends(get_db), user: User = Depends(g
     if note:
         db.delete(note)
         db.commit()
+
+
+@router.post("/upload-image")
+async def upload_journal_image(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Only images allowed")
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    ext = Path(file.filename or "img.png").suffix or ".png"
+    name = f"journal_{user.id}_{uuid.uuid4().hex}{ext}"
+    path = UPLOADS_DIR / name
+    data = await file.read()
+    path.write_bytes(data)
+    return JSONResponse({"url": f"/uploads/journal/{name}"})

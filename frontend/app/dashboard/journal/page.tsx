@@ -1,9 +1,21 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useJournal, useUpsertNote, useTrades } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Save } from "lucide-react";
+import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Placeholder from "@tiptap/extension-placeholder";
+import UnderlineExt from "@tiptap/extension-underline";
+import ResizableImage from "@/components/ResizableImage";
+import api from "@/lib/api";
+import { Trade, Account, DailyNote } from "@/lib/types";
+import TradeModal from "@/components/TradeModal";
+import { useAccounts } from "@/lib/queries";
+import { useQueryClient } from "@tanstack/react-query";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const MOODS = [
   { val: 1, emoji: "😣", label: "Плохо" },
@@ -13,99 +25,320 @@ const MOODS = [
   { val: 5, emoji: "😄", label: "Отлично" },
 ];
 
+// ── TipTap Toolbar ─────────────────────────────────────────────────────────────
+function Toolbar({ editor, onImageUpload }: { editor: ReturnType<typeof useEditor>; onImageUpload: () => void }) {
+  if (!editor) return null;
+  const btn = (active: boolean) =>
+    `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-gray-400 hover:bg-gray-700 hover:text-white"}`;
+
+  return (
+    <div className="flex items-center gap-0.5 flex-wrap border-b border-gray-800 pb-2 mb-2">
+      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btn(editor.isActive("heading", { level: 1 }))}><Heading1 size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btn(editor.isActive("heading", { level: 2 }))}><Heading2 size={14} /></button>
+      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} className={btn(editor.isActive("bold"))}><Bold size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} className={btn(editor.isActive("italic"))}><Italic size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} className={btn(editor.isActive("underline"))}><UnderlineIcon size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} className={btn(editor.isActive("strike"))}><Strikethrough size={14} /></button>
+      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={14} /></button>
+      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <button type="button" onClick={onImageUpload} className={btn(false)} title="Вставить фото"><ImageIcon size={14} /></button>
+      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={14} /></button>
+      <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={14} /></button>
+    </div>
+  );
+}
+
+// ── Day Editor Panel ──────────────────────────────────────────────────────────
+function DayEditor({
+  date,
+  notesByDate,
+  notes,
+  allTrades,
+  onClose,
+  showClose,
+}: {
+  date: string;
+  notesByDate: Record<string, DailyNote>;
+  notes: DailyNote[];
+  allTrades: Trade[];
+  onClose?: () => void;
+  showClose: boolean;
+}) {
+  const [mood, setMood] = useState<number | undefined>(undefined);
+  const [saved, setSaved] = useState(false);
+  const upsert = useUpsertNote();
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      StarterKit,
+      UnderlineExt,
+      ResizableImage,
+      Placeholder.configure({ placeholder: "Что планировал, что произошло, какие выводы..." }),
+    ],
+    content: "",
+    editorProps: {
+      attributes: {
+        class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[200px] text-gray-200",
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved || !event.dataTransfer?.files?.length) return false;
+        const files = Array.from(event.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+        if (!files.length) return false;
+        event.preventDefault();
+        files.forEach((file) => doUpload(file));
+        return true;
+      },
+      handlePaste: (view, event) => {
+        const items = event.clipboardData?.items;
+        if (!items) return false;
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith("image/")) {
+            event.preventDefault();
+            const file = item.getAsFile();
+            if (file) doUpload(file);
+            return true;
+          }
+        }
+        return false;
+      },
+    },
+    onUpdate: () => setSaved(false),
+  });
+
+  const doUpload = useCallback(async (file: File) => {
+    if (!editor) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const resp = await api.post<{ url: string }>("/journal/upload-image", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      editor.chain().focus().setImage({ src: `${API_URL}${resp.data.url}` }).run();
+    } catch { /* ignore */ }
+  }, [editor]);
+
+  function handleImageUpload() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.multiple = true;
+    input.onchange = () => Array.from(input.files ?? []).forEach((f) => doUpload(f));
+    input.click();
+  }
+
+  useEffect(() => {
+    const note = notesByDate[date];
+    setMood(note?.mood ?? undefined);
+    setSaved(false);
+    if (editor) {
+      setTimeout(() => editor.commands.setContent(note?.content ?? ""), 0);
+    }
+  }, [date, notes, editor]);
+
+  async function handleSave() {
+    if (!editor) return;
+    const html = editor.getHTML();
+    const content = html === "<p></p>" ? "" : html;
+    await upsert.mutateAsync({ date, content, mood });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  }
+
+  return (
+    <div className="flex-1 flex flex-col gap-3 overflow-hidden min-h-0">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-shrink-0">
+        <div>
+          <p className="text-sm font-semibold">
+            {format(new Date(date + "T12:00:00"), "d MMMM yyyy, EEEE", { locale: ru })}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleSave}
+            disabled={upsert.isPending}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-xs font-medium transition-colors"
+          >
+            <Save size={12} />
+            {saved ? "Сохранено!" : upsert.isPending ? "..." : "Сохранить"}
+          </button>
+          {showClose && onClose && (
+            <button onClick={onClose} className="p-1 text-gray-500 hover:text-white transition-colors">
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mood */}
+      <div className="flex gap-1.5 flex-shrink-0">
+        {MOODS.map(({ val, emoji, label }) => (
+          <button
+            key={val}
+            onClick={() => setMood((m) => (m === val ? undefined : val))}
+            className={`flex-1 py-1.5 rounded-lg text-center transition-colors border ${
+              mood === val ? "border-blue-500 bg-blue-900/30" : "border-gray-700 hover:border-gray-600 bg-gray-800"
+            }`}
+          >
+            <div className="text-base">{emoji}</div>
+            <div className="text-[10px] text-gray-400">{label}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* Day trades summary */}
+      {(() => {
+        const dayTrades = allTrades.filter((t) => {
+          const td = t.open_time.slice(0, 10);
+          const cd = t.close_time?.slice(0, 10);
+          return td === date || cd === date;
+        });
+        if (!dayTrades.length) return null;
+        const closed = dayTrades.filter((t) => t.profit_loss != null && t.close_time?.slice(0, 10) === date);
+        const pnl = closed.reduce((s, t) => s + t.profit_loss!, 0);
+        const wins = closed.filter((t) => t.profit_loss! > 0).length;
+        const losses = closed.filter((t) => t.profit_loss! < 0).length;
+        return (
+          <div className="flex-shrink-0 flex items-center gap-3 text-xs bg-gray-800/50 rounded-lg px-3 py-1.5">
+            <span className="text-gray-500">{dayTrades.length} трейдов</span>
+            <span className="text-green-400">{wins}W</span>
+            <span className="text-red-400">{losses}L</span>
+            <span className={pnl >= 0 ? "text-green-400" : "text-red-400"}>
+              {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+            </span>
+          </div>
+        );
+      })()}
+
+      {/* Editor */}
+      <div className="bg-gray-900 border border-gray-800 rounded-xl p-3 flex-1 flex flex-col min-h-0">
+        <Toolbar editor={editor} onImageUpload={handleImageUpload} />
+        <div className="flex-1 overflow-y-auto min-h-0">
+          <EditorContent editor={editor} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main page ──────────────────────────────────────────────────────────────────
+// ── Resize divider ────────────────────────────────────────────────────────────
+function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
+  const [dragging, setDragging] = useState(false);
+  const startX = useRef(0);
+
+  const onMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setDragging(true);
+    startX.current = e.clientX;
+  }, []);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: MouseEvent) => {
+      const delta = e.clientX - startX.current;
+      startX.current = e.clientX;
+      onResize(delta);
+    };
+    const onUp = () => setDragging(false);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [dragging, onResize]);
+
+  return (
+    <div
+      onMouseDown={onMouseDown}
+      className={`w-3 flex-shrink-0 cursor-col-resize flex items-center justify-center group transition-colors ${
+        dragging ? "" : ""
+      }`}
+    >
+      <div className={`w-1 h-16 rounded-full transition-colors flex items-center justify-center ${
+        dragging ? "bg-blue-500" : "bg-gray-700 group-hover:bg-blue-400"
+      }`} />
+    </div>
+  );
+}
+
 export default function JournalPage() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [content, setContent] = useState("");
-  const [mood, setMood] = useState<number | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
+  const [secondDate, setSecondDate] = useState<string | null>(null);
+  const [splitRatio, setSplitRatio] = useState(50);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [editTrade, setEditTrade] = useState<Trade | null>(null);
+  const [showTradeModal, setShowTradeModal] = useState(false);
+  const { data: accounts = [] } = useAccounts();
+  const qc = useQueryClient();
 
   const month = format(currentMonth, "yyyy-MM");
   const { data: notes = [] } = useJournal(month);
-  const upsert = useUpsertNote();
-
-  // Also load trades for the selected date to show summary
   const { data: tradesData } = useTrades(undefined, undefined, 1, 1000, "open_time", "asc");
   const allTrades = tradesData?.items ?? [];
 
   const notesByDate = Object.fromEntries(notes.map((n) => [n.date, n]));
 
-  // When date changes, load that day's note
-  useEffect(() => {
-    const note = notesByDate[selectedDate];
-    setContent(note?.content ?? "");
-    setMood(note?.mood ?? undefined);
-    setSaved(false);
-  }, [selectedDate, notes]);
-
-  async function handleSave() {
-    await upsert.mutateAsync({ date: selectedDate, content, mood });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  function handleDayClick(dateStr: string, e: React.MouseEvent) {
+    if (e.ctrlKey || e.metaKey) {
+      // Ctrl/Cmd + click = open second pane
+      if (dateStr !== selectedDate) {
+        setSecondDate(dateStr);
+      }
+    } else {
+      setSelectedDate(dateStr);
+      // Don't close second pane on normal click
+    }
   }
 
-  // Trades for selected date
-  const dayTrades = allTrades.filter((t) => {
-    const tradeDate = t.open_time.slice(0, 10);
-    const closeDate = t.close_time?.slice(0, 10);
-    return tradeDate === selectedDate || closeDate === selectedDate;
-  });
-
-  const dayPnl = dayTrades.filter((t) => t.profit_loss != null && t.close_time?.slice(0, 10) === selectedDate)
-    .reduce((s, t) => s + t.profit_loss!, 0);
-  const dayWins = dayTrades.filter((t) => t.profit_loss != null && t.profit_loss > 0 && t.close_time?.slice(0, 10) === selectedDate).length;
-  const dayLosses = dayTrades.filter((t) => t.profit_loss != null && t.profit_loss < 0 && t.close_time?.slice(0, 10) === selectedDate).length;
-
-  // Calendar days
   const days = eachDayOfInterval({ start: startOfMonth(currentMonth), end: endOfMonth(currentMonth) });
-  const firstDayOfWeek = (getDay(days[0]) + 6) % 7; // Monday = 0
+  const firstDayOfWeek = (getDay(days[0]) + 6) % 7;
 
   return (
     <div className="p-6 flex gap-6 h-[calc(100vh-0px)] overflow-hidden">
       {/* Left: calendar */}
-      <div className="w-72 flex-shrink-0 flex flex-col gap-4">
-        {/* Month nav */}
+      <div className="w-72 flex-shrink-0 flex flex-col gap-4 overflow-y-auto">
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <div className="flex items-center justify-between mb-4">
-            <button onClick={() => setCurrentMonth((m) => subMonths(m, 1))}
-              className="p-1 text-gray-400 hover:text-white"
-            ><ChevronLeft size={16} /></button>
-            <span className="text-sm font-medium capitalize">
-              {format(currentMonth, "LLLL yyyy", { locale: ru })}
-            </span>
-            <button onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
-              className="p-1 text-gray-400 hover:text-white"
-            ><ChevronRight size={16} /></button>
+            <button onClick={() => setCurrentMonth((m) => subMonths(m, 1))} className="p-1 text-gray-400 hover:text-white"><ChevronLeft size={16} /></button>
+            <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: ru })}</span>
+            <button onClick={() => setCurrentMonth((m) => addMonths(m, 1))} className="p-1 text-gray-400 hover:text-white"><ChevronRight size={16} /></button>
           </div>
 
-          {/* Day headers */}
           <div className="grid grid-cols-7 mb-1">
             {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
               <div key={d} className="text-center text-xs text-gray-600 py-1">{d}</div>
             ))}
           </div>
 
-          {/* Days */}
           <div className="grid grid-cols-7 gap-1">
-            {Array.from({ length: firstDayOfWeek }).map((_, i) => (
-              <div key={`empty-${i}`} />
-            ))}
+            {Array.from({ length: firstDayOfWeek }).map((_, i) => <div key={`empty-${i}`} />)}
             {days.map((day) => {
               const dateStr = format(day, "yyyy-MM-dd");
               const note = notesByDate[dateStr];
               const isSelected = dateStr === selectedDate;
+              const isSecond = dateStr === secondDate;
               const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
-              const hasNote = !!note?.content;
+              const hasNote = !!note?.content && note.content !== "<p></p>";
               const hasMood = note?.mood != null;
               const moodEmoji = hasMood ? MOODS.find((m) => m.val === note.mood)?.emoji : null;
 
               return (
                 <button
                   key={dateStr}
-                  onClick={() => setSelectedDate(dateStr)}
+                  onClick={(e) => handleDayClick(dateStr, e)}
                   className={`relative aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-colors ${
                     isSelected
                       ? "bg-blue-600 text-white"
+                      : isSecond
+                      ? "bg-purple-600 text-white"
                       : isToday
                       ? "bg-blue-900/40 text-blue-300 hover:bg-blue-900/60"
                       : "hover:bg-gray-800 text-gray-300"
@@ -120,87 +353,101 @@ export default function JournalPage() {
               );
             })}
           </div>
+
+          {/* Split hint */}
+          <p className="text-[10px] text-gray-600 mt-3 text-center">
+            Ctrl + клик — открыть второй день
+          </p>
         </div>
 
-        {/* Stats for selected day */}
-        {dayTrades.length > 0 && (
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-2">
-            <h4 className="text-xs text-gray-500 uppercase tracking-wide">Трейды {selectedDate}</h4>
-            <div className="flex gap-4 text-sm">
-              <span className="text-green-400">{dayWins}W</span>
-              <span className="text-red-400">{dayLosses}L</span>
-              <span className={dayPnl >= 0 ? "text-green-400" : "text-red-400"}>
-                {dayPnl >= 0 ? "+" : ""}${dayPnl.toFixed(2)}
-              </span>
-            </div>
-            <div className="space-y-1">
-              {dayTrades.slice(0, 5).map((t) => (
-                <div key={t.id} className="flex items-center justify-between text-xs text-gray-400">
-                  <span>{t.symbol} {t.direction.toUpperCase()}</span>
-                  {t.profit_loss != null && (
-                    <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
-                      {t.profit_loss >= 0 ? "+" : ""}${t.profit_loss.toFixed(2)}
+        {/* Trades for selected days */}
+        {[selectedDate, secondDate].filter(Boolean).map((d) => {
+          const dt = allTrades.filter((t) => {
+            const td = t.open_time.slice(0, 10);
+            const cd = t.close_time?.slice(0, 10);
+            return td === d || cd === d;
+          });
+          if (!dt.length) return null;
+          const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + t.profit_loss!, 0);
+          return (
+            <div key={d} className="bg-gray-900 border border-gray-800 rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-[10px] text-gray-500 uppercase tracking-wide">{d}</h4>
+                <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                </span>
+              </div>
+              <div className="space-y-0.5">
+                {dt.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
+                    className="w-full flex items-center justify-between text-xs text-gray-400 hover:text-white hover:bg-gray-800 rounded px-1.5 py-1 transition-colors"
+                  >
+                    <span>
+                      <span className={`font-medium ${t.direction === "buy" ? "text-green-500" : "text-red-500"}`}>
+                        {t.direction === "buy" ? "B" : "S"}
+                      </span>
+                      {" "}{t.symbol}
                     </span>
-                  )}
-                </div>
-              ))}
-              {dayTrades.length > 5 && <p className="text-xs text-gray-600">+{dayTrades.length - 5} ещё</p>}
+                    {t.profit_loss != null && (
+                      <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
+                        {t.profit_loss >= 0 ? "+" : ""}${t.profit_loss.toFixed(2)}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          );
+        })}
+      </div>
+
+      {/* Right: editor(s) */}
+      <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-0">
+        <div style={{ width: secondDate ? `${splitRatio}%` : "100%" }} className="flex min-w-0">
+          <DayEditor
+            key={selectedDate}
+            date={selectedDate}
+            notesByDate={notesByDate}
+            notes={notes}
+            allTrades={allTrades}
+            showClose={false}
+          />
+        </div>
+        {secondDate && (
+          <>
+            <div className="flex-shrink-0 flex items-center px-1">
+              <ResizeDivider onResize={(delta) => {
+                if (!containerRef.current) return;
+                const totalW = containerRef.current.offsetWidth;
+                const pctDelta = (delta / totalW) * 100;
+                setSplitRatio((r) => Math.max(20, Math.min(80, r + pctDelta)));
+              }} />
+            </div>
+            <div style={{ width: `${100 - splitRatio}%` }} className="flex min-w-0">
+              <DayEditor
+                key={secondDate}
+                date={secondDate}
+                notesByDate={notesByDate}
+                notes={notes}
+                allTrades={allTrades}
+                showClose={true}
+                onClose={() => { setSecondDate(null); setSplitRatio(50); }}
+              />
+            </div>
+          </>
         )}
       </div>
 
-      {/* Right: editor */}
-      <div className="flex-1 flex flex-col gap-4 overflow-auto">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold">Дневник</h2>
-            <p className="text-sm text-gray-400">
-              {format(new Date(selectedDate + "T12:00:00"), "d MMMM yyyy", { locale: ru })}
-            </p>
-          </div>
-          <button
-            onClick={handleSave}
-            disabled={upsert.isPending}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
-          >
-            <Save size={14} />
-            {saved ? "Сохранено!" : upsert.isPending ? "..." : "Сохранить"}
-          </button>
-        </div>
-
-        {/* Mood selector */}
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-          <p className="text-xs text-gray-500 mb-3">Настроение дня</p>
-          <div className="flex gap-2">
-            {MOODS.map(({ val, emoji, label }) => (
-              <button
-                key={val}
-                onClick={() => setMood((m) => (m === val ? undefined : val))}
-                className={`flex-1 py-2 rounded-lg text-center transition-colors border ${
-                  mood === val
-                    ? "border-blue-500 bg-blue-900/30"
-                    : "border-gray-700 hover:border-gray-600 bg-gray-800"
-                }`}
-              >
-                <div className="text-xl">{emoji}</div>
-                <div className="text-xs text-gray-400 mt-0.5">{label}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Text editor */}
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex-1 flex flex-col">
-          <p className="text-xs text-gray-500 mb-2">Заметки дня — план, итоги, мысли о рынке</p>
-          <textarea
-            value={content}
-            onChange={(e) => { setContent(e.target.value); setSaved(false); }}
-            placeholder={`${format(new Date(selectedDate + "T12:00:00"), "d MMMM", { locale: ru })} — что планировал, что произошло, какие выводы...`}
-            className="flex-1 w-full bg-transparent text-sm text-gray-200 placeholder-gray-600 resize-none focus:outline-none min-h-[300px]"
-          />
-        </div>
-      </div>
+      {showTradeModal && (
+        <TradeModal
+          trade={editTrade}
+          accounts={accounts}
+          onClose={() => { setShowTradeModal(false); setEditTrade(null); }}
+          onSaved={() => { qc.invalidateQueries({ queryKey: ["trades"] }); }}
+        />
+      )}
     </div>
   );
 }
