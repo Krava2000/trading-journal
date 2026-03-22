@@ -1,0 +1,141 @@
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from .database import engine
+from . import models
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals
+
+UPLOADS_DIR = Path(__file__).parent / "uploads"
+UPLOADS_DIR.mkdir(exist_ok=True)
+
+
+# Создаём все таблицы в БД при старте
+models.Base.metadata.create_all(bind=engine)
+
+is_postgres = engine.dialect.name == "postgresql"
+
+# PostgreSQL-only: добавляем значение enum если не существует
+if is_postgres:
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TYPE tradestatus ADD VALUE IF NOT EXISTS 'cancelled'"))
+            conn.commit()
+    except Exception:
+        pass
+
+# Добавляем колонки если не существуют
+_account_cols = [
+    ("current_equity", "FLOAT"),
+    ("mt5_login", "INTEGER"),
+    ("mt5_password", "VARCHAR"),
+    ("mt5_server", "VARCHAR"),
+    ("bybit_api_key", "VARCHAR"),
+    ("bybit_api_secret", "VARCHAR"),
+    ("bybit_testnet", "BOOLEAN DEFAULT FALSE"),
+]
+_trade_cols = [
+    ("bybit_order_id", "VARCHAR"),
+    ("execution_score", "INTEGER"),
+    ("timeframe", "VARCHAR"),
+    ("entry_quality", "VARCHAR"),
+    ("exit_reason", "VARCHAR"),
+    ("market_context", "VARCHAR"),
+    ("session", "VARCHAR"),
+]
+
+with engine.connect() as conn:
+    for col, col_type in _account_cols:
+        try:
+            if is_postgres:
+                conn.execute(text(f"ALTER TABLE accounts ADD COLUMN IF NOT EXISTS {col} {col_type}"))
+            else:
+                conn.execute(text(f"ALTER TABLE accounts ADD COLUMN {col} {col_type}"))
+        except Exception:
+            pass
+    for col, col_type in _trade_cols:
+        try:
+            if is_postgres:
+                conn.execute(text(f"ALTER TABLE trades ADD COLUMN IF NOT EXISTS {col} {col_type}"))
+            else:
+                conn.execute(text(f"ALTER TABLE trades ADD COLUMN {col} {col_type}"))
+        except Exception:
+            pass
+    # SQLite: добавляем уникальный индекс отдельно (не поддерживает UNIQUE в ADD COLUMN)
+    if not is_postgres:
+        try:
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_trades_bybit_order_id ON trades(bybit_order_id)"))
+        except Exception:
+            pass
+    conn.commit()
+
+# Добавляем индексы если не существуют (для существующих БД)
+_indexes = [
+    ("ix_accounts_user_id",        "accounts",         "user_id"),
+    ("ix_trades_account_id",       "trades",           "account_id"),
+    ("ix_trades_open_time",        "trades",           "open_time"),
+    ("ix_trades_symbol",           "trades",           "symbol"),
+    ("ix_trades_status",           "trades",           "status"),
+    ("ix_trade_tags_trade_id",     "trade_tags",       "trade_id"),
+    ("ix_trade_tags_tag_id",       "trade_tags",       "tag_id"),
+    ("ix_trade_confluences_trade_id",    "trade_confluences",  "trade_id"),
+    ("ix_trade_confluences_confluence_id", "trade_confluences", "confluence_id"),
+    ("ix_trade_images_trade_id",   "trade_images",     "trade_id"),
+    ("ix_trade_rule_checks_trade_id", "trade_rule_checks", "trade_id"),
+    ("ix_trade_rule_checks_rule_id",  "trade_rule_checks", "rule_id"),
+    ("ix_daily_notes_user_id",     "daily_notes",      "user_id"),
+    ("ix_daily_notes_date",        "daily_notes",      "date"),
+    ("ix_rules_user_id",           "rules",            "user_id"),
+]
+with engine.connect() as conn:
+    for idx_name, table, col in _indexes:
+        try:
+            if is_postgres:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table}({col})"))
+            else:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table}({col})"))
+        except Exception:
+            pass
+    conn.commit()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from . import mt5_sync, bybit_sync
+    loop = asyncio.get_running_loop()
+    mt5_sync.start(loop)
+    bybit_sync.start(loop)
+    yield
+    mt5_sync.stop()
+    bybit_sync.stop()
+
+
+app = FastAPI(title="Trading Journal API", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "https://yourdomain.com"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(accounts.router)
+app.include_router(trades.router)
+app.include_router(tags.router)
+app.include_router(confluences.router)
+app.include_router(ws.router)
+app.include_router(trading.router)
+app.include_router(journal.router)
+app.include_router(rules.router)
+app.include_router(goals.router)
+
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+
+@app.get("/")
+def root():
+    return {"message": "Trading Journal API is running"}

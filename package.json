@@ -1,0 +1,19 @@
+{
+  "name": "app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test:backend": "python -m pytest backend/tests/ -v",
+    "test:frontend": "node frontend/node_modules/jest-cli/bin/jest.js --rootDir frontend",
+    "test:e2e": "node node_modules/@playwright/test/cli.js test --config e2e/playwright.config.ts",
+    "test": "npm run test:backend && npm run test:frontend"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.58.2"
+  }
+}

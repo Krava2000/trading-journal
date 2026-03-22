@@ -1,0 +1,377 @@
+"use client";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import api from "@/lib/api";
+import { useTrades, useAccounts } from "@/lib/queries";
+import { Trade, Account } from "@/lib/types";
+import TradeCalendar from "@/components/TradeCalendar";
+import ChartModal from "@/components/ChartModal";
+import {
+  BarChart, Bar, Cell, LineChart, Line, ScatterChart, Scatter,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, AreaChart,
+} from "recharts";
+import { format } from "date-fns";
+import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
+
+// ── Chart size persistence ────────────────────────────────────────────────────
+
+type ChartSize = { width: number | null; height: number };
+type SizesMap = Record<string, ChartSize>;
+
+const DEFAULTS: SizesMap = {
+  daily:    { width: null, height: 160 },
+  recent:   { width: null, height: 160 },
+  equity:   { width: null, height: 160 },
+  drawdown: { width: null, height: 180 },
+  timeperf: { width: null, height: 180 },
+};
+
+function useChartSizes() {
+  const [sizes, setSizes] = useState<SizesMap>({ ...DEFAULTS });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("chartSizes");
+      if (saved) setSizes({ ...DEFAULTS, ...JSON.parse(saved) });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setSize = useCallback((id: string, size: ChartSize) => {
+    setSizes((prev) => {
+      const next = { ...prev, [id]: size };
+      localStorage.setItem("chartSizes", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const resetSize = useCallback((id: string) => {
+    setSizes((prev) => {
+      const next = { ...prev, [id]: DEFAULTS[id] ?? { width: null, height: 160 } };
+      localStorage.setItem("chartSizes", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  return { sizes, setSize, resetSize };
+}
+
+// ── Resizable wrapper ─────────────────────────────────────────────────────────
+
+function ResizableCard({
+  id, size, onResize, onReset, children,
+}: {
+  id: string;
+  size: ChartSize;
+  onResize: (id: string, s: ChartSize) => void;
+  onReset: (id: string) => void;
+  children: React.ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const isCustom = size.width !== DEFAULTS[id]?.width || size.height !== DEFAULTS[id]?.height;
+
+  function onMouseDown(e: React.MouseEvent) {
+    e.preventDefault();
+    const rect = containerRef.current!.getBoundingClientRect();
+    dragRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      w: size.width ?? rect.width,
+      h: size.height,
+    };
+
+    function onMove(ev: MouseEvent) {
+      if (!dragRef.current) return;
+      const dw = ev.clientX - dragRef.current.x;
+      const dh = ev.clientY - dragRef.current.y;
+      onResize(id, {
+        width: Math.max(220, dragRef.current.w + dw),
+        height: Math.max(80, dragRef.current.h + dh),
+      });
+    }
+
+    function onUp() {
+      dragRef.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    }
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative bg-gray-900 border border-gray-800 rounded-xl"
+      style={{
+        width: size.width ? size.width : undefined,
+        flexShrink: size.width ? 0 : undefined,
+        flex: size.width ? "none" : "1 1 0%",
+        minWidth: 220,
+      }}
+    >
+      {children}
+
+      {/* Reset button — shown when size is custom */}
+      {isCustom && (
+        <button
+          onClick={() => onReset(id)}
+          title="Сбросить размер"
+          className="absolute top-2 right-8 text-gray-600 hover:text-gray-300 transition-colors z-10"
+        >
+          <RotateCcw size={11} />
+        </button>
+      )}
+
+      {/* Resize handle — bottom-right corner */}
+      <div
+        onMouseDown={onMouseDown}
+        title="Изменить размер"
+        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 text-gray-700 hover:text-gray-400 transition-colors rounded-br-xl select-none"
+      >
+        <GripHorizontal size={12} style={{ transform: "rotate(45deg)" }} />
+      </div>
+    </div>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+export default function CalendarPage() {
+  const { data: tradesData } = useTrades(undefined, undefined, 1, 2000);
+  const trades = tradesData?.items ?? [];
+  const { data: accounts = [] } = useAccounts();
+  const [activeTab, setActiveTab] = useState<"recent" | "open">("recent");
+  const [expandedChart, setExpandedChart] = useState<string | null>(null);
+  const { sizes, setSize, resetSize } = useChartSizes();
+
+  function loadTrades() {
+    // no-op: data is managed by TanStack Query
+  }
+
+  const closedTrades = useMemo(
+    () => trades.filter((t) => t.profit_loss != null && t.close_time).sort(
+      (a, b) => new Date(a.close_time!).getTime() - new Date(b.close_time!).getTime()
+    ),
+    [trades]
+  );
+
+  const dailyPnl = useMemo(() => {
+    const map = new Map<string, number>();
+    closedTrades.forEach((t) => {
+      const key = format(new Date(t.close_time!), "MM/dd/yy");
+      map.set(key, (map.get(key) || 0) + t.profit_loss!);
+    });
+    return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
+  }, [closedTrades]);
+
+  const totalInitialBalance = useMemo(() =>
+    accounts.reduce((s, a) => s + a.initial_balance, 0),
+    [accounts]
+  );
+
+  const equityCurve = useMemo(() => {
+    let equity = totalInitialBalance;
+    return closedTrades.map((t) => {
+      equity += t.profit_loss!;
+      return { date: format(new Date(t.close_time!), "MM/dd/yy"), balance: parseFloat(equity.toFixed(2)) };
+    });
+  }, [closedTrades, totalInitialBalance]);
+
+  const drawdownData = useMemo(() => {
+    let equity = totalInitialBalance, peak = totalInitialBalance;
+    return closedTrades.map((t) => {
+      equity += t.profit_loss!;
+      if (equity > peak) peak = equity;
+      return { date: format(new Date(t.close_time!), "MM/dd/yy"), drawdown: parseFloat((equity - peak).toFixed(2)) };
+    });
+  }, [closedTrades, totalInitialBalance]);
+
+  const timePerf = useMemo(() => closedTrades.map((t) => {
+    const d = new Date(t.open_time);
+    return { time: d.getHours() * 60 + d.getMinutes(), pnl: t.profit_loss!, win: t.profit_loss! >= 0 };
+  }), [closedTrades]);
+
+  const recentTrades = [...trades].sort((a, b) => new Date(b.open_time).getTime() - new Date(a.open_time).getTime()).slice(0, 10);
+  const openTrades = trades.filter((t) => t.status === "open");
+
+  function formatMins(mins: number) {
+    return `${Math.floor(mins / 60).toString().padStart(2, "0")}:${(mins % 60).toString().padStart(2, "0")}`;
+  }
+
+  const tt = {
+    contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11 },
+    labelStyle: { color: "#9ca3af" },
+  };
+
+  function renderDailyPnl(height: number) {
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <BarChart data={dailyPnl} barSize={6}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
+            tickFormatter={(v) => `$${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
+          <Tooltip {...tt} formatter={(v) => [`$${Number(v)}`, "P&L"]} />
+          <ReferenceLine y={0} stroke="#374151" />
+          <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
+            {dailyPnl.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  function renderEquity(height: number) {
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <LineChart data={equityCurve}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
+            tickFormatter={(v) => `$${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
+          <Tooltip {...tt} formatter={(v) => [`$${Number(v).toFixed(2)}`, "Balance"]} />
+          <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} dot={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  function renderDrawdown(height: number) {
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <AreaChart data={drawdownData}>
+          <defs>
+            <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
+              <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
+            tickFormatter={(v) => `$${v}`} />
+          <Tooltip {...tt} formatter={(v) => [`$${Number(v).toFixed(2)}`, "Drawdown"]} />
+          <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
+        </AreaChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  function renderTimePerf(height: number) {
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <ScatterChart>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="time" type="number" domain={[0, 1440]} tick={{ fontSize: 9, fill: "#6b7280" }}
+            tickLine={false} tickFormatter={formatMins} ticks={[0, 360, 720, 1080, 1440]} />
+          <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
+            tickFormatter={(v) => `$${v}`} />
+          <Tooltip {...tt} formatter={(v, name) =>
+            name === "time" ? [formatMins(Number(v)), "Time"] : [`$${Number(v).toFixed(2)}`, "P&L"]} />
+          <Scatter data={timePerf.filter((t) => t.win)} fill="#22c55e" opacity={0.7} r={3} />
+          <Scatter data={timePerf.filter((t) => !t.win)} fill="#ef4444" opacity={0.7} r={3} />
+        </ScatterChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  function ChartCard({ id, title, hasData, renderChart, renderExpanded }: {
+    id: string; title: string; hasData: boolean;
+    renderChart: (h: number) => React.ReactNode;
+    renderExpanded: () => React.ReactNode;
+  }) {
+    const h = sizes[id]?.height ?? 160;
+    return (
+      <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onReset={resetSize}>
+        <div className="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs font-semibold text-gray-400">{title}</p>
+            {hasData && (
+              <button onClick={() => setExpandedChart(id)}
+                className="text-gray-600 hover:text-gray-300 transition-colors mr-4">
+                <Maximize2 size={13} />
+              </button>
+            )}
+          </div>
+          {hasData ? renderChart(h) : (
+            <div style={{ height: h }} className="flex items-center justify-center text-gray-600 text-sm">
+              Нет данных
+            </div>
+          )}
+        </div>
+        {expandedChart === id && (
+          <ChartModal title={title} onClose={() => setExpandedChart(null)}>
+            {renderExpanded()}
+          </ChartModal>
+        )}
+      </ResizableCard>
+    );
+  }
+
+  return (
+    <div className="p-5 space-y-4">
+      {/* Top row — flex so cards can have independent widths */}
+      <div className="flex gap-4 items-start flex-wrap">
+        <ChartCard id="daily" title="Net daily P&L" hasData={dailyPnl.length > 0}
+          renderChart={(h) => renderDailyPnl(h)}
+          renderExpanded={() => renderDailyPnl(400)} />
+
+        {/* Recent trades */}
+        <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onReset={resetSize}>
+          <div className="p-4">
+            <div className="flex gap-4 mb-3 border-b border-gray-800">
+              {(["recent", "open"] as const).map((tab) => (
+                <button key={tab} onClick={() => setActiveTab(tab)}
+                  className={`text-xs pb-2 font-medium transition-colors ${
+                    activeTab === tab ? "text-white border-b-2 border-blue-500" : "text-gray-500 hover:text-gray-300"
+                  }`}>
+                  {tab === "recent" ? "Recent trades" : `Open positions (${openTrades.length})`}
+                </button>
+              ))}
+            </div>
+            <div className="space-y-1 overflow-y-auto" style={{ height: sizes.recent?.height ?? 200 }}>
+              {(activeTab === "recent" ? recentTrades : openTrades).map((t) => (
+                <div key={t.id} className="flex items-center justify-between text-xs py-1">
+                  <span className="text-gray-500 w-20">{format(new Date(t.open_time), "MM/dd/yyyy")}</span>
+                  <span className="font-medium flex-1 text-center">{t.symbol}</span>
+                  <span className={`font-semibold w-20 text-right ${
+                    t.profit_loss == null ? "text-gray-500" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                  }`}>
+                    {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                  </span>
+                </div>
+              ))}
+              {(activeTab === "recent" ? recentTrades : openTrades).length === 0 && (
+                <p className="text-center text-gray-600 py-8 text-xs">Нет сделок</p>
+              )}
+            </div>
+          </div>
+        </ResizableCard>
+
+        <ChartCard id="equity" title="Account balance" hasData={equityCurve.length > 0}
+          renderChart={(h) => renderEquity(h)}
+          renderExpanded={() => renderEquity(400)} />
+      </div>
+
+      {/* Bottom row */}
+      <div className="flex gap-4 items-start">
+        <div className="flex-1 min-w-0">
+          <TradeCalendar trades={trades} accounts={accounts} onTradeUpdated={loadTrades} />
+        </div>
+
+        <div className="space-y-4" style={{ flexShrink: 0 }}>
+          <ChartCard id="drawdown" title="Drawdown" hasData={drawdownData.length > 0}
+            renderChart={(h) => renderDrawdown(h)}
+            renderExpanded={() => renderDrawdown(400)} />
+
+          <ChartCard id="timeperf" title="Trade time performance" hasData={timePerf.length > 0}
+            renderChart={(h) => renderTimePerf(h)}
+            renderExpanded={() => renderTimePerf(400)} />
+        </div>
+      </div>
+    </div>
+  );
+}

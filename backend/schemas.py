@@ -1,0 +1,253 @@
+from pydantic import BaseModel, EmailStr, field_validator
+from typing import Optional, List
+from datetime import datetime
+from .models import AccountType, TradeDirection, TradeStatus
+
+
+# ─── Auth ─────────────────────────────────────────────────────────────────────
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    username: str
+    password: str
+
+class UserOut(BaseModel):
+    id: int
+    email: str
+    username: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+# ─── Accounts ─────────────────────────────────────────────────────────────────
+
+class AccountCreate(BaseModel):
+    name: str
+    broker: Optional[str] = None
+    account_type: AccountType = AccountType.real
+    currency: str = "USD"
+    initial_balance: float
+    prop_firm: Optional[str] = None
+    max_drawdown: Optional[float] = None
+    profit_target: Optional[float] = None
+    mt5_login: Optional[int] = None
+    mt5_password: Optional[str] = None
+    mt5_server: Optional[str] = None
+    bybit_api_key: Optional[str] = None
+    bybit_api_secret: Optional[str] = None
+    bybit_testnet: bool = False
+
+class AccountUpdate(BaseModel):
+    name: Optional[str] = None
+    broker: Optional[str] = None
+    current_balance: Optional[float] = None
+    current_equity: Optional[float] = None
+    is_active: Optional[bool] = None
+    prop_firm: Optional[str] = None
+    max_drawdown: Optional[float] = None
+    profit_target: Optional[float] = None
+    mt5_login: Optional[int] = None
+    mt5_password: Optional[str] = None
+    mt5_server: Optional[str] = None
+    bybit_api_key: Optional[str] = None
+    bybit_api_secret: Optional[str] = None
+    bybit_testnet: Optional[bool] = None
+
+class AccountOut(BaseModel):
+    id: int
+    name: str
+    broker: Optional[str]
+    account_type: AccountType
+    currency: str
+    initial_balance: float
+    current_balance: Optional[float]
+    current_equity: Optional[float]
+    is_active: bool
+    prop_firm: Optional[str]
+    max_drawdown: Optional[float]
+    profit_target: Optional[float]
+    mt5_login: Optional[int]
+    mt5_server: Optional[str]
+    # mt5_password намеренно не возвращается
+    bybit_api_key: Optional[str]
+    bybit_testnet: bool = False
+    # bybit_api_secret намеренно не возвращается
+    created_at: datetime
+    trade_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+
+# ─── Confluences ──────────────────────────────────────────────────────────────
+
+class ConfluenceCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    color: str = "#3B82F6"
+
+class ConfluenceUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    color: Optional[str] = None
+
+class ConfluenceOut(BaseModel):
+    id: int
+    name: str
+    description: Optional[str]
+    color: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# ─── Tags ─────────────────────────────────────────────────────────────────────
+
+class TagOut(BaseModel):
+    id: int
+    name: str
+    color: str
+
+    model_config = {"from_attributes": True}
+
+
+# ─── Trades ───────────────────────────────────────────────────────────────────
+
+class TradeCreate(BaseModel):
+    account_id: int
+    symbol: str
+    direction: TradeDirection
+    entry_price: float
+    exit_price: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+    lots: float
+    profit_loss: Optional[float] = None
+    profit_loss_pips: Optional[float] = None
+    commission: float = 0.0
+    swap: float = 0.0
+    open_time: datetime
+    close_time: Optional[datetime] = None
+    status: TradeStatus = TradeStatus.closed
+    notes: Optional[str] = None
+    setup: Optional[str] = None
+    emotion: Optional[str] = None
+    execution_score: Optional[int] = None
+    timeframe: Optional[str] = None
+    entry_quality: Optional[str] = None
+    exit_reason: Optional[str] = None
+    market_context: Optional[str] = None
+    session: Optional[str] = None
+    mt5_ticket: Optional[int] = None
+    tag_ids: Optional[List[int]] = []
+    confluence_ids: Optional[List[int]] = []
+
+class TradeUpdate(BaseModel):
+    exit_price: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+    profit_loss: Optional[float] = None
+    profit_loss_pips: Optional[float] = None
+    commission: Optional[float] = None
+    swap: Optional[float] = None
+    close_time: Optional[datetime] = None
+    status: Optional[TradeStatus] = None
+    notes: Optional[str] = None
+    setup: Optional[str] = None
+    emotion: Optional[str] = None
+    execution_score: Optional[int] = None
+    timeframe: Optional[str] = None
+    entry_quality: Optional[str] = None
+    exit_reason: Optional[str] = None
+    market_context: Optional[str] = None
+    session: Optional[str] = None
+    tag_ids: Optional[List[int]] = None
+    confluence_ids: Optional[List[int]] = None
+
+class TradeImageOut(BaseModel):
+    id: int
+    trade_id: int
+    file_path: str
+    caption: Optional[str]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TradeOut(BaseModel):
+    id: int
+    account_id: int
+    symbol: str
+    direction: TradeDirection
+    status: TradeStatus
+    entry_price: float
+    exit_price: Optional[float]
+    stop_loss: Optional[float]
+    take_profit: Optional[float]
+    lots: float
+    profit_loss: Optional[float]
+    profit_loss_pips: Optional[float]
+    commission: float
+    swap: float
+    open_time: datetime
+    close_time: Optional[datetime]
+    notes: Optional[str]
+    setup: Optional[str]
+    emotion: Optional[str]
+    execution_score: Optional[int]
+    timeframe: Optional[str]
+    entry_quality: Optional[str]
+    exit_reason: Optional[str]
+    market_context: Optional[str]
+    session: Optional[str]
+    mt5_ticket: Optional[int]
+    created_at: datetime
+    tags: List[TagOut] = []
+    confluences: List[ConfluenceOut] = []
+    images: List[TradeImageOut] = []
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("confluences", mode="before")
+    @classmethod
+    def extract_confluences(cls, v):
+        result = []
+        for item in v:
+            if hasattr(item, "confluence") and item.confluence:
+                result.append(item.confluence)
+            elif hasattr(item, "name"):
+                result.append(item)
+        return result
+
+
+# ─── Paginated Trades ─────────────────────────────────────────────────────────
+
+class PaginatedTrades(BaseModel):
+    items: List[TradeOut]
+    total: int
+    page: int
+    pages: int
+
+
+# ─── Analytics ────────────────────────────────────────────────────────────────
+
+class AnalyticsSummary(BaseModel):
+    total_trades: int
+    winning_trades: int
+    losing_trades: int
+    win_rate: float
+    total_profit_loss: float
+    avg_profit: float
+    avg_loss: float
+    profit_factor: float
+    best_trade: float
+    worst_trade: float
+    avg_rr: Optional[float]

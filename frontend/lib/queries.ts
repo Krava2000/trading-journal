@@ -1,0 +1,226 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import api from "./api";
+import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal } from "./types";
+
+export interface PaginatedTrades {
+  items: Trade[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+// ── Ключи кеша ────────────────────────────────────────────────────────────────
+export const KEYS = {
+  trades: (...args: unknown[]) => ["trades", ...args],
+  analytics: (accountId?: string) => ["analytics", accountId],
+  accounts: () => ["accounts"],
+  confluences: () => ["confluences"],
+  journal: (month?: string) => ["journal", month],
+  rules: () => ["rules"],
+  ruleChecks: (tradeId: number) => ["rule-checks", tradeId],
+  goals: () => ["goals"],
+};
+
+// ── Accounts ──────────────────────────────────────────────────────────────────
+export function useAccounts() {
+  return useQuery({
+    queryKey: KEYS.accounts(),
+    queryFn: () => api.get<Account[]>("/accounts/").then((r) => r.data),
+    staleTime: 1000 * 60 * 5, // 5 мин — счета меняются редко
+  });
+}
+
+// ── Trades ────────────────────────────────────────────────────────────────────
+export function useTrades(
+  accountId?: string,
+  symbol?: string,
+  page = 1,
+  pageSize = 15,
+  sortBy = "open_time",
+  sortDir = "desc",
+  status?: string,
+  includeCancelled = false,
+) {
+  const params = new URLSearchParams();
+  if (accountId) params.set("account_id", accountId);
+  if (symbol) params.set("symbol", symbol);
+  if (status) params.set("status", status);
+  if (includeCancelled) params.set("include_cancelled", "true");
+  params.set("page", String(page));
+  params.set("page_size", String(pageSize));
+  params.set("sort_by", sortBy);
+  params.set("sort_dir", sortDir);
+
+  return useQuery({
+    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled),
+    queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
+    staleTime: 1000 * 30, // 30 сек — синк может обновить данные
+  });
+}
+
+// ── Analytics ─────────────────────────────────────────────────────────────────
+export function useAnalytics(accountId?: string) {
+  const params = accountId ? `?account_id=${accountId}` : "";
+  return useQuery({
+    queryKey: KEYS.analytics(accountId),
+    queryFn: () => api.get<Analytics>(`/trades/analytics${params}`).then((r) => r.data),
+    staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
+  });
+}
+
+// ── Confluences ───────────────────────────────────────────────────────────────
+export function useConfluences() {
+  return useQuery({
+    queryKey: KEYS.confluences(),
+    queryFn: () => api.get<Confluence[]>("/confluences/").then((r) => r.data),
+    staleTime: 1000 * 60 * 10, // 10 мин — конфлюэнсы меняются очень редко
+  });
+}
+
+export function useCreateConfluence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { name: string; description?: string; color: string }) =>
+      api.post<Confluence>("/confluences/", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+export function useUpdateConfluence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; description: string; color: string }> }) =>
+      api.patch<Confluence>(`/confluences/${id}`, data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+export function useDeleteConfluence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/confluences/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+// ── Mutations ─────────────────────────────────────────────────────────────────
+// ── Journal ───────────────────────────────────────────────────────────────────
+export function useJournal(month?: string) {
+  const params = month ? `?month=${month}` : "";
+  return useQuery({
+    queryKey: KEYS.journal(month),
+    queryFn: () => api.get<DailyNote[]>(`/journal/${params}`).then((r) => r.data),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
+export function useUpsertNote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ date, content, mood }: { date: string; content: string; mood?: number }) =>
+      api.put<DailyNote>(`/journal/${date}`, { date, content, mood }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["journal"] }),
+  });
+}
+
+// ── Rules ─────────────────────────────────────────────────────────────────────
+export function useRules() {
+  return useQuery({
+    queryKey: KEYS.rules(),
+    queryFn: () => api.get<Rule[]>("/rules/").then((r) => r.data),
+    staleTime: 1000 * 60 * 10, // 10 мин — правила меняются редко
+  });
+}
+
+export function useCreateRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { name: string; description?: string; color: string; order_index?: number }) =>
+      api.post<Rule>("/rules/", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.rules() }),
+  });
+}
+
+export function useUpdateRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; description: string; color: string; order_index: number }> }) =>
+      api.patch<Rule>(`/rules/${id}`, data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.rules() }),
+  });
+}
+
+export function useDeleteRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/rules/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.rules() }),
+  });
+}
+
+export function useRuleChecks(tradeId: number) {
+  return useQuery({
+    queryKey: KEYS.ruleChecks(tradeId),
+    queryFn: () => api.get<RuleCheck[]>(`/rules/checks/${tradeId}`).then((r) => r.data),
+    enabled: tradeId > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useSaveRuleChecks(tradeId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (checks: { rule_id: number; followed: boolean }[]) =>
+      api.put<RuleCheck[]>(`/rules/checks/${tradeId}`, checks).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.ruleChecks(tradeId) }),
+  });
+}
+
+// ── Goals ─────────────────────────────────────────────────────────────────────
+export function useGoals() {
+  return useQuery({
+    queryKey: KEYS.goals(),
+    queryFn: () => api.get<Goal[]>("/goals/").then((r) => r.data),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
+export function useCreateGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { title: string; period: string; period_type: string; target_type: string; target_value: number; account_id?: number }) =>
+      api.post<Goal>("/goals/", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.goals() }),
+  });
+}
+
+export function useDeleteGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/goals/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.goals() }),
+  });
+}
+
+export function useDeleteTrade() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/trades/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["trades"] });
+      qc.invalidateQueries({ queryKey: ["analytics"] });
+    },
+  });
+}
+
+export function useSaveTrade() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id?: number; data: Record<string, unknown> }) =>
+      id ? api.patch(`/trades/${id}`, data) : api.post("/trades/", data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["trades"] });
+      qc.invalidateQueries({ queryKey: ["analytics"] });
+    },
+  });
+}

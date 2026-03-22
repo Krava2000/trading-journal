@@ -1,0 +1,265 @@
+from sqlalchemy import (
+    Column, Integer, String, Float, DateTime, Boolean,
+    ForeignKey, Text, Enum
+)
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+import enum
+from .database import Base
+
+
+class AccountType(str, enum.Enum):
+    real = "real"
+    demo = "demo"
+    challenge = "challenge"
+    funded = "funded"
+
+
+class TradeDirection(str, enum.Enum):
+    buy = "buy"
+    sell = "sell"
+
+
+class TradeStatus(str, enum.Enum):
+    open = "open"
+    closed = "closed"
+    cancelled = "cancelled"
+
+
+# ─── Пользователи ────────────────────────────────────────────────────────────
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    username = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    accounts = relationship("Account", back_populates="owner")
+
+
+# ─── Торговые счета ───────────────────────────────────────────────────────────
+
+class Account(Base):
+    __tablename__ = "accounts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+
+    name = Column(String, nullable=False)              # Название: "ICMarkets Real", "FTMO Challenge"
+    broker = Column(String, nullable=True)             # Брокер: "ICMarkets", "FTMO", "Funded Next"
+    account_type = Column(Enum(AccountType), default=AccountType.real)
+    currency = Column(String, default="USD")
+    initial_balance = Column(Float, nullable=False)    # Начальный баланс
+    current_balance = Column(Float, nullable=True)     # Текущий баланс
+    current_equity = Column(Float, nullable=True)      # Текущий эквити
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Для проп фирм
+    prop_firm = Column(String, nullable=True)          # "FTMO", "Funded Next", "My Forex Funds"
+    max_drawdown = Column(Float, nullable=True)        # Максимальная просадка %
+    profit_target = Column(Float, nullable=True)       # Цель по прибыли %
+
+    # MT5 credentials (опционально — для автологина)
+    mt5_login = Column(Integer, nullable=True)
+    mt5_password = Column(String, nullable=True)
+    mt5_server = Column(String, nullable=True)
+
+    # Bybit API credentials (опционально — для авто-синка через Bybit API)
+    bybit_api_key = Column(String, nullable=True)
+    bybit_api_secret = Column(String, nullable=True)
+    bybit_testnet = Column(Boolean, default=False)
+
+    owner = relationship("User", back_populates="accounts")
+    trades = relationship("Trade", back_populates="account")
+
+
+# ─── Сделки ───────────────────────────────────────────────────────────────────
+
+class Trade(Base):
+    __tablename__ = "trades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+
+    # Основные данные сделки
+    symbol = Column(String, nullable=False, index=True)
+    direction = Column(Enum(TradeDirection), nullable=False)
+    status = Column(Enum(TradeStatus), default=TradeStatus.closed, index=True)
+
+    # Цены
+    entry_price = Column(Float, nullable=False)
+    exit_price = Column(Float, nullable=True)
+    stop_loss = Column(Float, nullable=True)
+    take_profit = Column(Float, nullable=True)
+
+    # Объём и результат
+    lots = Column(Float, nullable=False)
+    profit_loss = Column(Float, nullable=True)         # В валюте счёта
+    profit_loss_pips = Column(Float, nullable=True)    # В пипсах
+    commission = Column(Float, default=0.0)
+    swap = Column(Float, default=0.0)
+
+    # Время
+    open_time = Column(DateTime(timezone=True), nullable=False, index=True)
+    close_time = Column(DateTime(timezone=True), nullable=True)
+
+    # МТ5 данные
+    mt5_ticket = Column(Integer, nullable=True, unique=True)  # ID сделки в МТ5
+
+    # Bybit данные
+    bybit_order_id = Column(String, nullable=True, unique=True)  # ID позиции в Bybit
+
+    # Заметки и теги
+    notes = Column(Text, nullable=True)
+    setup = Column(String, nullable=True)              # Название сетапа: "Breakout", "Reversal"
+    emotion = Column(String, nullable=True)            # Эмоциональное состояние
+    execution_score = Column(Integer, nullable=True)   # Оценка исполнения 1-5
+
+    # Контекст для анализа / бота
+    timeframe      = Column(String, nullable=True)     # M1 M5 M15 M30 H1 H4 D1 W1
+    entry_quality  = Column(String, nullable=True)     # exact | ok | late | early
+    exit_reason    = Column(String, nullable=True)     # hit_tp | hit_sl | manual_profit | manual_fear | manual_other
+    market_context = Column(String, nullable=True)     # trend | flat | reversal | breakout
+    session        = Column(String, nullable=True)     # asian | london | new_york | london_ny
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    account = relationship("Account", back_populates="trades")
+    tags = relationship("TradeTag", back_populates="trade")
+    images = relationship("TradeImage", back_populates="trade")
+    confluences = relationship("TradeConfluence", back_populates="trade")
+    rule_checks = relationship("TradeRuleCheck", back_populates="trade", cascade="all, delete-orphan")
+
+
+# ─── Теги ─────────────────────────────────────────────────────────────────────
+
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, unique=True, nullable=False)
+    color = Column(String, default="#3B82F6")
+
+    trades = relationship("TradeTag", back_populates="tag")
+
+
+class TradeTag(Base):
+    __tablename__ = "trade_tags"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
+    tag_id = Column(Integer, ForeignKey("tags.id"), nullable=False, index=True)
+
+    trade = relationship("Trade", back_populates="tags")
+    tag = relationship("Tag", back_populates="trades")
+
+
+# ─── Конфлюэнсы ──────────────────────────────────────────────────────────────
+
+class Confluence(Base):
+    __tablename__ = "confluences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    color = Column(String, default="#3B82F6")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+    trade_links = relationship("TradeConfluence", back_populates="confluence")
+
+
+class TradeConfluence(Base):
+    __tablename__ = "trade_confluences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
+    confluence_id = Column(Integer, ForeignKey("confluences.id"), nullable=False, index=True)
+
+    trade = relationship("Trade", back_populates="confluences")
+    confluence = relationship("Confluence", back_populates="trade_links")
+
+
+# ─── Скриншоты к сделкам ─────────────────────────────────────────────────────
+
+class TradeImage(Base):
+    __tablename__ = "trade_images"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
+    file_path = Column(String, nullable=False)
+    caption = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    trade = relationship("Trade", back_populates="images")
+
+
+# ─── Дневник ──────────────────────────────────────────────────────────────────
+
+class DailyNote(Base):
+    __tablename__ = "daily_notes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    date = Column(String, nullable=False, index=True)              # "2026-03-18"
+    content = Column(Text, nullable=False, default="")
+    mood = Column(Integer, nullable=True)              # 1-5
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    user = relationship("User")
+
+
+# ─── Правила ──────────────────────────────────────────────────────────────────
+
+class Rule(Base):
+    __tablename__ = "rules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    color = Column(String, default="#3B82F6")
+    order_index = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+    trade_checks = relationship("TradeRuleCheck", back_populates="rule")
+
+
+class TradeRuleCheck(Base):
+    __tablename__ = "trade_rule_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
+    rule_id = Column(Integer, ForeignKey("rules.id", ondelete="CASCADE"), nullable=False, index=True)
+    followed = Column(Boolean, nullable=False, default=True)
+
+    trade = relationship("Trade", back_populates="rule_checks")
+    rule = relationship("Rule", back_populates="trade_checks")
+
+
+# ─── Цели ─────────────────────────────────────────────────────────────────────
+
+class Goal(Base):
+    __tablename__ = "goals"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    title = Column(String, nullable=False)
+    period = Column(String, nullable=False)            # "2026-03" (monthly) or "2026-W12" (weekly)
+    period_type = Column(String, nullable=False)       # "monthly" | "weekly"
+    target_type = Column(String, nullable=False)       # "profit" | "winrate" | "trades" | "rr"
+    target_value = Column(Float, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+    account = relationship("Account")

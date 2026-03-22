@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Env
+.env
+.env.*
+*.env.local
+*.env.local.*
+backend/.env
+backend/.env.*
+frontend/.env.local
+frontend/.env.local.*
+
+# Uploads (user data, not code)
+backend/uploads/
+
+# Node
+node_modules/
+frontend/.next/
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+*.err
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@keyframes progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* ─── Light mode overrides ─────────────────────────────────────────────────── */
+html.light body                           { background-color: #f1f5f9 !important; color: #0f172a !important; }
+html.light .bg-gray-950                   { background-color: #f1f5f9 !important; }
+html.light .bg-gray-900                   { background-color: #ffffff !important; }
+html.light .bg-gray-800                   { background-color: #e2e8f0 !important; }
+html.light .bg-gray-750                   { background-color: #cbd5e1 !important; }
+html.light .bg-gray-700                   { background-color: #cbd5e1 !important; }
+html.light .bg-gray-600                   { background-color: #94a3b8 !important; }
+html.light .hover\:bg-gray-800:hover      { background-color: #e2e8f0 !important; }
+html.light .hover\:bg-gray-700:hover      { background-color: #cbd5e1 !important; }
+html.light .text-white                    { color: #0f172a !important; }
+html.light .text-gray-100                 { color: #0f172a !important; }
+html.light .text-gray-200                 { color: #1e293b !important; }
+html.light .text-gray-300                 { color: #334155 !important; }
+html.light .text-gray-400                 { color: #64748b !important; }
+html.light .text-gray-500                 { color: #94a3b8 !important; }
+html.light .border-gray-800              { border-color: #cbd5e1 !important; }
+html.light .border-gray-700              { border-color: #e2e8f0 !important; }
+html.light .border-gray-600              { border-color: #e2e8f0 !important; }
+html.light .divide-gray-800 > *           { border-color: #e2e8f0 !important; }
+html.light .ring-gray-700                 { --tw-ring-color: #cbd5e1 !important; }
+html.light ::-webkit-scrollbar-thumb      { background: #94a3b8; }
+html.light ::-webkit-scrollbar-thumb:hover{ background: #64748b; }
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #4b5563;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
