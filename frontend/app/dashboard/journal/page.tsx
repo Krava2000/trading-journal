@@ -361,7 +361,7 @@ export default function JournalPage() {
         </div>
 
         {/* Trades for selected days */}
-        {[selectedDate, secondDate].filter(Boolean).map((d) => {
+        {[...new Set([selectedDate, secondDate].filter(Boolean))].map((d) => {
           const dt = allTrades.filter((t) => {
             const td = t.open_time.slice(0, 10);
             const cd = t.close_time?.slice(0, 10);

@@ -50,6 +50,7 @@ _trade_cols = [
     ("market_context", "VARCHAR"),
     ("session", "VARCHAR"),
     ("classification", "VARCHAR"),
+    ("source", "VARCHAR"),
 ]
 
 with engine.connect() as conn:

@@ -74,6 +74,7 @@ export interface Trade {
   market_context: string | null;
   session: string | null;
   classification: string | null;
+  source: string | null;
   tags: Tag[];
   confluences: Confluence[];
   images: TradeImage[];
