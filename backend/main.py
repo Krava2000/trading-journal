@@ -45,6 +45,7 @@ _trade_cols = [
     ("exit_reason", "VARCHAR"),
     ("market_context", "VARCHAR"),
     ("session", "VARCHAR"),
+    ("classification", "VARCHAR"),
 ]
 
 with engine.connect() as conn:

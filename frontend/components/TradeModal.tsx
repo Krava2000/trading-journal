@@ -32,6 +32,7 @@ const emptyForm = {
   exit_reason: "",
   market_context: "",
   session: "",
+  classification: "",
 };
 
 function toFormValues(t: Trade) {
@@ -55,6 +56,7 @@ function toFormValues(t: Trade) {
     exit_reason: t.exit_reason || "",
     market_context: t.market_context || "",
     session: t.session || "",
+    classification: t.classification || "",
   };
 }
 
@@ -245,6 +247,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         exit_reason: form.exit_reason || null,
         market_context: form.market_context || null,
         session: form.session || null,
+        classification: form.classification || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
         confluence_ids: selectedConfluences,
       };
@@ -299,13 +302,14 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       )}
 
       <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4">
-        <div className="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-          <div className="flex items-center justify-between p-5 border-b border-gray-800">
+        <div className="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+          <div className="flex items-center justify-between p-5 border-b border-gray-800 flex-shrink-0">
             <h3 className="font-semibold">{trade ? "Редактировать сделку" : "Новая сделка"}</h3>
             <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={20} /></button>
           </div>
 
-          <form onSubmit={handleSubmit} className="p-5 space-y-3">
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="p-5 space-y-3 overflow-y-auto flex-1">
             {/* ── Compact top block ──────────────────────────────────────────── */}
             <div className="grid grid-cols-4 gap-2">
               {/* Счёт + Символ + Направление в одну строку */}
@@ -466,6 +470,31 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                         <div>{score}</div>
                         <div className="text-xs opacity-70">{labels[score]}</div>
                       </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Классификация */}
+              <div className="col-span-4">
+                <label className="block text-[10px] text-gray-500 mb-1">Классификация сделки</label>
+                <div className="flex gap-1.5">
+                  {[
+                    { v: "A+", label: "A+", cls: "bg-green-600" },
+                    { v: "A",  label: "A",  cls: "bg-emerald-600" },
+                    { v: "B",  label: "B",  cls: "bg-yellow-600" },
+                    { v: "C",  label: "C",  cls: "bg-red-600" },
+                    { v: "miss", label: "Miss", cls: "bg-purple-600" },
+                    { v: "discarded", label: "Отменена", cls: "bg-gray-600" },
+                  ].map(({ v, label, cls }) => {
+                    const selected = form.classification === v;
+                    return (
+                      <button key={v} type="button"
+                        onClick={() => set("classification", selected ? "" : v)}
+                        className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${
+                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                        }`}
+                      >{label}</button>
                     );
                   })}
                 </div>
@@ -710,19 +739,22 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               />
             </div>
 
-            {error && <p className="text-red-400 text-sm">{error}</p>}
+          </div>
 
-            <div className="flex gap-3 justify-end pt-2">
-              <button type="button" onClick={onClose}
-                className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
-              >
-                Отмена
-              </button>
-              <button type="submit" disabled={loading}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
-              >
-                {loading ? "Сохранение..." : "Сохранить"}
-              </button>
+            <div className="flex-shrink-0 border-t border-gray-800 p-4 flex items-center justify-between">
+              {error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
+              <div className="flex gap-3">
+                <button type="button" onClick={onClose}
+                  className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                >
+                  Отмена
+                </button>
+                <button type="submit" disabled={loading}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
+                >
+                  {loading ? "Сохранение..." : "Сохранить"}
+                </button>
+              </div>
             </div>
           </form>
         </div>

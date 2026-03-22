@@ -567,6 +567,7 @@ export default function AnalyticsPage() {
               {comboTrades.length === 0 ? (
                 <p className="text-sm text-gray-500">Нет трейдов с такой комбинацией</p>
               ) : (
+                <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
                   {[
                     { label: "Трейдов", value: String(comboStats.count) },
@@ -583,6 +584,54 @@ export default function AnalyticsPage() {
                     </div>
                   ))}
                 </div>
+
+                {/* Trades list */}
+                <div className="mt-4">
+                  <p className="text-xs text-gray-400 mb-2">Трейды ({comboTrades.length})</p>
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-gray-800 rounded-lg">
+                    <table className="w-full text-sm">
+                      <thead className="bg-gray-800 sticky top-0">
+                        <tr className="text-xs text-gray-400 uppercase">
+                          <th className="px-3 py-2 text-left">Символ</th>
+                          <th className="px-3 py-2 text-left">Напр.</th>
+                          <th className="px-3 py-2 text-right">Вход</th>
+                          <th className="px-3 py-2 text-right">Выход</th>
+                          <th className="px-3 py-2 text-right">P&L</th>
+                          <th className="px-3 py-2 text-right">R</th>
+                          <th className="px-3 py-2 text-left">Дата</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comboTrades.map((t) => {
+                          const r = rMultiple(t);
+                          return (
+                            <tr key={t.id}
+                              className="border-t border-gray-800/50 hover:bg-gray-800/40 cursor-pointer transition-colors"
+                              onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
+                            >
+                              <td className="px-3 py-2 font-medium">{t.symbol}</td>
+                              <td className="px-3 py-2">
+                                <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${t.direction === "buy" ? "bg-green-900/50 text-green-400" : "bg-red-900/50 text-red-400"}`}>
+                                  {t.direction.toUpperCase()}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right">{t.entry_price}</td>
+                              <td className="px-3 py-2 text-right">{t.exit_price ?? "—"}</td>
+                              <td className={`px-3 py-2 text-right font-medium ${t.profit_loss != null && t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
+                                {t.profit_loss != null ? fmt(t.profit_loss) : "—"}
+                              </td>
+                              <td className={`px-3 py-2 text-right ${r != null && r >= 0 ? "text-green-400" : "text-red-400"}`}>
+                                {r != null ? `${r >= 0 ? "+" : ""}${r.toFixed(2)}R` : "—"}
+                              </td>
+                              <td className="px-3 py-2 text-gray-400">{format(new Date(t.open_time), "dd.MM.yy HH:mm")}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                </>
               )}
             </div>
           )}

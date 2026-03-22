@@ -126,6 +126,7 @@ class Trade(Base):
     exit_reason    = Column(String, nullable=True)     # hit_tp | hit_sl | manual_profit | manual_fear | manual_other
     market_context = Column(String, nullable=True)     # trend | flat | reversal | breakout
     session        = Column(String, nullable=True)     # asian | london | new_york | london_ny
+    classification = Column(String, nullable=True)     # A+ | A | B | C | miss | discarded
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

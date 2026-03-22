@@ -146,6 +146,7 @@ class TradeCreate(BaseModel):
     exit_reason: Optional[str] = None
     market_context: Optional[str] = None
     session: Optional[str] = None
+    classification: Optional[str] = None
     mt5_ticket: Optional[int] = None
     tag_ids: Optional[List[int]] = []
     confluence_ids: Optional[List[int]] = []
@@ -169,6 +170,7 @@ class TradeUpdate(BaseModel):
     exit_reason: Optional[str] = None
     market_context: Optional[str] = None
     session: Optional[str] = None
+    classification: Optional[str] = None
     tag_ids: Optional[List[int]] = None
     confluence_ids: Optional[List[int]] = None
 
@@ -208,6 +210,7 @@ class TradeOut(BaseModel):
     exit_reason: Optional[str]
     market_context: Optional[str]
     session: Optional[str]
+    classification: Optional[str]
     mt5_ticket: Optional[int]
     created_at: datetime
     tags: List[TagOut] = []

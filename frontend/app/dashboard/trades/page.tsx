@@ -48,7 +48,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
     "Lots", "P&L ($)", "R-Multiple", "P&L (pips)", "Commission", "Swap",
     "Open Time", "Close Time",
     "Setup", "Emotion", "Execution Score",
-    "Timeframe", "Entry Quality", "Exit Reason", "Market Context", "Session",
+    "Timeframe", "Entry Quality", "Exit Reason", "Market Context", "Session", "Classification",
     "Notes", "Tags", "Confluences",
   ];
 
@@ -87,6 +87,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
       t.exit_reason ?? "",
       t.market_context ?? "",
       t.session ?? "",
+      t.classification ?? "",
       t.notes ?? "",
       t.tags.map((tag) => tag.name).join("; "),
       t.confluences.map((c) => c.name).join("; "),
@@ -347,7 +348,7 @@ export default function TradesPage() {
     { key: "profit_loss", label: "P&L", align: "right" },
     { key: "open_time", label: "Дата", align: "left" },
   ];
-  const extraCols = ["R", "Оценка", "Сессия", "Конфлюенсы"];
+  const extraCols = ["R", "Оценка", "Класс", "Сессия", "Конфлюенсы"];
 
   return (
     <div className="p-6">
@@ -503,6 +504,17 @@ export default function TradesPage() {
                         t.execution_score >= 3 ? "bg-blue-900/50 text-blue-400" :
                         "bg-red-900/50 text-red-400"
                       }`}>{t.execution_score}/5</span>
+                    ) : <span className="text-gray-600 text-xs">—</span>}
+                  </td>
+                  {/* Classification */}
+                  <td className="px-4 py-3 text-center">
+                    {t.classification ? (
+                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${
+                        { "A+": "bg-green-900/50 text-green-400", A: "bg-emerald-900/50 text-emerald-400",
+                          B: "bg-yellow-900/50 text-yellow-400", C: "bg-red-900/50 text-red-400",
+                          miss: "bg-purple-900/50 text-purple-400", discarded: "bg-gray-700/50 text-gray-400"
+                        }[t.classification] ?? "bg-gray-700/50 text-gray-400"
+                      }`}>{t.classification}</span>
                     ) : <span className="text-gray-600 text-xs">—</span>}
                   </td>
                   {/* Session */}
