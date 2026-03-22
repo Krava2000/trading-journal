@@ -50,6 +50,7 @@ _trade_cols = [
     ("market_context", "VARCHAR"),
     ("session", "VARCHAR"),
     ("classification", "VARCHAR"),
+    ("status_class", "VARCHAR"),
     ("source", "VARCHAR"),
 ]
 

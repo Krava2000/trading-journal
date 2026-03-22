@@ -33,6 +33,7 @@ const emptyForm = {
   market_context: "",
   session: "",
   classification: "",
+  status_class: "",
   source: "",
 };
 
@@ -58,6 +59,7 @@ function toFormValues(t: Trade) {
     market_context: t.market_context || "",
     session: t.session || "",
     classification: t.classification || "",
+    status_class: t.status_class || "",
     source: t.source || "",
   };
 }
@@ -250,6 +252,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         market_context: form.market_context || null,
         session: form.session || null,
         classification: form.classification || null,
+        status_class: form.status_class || null,
         source: form.source || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
         confluence_ids: selectedConfluences,
@@ -478,51 +481,26 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               </div>
 
-              {/* Классификация */}
+              {/* Ряд 1: Класс + Источник */}
               <div className="col-span-4">
-                <label className="block text-[10px] text-gray-500 mb-1">Классификация сделки</label>
-                <div className="flex gap-1.5 mb-1.5">
+                <label className="block text-[10px] text-gray-500 mb-0.5">Класс / Источник</label>
+                <div className="flex gap-1">
                   {[
-                    { v: "A+", label: "A+", cls: "bg-green-600" },
-                    { v: "A",  label: "A",  cls: "bg-emerald-600" },
-                    { v: "B",  label: "B",  cls: "bg-yellow-600" },
-                    { v: "C",  label: "C",  cls: "bg-red-600" },
-                  ].map(({ v, label, cls }) => {
+                    { v: "A+", label: "A+", cls: "bg-green-600", field: "classification" as const },
+                    { v: "A",  label: "A",  cls: "bg-emerald-600", field: "classification" as const },
+                    { v: "B",  label: "B",  cls: "bg-yellow-600", field: "classification" as const },
+                  ].map(({ v, label, cls, field }) => {
                     const selected = form.classification === v;
                     return (
                       <button key={v} type="button"
-                        onClick={() => set("classification", selected ? "" : v)}
-                        className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${
+                        onClick={() => set(field, selected ? "" : v)}
+                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
                           selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
                         }`}
                       >{label}</button>
                     );
                   })}
-                </div>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: "miss_delivered",    label: "Miss/Delivered",    cls: "bg-purple-600" },
-                    { v: "miss_breached",     label: "Miss/Breached",    cls: "bg-purple-700" },
-                    { v: "cancel_delivered",  label: "Cancel/Delivered",  cls: "bg-gray-600" },
-                    { v: "cancel_breached",   label: "Cancel/Breached",  cls: "bg-gray-700" },
-                  ].map(({ v, label, cls }) => {
-                    const selected = form.classification === v;
-                    return (
-                      <button key={v} type="button"
-                        onClick={() => set("classification", selected ? "" : v)}
-                        className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
-                        }`}
-                      >{label}</button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Источник */}
-              <div>
-                <label className="block text-[10px] text-gray-500 mb-1">Источник</label>
-                <div className="flex gap-1.5">
+                  <div className="w-px bg-gray-700" />
                   {[
                     { v: "ai",        label: "AI",         cls: "bg-blue-600" },
                     { v: "manual",    label: "Manual",     cls: "bg-orange-600" },
@@ -532,7 +510,29 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     return (
                       <button key={v} type="button"
                         onClick={() => set("source", selected ? "" : v)}
-                        className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${
+                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
+                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                        }`}
+                      >{label}</button>
+                    );
+                  })}
+                </div>
+              </div>
+              {/* Ряд 2: Статус */}
+              <div className="col-span-4">
+                <label className="block text-[10px] text-gray-500 mb-0.5">Статус</label>
+                <div className="flex gap-1">
+                  {[
+                    { v: "miss_delivered",   label: "Miss Delivered",    cls: "bg-purple-600" },
+                    { v: "miss_breached",    label: "Miss Breached",     cls: "bg-purple-700" },
+                    { v: "cancel_delivered", label: "Cancel Delivered",   cls: "bg-gray-600" },
+                    { v: "cancel_breached",  label: "Cancel Breached",   cls: "bg-gray-700" },
+                  ].map(({ v, label, cls }) => {
+                    const selected = form.status_class === v;
+                    return (
+                      <button key={v} type="button"
+                        onClick={() => set("status_class", selected ? "" : v)}
+                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
                           selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
                         }`}
                       >{label}</button>
