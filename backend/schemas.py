@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, field_validator, model_validator
 from typing import Optional, List
 from datetime import datetime
 from .models import AccountType, TradeDirection, TradeStatus
@@ -150,6 +150,13 @@ class TradeCreate(BaseModel):
     mt5_ticket: Optional[int] = None
     tag_ids: Optional[List[int]] = []
     confluence_ids: Optional[List[int]] = []
+
+    @field_validator("stop_loss", "take_profit")
+    @classmethod
+    def validate_price_positive(cls, v):
+        if v is not None and v <= 0:
+            raise ValueError("Price must be positive")
+        return v
 
 class TradeUpdate(BaseModel):
     exit_price: Optional[float] = None

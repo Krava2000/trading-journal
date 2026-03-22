@@ -79,12 +79,19 @@ async def upload_journal_image(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
 ):
+    from ..config import settings
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Only images allowed")
+    data = await file.read()
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     ext = Path(file.filename or "img.png").suffix or ".png"
+    if ext.lower() not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
+        ext = ".png"
     name = f"journal_{user.id}_{uuid.uuid4().hex}{ext}"
     path = UPLOADS_DIR / name
-    data = await file.read()
     path.write_bytes(data)
     return JSONResponse({"url": f"/uploads/journal/{name}"})

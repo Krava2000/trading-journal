@@ -13,7 +13,9 @@ export function useRealtimeSync() {
       const token = localStorage.getItem("token");
       if (!token || stopped) return;
 
-      const ws = new WebSocket(`ws://localhost:8000/ws?token=${token}`);
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+      const wsUrl = apiUrl.replace(/^http/, "ws");
+      const ws = new WebSocket(`${wsUrl}/ws?token=${token}`);
       wsRef.current = ws;
 
       ws.onmessage = (event) => {

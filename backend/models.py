@@ -132,9 +132,9 @@ class Trade(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     account = relationship("Account", back_populates="trades")
-    tags = relationship("TradeTag", back_populates="trade")
-    images = relationship("TradeImage", back_populates="trade")
-    confluences = relationship("TradeConfluence", back_populates="trade")
+    tags = relationship("TradeTag", back_populates="trade", cascade="all, delete-orphan")
+    images = relationship("TradeImage", back_populates="trade", cascade="all, delete-orphan")
+    confluences = relationship("TradeConfluence", back_populates="trade", cascade="all, delete-orphan")
     rule_checks = relationship("TradeRuleCheck", back_populates="trade", cascade="all, delete-orphan")
 
 
@@ -154,8 +154,8 @@ class TradeTag(Base):
     __tablename__ = "trade_tags"
 
     id = Column(Integer, primary_key=True, index=True)
-    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
-    tag_id = Column(Integer, ForeignKey("tags.id"), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
+    tag_id = Column(Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False, index=True)
 
     trade = relationship("Trade", back_populates="tags")
     tag = relationship("Tag", back_populates="trades")
@@ -181,8 +181,8 @@ class TradeConfluence(Base):
     __tablename__ = "trade_confluences"
 
     id = Column(Integer, primary_key=True, index=True)
-    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
-    confluence_id = Column(Integer, ForeignKey("confluences.id"), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
+    confluence_id = Column(Integer, ForeignKey("confluences.id", ondelete="CASCADE"), nullable=False, index=True)
 
     trade = relationship("Trade", back_populates="confluences")
     confluence = relationship("Confluence", back_populates="trade_links")
@@ -194,7 +194,7 @@ class TradeImage(Base):
     __tablename__ = "trade_images"
 
     id = Column(Integer, primary_key=True, index=True)
-    trade_id = Column(Integer, ForeignKey("trades.id"), nullable=False, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
     file_path = Column(String, nullable=False)
     caption = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

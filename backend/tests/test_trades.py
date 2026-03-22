@@ -43,7 +43,7 @@ def test_get_trades_filter_symbol(client, auth_headers, account):
 
     resp = client.get("/trades/?symbol=EUR", headers=auth_headers)
     data = resp.json()
-    assert all("EUR" in t["symbol"] for t in data)
+    assert all("EUR" in t["symbol"] for t in data["items"])
 
 
 def test_get_single_trade(client, auth_headers, trade):

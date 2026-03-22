@@ -74,8 +74,8 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
 @router.get("/sync-status", status_code=200)
 def get_sync_status(user: User = Depends(get_current_user)):
     from .. import mt5_sync, bybit_sync
-    mt5 = mt5_sync.sync_status
-    bybit = bybit_sync.sync_status
+    mt5 = mt5_sync.get_status()
+    bybit = bybit_sync.get_status()
     state = "syncing" if (mt5["state"] == "syncing" or bybit["state"] == "syncing") else "idle"
     if mt5["state"] == "error" or bybit["state"] == "error":
         state = "error"

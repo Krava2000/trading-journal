@@ -165,13 +165,13 @@ export const ResizableImage = Node.create({
 
   addCommands() {
     return {
-      setImage: (options: { src: string; alt?: string; width?: string; align?: string }) => ({ commands }) => {
+      setImage: (options: { src: string; alt?: string; width?: string; align?: string }) => ({ commands }: any) => {
         return commands.insertContent({
           type: this.name,
           attrs: options,
         });
       },
-    } as ReturnType<Node["addCommands"]>;
+    } as any;
   },
 });
 

@@ -27,6 +27,7 @@ _stop_event        = threading.Event()
 _force_sync_event  = threading.Event()   # немедленный запуск цикла
 _main_loop: asyncio.AbstractEventLoop | None = None
 _thread: threading.Thread | None = None
+_status_lock       = threading.Lock()
 
 sync_status: dict = {
     "state": "idle",          # idle | syncing | error
@@ -35,6 +36,18 @@ sync_status: dict = {
     "accounts_total": 0,
     "error": None,
 }
+
+
+def _update_status(**kwargs):
+    """Thread-safe update of sync_status dict."""
+    with _status_lock:
+        sync_status.update(kwargs)
+
+
+def get_status() -> dict:
+    """Thread-safe read of sync_status dict."""
+    with _status_lock:
+        return dict(sync_status)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -280,11 +293,10 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
 # ── Main sync loop ─────────────────────────────────────────────────────────────
 
 def _sync_loop():
-    global sync_status
     try:
         import MetaTrader5 as mt5
     except ImportError:
-        sync_status = {"state": "error", "current_account": None, "accounts_done": 0, "accounts_total": 0, "error": "MetaTrader5 не установлен"}
+        _update_status(state="error", current_account=None, accounts_done=0, accounts_total=0, error="MetaTrader5 не установлен")
         return
 
     from .database import SessionLocal
@@ -296,9 +308,7 @@ def _sync_loop():
         # Пробуем инициализировать MT5 каждый цикл — если терминал не запущен, ждём и повторяем
         if not mt5.initialize():
             err = str(mt5.last_error())
-            sync_status["state"] = "error"
-            sync_status["error"] = f"MT5 недоступен: {err}"
-            sync_status["current_account"] = None
+            _update_status(state="error", error=f"MT5 недоступен: {err}", current_account=None)
             logger.warning(f"MT5 initialize failed: {err}, retry in {CYCLE_INTERVAL}s")
             _force_sync_event.wait(timeout=CYCLE_INTERVAL)
             _force_sync_event.clear()
@@ -315,13 +325,13 @@ def _sync_loop():
             db.close()
 
         total = len(accounts)
-        sync_status = {"state": "syncing" if total else "idle", "current_account": None, "accounts_done": 0, "accounts_total": total, "error": None}
+        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None)
 
         for i, account in enumerate(accounts):
             if _stop_event.is_set():
                 break
 
-            sync_status["current_account"] = account.name
+            _update_status(current_account=account.name)
             logger.info(f"Синк [{i+1}/{total}]: {account.name} #{account.mt5_login}")
 
             db = SessionLocal()
@@ -333,22 +343,21 @@ def _sync_loop():
             except Exception as e:
                 logger.error(f"[{account.name}] Ошибка синка: {e}")
                 print(f"[mt5_sync] [{account.name}] ERROR: {e}", flush=True)
-                sync_status["error"] = f"{account.name}: {e}"
+                _update_status(error=f"{account.name}: {e}")
                 _notify(account.user_id, "accounts")
             finally:
                 db.close()
 
-            sync_status["accounts_done"] = i + 1
+            _update_status(accounts_done=i + 1)
 
-        sync_status["state"] = "idle"
-        sync_status["current_account"] = None
+        _update_status(state="idle", current_account=None)
 
         # Ждём 5 минут или принудительного запуска
         _force_sync_event.wait(timeout=CYCLE_INTERVAL)
         _force_sync_event.clear()
 
     mt5.shutdown()
-    sync_status = {"state": "idle", "current_account": None, "accounts_done": 0, "accounts_total": 0, "error": None}
+    _update_status(state="idle", current_account=None, accounts_done=0, accounts_total=0, error=None)
     logger.info("MT5 синк остановлен")
 
 

@@ -1,15 +1,25 @@
 from pydantic_settings import BaseSettings
 from pathlib import Path
+import logging
+import secrets
 
 ENV_FILE = Path(__file__).parent / ".env"
+logger = logging.getLogger(__name__)
 
 class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080
-    INTERNAL_KEY: str = "dev-internal-key-change-in-prod"
+    INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
+    MAX_UPLOAD_SIZE_MB: int = 10
+    CORS_ORIGINS: str = "http://localhost:3000,https://yourdomain.com"
 
     model_config = {"env_file": str(ENV_FILE)}
 
 settings = Settings()
+
+# Generate random INTERNAL_KEY if not set (safe default instead of hardcoded)
+if not settings.INTERNAL_KEY:
+    settings.INTERNAL_KEY = secrets.token_hex(32)
+    logger.warning("INTERNAL_KEY not set in .env — using random key (will change on restart)")

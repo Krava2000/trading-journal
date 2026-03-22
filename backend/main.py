@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
@@ -7,7 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from .database import engine
 from . import models
+from .config import settings
 from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals
+
+logger = logging.getLogger(__name__)
 
 UPLOADS_DIR = Path(__file__).parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
@@ -55,22 +59,25 @@ with engine.connect() as conn:
                 conn.execute(text(f"ALTER TABLE accounts ADD COLUMN IF NOT EXISTS {col} {col_type}"))
             else:
                 conn.execute(text(f"ALTER TABLE accounts ADD COLUMN {col} {col_type}"))
-        except Exception:
-            pass
+        except Exception as e:
+            if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+                logger.warning("Migration accounts.%s failed: %s", col, e)
     for col, col_type in _trade_cols:
         try:
             if is_postgres:
                 conn.execute(text(f"ALTER TABLE trades ADD COLUMN IF NOT EXISTS {col} {col_type}"))
             else:
                 conn.execute(text(f"ALTER TABLE trades ADD COLUMN {col} {col_type}"))
-        except Exception:
-            pass
+        except Exception as e:
+            if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+                logger.warning("Migration trades.%s failed: %s", col, e)
     # SQLite: добавляем уникальный индекс отдельно (не поддерживает UNIQUE в ADD COLUMN)
     if not is_postgres:
         try:
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_trades_bybit_order_id ON trades(bybit_order_id)"))
-        except Exception:
-            pass
+        except Exception as e:
+            if "already exists" not in str(e).lower():
+                logger.warning("Index ix_trades_bybit_order_id failed: %s", e)
     conn.commit()
 
 # Добавляем индексы если не существуют (для существующих БД)
@@ -98,8 +105,9 @@ with engine.connect() as conn:
                 conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table}({col})"))
             else:
                 conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table}({col})"))
-        except Exception:
-            pass
+        except Exception as e:
+            if "already exists" not in str(e).lower():
+                logger.warning("Index %s failed: %s", idx_name, e)
     conn.commit()
 
 
@@ -118,7 +126,7 @@ app = FastAPI(title="Trading Journal API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://yourdomain.com"],
+    allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

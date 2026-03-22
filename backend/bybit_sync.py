@@ -18,6 +18,7 @@ _stop_event        = threading.Event()
 _force_sync_event  = threading.Event()
 _main_loop: asyncio.AbstractEventLoop | None = None
 _thread: threading.Thread | None = None
+_status_lock       = threading.Lock()
 
 sync_status: dict = {
     "state": "idle",
@@ -26,6 +27,16 @@ sync_status: dict = {
     "accounts_total": 0,
     "error": None,
 }
+
+
+def _update_status(**kwargs):
+    with _status_lock:
+        sync_status.update(kwargs)
+
+
+def get_status() -> dict:
+    with _status_lock:
+        return dict(sync_status)
 
 
 def _notify(user_id: int, resource: str = "all"):
@@ -178,8 +189,6 @@ def _sync_one(db, account, last_synced: dict) -> int:
 
 
 def _sync_loop():
-    global sync_status
-
     from .database import SessionLocal
     from .models import Account
 
@@ -197,19 +206,13 @@ def _sync_loop():
             db.close()
 
         total = len(accounts)
-        sync_status = {
-            "state": "syncing" if total else "idle",
-            "current_account": None,
-            "accounts_done": 0,
-            "accounts_total": total,
-            "error": None,
-        }
+        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None)
 
         for i, account in enumerate(accounts):
             if _stop_event.is_set():
                 break
 
-            sync_status["current_account"] = account.name
+            _update_status(current_account=account.name)
             db = SessionLocal()
             try:
                 new = _sync_one(db, account, last_synced)
@@ -217,15 +220,14 @@ def _sync_loop():
                 _notify(account.user_id, "all")
             except Exception as e:
                 logger.error(f"[Bybit][{account.name}] Ошибка: {e}")
-                sync_status["error"] = f"{account.name}: {e}"
+                _update_status(error=f"{account.name}: {e}")
                 _notify(account.user_id, "accounts")
             finally:
                 db.close()
 
-            sync_status["accounts_done"] = i + 1
+            _update_status(accounts_done=i + 1)
 
-        sync_status["state"] = "idle"
-        sync_status["current_account"] = None
+        _update_status(state="idle", current_account=None)
 
         _force_sync_event.wait(timeout=CYCLE_INTERVAL)
         _force_sync_event.clear()

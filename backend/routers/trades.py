@@ -742,15 +742,22 @@ async def upload_trade_images(
 ):
     _get_trade_for_user(trade_id, user, db)
 
+    from ..config import settings
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
     saved = []
     for file in files:
+        if not file.content_type or not file.content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail=f"Only images allowed, got {file.content_type}")
+        data = await file.read()
+        if len(data) > max_bytes:
+            raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
         ext = Path(file.filename or "img").suffix.lower()
         if ext not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
             ext = ".jpg"
         filename = f"{trade_id}_{uuid.uuid4().hex}{ext}"
         dest = UPLOADS_DIR / filename
-        with dest.open("wb") as f:
-            shutil.copyfileobj(file.file, f)
+        dest.write_bytes(data)
         img = TradeImage(trade_id=trade_id, file_path=filename)
         db.add(img)
         db.flush()

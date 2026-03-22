@@ -26,7 +26,7 @@ const MOODS = [
 ];
 
 // ── TipTap Toolbar ─────────────────────────────────────────────────────────────
-function Toolbar({ editor, onImageUpload }: { editor: ReturnType<typeof useEditor>; onImageUpload: () => void }) {
+function Toolbar({ editor, onImageUpload }: { editor: any; onImageUpload: () => void }) {
   if (!editor) return null;
   const btn = (active: boolean) =>
     `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-gray-400 hover:bg-gray-700 hover:text-white"}`;
@@ -118,7 +118,7 @@ function DayEditor({
       const resp = await api.post<{ url: string }>("/journal/upload-image", fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      editor.chain().focus().setImage({ src: `${API_URL}${resp.data.url}` }).run();
+      (editor.chain().focus() as any).setImage({ src: `${API_URL}${resp.data.url}` }).run();
     } catch { /* ignore */ }
   }, [editor]);
 
