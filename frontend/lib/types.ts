@@ -60,6 +60,7 @@ export interface Trade {
   profit_loss_pips: number | null;
   commission: number;
   swap: number;
+  mfe: number | null;
   open_time: string;
   close_time: string | null;
   notes: string | null;

@@ -52,6 +52,7 @@ _trade_cols = [
     ("classification", "VARCHAR"),
     ("status_class", "VARCHAR"),
     ("source", "VARCHAR"),
+    ("mfe", "FLOAT"),
 ]
 
 with engine.connect() as conn:

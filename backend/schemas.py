@@ -134,6 +134,7 @@ class TradeCreate(BaseModel):
     profit_loss_pips: Optional[float] = None
     commission: float = 0.0
     swap: float = 0.0
+    mfe: Optional[float] = None
     open_time: datetime
     close_time: Optional[datetime] = None
     status: TradeStatus = TradeStatus.closed
@@ -168,6 +169,7 @@ class TradeUpdate(BaseModel):
     profit_loss_pips: Optional[float] = None
     commission: Optional[float] = None
     swap: Optional[float] = None
+    mfe: Optional[float] = None
     close_time: Optional[datetime] = None
     status: Optional[TradeStatus] = None
     notes: Optional[str] = None
@@ -210,6 +212,7 @@ class TradeOut(BaseModel):
     profit_loss_pips: Optional[float]
     commission: float
     swap: float
+    mfe: Optional[float]
     open_time: datetime
     close_time: Optional[datetime]
     notes: Optional[str]

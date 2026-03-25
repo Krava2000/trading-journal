@@ -22,6 +22,7 @@ const emptyForm = {
   take_profit: "",
   lots: "",
   profit_loss: "",
+  mfe: "",
   open_time: "",
   close_time: "",
   notes: "",
@@ -48,6 +49,7 @@ function toFormValues(t: Trade) {
     take_profit: t.take_profit != null ? String(t.take_profit) : "",
     lots: String(t.lots),
     profit_loss: t.profit_loss != null ? String(t.profit_loss) : "",
+    mfe: t.mfe != null ? String(t.mfe) : "",
     open_time: t.open_time.slice(0, 16),
     close_time: t.close_time ? t.close_time.slice(0, 16) : "",
     notes: t.notes || "",
@@ -241,6 +243,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         take_profit: form.take_profit ? Number(form.take_profit) : null,
         lots: Number(form.lots),
         profit_loss: form.profit_loss ? Number(form.profit_loss) : null,
+        mfe: form.mfe ? Number(form.mfe) : null,
         open_time: new Date(form.open_time).toISOString(),
         close_time: form.close_time ? new Date(form.close_time).toISOString() : null,
         notes: form.notes || null,
@@ -358,8 +361,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 { key: "take_profit", label: "TP" },
                 { key: "lots", label: "Лоты *", required: true },
                 { key: "profit_loss", label: "P&L ($)" },
+                { key: "mfe", label: "MFE ($)" },
               ].map(({ key, label, required }) => (
-                <div key={key} className={key === "profit_loss" ? "col-span-2" : ""}>
+                <div key={key}>
                   <label className="block text-[10px] text-gray-500 mb-0.5">{label}</label>
                   <input
                     type="number" step="any"
