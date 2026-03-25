@@ -361,7 +361,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 { key: "take_profit", label: "TP" },
                 { key: "lots", label: "Лоты *", required: true },
                 { key: "profit_loss", label: "P&L ($)" },
-                { key: "mfe", label: "MFE ($)" },
+                { key: "mfe", label: "MFE (R)" },
               ].map(({ key, label, required }) => (
                 <div key={key}>
                   <label className="block text-[10px] text-gray-500 mb-0.5">{label}</label>

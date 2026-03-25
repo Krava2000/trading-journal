@@ -103,7 +103,7 @@ class Trade(Base):
     profit_loss_pips = Column(Float, nullable=True)    # В пипсах
     commission = Column(Float, default=0.0)
     swap = Column(Float, default=0.0)
-    mfe = Column(Float, nullable=True)           # Maximum Favorable Excursion ($)
+    mfe = Column(Float, nullable=True)           # Maximum Favorable Excursion (R)
 
     # Время
     open_time = Column(DateTime(timezone=True), nullable=False, index=True)

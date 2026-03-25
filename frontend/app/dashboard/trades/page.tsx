@@ -349,7 +349,7 @@ export default function TradesPage() {
     { key: "profit_loss", label: "P&L", align: "right" },
     { key: "open_time", label: "Дата", align: "left" },
   ];
-  const extraCols = ["R / MFE", "Оценка", "Класс", "Сессия", "Конфлюенсы"];
+  const extraCols = ["R / MFE(R)", "Оценка", "Класс", "Сессия", "Конфлюенсы"];
 
   return (
     <div className="p-6">
@@ -494,7 +494,7 @@ export default function TradesPage() {
                       if (risk === 0) return <span className="text-gray-600">—</span>;
                       const reward = t.direction === "buy" ? t.exit_price - t.entry_price : t.entry_price - t.exit_price;
                       const r = reward / risk;
-                      const mfeStr = t.mfe != null ? `$${t.mfe.toFixed(0)}` : null;
+                      const mfeStr = t.mfe != null ? `${t.mfe.toFixed(2)}R` : null;
                       return <span className={r >= 0 ? "text-green-400" : "text-red-400"}>{r >= 0 ? "+" : ""}{r.toFixed(2)}R{mfeStr != null ? <span className="text-blue-400"> / {mfeStr}</span> : ""}</span>;
                     })()}
                   </td>
