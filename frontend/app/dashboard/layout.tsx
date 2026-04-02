@@ -1,11 +1,12 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check } from "lucide-react";
+import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -24,9 +25,50 @@ const navItems = [
   { href: "/dashboard/trading", label: "Менеджмент", icon: MonitorCheck },
 ];
 
+const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
+  { value: "blue", label: "Blue", swatch: "#3b82f6" },
+  { value: "green", label: "Green", swatch: "#22c55e" },
+  { value: "neutral", label: "Neutral", swatch: "#737373" },
+  { value: "orange", label: "Orange", swatch: "#f97316" },
+  { value: "red", label: "Red", swatch: "#ef4444" },
+  { value: "rose", label: "Rose", swatch: "#f43f5e" },
+  { value: "violet", label: "Violet", swatch: "#8b5cf6" },
+  { value: "yellow", label: "Yellow", swatch: "#eab308" },
+];
+
+function AccentPicker({ current, onSelect, onClose }: { current: AccentColor; onSelect: (a: AccentColor) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handler(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [onClose]);
+
+  return (
+    <div ref={ref} className="absolute bottom-full left-0 mb-1 w-44 rounded-xl border border-border bg-popover p-2 shadow-xl z-50">
+      <p className="text-xs text-muted-foreground px-2 py-1 font-medium">Тема</p>
+      {ACCENTS.map(({ value, label, swatch }) => (
+        <button
+          key={value}
+          onClick={() => onSelect(value)}
+          className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-sm hover:bg-accent transition-colors"
+        >
+          <span className="w-4 h-4 rounded-full shrink-0" style={{ background: swatch }} />
+          <span className="flex-1 text-left">{label}</span>
+          {current === value && <Check size={14} className="text-primary" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, fetchMe, logout } = useAuthStore();
-  const { theme, toggleTheme } = useThemeStore();
+  const { theme, accent, toggleTheme, setAccent } = useThemeStore();
+  const [showAccent, setShowAccent] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -35,6 +77,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.documentElement.classList.toggle("light", theme === "light");
+    // Apply saved accent
+    const root = document.documentElement;
+    root.classList.remove("accent-blue", "accent-green", "accent-orange", "accent-red", "accent-rose", "accent-violet", "accent-yellow", "accent-neutral");
+    if (accent !== "blue") root.classList.add(`accent-${accent}`);
   }, []);
 
   useEffect(() => {
@@ -86,6 +132,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
               {theme === "dark" ? "Светлая тема" : "Тёмная тема"}
             </Button>
+            <div className="relative">
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+                onClick={() => setShowAccent((v) => !v)}
+              >
+                <Palette size={16} />
+                Цвет темы
+              </Button>
+              {showAccent && (
+                <AccentPicker current={accent} onSelect={(a) => { setAccent(a); setShowAccent(false); }} onClose={() => setShowAccent(false)} />
+              )}
+            </div>
             <Button
               variant="ghost"
               className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"

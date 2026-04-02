@@ -21,6 +21,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             const t = JSON.parse(localStorage.getItem('theme') || '{}');
             if (t.state?.theme === 'light') document.documentElement.classList.add('light');
             else document.documentElement.classList.add('dark');
+            const a = t.state?.accent;
+            if (a && a !== 'blue') document.documentElement.classList.add('accent-' + a);
           } catch(e) {}
         `}} />
       </head>
