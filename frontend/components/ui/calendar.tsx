@@ -15,10 +15,10 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
       className={cn("p-3", className)}
       classNames={{
         months: "flex flex-col sm:flex-row gap-4",
-        month: "flex flex-col gap-4 relative",
-        month_caption: "flex justify-center pt-1 items-center h-9 pointer-events-none",
-        caption_label: "text-sm font-medium pointer-events-none",
-        nav: "absolute inset-x-3 top-3 flex items-center justify-between h-9",
+        month: "flex flex-col gap-4",
+        month_caption: "flex justify-center items-center h-9 pointer-events-none",
+        caption_label: "text-sm font-medium",
+        nav: "flex items-center justify-between -mt-9 h-9 px-1 relative z-10",
         button_previous: cn(
           "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100",
           "inline-flex items-center justify-center rounded-md border border-input hover:bg-accent hover:text-accent-foreground",
