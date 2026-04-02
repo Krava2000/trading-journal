@@ -38,6 +38,7 @@ const WEEKDAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
+  const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
 
   // Группируем трейды по дням
@@ -193,15 +194,24 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <div className="text-xs text-muted-foreground text-center py-2 border-b border-border font-medium">
               Неделя
             </div>
-            {weeks.map((week, i) => (
-              <div key={i} className="flex-1 flex flex-col items-center justify-center p-2 border-b border-border">
-                <div className="text-xs text-muted-foreground mb-1">Week {i + 1}</div>
-                <div className={`text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
-                  {formatPnl(week.pnl)}
+            {weeks.map((week, i) => {
+              const weekTrades = week.days.flatMap((d) => getDayStats(d).trades);
+              return (
+                <div
+                  key={i}
+                  onClick={() => weekTrades.length > 0 && setSelectedWeek({ idx: i + 1, ...week, trades: weekTrades })}
+                  className={`flex-1 flex flex-col items-center justify-center p-2 border-b border-border transition-colors ${
+                    weekTrades.length > 0 ? "cursor-pointer hover:bg-muted/50" : ""
+                  }`}
+                >
+                  <div className="text-xs text-muted-foreground mb-1">Нед. {i + 1}</div>
+                  <div className={`text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
+                    {formatPnl(week.pnl)}
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{week.tradingDays} дн.</div>
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5">{week.tradingDays} days</div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </CardContent>
@@ -257,6 +267,77 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                     onClick={() => setEditTrade(t)}
                     className="border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors"
                   >
+                    <td className="px-4 py-2 font-medium">{t.symbol}</td>
+                    <td className="px-4 py-2">
+                      <Badge
+                        variant={t.direction === "buy" ? "default" : "destructive"}
+                        className="text-xs"
+                      >
+                        {t.direction.toUpperCase()}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{t.entry_price}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{t.exit_price ?? "—"}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{t.lots}</td>
+                    <td className={`px-4 py-2 text-right font-semibold ${
+                      t.profit_loss == null ? "text-muted-foreground"
+                        : t.profit_loss >= 0 ? "text-green-500" : "text-red-500"
+                    }`}>
+                      {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <span className="text-xs text-muted-foreground">✎</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Week detail dialog */}
+      <Dialog open={!!selectedWeek} onOpenChange={(open) => !open && setSelectedWeek(null)}>
+        <DialogContent className="sm:max-w-3xl max-h-[80vh] flex flex-col" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>
+              Неделя {selectedWeek?.idx} — {format(currentMonth, "LLLL yyyy", { locale: ru }).replace(/^./, c => c.toUpperCase())}
+            </DialogTitle>
+            {selectedWeek && (
+              <DialogDescription>
+                {selectedWeek.trades.length} сделок{" "}
+                <span className={selectedWeek.pnl >= 0 ? "text-green-500" : "text-red-500"}>
+                  {selectedWeek.pnl >= 0 ? "+" : ""}${selectedWeek.pnl.toFixed(2)}
+                </span>
+                {" "}{selectedWeek.tradingDays} торговых дн.
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          <div className="overflow-y-auto flex-1">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-popover">
+                <tr className="border-b border-border text-xs text-muted-foreground uppercase">
+                  <th className="text-left px-4 py-2">Дата</th>
+                  <th className="text-left px-4 py-2">Символ</th>
+                  <th className="text-left px-4 py-2">Dir</th>
+                  <th className="text-right px-4 py-2">Вход</th>
+                  <th className="text-right px-4 py-2">Выход</th>
+                  <th className="text-right px-4 py-2">Лоты</th>
+                  <th className="text-right px-4 py-2">P&L</th>
+                  <th className="px-4 py-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedWeek?.trades.map((t) => (
+                  <tr
+                    key={t.id}
+                    onClick={() => setEditTrade(t)}
+                    className="border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors"
+                  >
+                    <td className="px-4 py-2 text-muted-foreground text-xs">
+                      {format(new Date(t.close_time || t.open_time), "dd.MM")}
+                    </td>
                     <td className="px-4 py-2 font-medium">{t.symbol}</td>
                     <td className="px-4 py-2">
                       <Badge
