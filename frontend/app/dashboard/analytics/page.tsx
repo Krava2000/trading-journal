@@ -681,7 +681,16 @@ export default function AnalyticsPage() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={true} vertical={false} />
                         <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                        <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`$${v}`, "P&L"]} />
+                        <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} content={({ active, payload, label }) => {
+                          if (!active || !payload?.length) return null;
+                          const val = payload[0].value as number;
+                          return (
+                            <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
+                              <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
+                              <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L : ${val}</p>
+                            </div>
+                          );
+                        }} />
                         <Bar dataKey="pl" radius={[4, 4, 0, 0]} activeBar={false}>
                           {bySymbol.map((entry, i) => <Cell key={i} fill={entry.pl >= 0 ? "#22c55e" : "#ef4444"} />)}
                         </Bar>
