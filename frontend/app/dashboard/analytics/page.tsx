@@ -579,35 +579,39 @@ export default function AnalyticsPage() {
           <h2 className="text-xl font-bold">Аналитика</h2>
           <p className="text-sm text-muted-foreground">Детальный анализ торговли</p>
         </div>
-        <div className="flex items-center gap-2">
-          <DatePicker value={fromDate} onChange={setFromDate} placeholder="От" className="w-[130px]" />
-          <span className="text-muted-foreground">—</span>
-          <DatePicker value={toDate} onChange={setToDate} placeholder="До" className="w-[130px]" />
-          {(fromDate || toDate) && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); }}>
-              <X size={14} />
-            </Button>
-          )}
-          <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" label="Все счета">Все счета</SelectItem>
-              {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+        <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList variant="line">
-          <TabsTrigger value="overview">Обзор</TabsTrigger>
-          <TabsTrigger value="confluences">Конфлюенсы</TabsTrigger>
-          <TabsTrigger value="streaks">Серии</TabsTrigger>
-          <TabsTrigger value="time">Время</TabsTrigger>
-        </TabsList>
+        <div className="flex items-center justify-between gap-3">
+          <TabsList variant="line">
+            <TabsTrigger value="overview">Обзор</TabsTrigger>
+            <TabsTrigger value="confluences">Конфлюенсы</TabsTrigger>
+            <TabsTrigger value="streaks">Серии</TabsTrigger>
+            <TabsTrigger value="time">Время</TabsTrigger>
+          </TabsList>
+          {tab === "overview" && (
+            <div className="flex items-center gap-2">
+              <DatePicker value={fromDate} onChange={setFromDate} placeholder="От" className="w-[130px]" />
+              <span className="text-muted-foreground">—</span>
+              <DatePicker value={toDate} onChange={setToDate} placeholder="До" className="w-[130px]" />
+              {(fromDate || toDate) && (
+                <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); }}>
+                  <X size={14} />
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* ── OVERVIEW ─────────────────────────────────────────────────────────── */}
         <TabsContent value="overview">
