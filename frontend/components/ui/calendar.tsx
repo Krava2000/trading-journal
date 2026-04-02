@@ -18,7 +18,7 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         month: "flex flex-col gap-4 relative",
         month_caption: "flex justify-center pt-1 items-center h-9",
         caption_label: "text-sm font-medium",
-        nav: "absolute inset-x-0 top-0 flex items-center justify-between px-1 h-9 pointer-events-none",
+        nav: "absolute inset-x-0 top-0 flex items-center justify-between px-2 h-9 pointer-events-none",
         button_previous: cn(
           "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100 pointer-events-auto",
           "inline-flex items-center justify-center rounded-md border border-input hover:bg-accent hover:text-accent-foreground",

@@ -1,13 +1,13 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { format, parse, isValid } from "date-fns"
 import { CalendarIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 export interface DatePickerProps {
   value?: string
@@ -23,6 +23,8 @@ function DatePicker({
   className,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
+  const [pos, setPos] = React.useState({ top: 0, left: 0 })
+  const triggerRef = React.useRef<HTMLButtonElement>(null)
 
   const selectedDate = React.useMemo(() => {
     if (!value) return undefined
@@ -30,41 +32,66 @@ function DatePicker({
     return isValid(parsed) ? parsed : undefined
   }, [value])
 
-  function handleSelect(date: Date | undefined) {
-    if (date) {
-      onChange(format(date, "yyyy-MM-dd"))
+  function openCalendar() {
+    if (triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect()
+      setPos({ top: rect.bottom + 4, left: rect.left })
     }
+    setOpen(true)
+  }
+
+  function handleSelect(date: Date | undefined) {
+    if (date) onChange(format(date, "yyyy-MM-dd"))
     setOpen(false)
   }
 
+  // Close on outside click
+  React.useEffect(() => {
+    if (!open) return
+    function handler(e: MouseEvent) {
+      const target = e.target as Node
+      if (triggerRef.current?.contains(target)) return
+      const cal = document.getElementById("dp-calendar-portal")
+      if (cal?.contains(target)) return
+      setOpen(false)
+    }
+    document.addEventListener("mousedown", handler)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [open])
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="outline"
-            className={cn(
-              "w-full justify-between text-left font-normal",
-              !selectedDate && "text-muted-foreground",
-              className
-            )}
-          />
-        }
+    <>
+      <Button
+        ref={triggerRef}
+        type="button"
+        variant="outline"
+        onClick={openCalendar}
+        className={cn(
+          "w-full justify-between text-left font-normal",
+          !selectedDate && "text-muted-foreground",
+          className
+        )}
       >
-        <span>
-          {selectedDate ? format(selectedDate, "dd.MM.yyyy") : placeholder}
-        </span>
+        <span>{selectedDate ? format(selectedDate, "dd.MM.yyyy") : placeholder}</span>
         <CalendarIcon className="ml-2 h-4 w-4 opacity-50" />
-      </PopoverTrigger>
-      <PopoverContent className="w-auto p-0">
-        <Calendar
-          mode="single"
-          selected={selectedDate}
-          onSelect={handleSelect}
-          initialFocus
-        />
-      </PopoverContent>
-    </Popover>
+      </Button>
+
+      {open && typeof document !== "undefined" && createPortal(
+        <div
+          id="dp-calendar-portal"
+          style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 9999 }}
+          className="rounded-xl border border-border bg-popover shadow-xl"
+        >
+          <Calendar
+            mode="single"
+            selected={selectedDate}
+            onSelect={handleSelect}
+            initialFocus
+          />
+        </div>,
+        document.body
+      )}
+    </>
   )
 }
 
