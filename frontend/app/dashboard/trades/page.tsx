@@ -654,7 +654,7 @@ export default function TradesPage() {
       </div>
 
       {/* Table */}
-      <div className="border border-border rounded-xl overflow-hidden">
+      <div className="border border-border rounded-xl overflow-hidden bg-background">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (

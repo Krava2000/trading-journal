@@ -247,7 +247,7 @@ function TradesListModal({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
-        className="w-[95vw] max-w-5xl max-h-[85vh] flex flex-col p-0"
+        className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[85vh] flex flex-col p-0"
         showCloseButton={false}
       >
         {/* Header */}
