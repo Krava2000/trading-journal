@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           } catch(e) {}
         `}} />
       </head>
-      <body className="bg-gray-950 text-gray-100 min-h-screen antialiased">
+      <body className="bg-background text-foreground min-h-screen antialiased">
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

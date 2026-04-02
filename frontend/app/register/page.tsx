@@ -2,6 +2,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
 
 export default function RegisterPage() {
   const [form, setForm] = useState({ email: "", username: "", password: "" });
@@ -26,42 +30,62 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center">
-      <div className="w-full max-w-sm bg-gray-900 rounded-xl p-8 shadow-xl border border-gray-800">
-        <h1 className="text-2xl font-bold mb-2 text-center">Регистрация</h1>
-        <p className="text-gray-400 text-sm text-center mb-6">Создайте аккаунт</p>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {(["email", "username", "password"] as const).map((field) => (
-            <div key={field}>
-              <label className="block text-sm text-gray-400 mb-1 capitalize">{field}</label>
-              <input
-                type={field === "password" ? "password" : "text"}
-                value={form[field]}
-                onChange={(e) => setForm({ ...form, [field]: e.target.value })}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+      <Card className="w-full max-w-sm">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Регистрация</CardTitle>
+          <CardDescription>Создайте аккаунт</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="text"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="email@example.com"
                 required
               />
             </div>
-          ))}
+            <div className="space-y-2">
+              <Label htmlFor="username">Username</Label>
+              <Input
+                id="username"
+                type="text"
+                value={form.username}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                placeholder="username"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="••••••••"
+                required
+              />
+            </div>
 
-          {error && <p className="text-red-400 text-sm">{error}</p>}
+            {error && <p className="text-sm text-destructive">{error}</p>}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg py-2 text-sm font-medium transition-colors"
-          >
-            {loading ? "Создание..." : "Создать аккаунт"}
-          </button>
-        </form>
+            <Button type="submit" disabled={loading} className="w-full">
+              {loading ? "Создание..." : "Создать аккаунт"}
+            </Button>
+          </form>
 
-        <p className="text-center text-sm text-gray-500 mt-4">
-          Уже есть аккаунт?{" "}
-          <a href="/login" className="text-blue-400 hover:underline">
-            Войти
-          </a>
-        </p>
-      </div>
+          <p className="text-center text-sm text-muted-foreground mt-4">
+            Уже есть аккаунт?{" "}
+            <a href="/login" className="text-primary hover:underline">
+              Войти
+            </a>
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }
