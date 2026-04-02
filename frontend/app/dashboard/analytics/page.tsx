@@ -3,7 +3,7 @@ import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
 import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { format } from "date-fns";
@@ -682,13 +682,19 @@ export default function AnalyticsPage() {
                 <ResizableChart id="equity" key="equity" title="Equity Curve" defaultHeight={220} dragProps={makeDragProps("equity", setOverviewOrder)}>
                   {(h) => (
                     <ResponsiveContainer width="100%" height={h}>
-                      <LineChart data={equityCurve}>
+                      <AreaChart data={equityCurve}>
+                        <defs>
+                          <linearGradient id="equityGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.4} />
+                            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} labelStyle={{ color: "#9ca3af" }} />
-                        <Line type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                      </LineChart>
+                        <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
+                      </AreaChart>
                     </ResponsiveContainer>
                   )}
                 </ResizableChart>
