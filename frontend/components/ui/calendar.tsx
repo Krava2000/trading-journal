@@ -16,16 +16,16 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
       classNames={{
         months: "flex flex-col sm:flex-row gap-4",
         month: "flex flex-col gap-4 relative",
-        month_caption: "flex justify-center pt-1 items-center h-9",
-        caption_label: "text-sm font-medium",
-        nav: "absolute inset-x-0 top-0 flex items-center justify-between px-2 h-9 pointer-events-none",
+        month_caption: "flex justify-center pt-1 items-center h-9 pointer-events-none",
+        caption_label: "text-sm font-medium pointer-events-none",
+        nav: "absolute inset-x-0 top-0 flex items-center justify-between px-1 h-9",
         button_previous: cn(
-          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100 pointer-events-auto",
+          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100",
           "inline-flex items-center justify-center rounded-md border border-input hover:bg-accent hover:text-accent-foreground",
           "disabled:pointer-events-none disabled:opacity-30"
         ),
         button_next: cn(
-          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100 pointer-events-auto",
+          "h-7 w-7 bg-transparent p-0 opacity-50 hover:opacity-100",
           "inline-flex items-center justify-center rounded-md border border-input hover:bg-accent hover:text-accent-foreground",
           "disabled:pointer-events-none disabled:opacity-30"
         ),
