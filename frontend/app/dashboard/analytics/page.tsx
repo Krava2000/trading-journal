@@ -408,6 +408,7 @@ export default function AnalyticsPage() {
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [instrumentSymbol, setInstrumentSymbol] = useState<string | null>(null);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
+  const [showConfModal, setShowConfModal] = useState(false);
   const qc = useQueryClient();
 
   // Chart order per tab
@@ -697,9 +698,14 @@ export default function AnalyticsPage() {
                     <h3 className="font-semibold">Комбо-анализ</h3>
                     <p className="text-xs text-muted-foreground mt-0.5">Трейды, в которых присутствуют ВСЕ выбранные конфлюенсы</p>
                   </div>
-                  <Button variant="outline" size="xs" onClick={() => setSelectedConfs(new Set())}>
-                    Сбросить выбор
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button size="xs" onClick={() => setShowConfModal(true)}>
+                      Показать трейды
+                    </Button>
+                    <Button variant="outline" size="xs" onClick={() => { setSelectedConfs(new Set()); setShowConfModal(false); }}>
+                      Сбросить выбор
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[...selectedConfs].map((id) => {
@@ -969,6 +975,28 @@ export default function AnalyticsPage() {
         filterFn={(t) => new Date(t.open_time).getHours() === selectedHour}
         accounts={accounts}
         onClose={() => setSelectedHour(null)}
+        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+      />
+    )}
+
+    {selectedDayIdx !== null && !showTradeModal && !selectedHour && (
+      <LazyTradesModal
+        title={byDay.find((d) => d.dayIdx === selectedDayIdx)?.day ?? "День"}
+        accountId={accountId || undefined}
+        filterFn={(t) => new Date(t.open_time).getDay() === selectedDayIdx}
+        accounts={accounts}
+        onClose={() => setSelectedDayIdx(null)}
+        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+      />
+    )}
+
+    {showConfModal && selectedConfs.size > 0 && !showTradeModal && (
+      <LazyTradesModal
+        title={`Конфлюенсы: ${[...selectedConfs].map((id) => confStatsRaw.find((s) => s.confluence_id === id)?.confluence_name ?? id).join(" + ")}`}
+        accountId={accountId || undefined}
+        filterFn={(t) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id))}
+        accounts={accounts}
+        onClose={() => setShowConfModal(false)}
         onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
       />
     )}
