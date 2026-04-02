@@ -1028,8 +1028,16 @@ export default function AnalyticsPage() {
                         <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v) => `${v}%`} />
                         <Tooltip
                           cursor={{ fill: "rgba(255,255,255,0.05)" }}
-                          contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }}
-                          formatter={(v: unknown, name: unknown) => name === "winRate" ? [`${v}%`, "Вин рейт"] : [`${v}`, "Сделок"]}
+                          content={({ active, payload, label }) => {
+                            if (!active || !payload?.length) return null;
+                            const wr = payload[0].value as number;
+                            return (
+                              <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
+                                <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}:00</p>
+                                <p style={{ color: winBg(wr), margin: 0 }}>Вин рейт : {wr}%</p>
+                              </div>
+                            );
+                          }}
                         />
                         <Bar dataKey="winRate" name="winRate" radius={[3, 3, 0, 0]} activeBar={false}>
                           {byHour.map((entry, i) => (
