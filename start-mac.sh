@@ -31,8 +31,16 @@ fi
 # Права на node_modules/.bin (файлы могли прийти с Windows без execute)
 chmod -R +x "$ROOT/frontend/node_modules/.bin/" 2>/dev/null || true
 
-if [ ! -d "$ROOT/frontend/.next" ]; then
-  echo "Собираем фронтенд (~2 минуты)..."
+# Пересобираем если исходники новее билда
+NEXT_DIR="$ROOT/frontend/.next"
+NEEDS_BUILD=false
+if [ ! -d "$NEXT_DIR" ]; then
+  NEEDS_BUILD=true
+elif [ -n "$(find "$ROOT/frontend/app" "$ROOT/frontend/components" "$ROOT/frontend/lib" -newer "$NEXT_DIR/BUILD_ID" 2>/dev/null | head -1)" ]; then
+  NEEDS_BUILD=true
+fi
+if $NEEDS_BUILD; then
+  echo "Собираем фронтенд..."
   npm run build
 fi
 
