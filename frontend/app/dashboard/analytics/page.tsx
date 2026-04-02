@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
 import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
 import {
@@ -367,18 +367,19 @@ function InlineTradesList({
   filterFn,
   accounts,
   onEditTrade,
+  showStats = true,
 }: {
   accountId?: string;
   filterFn: (t: Trade) => boolean;
   accounts: Account[];
   onEditTrade: (t: Trade) => void;
+  showStats?: boolean;
 }) {
   const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
   const trades = useMemo(() => {
     const items = data?.items ?? [];
     return items.filter(filterFn);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [data, filterFn]);
 
   const stats = useMemo(() => {
     const pnlTrades = trades.filter((t) => t.profit_loss != null);
@@ -398,12 +399,14 @@ function InlineTradesList({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        {stats.count} трейдов · Винрейт {stats.winRate}% ·{" "}
-        <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
-          {stats.totalPnl >= 0 ? "+" : ""}${stats.totalPnl.toFixed(2)}
-        </span>
-      </p>
+      {showStats && (
+        <p className="text-xs text-muted-foreground">
+          {stats.count} трейдов · Винрейт {stats.winRate}% ·{" "}
+          <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
+            {stats.totalPnl >= 0 ? "+" : ""}${stats.totalPnl.toFixed(2)}
+          </span>
+        </p>
+      )}
       <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
         <Table>
           <TableHeader className="sticky top-0 bg-card z-10">
@@ -530,6 +533,15 @@ export default function AnalyticsPage() {
   const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };
   const byHour = useMemo(() => timeStats.by_hour.map((h) => ({ ...h, winRate: h.win_rate })), [timeStats]);
   const byDay = useMemo(() => timeStats.by_day.map((d) => ({ ...d, winRate: d.win_rate, dayIdx: d.day_idx })), [timeStats]);
+
+  const confFilterFn = useCallback(
+    (t: Trade) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id)),
+    [selectedConfs]
+  );
+  const dayFilterFn = useCallback(
+    (t: Trade) => new Date(t.open_time).getDay() === selectedDayIdx,
+    [selectedDayIdx]
+  );
   const longShortStats = a?.long_short ?? { long_win_rate: null, short_win_rate: null, long_pnl: null, short_pnl: null };
   const cancelStats = a?.cancel_stats ?? { cancel_pct: null, avg_daily_cancel_pct: null };
 
@@ -795,7 +807,7 @@ export default function AnalyticsPage() {
                 </div>
                 <InlineTradesList
                   accountId={accountId || undefined}
-                  filterFn={(t) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id))}
+                  filterFn={confFilterFn}
                   accounts={accounts}
                   onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
                 />
@@ -973,8 +985,9 @@ export default function AnalyticsPage() {
                       </div>
                       <InlineTradesList
                         accountId={accountId || undefined}
-                        filterFn={(t) => new Date(t.open_time).getDay() === selectedDayIdx}
+                        filterFn={dayFilterFn}
                         accounts={accounts}
+                        showStats={false}
                         onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
                       />
                     </Card>
