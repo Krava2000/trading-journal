@@ -13,6 +13,7 @@ import { format } from "date-fns";
 import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
@@ -331,21 +332,12 @@ export default function CalendarPage() {
         {/* Recent trades */}
         <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onReset={resetSize}>
           <CardContent className="p-4">
-            <div className="flex gap-4 mb-3 border-b border-border">
-              {(["recent", "open"] as const).map((tab) => (
-                <Button
-                  key={tab}
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setActiveTab(tab)}
-                  className={`text-xs pb-2 rounded-none font-medium transition-colors ${
-                    activeTab === tab ? "text-foreground border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {tab === "recent" ? "Recent trades" : `Open positions (${openTrades.length})`}
-                </Button>
-              ))}
-            </div>
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "recent" | "open")}>
+              <TabsList variant="line" className="mb-3">
+                <TabsTrigger value="recent" className="text-xs">Последние сделки</TabsTrigger>
+                <TabsTrigger value="open" className="text-xs">Открытые ({openTrades.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
             <div className="space-y-1 overflow-y-auto" style={{ height: sizes.recent?.height ?? 200 }}>
               {(activeTab === "recent" ? recentTrades : openTrades).map((t) => (
                 <div key={t.id} className="flex items-center justify-between text-xs py-1">
