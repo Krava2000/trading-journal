@@ -1,8 +1,9 @@
 "use client";
 import { useState, useMemo, memo } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
-import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
+import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState, RowSelectionState } from "@tanstack/react-table";
+import { Checkbox } from "@/components/ui/checkbox";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade } from "@/lib/queries";
@@ -18,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZES = [10, 15, 25, 50] as const;
 
 type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time" | "setup";
 type SortDir = "asc" | "desc";
@@ -302,15 +303,17 @@ export default function TradesPage() {
   const [showImport, setShowImport] = useState(false);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(15);
   const [sortKey, setSortKey] = useState<SortKey>("open_time");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
   const debouncedSearch = useDebounce(search, 400);
   const qc = useQueryClient();
   const { data, refetch } = useTrades(
     accountFilter || undefined,
     debouncedSearch || undefined,
-    page, PAGE_SIZE, sortKey, sortDir,
+    page, pageSize, sortKey, sortDir,
     undefined, showCancelled
   );
   const trades = data?.items ?? [];
@@ -356,6 +359,28 @@ export default function TradesPage() {
 
   // -- Column definitions --
   const columns: ColumnDef<Trade, unknown>[] = useMemo(() => [
+    {
+      id: "select",
+      header: ({ table }) => (
+        <Checkbox
+          checked={table.getIsAllPageRowsSelected()}
+          indeterminate={table.getIsSomePageRowsSelected()}
+          onCheckedChange={(checked) => table.toggleAllPageRowsSelected(!!checked)}
+          aria-label="Select all"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          onCheckedChange={(checked) => row.toggleSelected(!!checked)}
+          aria-label="Select row"
+          onClick={(e) => e.stopPropagation()}
+        />
+      ),
+      enableSorting: false,
+      meta: { align: "center" },
+    },
     {
       accessorKey: "symbol",
       header: "Символ",
@@ -571,16 +596,19 @@ export default function TradesPage() {
     columns,
     state: {
       sorting,
+      rowSelection,
       pagination: {
         pageIndex: page - 1,
-        pageSize: PAGE_SIZE,
+        pageSize,
       },
     },
     onSortingChange,
+    onRowSelectionChange: setRowSelection,
     manualSorting: true,
     manualPagination: true,
     pageCount: totalPages,
     getCoreRowModel: getCoreRowModel(),
+    enableRowSelection: true,
   });
 
   return (
@@ -722,41 +750,47 @@ export default function TradesPage() {
         </Table>
       </div>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between mt-4">
-          <p className="text-sm text-muted-foreground">
-            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalCount)} из {totalCount}
-          </p>
+      {/* DataTable footer */}
+      <div className="flex items-center justify-between mt-3 px-1">
+        <p className="text-sm text-muted-foreground">
+          {Object.keys(rowSelection).length} из {totalCount} строк выбрано
+        </p>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground whitespace-nowrap">Строк на странице</span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); setRowSelection({}); }}
+            >
+              <SelectTrigger className="h-8 w-[70px]">
+                <SelectValue>{() => String(pageSize)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZES.map((s) => (
+                  <SelectItem key={s} value={String(s)} label={String(s)}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <span className="text-sm text-muted-foreground whitespace-nowrap">
+            Страница {page} из {totalPages}
+          </span>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
-              <ChevronLeft size={16} />
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage(1)} disabled={page === 1}>
+              <ChevronsLeft size={14} />
             </Button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
-              .reduce<(number | "...")[]>((acc, p, idx, arr) => {
-                if (idx > 0 && p - (arr[idx - 1] as number) > 1) acc.push("...");
-                acc.push(p);
-                return acc;
-              }, [])
-              .map((p, i) =>
-                p === "..." ? (
-                  <span key={`dots-${i}`} className="px-2 text-muted-foreground">...</span>
-                ) : (
-                  <Button key={p} variant={page === p ? "default" : "ghost"} size="icon"
-                    onClick={() => setPage(p as number)}
-                    className="w-8 h-8 text-sm"
-                  >
-                    {p}
-                  </Button>
-                )
-              )}
-            <Button variant="ghost" size="icon" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
-              <ChevronRight size={16} />
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
+              <ChevronLeft size={14} />
+            </Button>
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
+              <ChevronRight size={14} />
+            </Button>
+            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage(totalPages)} disabled={page === totalPages}>
+              <ChevronsRight size={14} />
             </Button>
           </div>
         </div>
-      )}
+      </div>
 
       <ExportModal
         accountId={accountFilter || undefined}
