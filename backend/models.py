@@ -75,7 +75,7 @@ class Account(Base):
     bybit_testnet = Column(Boolean, default=False)
 
     owner = relationship("User", back_populates="accounts")
-    trades = relationship("Trade", back_populates="account")
+    trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 
 
 # ─── Сделки ───────────────────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ class Trade(Base):
     __tablename__ = "trades"
 
     id = Column(Integer, primary_key=True, index=True)
-    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, index=True)
 
     # Основные данные сделки
     symbol = Column(String, nullable=False, index=True)
@@ -257,7 +257,7 @@ class Goal(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=True)
+    account_id = Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
     title = Column(String, nullable=False)
     period = Column(String, nullable=False)            # "2026-03" (monthly) or "2026-W12" (weekly)
     period_type = Column(String, nullable=False)       # "monthly" | "weekly"
