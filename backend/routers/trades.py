@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session, joinedload, subqueryload
-from sqlalchemy import func
+from sqlalchemy import func, case, Integer
 from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User
@@ -46,6 +46,8 @@ def get_trades(
     setup: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     include_cancelled: bool = Query(False),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(15, ge=1, le=50000),
     sort_by: str = Query("open_time"),
@@ -63,6 +65,16 @@ def get_trades(
         base_q = base_q.filter(Trade.symbol.ilike(f"%{symbol}%"))
     if setup:
         base_q = base_q.filter(Trade.setup.ilike(f"%{setup}%"))
+    if from_date:
+        try:
+            base_q = base_q.filter(Trade.open_time >= datetime.fromisoformat(from_date))
+        except ValueError:
+            pass
+    if to_date:
+        try:
+            base_q = base_q.filter(Trade.open_time <= datetime.fromisoformat(to_date + "T23:59:59"))
+        except ValueError:
+            pass
     if status:
         base_q = base_q.filter(Trade.status == status)
     elif not include_cancelled:
@@ -120,48 +132,284 @@ def get_analytics(
     user: User = Depends(get_current_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
+    from ..models import Confluence as ConfModel, TradeConfluence as TC
+    from ..database import engine
 
-    q = db.query(Trade).filter(
-        Trade.account_id.in_(user_account_ids),
-        Trade.profit_loss.isnot(None),
-    )
+    is_sqlite = engine.dialect.name == "sqlite"
+
+    # ── Base filters ──────────────────────────────────────────────────────────
+    acct_filter = [Trade.account_id.in_(user_account_ids)]
     if account_id:
-        q = q.filter(Trade.account_id == account_id)
+        acct_filter.append(Trade.account_id == account_id)
+    pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
 
-    trades = q.all()
-    if not trades:
-        return AnalyticsSummary(
+    # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────
+    row = db.query(
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.count(case((Trade.profit_loss < 0, 1))).label("losses"),
+        func.sum(Trade.profit_loss).label("total_pnl"),
+        func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gross_profit"),
+        func.sum(case((Trade.profit_loss < 0, func.abs(Trade.profit_loss)), else_=0)).label("gross_loss"),
+        func.max(Trade.profit_loss).label("best"),
+        func.min(Trade.profit_loss).label("worst"),
+        func.avg(case((Trade.profit_loss > 0, Trade.profit_loss))).label("avg_profit"),
+        func.avg(case((Trade.profit_loss < 0, Trade.profit_loss))).label("avg_loss"),
+    ).filter(*pnl_filter).one()
+
+    total = row.total or 0
+    if total == 0:
+        empty = AnalyticsSummary(
             total_trades=0, winning_trades=0, losing_trades=0,
             win_rate=0, total_profit_loss=0, avg_profit=0, avg_loss=0,
             profit_factor=0, best_trade=0, worst_trade=0, avg_rr=None,
+            long_short={"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None},
+            cancel_stats={"cancel_pct": None, "avg_daily_cancel_pct": None},
+            equity_curve=[], by_symbol=[], confluence_stats=[],
+            streaks=None, time_stats={"by_hour": [], "by_day": []},
         )
+        return empty
 
-    profits = [t.profit_loss for t in trades if t.profit_loss > 0]
-    losses = [t.profit_loss for t in trades if t.profit_loss < 0]
-    total_pl = sum(t.profit_loss for t in trades)
-    gross_profit = sum(profits) if profits else 0
-    gross_loss = abs(sum(losses)) if losses else 0
+    wins = row.wins or 0
+    losses_c = row.losses or 0
+    total_pnl = round(float(row.total_pnl or 0), 2)
+    gross_profit = float(row.gross_profit or 0)
+    gross_loss = float(row.gross_loss or 0)
+    win_rate = round(wins / total * 100, 2)
+    pf = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 0
+    avg_profit = round(float(row.avg_profit or 0), 2)
+    avg_loss = round(float(row.avg_loss or 0), 2)
+    best = float(row.best or 0)
+    worst = float(row.worst or 0)
 
-    rr_values = []
-    for t in trades:
-        if t.stop_loss and t.take_profit and t.entry_price:
-            risk = abs(t.entry_price - t.stop_loss)
-            reward = abs(t.take_profit - t.entry_price)
+    # Avg RR
+    rr_avg_q = db.query(
+        func.avg(func.abs(Trade.take_profit - Trade.entry_price) / func.nullif(func.abs(Trade.entry_price - Trade.stop_loss), 0))
+    ).filter(*pnl_filter, Trade.stop_loss.isnot(None), Trade.take_profit.isnot(None)).scalar()
+    avg_rr = round(float(rr_avg_q), 2) if rr_avg_q else None
+
+    # ── 2. Long/short stats ───────────────────────────────────────────────────
+    ls_rows = db.query(
+        Trade.direction,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.direction).all()
+
+    ls = {"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None}
+    for r in ls_rows:
+        d = str(r.direction).replace("TradeDirection.", "")
+        if d == "buy":
+            ls["long_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
+            ls["long_pnl"] = round(float(r.pnl or 0), 2)
+        elif d == "sell":
+            ls["short_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
+            ls["short_pnl"] = round(float(r.pnl or 0), 2)
+
+    # ── 3. Cancel stats ───────────────────────────────────────────────────────
+    cancel_row = db.query(
+        func.count().label("total"),
+        func.count(case((Trade.status == "cancelled", 1))).label("cancelled"),
+    ).filter(*acct_filter).one()
+
+    cancel_total = cancel_row.total or 0
+    cancel_count = cancel_row.cancelled or 0
+    cancel_pct = round(cancel_count / cancel_total * 100, 1) if cancel_total > 0 else None
+
+    # Avg daily cancel %
+    if is_sqlite:
+        day_expr = func.date(Trade.open_time)
+    else:
+        day_expr = func.date(Trade.open_time)
+
+    daily_sub = db.query(
+        day_expr.label("day"),
+        (func.count(case((Trade.status == "cancelled", 1))) * 100.0 / func.count()).label("day_pct"),
+    ).filter(*acct_filter).group_by(day_expr).subquery()
+    avg_daily = db.query(func.avg(daily_sub.c.day_pct)).scalar()
+    avg_daily_cancel = round(float(avg_daily), 1) if avg_daily else None
+
+    # ── 4. P&L by symbol (top 10) ────────────────────────────────────────────
+    symbol_rows = db.query(
+        Trade.symbol,
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(Trade.profit_loss)).desc()).limit(10).all()
+
+    by_symbol = [{"symbol": r.symbol, "pl": round(float(r.pnl), 2)} for r in symbol_rows]
+
+    # ── 5. Confluence stats ───────────────────────────────────────────────────
+    conf_rows = db.query(
+        ConfModel.id, ConfModel.name, ConfModel.color,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.count(case((Trade.profit_loss < 0, 1))).label("losses"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
+        func.sum(case((Trade.profit_loss < 0, func.abs(Trade.profit_loss)), else_=0)).label("gl"),
+    ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
+        *pnl_filter
+    ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
+
+    confluence_stats = [{
+        "confluence_id": r.id, "confluence_name": r.name, "confluence_color": r.color,
+        "count": r.total, "wins": r.wins or 0, "losses": r.losses or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+        "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else 0,
+    } for r in conf_rows]
+
+    # ── 6. Time stats (by hour, by day of week) ──────────────────────────────
+    if is_sqlite:
+        hour_expr = func.cast(func.strftime("%H", Trade.open_time), Integer)
+        dow_expr = func.cast(func.strftime("%w", Trade.open_time), Integer)
+    else:
+        from sqlalchemy import extract
+        hour_expr = extract("hour", Trade.open_time).cast(Integer)
+        dow_expr = extract("dow", Trade.open_time).cast(Integer)
+
+    hour_rows = db.query(
+        hour_expr.label("h"),
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(hour_expr).all()
+
+    by_hour = [{"hour": f"{r.h}:00", "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in hour_rows if r.total > 0]
+    by_hour.sort(key=lambda x: int(x["hour"].split(":")[0]))
+
+    day_names = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
+    day_rows = db.query(
+        dow_expr.label("d"),
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(dow_expr).all()
+
+    by_day = [{"day": day_names[r.d], "day_idx": r.d, "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in day_rows]
+
+    # ── 7. Equity curve + Streaks + R-distribution (lightweight Python loop) ─
+    light_rows = db.query(
+        Trade.close_time, Trade.profit_loss,
+        Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
+    ).filter(*pnl_filter, Trade.close_time.isnot(None)).order_by(Trade.close_time.asc()).all()
+
+    # Get initial balance for drawdown calc
+    if account_id:
+        from ..models import Account as AccModel
+        acc = db.query(AccModel.initial_balance).filter(AccModel.id == int(account_id)).first()
+        initial_balance = float(acc.initial_balance) if acc else 0
+    else:
+        from ..models import Account as AccModel
+        accs = db.query(func.sum(AccModel.initial_balance)).filter(AccModel.user_id == user.id).scalar()
+        initial_balance = float(accs or 0)
+
+    equity_curve = []
+    equity = 0.0
+    peak = initial_balance
+    eq_abs = initial_balance
+    max_dd = 0.0
+    dd_series = []
+    r_values = []
+    cur_streak = 0
+    cur_type = None
+    max_win_streak = 0
+    max_loss_streak = 0
+
+    for r in light_rows:
+        pl = float(r.profit_loss)
+        equity += pl
+        eq_abs += pl
+        ct = r.close_time
+        date_str = ct.strftime("%d.%m") if ct else ""
+
+        equity_curve.append({"date": date_str, "equity": round(equity, 2)})
+
+        # Drawdown
+        if eq_abs > peak:
+            peak = eq_abs
+        dd = ((peak - eq_abs) / peak * 100) if peak > 0 else 0
+        if dd > max_dd:
+            max_dd = dd
+        dd_series.append({"date": date_str, "dd": round(dd, 2)})
+
+        # R-multiple
+        if r.stop_loss and r.exit_price and r.entry_price:
+            risk = abs(float(r.entry_price) - float(r.stop_loss))
             if risk > 0:
-                rr_values.append(reward / risk)
+                direction = str(r.direction).replace("TradeDirection.", "")
+                reward = (float(r.exit_price) - float(r.entry_price)) if direction == "buy" else (float(r.entry_price) - float(r.exit_price))
+                r_values.append(reward / risk)
+
+        # Streaks
+        is_win = pl > 0
+        if cur_type is None or is_win != cur_type:
+            cur_type = is_win
+            cur_streak = 1
+        else:
+            cur_streak += 1
+        if is_win and cur_streak > max_win_streak:
+            max_win_streak = cur_streak
+        if not is_win and cur_streak > max_loss_streak:
+            max_loss_streak = cur_streak
+
+    # Current streak (from last trade backwards)
+    current_streak = 0
+    if light_rows:
+        last_win = float(light_rows[-1].profit_loss) > 0
+        for r in reversed(light_rows):
+            if (float(r.profit_loss) > 0) == last_win:
+                current_streak += 1
+            else:
+                break
+        is_current_win = last_win
+    else:
+        is_current_win = True
+
+    avg_r = round(sum(r_values) / len(r_values), 2) if r_values else None
+
+    # R-distribution buckets
+    r_buckets = {"<-2R": 0, "-2R~-1R": 0, "-1R~0": 0, "0~1R": 0, "1R~2R": 0, ">2R": 0}
+    for rv in r_values:
+        if rv < -2: r_buckets["<-2R"] += 1
+        elif rv < -1: r_buckets["-2R~-1R"] += 1
+        elif rv < 0: r_buckets["-1R~0"] += 1
+        elif rv < 1: r_buckets["0~1R"] += 1
+        elif rv < 2: r_buckets["1R~2R"] += 1
+        else: r_buckets[">2R"] += 1
+    r_distribution = [{"label": k, "count": v} for k, v in r_buckets.items()]
+
+    streaks = {
+        "max_win_streak": max_win_streak,
+        "max_loss_streak": max_loss_streak,
+        "current_streak": current_streak,
+        "is_current_win": is_current_win,
+        "max_drawdown_pct": round(max_dd, 2),
+        "avg_r": avg_r,
+        "drawdown_series": dd_series,
+        "r_distribution": r_distribution,
+    } if light_rows else None
 
     return AnalyticsSummary(
-        total_trades=len(trades),
-        winning_trades=len(profits),
-        losing_trades=len(losses),
-        win_rate=round(len(profits) / len(trades) * 100, 2),
-        total_profit_loss=round(total_pl, 2),
-        avg_profit=round(gross_profit / len(profits), 2) if profits else 0,
-        avg_loss=round(sum(losses) / len(losses), 2) if losses else 0,
-        profit_factor=round(gross_profit / gross_loss, 2) if gross_loss > 0 else 0,
-        best_trade=max(t.profit_loss for t in trades),
-        worst_trade=min(t.profit_loss for t in trades),
-        avg_rr=round(sum(rr_values) / len(rr_values), 2) if rr_values else None,
+        total_trades=total,
+        winning_trades=wins,
+        losing_trades=losses_c,
+        win_rate=win_rate,
+        total_profit_loss=total_pnl,
+        avg_profit=avg_profit,
+        avg_loss=avg_loss,
+        profit_factor=pf,
+        best_trade=best,
+        worst_trade=worst,
+        avg_rr=avg_rr,
+        long_short=ls,
+        cancel_stats={"cancel_pct": cancel_pct, "avg_daily_cancel_pct": avg_daily_cancel},
+        equity_curve=equity_curve,
+        by_symbol=by_symbol,
+        confluence_stats=confluence_stats,
+        streaks=streaks,
+        time_stats={"by_hour": by_hour, "by_day": by_day},
     )
 
 @router.get("/{trade_id}", response_model=TradeOut)

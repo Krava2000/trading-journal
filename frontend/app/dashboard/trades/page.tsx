@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, memo } from "react";
 import { format } from "date-fns";
 import { Plus, Search, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, X, CheckCircle, AlertCircle } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
@@ -15,12 +15,12 @@ const PAGE_SIZE = 15;
 type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time" | "setup";
 type SortDir = "asc" | "desc";
 
-function SortIcon({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: SortDir }) {
+const SortIcon = memo(function SortIcon({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: SortDir }) {
   if (col !== sortKey) return <ArrowUpDown size={12} className="ml-1 opacity-30" />;
   return sortDir === "asc"
     ? <ArrowUp size={12} className="ml-1 text-blue-400" />
     : <ArrowDown size={12} className="ml-1 text-blue-400" />;
-}
+});
 
 function exportToCsv(trades: Trade[], from: string, to: string) {
   const fromDate = from ? new Date(from) : null;
@@ -120,12 +120,14 @@ function ExportModal({ accountId, symbol, showCancelled, onClose }: {
       if (accountId) params.set("account_id", accountId);
       if (symbol) params.set("symbol", symbol);
       if (showCancelled) params.set("include_cancelled", "true");
+      if (from) params.set("from_date", from);
+      if (to) params.set("to_date", to);
       params.set("page", "1");
       params.set("page_size", "10000");
       params.set("sort_by", "open_time");
       params.set("sort_dir", "desc");
       const res = await api.get<{ items: Trade[] }>(`/trades/?${params}`);
-      const count = exportToCsv(res.data.items, from, to);
+      const count = exportToCsv(res.data.items, "", "");
       if (count > 0) onClose();
     } finally {
       setLoading(false);

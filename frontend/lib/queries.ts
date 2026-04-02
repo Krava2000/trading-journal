@@ -54,7 +54,7 @@ export function useTrades(
   return useQuery({
     queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
-    staleTime: 1000 * 30, // 30 сек — синк может обновить данные
+    staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
   });
 }
 

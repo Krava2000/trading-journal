@@ -44,15 +44,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   return (
-    <div className="flex min-h-screen">
-      {/* Sidebar */}
-      <aside className="w-56 bg-gray-900 border-r border-gray-800 flex flex-col">
+    <div className="flex h-screen overflow-hidden">
+      {/* Sidebar — fixed height, nav scrolls independently */}
+      <aside className="w-56 flex-shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col h-screen">
         <div className="p-5 border-b border-gray-800">
           <h1 className="font-bold text-lg text-white">Trading Journal</h1>
           {user && <p className="text-xs text-gray-500 mt-1">@{user.username}</p>}
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {navItems.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
@@ -90,7 +90,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
 
-      {/* Main content */}
+      {/* Main content — scrolls independently */}
       <main className="flex-1 overflow-auto">
         {children}
       </main>

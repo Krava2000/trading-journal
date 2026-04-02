@@ -100,6 +100,8 @@ _indexes = [
     ("ix_daily_notes_user_id",     "daily_notes",      "user_id"),
     ("ix_daily_notes_date",        "daily_notes",      "date"),
     ("ix_rules_user_id",           "rules",            "user_id"),
+    ("ix_trades_account_close",    "trades",           "account_id, close_time"),
+    ("ix_trades_account_status_pl","trades",           "account_id, status, profit_loss"),
 ]
 with engine.connect() as conn:
     for idx_name, table, col in _indexes:

@@ -270,3 +270,11 @@ class AnalyticsSummary(BaseModel):
     best_trade: float
     worst_trade: float
     avg_rr: Optional[float]
+    # Extended analytics (all optional for backward compat)
+    long_short: Optional[dict] = None
+    cancel_stats: Optional[dict] = None
+    equity_curve: Optional[List[dict]] = None
+    by_symbol: Optional[List[dict]] = None
+    confluence_stats: Optional[List[dict]] = None
+    streaks: Optional[dict] = None
+    time_stats: Optional[dict] = None

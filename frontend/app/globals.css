@@ -54,6 +54,14 @@ html.light .ring-gray-700                 { --tw-ring-color: #cbd5e1 !important;
 html.light ::-webkit-scrollbar-thumb      { background: #94a3b8; }
 html.light ::-webkit-scrollbar-thumb:hover{ background: #64748b; }
 
+/* Remove focus outline on Recharts SVG */
+.recharts-wrapper svg,
+.recharts-wrapper svg:focus,
+.recharts-surface,
+.recharts-surface:focus {
+  outline: none !important;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

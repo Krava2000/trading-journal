@@ -1,13 +1,13 @@
 "use client";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
-import { Trade, Confluence } from "@/lib/types";
+import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -42,7 +42,6 @@ const pct = (n: number) => `${n.toFixed(1)}%`;
 const winColor = (wr: number) => (wr >= 60 ? "text-green-400" : wr >= 45 ? "text-yellow-400" : "text-red-400");
 const winBg = (wr: number) => (wr >= 60 ? "#22c55e" : wr >= 45 ? "#f59e0b" : "#ef4444");
 
-const DAY_NAMES = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
 type DragProps = {
   draggable?: boolean;
@@ -53,20 +52,29 @@ type DragProps = {
 };
 
 function ResizableChart({
+  id,
   defaultHeight = 220,
   title,
   subtitle,
   children,
   dragProps,
 }: {
+  id: string;
   defaultHeight?: number;
   title: string;
   subtitle?: string;
   children: (h: number) => React.ReactNode;
   dragProps?: DragProps;
 }) {
-  const [height, setHeight] = useState(defaultHeight);
-  const [width, setWidth] = useState<number | string>("100%");
+  const storageKey = `chart-size-${id}`;
+  const [height, setHeight] = useState(() => {
+    if (typeof window === "undefined") return defaultHeight;
+    try { const s = JSON.parse(localStorage.getItem(storageKey) || "{}"); return s.h ?? defaultHeight; } catch { return defaultHeight; }
+  });
+  const [width, setWidth] = useState<number | string>(() => {
+    if (typeof window === "undefined") return "100%";
+    try { const s = JSON.parse(localStorage.getItem(storageKey) || "{}"); return s.w ?? "100%"; } catch { return "100%"; }
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const resizing = useRef(false);
   const startX = useRef(0);
@@ -77,19 +85,30 @@ function ResizableChart({
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!resizing.current) return;
-      setWidth(Math.max(200, startW.current + (e.clientX - startX.current)));
-      setHeight(Math.max(80, startH.current + (e.clientY - startY.current)));
+      const newW = Math.max(200, startW.current + (e.clientX - startX.current));
+      const newH = Math.max(80, startH.current + (e.clientY - startY.current));
+      setWidth(newW);
+      setHeight(newH);
     };
-    const onUp = () => { resizing.current = false; };
+    const onUp = () => {
+      if (resizing.current) {
+        resizing.current = false;
+        // persist on mouse up
+        const el = containerRef.current;
+        const w = el?.offsetWidth ?? "100%";
+        setHeight((h: number) => { localStorage.setItem(storageKey, JSON.stringify({ w, h })); return h; });
+      }
+    };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     return () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
-  }, []);
+  }, [storageKey]);
 
   const handleReset = (e: React.MouseEvent) => {
     e.stopPropagation();
     setHeight(defaultHeight);
     setWidth("100%");
+    localStorage.removeItem(storageKey);
   };
 
   return (
@@ -147,6 +166,222 @@ function ResizableChart({
   );
 }
 
+/* ── Trades List Modal (reusable) ──────────────────────────────────────────── */
+type ITSortKey = "open_time" | "profit_loss" | "lots" | "entry_price" | "exit_price";
+
+function TradesListModal({
+  title,
+  baseTrades,
+  accounts,
+  onClose,
+  onEditTrade,
+}: {
+  title: string;
+  baseTrades: Trade[];
+  accounts: Account[];
+  onClose: () => void;
+  onEditTrade: (t: Trade) => void;
+}) {
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sortKey, setSortKey] = useState<ITSortKey>("open_time");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  const filtered = useMemo(() => {
+    let list = baseTrades;
+    if (dateFrom) {
+      const from = new Date(dateFrom).getTime();
+      list = list.filter((t) => new Date(t.open_time).getTime() >= from);
+    }
+    if (dateTo) {
+      const to = new Date(dateTo + "T23:59:59").getTime();
+      list = list.filter((t) => new Date(t.open_time).getTime() <= to);
+    }
+    return list;
+  }, [baseTrades, dateFrom, dateTo]);
+
+  const sorted = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      let av: number, bv: number;
+      if (sortKey === "open_time") {
+        av = new Date(a.open_time).getTime();
+        bv = new Date(b.open_time).getTime();
+      } else {
+        av = (a[sortKey] as number) ?? 0;
+        bv = (b[sortKey] as number) ?? 0;
+      }
+      return sortDir === "desc" ? bv - av : av - bv;
+    });
+  }, [filtered, sortKey, sortDir]);
+
+  const stats = useMemo(() => computeStats(filtered), [filtered]);
+
+  function handleSort(col: ITSortKey) {
+    if (sortKey === col) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else { setSortKey(col); setSortDir("desc"); }
+  }
+
+  const SortIcon = ({ col }: { col: ITSortKey }) => {
+    if (sortKey !== col) return <ChevronDown className="w-3 h-3 text-gray-600 inline ml-0.5" />;
+    return sortDir === "desc"
+      ? <ChevronDown className="w-3 h-3 text-blue-400 inline ml-0.5" />
+      : <ChevronUp className="w-3 h-3 text-blue-400 inline ml-0.5" />;
+  };
+
+  const accountMap = useMemo(() => {
+    const m: Record<number, string> = {};
+    accounts.forEach((a) => (m[a.id] = a.name));
+    return m;
+  }, [accounts]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
+      <div
+        className="bg-gray-900 border border-gray-700 rounded-xl w-[95vw] max-w-5xl max-h-[85vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800">
+          <div>
+            <h3 className="text-lg font-bold">{title}</h3>
+            <p className="text-xs text-gray-400">
+              {stats.count} трейдов · Винрейт {stats.winRate.toFixed(1)}% ·{" "}
+              <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
+                {fmt(stats.totalPnl)}
+              </span>
+            </p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        {/* Filters */}
+        <div className="flex items-center gap-3 px-5 py-2 border-b border-gray-800 text-sm">
+          <span className="text-gray-400">Дата:</span>
+          <input
+            type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+            className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm focus:outline-none focus:border-blue-500"
+          />
+          <span className="text-gray-500">—</span>
+          <input
+            type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+            className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm focus:outline-none focus:border-blue-500"
+          />
+          {(dateFrom || dateTo) && (
+            <button onClick={() => { setDateFrom(""); setDateTo(""); }} className="text-xs text-gray-500 hover:text-white">
+              Сбросить
+            </button>
+          )}
+        </div>
+
+        {/* Table */}
+        <div className="overflow-y-auto flex-1 px-2">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-gray-900 z-10">
+              <tr className="text-gray-400 text-xs">
+                <th className="text-left px-3 py-2">Аккаунт</th>
+                <th className="text-left px-3 py-2">Направл.</th>
+                <th className="px-3 py-2 text-right cursor-pointer select-none" onClick={() => handleSort("entry_price")}>
+                  Вход<SortIcon col="entry_price" />
+                </th>
+                <th className="px-3 py-2 text-right cursor-pointer select-none" onClick={() => handleSort("exit_price")}>
+                  Выход<SortIcon col="exit_price" />
+                </th>
+                <th className="px-3 py-2 text-right cursor-pointer select-none" onClick={() => handleSort("lots")}>
+                  Лоты<SortIcon col="lots" />
+                </th>
+                <th className="px-3 py-2 text-right cursor-pointer select-none" onClick={() => handleSort("profit_loss")}>
+                  P&L<SortIcon col="profit_loss" />
+                </th>
+                <th className="px-3 py-2 text-left cursor-pointer select-none" onClick={() => handleSort("open_time")}>
+                  Дата<SortIcon col="open_time" />
+                </th>
+                <th className="px-3 py-2 text-center">R</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((t) => {
+                const r = rMultiple(t);
+                return (
+                  <tr
+                    key={t.id}
+                    onClick={() => onEditTrade(t)}
+                    className="border-t border-gray-800/50 hover:bg-gray-800/60 cursor-pointer transition-colors"
+                  >
+                    <td className="px-3 py-2 text-gray-400">{accountMap[t.account_id] ?? "—"}</td>
+                    <td className="px-3 py-2">
+                      <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${
+                        t.direction === "buy" ? "bg-green-900/40 text-green-400" : "bg-red-900/40 text-red-400"
+                      }`}>
+                        {t.direction.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-xs">{t.entry_price}</td>
+                    <td className="px-3 py-2 text-right font-mono text-xs">{t.exit_price ?? "—"}</td>
+                    <td className="px-3 py-2 text-right">{t.lots}</td>
+                    <td className={`px-3 py-2 text-right font-medium ${
+                      t.profit_loss == null ? "text-gray-500" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                    }`}>
+                      {t.profit_loss != null ? fmt(t.profit_loss) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-gray-300 text-xs">
+                      {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
+                    </td>
+                    <td className="px-3 py-2 text-center text-xs">
+                      {r != null ? (
+                        <span className={r >= 0 ? "text-green-400" : "text-red-400"}>
+                          {r >= 0 ? "+" : ""}{r.toFixed(2)}R
+                        </span>
+                      ) : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+              {sorted.length === 0 && (
+                <tr><td colSpan={8} className="text-center py-8 text-gray-500">Нет трейдов за выбранный период</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Lazy Trades Modal (fetches trades on demand) ─────────────────────────── */
+function LazyTradesModal({
+  title,
+  accountId,
+  symbol,
+  filterFn,
+  accounts,
+  onClose,
+  onEditTrade,
+}: {
+  title: string;
+  accountId?: string;
+  symbol?: string;
+  filterFn?: (t: Trade) => boolean;
+  accounts: Account[];
+  onClose: () => void;
+  onEditTrade: (t: Trade) => void;
+}) {
+  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", undefined, true);
+  const trades = useMemo(() => {
+    const items = data?.items ?? [];
+    return filterFn ? items.filter(filterFn) : items;
+  }, [data, filterFn]);
+
+  return (
+    <TradesListModal
+      title={title}
+      baseTrades={trades}
+      accounts={accounts}
+      onClose={onClose}
+      onEditTrade={onEditTrade}
+    />
+  );
+}
+
 export default function AnalyticsPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
@@ -157,6 +392,8 @@ export default function AnalyticsPage() {
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [showTradeModal, setShowTradeModal] = useState(false);
+  const [instrumentSymbol, setInstrumentSymbol] = useState<string | null>(null);
+  const [selectedHour, setSelectedHour] = useState<number | null>(null);
   const qc = useQueryClient();
 
   // Chart order per tab
@@ -189,164 +426,29 @@ export default function AnalyticsPage() {
     };
   }
 
-  const { data: tradesData } = useTrades(accountId || undefined, undefined, 1, 5000, "open_time", "desc", undefined, true);
-  const trades = tradesData?.items ?? [];
   const { data: accounts = [] } = useAccounts();
   const { data: analytics } = useAnalytics(accountId || undefined);
 
-  const closedTrades = useMemo(() =>
-    trades.filter((t) => t.profit_loss != null && t.close_time)
-      .sort((a, b) => new Date(a.close_time!).getTime() - new Date(b.close_time!).getTime()),
-    [trades]
-  );
+  // Derived from analytics (server-computed)
+  const a = analytics;
+  const equityCurve = a?.equity_curve ?? [];
+  const bySymbol = a?.by_symbol ?? [];
+  const streakData = a?.streaks ?? null;
+  const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };
+  const byHour = useMemo(() => timeStats.by_hour.map((h) => ({ ...h, winRate: h.win_rate })), [timeStats]);
+  const byDay = useMemo(() => timeStats.by_day.map((d) => ({ ...d, winRate: d.win_rate, dayIdx: d.day_idx })), [timeStats]);
+  const longShortStats = a?.long_short ?? { long_win_rate: null, short_win_rate: null, long_pnl: null, short_pnl: null };
+  const cancelStats = a?.cancel_stats ?? { cancel_pct: null, avg_daily_cancel_pct: null };
 
-  // ── Confluence tab ─────────────────────────────────────────────────────────
-  const filteredTrades = useMemo(() => {
-    if (!symbolFilter) return trades;
-    return trades.filter((t) => t.symbol.toLowerCase().includes(symbolFilter.toLowerCase()));
-  }, [trades, symbolFilter]);
-
-  const confStats = useMemo(() => {
-    const map = new Map<number, { confluence: Confluence; trades: Trade[] }>();
-    for (const trade of filteredTrades) {
-      for (const conf of (trade.confluences ?? []) as Confluence[]) {
-        if (!map.has(conf.id)) map.set(conf.id, { confluence: conf, trades: [] });
-        map.get(conf.id)!.trades.push(trade);
-      }
-    }
-    return Array.from(map.values()).map(({ confluence, trades: ct }) => ({
-      confluence, ...computeStats(ct),
-    }));
-  }, [filteredTrades]);
-
+  // Confluence stats from backend
+  const confStatsRaw = a?.confluence_stats ?? [];
   const sortedConfStats = useMemo(() => {
-    return [...confStats].sort((a, b) => {
-      const av = (a as Record<string, unknown>)[sortCol] as number ?? 0;
-      const bv = (b as Record<string, unknown>)[sortCol] as number ?? 0;
+    return [...confStatsRaw].sort((aa, bb) => {
+      const av = (aa as unknown as Record<string, number>)[sortCol] ?? 0;
+      const bv = (bb as unknown as Record<string, number>)[sortCol] ?? 0;
       return sortDir === "desc" ? bv - av : av - bv;
     });
-  }, [confStats, sortCol, sortDir]);
-
-  const comboTrades = useMemo(() => {
-    if (selectedConfs.size === 0) return [];
-    return filteredTrades.filter((t) =>
-      [...selectedConfs].every((id) => (t.confluences ?? []).some((c: Confluence) => c.id === id))
-    );
-  }, [filteredTrades, selectedConfs]);
-
-  const comboStats = useMemo(() => computeStats(comboTrades), [comboTrades]);
-
-  // ── Streaks tab ────────────────────────────────────────────────────────────
-  const streakData = useMemo(() => {
-    if (closedTrades.length === 0) return null;
-
-    let curWin = 0, curLoss = 0, maxWin = 0, maxLoss = 0;
-    let curStreak = 0, curType: "win" | "loss" | null = null;
-
-    // compute R multiples
-    const rVals = closedTrades.map(rMultiple).filter((r) => r !== null) as number[];
-    const avgR = rVals.length ? rVals.reduce((s, r) => s + r, 0) / rVals.length : null;
-
-    // drawdown from equity peak (относительно начального баланса счёта)
-    const initialBalance = accountId
-      ? (accounts.find((a) => String(a.id) === accountId)?.initial_balance ?? 0)
-      : accounts.reduce((s, a) => s + a.initial_balance, 0);
-    let equity = initialBalance, peak = initialBalance, maxDD = 0;
-    const ddSeries: { date: string; dd: number }[] = [];
-    for (const t of closedTrades) {
-      equity += t.profit_loss!;
-      if (equity > peak) peak = equity;
-      const dd = peak > 0 ? ((peak - equity) / peak) * 100 : 0;
-      if (dd > maxDD) maxDD = dd;
-      ddSeries.push({ date: format(new Date(t.close_time!), "dd.MM"), dd: parseFloat(dd.toFixed(2)) });
-    }
-
-    // streaks
-    for (const t of closedTrades) {
-      const win = t.profit_loss! > 0;
-      if (curType === null || (win && curType !== "win") || (!win && curType !== "loss")) {
-        curType = win ? "win" : "loss";
-        curStreak = 1;
-      } else {
-        curStreak++;
-      }
-      if (win) { curWin = curStreak; if (curWin > maxWin) maxWin = curWin; }
-      else { curLoss = curStreak; if (curLoss > maxLoss) maxLoss = curLoss; }
-    }
-
-    // last streak (current)
-    const lastTrade = closedTrades[closedTrades.length - 1];
-    const isLastWin = lastTrade.profit_loss! > 0;
-    let currentStreak = 0;
-    for (let i = closedTrades.length - 1; i >= 0; i--) {
-      const win = closedTrades[i].profit_loss! > 0;
-      if (win === isLastWin) currentStreak++;
-      else break;
-    }
-
-    return { maxWin, maxLoss, currentStreak, isLastWin, maxDD, avgR, ddSeries };
-  }, [closedTrades]);
-
-  // ── Time-of-day tab ────────────────────────────────────────────────────────
-  const timeStats = useMemo(() => {
-    // By hour
-    const hourMap: Record<number, { wins: number; total: number; pnl: number }> = {};
-    for (let h = 0; h < 24; h++) hourMap[h] = { wins: 0, total: 0, pnl: 0 };
-
-    // By day of week
-    const dayMap: Record<number, { wins: number; total: number; pnl: number }> = {};
-    for (let d = 0; d < 7; d++) dayMap[d] = { wins: 0, total: 0, pnl: 0 };
-
-    for (const t of closedTrades) {
-      const dt = new Date(t.open_time);
-      const h = dt.getHours();
-      const d = dt.getDay();
-      hourMap[h].total++;
-      dayMap[d].total++;
-      if (t.profit_loss! > 0) { hourMap[h].wins++; dayMap[d].wins++; }
-      hourMap[h].pnl += t.profit_loss!;
-      dayMap[d].pnl += t.profit_loss!;
-    }
-
-    const byHour = Object.entries(hourMap)
-      .filter(([, v]) => v.total > 0)
-      .map(([h, v]) => ({
-        hour: `${h}:00`,
-        winRate: v.total > 0 ? parseFloat(((v.wins / v.total) * 100).toFixed(1)) : 0,
-        trades: v.total,
-        pnl: parseFloat(v.pnl.toFixed(2)),
-      }));
-
-    const byDay = Object.entries(dayMap).map(([d, v]) => ({
-      day: DAY_NAMES[Number(d)],
-      dayIdx: Number(d),
-      winRate: v.total > 0 ? parseFloat(((v.wins / v.total) * 100).toFixed(1)) : 0,
-      trades: v.total,
-      pnl: parseFloat(v.pnl.toFixed(2)),
-    }));
-
-    return { byHour, byDay };
-  }, [closedTrades]);
-
-  // ── Overview data ──────────────────────────────────────────────────────────
-  const equityCurve = useMemo(() => {
-    let equity = 0;
-    return closedTrades.map((t) => {
-      equity += t.profit_loss!;
-      return { date: format(new Date(t.close_time!), "dd.MM"), equity: parseFloat(equity.toFixed(2)) };
-    });
-  }, [closedTrades]);
-
-  const bySymbol = useMemo(() => {
-    const map: Record<string, number> = {};
-    trades.forEach((t) => {
-      if (t.profit_loss != null) map[t.symbol] = (map[t.symbol] || 0) + t.profit_loss;
-    });
-    return Object.entries(map)
-      .map(([symbol, pl]) => ({ symbol, pl: parseFloat(pl.toFixed(2)) }))
-      .sort((a, b) => Math.abs(b.pl) - Math.abs(a.pl))
-      .slice(0, 10);
-  }, [trades]);
+  }, [confStatsRaw, sortCol, sortDir]);
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   function handleSortClick(col: string) {
@@ -362,7 +464,6 @@ export default function AnalyticsPage() {
     });
   }
 
-  const a = analytics;
   const TABS: { key: Tab; label: string }[] = [
     { key: "overview", label: "Обзор" },
     { key: "confluences", label: "Конфлюенсы" },
@@ -419,9 +520,40 @@ export default function AnalyticsPage() {
             ))}
           </div>
 
+          <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">Винрейт Long</p>
+              <p className="text-lg font-bold text-green-400">{longShortStats.long_win_rate != null ? `${longShortStats.long_win_rate}%` : "—"}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">Винрейт Short</p>
+              <p className="text-lg font-bold text-red-400">{longShortStats.short_win_rate != null ? `${longShortStats.short_win_rate}%` : "—"}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">P&L Long</p>
+              <p className={`text-lg font-bold ${longShortStats.long_pnl == null ? "" : longShortStats.long_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                {longShortStats.long_pnl != null ? fmt(longShortStats.long_pnl) : "—"}
+              </p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">P&L Short</p>
+              <p className={`text-lg font-bold ${longShortStats.short_pnl == null ? "" : longShortStats.short_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                {longShortStats.short_pnl != null ? fmt(longShortStats.short_pnl) : "—"}
+              </p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">% Отменённых сделок</p>
+              <p className="text-lg font-bold text-orange-400">{cancelStats.cancel_pct != null ? `${cancelStats.cancel_pct}%` : "—"}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
+              <p className="text-xs text-gray-400 mb-1">Ср. % отмен сделок/день</p>
+              <p className="text-lg font-bold text-orange-400">{cancelStats.avg_daily_cancel_pct != null ? `${cancelStats.avg_daily_cancel_pct}%` : "—"}</p>
+            </div>
+          </div>
+
           {overviewOrder.map((key) => {
             if (key === "equity" && equityCurve.length > 1) return (
-              <ResizableChart key="equity" title="Equity Curve" defaultHeight={220} dragProps={makeDragProps("equity", setOverviewOrder)}>
+              <ResizableChart id="equity" key="equity" title="Equity Curve" defaultHeight={220} dragProps={makeDragProps("equity", setOverviewOrder)}>
                 {(h) => (
                   <ResponsiveContainer width="100%" height={h}>
                     <LineChart data={equityCurve}>
@@ -436,15 +568,15 @@ export default function AnalyticsPage() {
               </ResizableChart>
             );
             if (key === "symbol" && bySymbol.length > 0) return (
-              <ResizableChart key="symbol" title="P&L по инструментам" defaultHeight={220} dragProps={makeDragProps("symbol", setOverviewOrder)}>
+              <ResizableChart id="symbol" key="symbol" title="P&L по инструментам" defaultHeight={220} dragProps={makeDragProps("symbol", setOverviewOrder)}>
                 {(h) => (
                   <ResponsiveContainer width="100%" height={h}>
-                    <BarChart data={bySymbol}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                      <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                      <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                      <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`$${v}`, "P&L"]} />
-                      <Bar dataKey="pl" radius={[4, 4, 0, 0]}>
+                    <BarChart data={bySymbol} onClick={(state) => { if (state?.activeLabel) setInstrumentSymbol(String(state.activeLabel)); }} style={{ cursor: "pointer", outline: "none" }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={true} vertical={false} />
+                      <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                      <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`$${v}`, "P&L"]} />
+                      <Bar dataKey="pl" radius={[4, 4, 0, 0]} activeBar={false}>
                         {bySymbol.map((entry, i) => <Cell key={i} fill={entry.pl >= 0 ? "#22c55e" : "#ef4444"} />)}
                       </Bar>
                     </BarChart>
@@ -466,7 +598,7 @@ export default function AnalyticsPage() {
               className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 w-64"
             />
             {symbolFilter && <button onClick={() => setSymbolFilter("")} className="text-xs text-gray-400 hover:text-white">Сбросить</button>}
-            <span className="text-xs text-gray-500 ml-auto">{filteredTrades.filter((t) => t.profit_loss != null).length} трейдов с P&L</span>
+            <span className="text-xs text-gray-500 ml-auto">{a?.total_trades ?? 0} трейдов с P&L</span>
           </div>
 
           <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
@@ -478,7 +610,7 @@ export default function AnalyticsPage() {
               {selectedConfs.size > 0 && <span className="text-xs text-blue-400">{selectedConfs.size} выбрано</span>}
             </div>
 
-            {confStats.length === 0 ? (
+            {confStatsRaw.length === 0 ? (
               <div className="p-10 text-center text-gray-500 text-sm">Нет данных — добавь конфлюенсы к сделкам</div>
             ) : (
               <div className="overflow-x-auto">
@@ -488,12 +620,12 @@ export default function AnalyticsPage() {
                       {[
                         { key: "name", label: "Конфлюенс" },
                         { key: "count", label: "Трейдов" },
-                        { key: "winRate", label: "Вин Рейт" },
+                        { key: "win_rate", label: "Вин Рейт" },
                         { key: "wins", label: "Побед" },
                         { key: "losses", label: "Потерь" },
-                        { key: "avgPnl", label: "Avg P&L" },
-                        { key: "totalPnl", label: "Total P&L" },
-                        { key: "profitFactor", label: "PF" },
+                        { key: "avg_pnl", label: "Avg P&L" },
+                        { key: "total_pnl", label: "Total P&L" },
+                        { key: "profit_factor", label: "PF" },
                       ].map(({ key, label }) => (
                         <th key={key} onClick={() => key !== "name" && handleSortClick(key)}
                           className={`px-4 py-3 text-left select-none uppercase tracking-wide ${key !== "name" ? "cursor-pointer hover:text-white" : ""} ${sortCol === key ? "text-white" : ""}`}
@@ -504,33 +636,33 @@ export default function AnalyticsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedConfStats.map(({ confluence, count, wins, losses, winRate, avgPnl, totalPnl, profitFactor }) => {
-                      const sel = selectedConfs.has(confluence.id);
+                    {sortedConfStats.map((cs) => {
+                      const sel = selectedConfs.has(cs.confluence_id);
                       return (
-                        <tr key={confluence.id} onClick={() => toggleConf(confluence.id)}
+                        <tr key={cs.confluence_id} onClick={() => toggleConf(cs.confluence_id)}
                           className={`border-b border-gray-800 cursor-pointer transition-colors ${sel ? "bg-blue-950/30 hover:bg-blue-950/50" : "hover:bg-gray-800/60"}`}
                         >
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: confluence.color }} />
-                              <span className="font-medium">{confluence.name}</span>
+                              <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: cs.confluence_color }} />
+                              <span className="font-medium">{cs.confluence_name}</span>
                               {sel && <span className="text-xs bg-blue-600 text-white px-1.5 py-0.5 rounded">✓</span>}
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-gray-300">{count}</td>
+                          <td className="px-4 py-3 text-gray-300">{cs.count}</td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
                               <div className="h-1.5 w-14 bg-gray-700 rounded-full overflow-hidden flex-shrink-0">
-                                <div className="h-full rounded-full" style={{ width: `${Math.min(winRate, 100)}%`, background: winBg(winRate) }} />
+                                <div className="h-full rounded-full" style={{ width: `${Math.min(cs.win_rate, 100)}%`, background: winBg(cs.win_rate) }} />
                               </div>
-                              <span className={`font-medium ${winColor(winRate)}`}>{pct(winRate)}</span>
+                              <span className={`font-medium ${winColor(cs.win_rate)}`}>{pct(cs.win_rate)}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-green-400">{wins}</td>
-                          <td className="px-4 py-3 text-red-400">{losses}</td>
-                          <td className={`px-4 py-3 font-medium ${avgPnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(avgPnl)}</td>
-                          <td className={`px-4 py-3 font-medium ${totalPnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(totalPnl)}</td>
-                          <td className="px-4 py-3 text-gray-300">{profitFactor === Infinity ? "∞" : profitFactor.toFixed(2)}</td>
+                          <td className="px-4 py-3 text-green-400">{cs.wins}</td>
+                          <td className="px-4 py-3 text-red-400">{cs.losses}</td>
+                          <td className={`px-4 py-3 font-medium ${cs.avg_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.avg_pnl)}</td>
+                          <td className={`px-4 py-3 font-medium ${cs.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.total_pnl)}</td>
+                          <td className="px-4 py-3 text-gray-300">{cs.profit_factor.toFixed(2)}</td>
                         </tr>
                       );
                     })}
@@ -553,86 +685,18 @@ export default function AnalyticsPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 {[...selectedConfs].map((id) => {
-                  const stat = confStats.find((s) => s.confluence.id === id);
+                  const stat = confStatsRaw.find((s) => s.confluence_id === id);
                   if (!stat) return null;
                   return (
                     <div key={id} className="flex items-center gap-1.5 bg-blue-900/40 border border-blue-700/60 rounded-full px-3 py-1 text-xs">
-                      <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: stat.confluence.color }} />
-                      {stat.confluence.name}
+                      <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: stat.confluence_color }} />
+                      {stat.confluence_name}
                       <button onClick={(e) => { e.stopPropagation(); toggleConf(id); }} className="ml-1 text-gray-400 hover:text-white">×</button>
                     </div>
                   );
                 })}
               </div>
-              {comboTrades.length === 0 ? (
-                <p className="text-sm text-gray-500">Нет трейдов с такой комбинацией</p>
-              ) : (
-                <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-                  {[
-                    { label: "Трейдов", value: String(comboStats.count) },
-                    { label: "Вин Рейт", value: pct(comboStats.winRate), cls: winColor(comboStats.winRate) },
-                    { label: "Побед", value: String(comboStats.wins), cls: "text-green-400" },
-                    { label: "Потерь", value: String(comboStats.losses), cls: "text-red-400" },
-                    { label: "Avg P&L", value: fmt(comboStats.avgPnl), cls: comboStats.avgPnl >= 0 ? "text-green-400" : "text-red-400" },
-                    { label: "Total P&L", value: fmt(comboStats.totalPnl), cls: comboStats.totalPnl >= 0 ? "text-green-400" : "text-red-400" },
-                    { label: "Profit Factor", value: comboStats.profitFactor === Infinity ? "∞" : comboStats.profitFactor.toFixed(2) },
-                  ].map(({ label, value, cls }) => (
-                    <div key={label} className="bg-gray-800 rounded-lg p-3 text-center">
-                      <p className="text-xs text-gray-400 mb-1">{label}</p>
-                      <p className={`text-base font-bold ${cls ?? ""}`}>{value}</p>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Trades list */}
-                <div className="mt-4">
-                  <p className="text-xs text-gray-400 mb-2">Трейды ({comboTrades.length})</p>
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto border border-gray-800 rounded-lg">
-                    <table className="w-full text-sm">
-                      <thead className="bg-gray-800 sticky top-0">
-                        <tr className="text-xs text-gray-400 uppercase">
-                          <th className="px-3 py-2 text-left">Символ</th>
-                          <th className="px-3 py-2 text-left">Напр.</th>
-                          <th className="px-3 py-2 text-right">Вход</th>
-                          <th className="px-3 py-2 text-right">Выход</th>
-                          <th className="px-3 py-2 text-right">P&L</th>
-                          <th className="px-3 py-2 text-right">R</th>
-                          <th className="px-3 py-2 text-left">Дата</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {comboTrades.map((t) => {
-                          const r = rMultiple(t);
-                          return (
-                            <tr key={t.id}
-                              className="border-t border-gray-800/50 hover:bg-gray-800/40 cursor-pointer transition-colors"
-                              onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
-                            >
-                              <td className="px-3 py-2 font-medium">{t.symbol}</td>
-                              <td className="px-3 py-2">
-                                <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${t.direction === "buy" ? "bg-green-900/50 text-green-400" : "bg-red-900/50 text-red-400"}`}>
-                                  {t.direction.toUpperCase()}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2 text-right">{t.entry_price}</td>
-                              <td className="px-3 py-2 text-right">{t.exit_price ?? "—"}</td>
-                              <td className={`px-3 py-2 text-right font-medium ${t.profit_loss != null && t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
-                                {t.profit_loss != null ? fmt(t.profit_loss) : "—"}
-                              </td>
-                              <td className={`px-3 py-2 text-right ${r != null && r >= 0 ? "text-green-400" : "text-red-400"}`}>
-                                {r != null ? `${r >= 0 ? "+" : ""}${r.toFixed(2)}R` : "—"}
-                              </td>
-                              <td className="px-3 py-2 text-gray-400">{format(new Date(t.open_time), "dd.MM.yy HH:mm")}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                </>
-              )}
+              <p className="text-sm text-gray-500">Комбо-анализ: выбери конфлюенсы для сравнения</p>
             </div>
           )}
         </div>
@@ -650,16 +714,16 @@ export default function AnalyticsPage() {
                 {[
                   {
                     label: "Текущая серия",
-                    value: `${streakData.currentStreak} ${streakData.isLastWin ? "побед" : "потерь"}`,
-                    cls: streakData.isLastWin ? "text-green-400" : "text-red-400",
-                    sub: streakData.isLastWin ? "Продолжаешь выигрывать" : "Осторожно — полоса потерь",
+                    value: `${streakData.current_streak} ${streakData.is_current_win ? "побед" : "потерь"}`,
+                    cls: streakData.is_current_win ? "text-green-400" : "text-red-400",
+                    sub: streakData.is_current_win ? "Продолжаешь выигрывать" : "Осторожно — полоса потерь",
                   },
-                  { label: "Макс серия побед", value: `${streakData.maxWin}`, cls: "text-green-400", sub: "Подряд" },
-                  { label: "Макс серия потерь", value: `${streakData.maxLoss}`, cls: "text-red-400", sub: "Подряд" },
+                  { label: "Макс серия побед", value: `${streakData.max_win_streak}`, cls: "text-green-400", sub: "Подряд" },
+                  { label: "Макс серия потерь", value: `${streakData.max_loss_streak}`, cls: "text-red-400", sub: "Подряд" },
                   {
                     label: "Макс просадка",
-                    value: `${streakData.maxDD.toFixed(1)}%`,
-                    cls: streakData.maxDD > 10 ? "text-red-400" : streakData.maxDD > 5 ? "text-yellow-400" : "text-green-400",
+                    value: `${streakData.max_drawdown_pct.toFixed(1)}%`,
+                    cls: streakData.max_drawdown_pct > 10 ? "text-red-400" : streakData.max_drawdown_pct > 5 ? "text-yellow-400" : "text-green-400",
                     sub: "От пика эквити",
                   },
                 ].map(({ label, value, cls, sub }) => (
@@ -672,21 +736,21 @@ export default function AnalyticsPage() {
               </div>
 
               {/* Avg R */}
-              {streakData.avgR !== null && (
+              {streakData.avg_r !== null && (
                 <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 flex items-center gap-6">
                   <div>
                     <p className="text-xs text-gray-500 mb-1">Средний R-Multiple</p>
-                    <p className={`text-3xl font-bold ${streakData.avgR >= 0 ? "text-green-400" : "text-red-400"}`}>
-                      {streakData.avgR >= 0 ? "+" : ""}{streakData.avgR.toFixed(2)}R
+                    <p className={`text-3xl font-bold ${streakData.avg_r >= 0 ? "text-green-400" : "text-red-400"}`}>
+                      {streakData.avg_r >= 0 ? "+" : ""}{streakData.avg_r.toFixed(2)}R
                     </p>
                     <p className="text-xs text-gray-600 mt-1">По трейдам с заданным SL и выходом</p>
                   </div>
                   <div className="flex-1">
                     <p className="text-xs text-gray-500 mb-2">Что означает R-Multiple</p>
                     <p className="text-sm text-gray-400">
-                      {streakData.avgR >= 2 ? "Отличный риск-менеджмент — зарабатываешь в 2+ раза больше риска" :
-                       streakData.avgR >= 1 ? "Хороший R — зарабатываешь больше чем рискуешь" :
-                       streakData.avgR >= 0 ? "R меньше 1 — стоит улучшить соотношение риск/прибыль" :
+                      {streakData.avg_r >= 2 ? "Отличный риск-менеджмент — зарабатываешь в 2+ раза больше риска" :
+                       streakData.avg_r >= 1 ? "Хороший R — зарабатываешь больше чем рискуешь" :
+                       streakData.avg_r >= 0 ? "R меньше 1 — стоит улучшить соотношение риск/прибыль" :
                        "Отрицательный R — убыточная система, пересмотри подход"}
                     </p>
                   </div>
@@ -695,11 +759,11 @@ export default function AnalyticsPage() {
 
               {/* Drawdown + R distribution — reorderable */}
               {streaksOrder.map((key) => {
-                if (key === "dd" && streakData.ddSeries.length > 1) return (
-                  <ResizableChart key="dd" title="Просадка от пика (%)" defaultHeight={200} dragProps={makeDragProps("dd", setStreaksOrder)}>
+                if (key === "dd" && streakData.drawdown_series.length > 1) return (
+                  <ResizableChart id="dd" key="dd" title="Просадка от пика (%)" defaultHeight={200} dragProps={makeDragProps("dd", setStreaksOrder)}>
                     {(h) => (
                       <ResponsiveContainer width="100%" height={h}>
-                        <LineChart data={streakData.ddSeries}>
+                        <LineChart data={streakData.drawdown_series}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                           <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                           <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
@@ -710,22 +774,10 @@ export default function AnalyticsPage() {
                     )}
                   </ResizableChart>
                 );
-                if (key === "rdist" && closedTrades.length > 0) {
-                  const rData = closedTrades.map((t) => ({ r: rMultiple(t) })).filter((x) => x.r !== null);
-                  if (rData.length === 0) return null;
-                  const buckets: Record<string, number> = { "<-2R": 0, "-2R~-1R": 0, "-1R~0": 0, "0~1R": 0, "1R~2R": 0, ">2R": 0 };
-                  for (const { r } of rData) {
-                    const rv = r!;
-                    if (rv < -2) buckets["<-2R"]++;
-                    else if (rv < -1) buckets["-2R~-1R"]++;
-                    else if (rv < 0) buckets["-1R~0"]++;
-                    else if (rv < 1) buckets["0~1R"]++;
-                    else if (rv < 2) buckets["1R~2R"]++;
-                    else buckets[">2R"]++;
-                  }
-                  const chartData = Object.entries(buckets).map(([label, count]) => ({ label, count }));
+                if (key === "rdist" && streakData.r_distribution && streakData.r_distribution.length > 0) {
+                  const chartData = streakData.r_distribution;
                   return (
-                  <ResizableChart key="rdist" title="Распределение R-Multiple" defaultHeight={180} dragProps={makeDragProps("rdist", setStreaksOrder)}>
+                  <ResizableChart id="rdist" key="rdist" title="Распределение R-Multiple" defaultHeight={180} dragProps={makeDragProps("rdist", setStreaksOrder)}>
                     {(h) => (
                       <ResponsiveContainer width="100%" height={h}>
                         <BarChart data={chartData}>
@@ -754,7 +806,7 @@ export default function AnalyticsPage() {
       {/* ── TIME ─────────────────────────────────────────────────────────────── */}
       {tab === "time" && (
         <div className="space-y-6">
-          {closedTrades.length === 0 ? (
+          {byHour.length === 0 ? (
             <div className="text-center text-gray-500 py-16">Нет закрытых сделок</div>
           ) : (
             <>
@@ -763,7 +815,7 @@ export default function AnalyticsPage() {
                 <h3 className="font-semibold mb-1">Вин рейт по дням недели</h3>
                 <p className="text-xs text-gray-500 mb-4">По времени открытия сделки · кликни на день чтобы увидеть трейды</p>
                 <div className="grid grid-cols-7 gap-2">
-                  {timeStats.byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
+                  {byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
                     const isSelected = selectedDayIdx === dayIdx;
                     return (
                       <div
@@ -795,21 +847,19 @@ export default function AnalyticsPage() {
                 </div>
               </div>
 
-              {/* Trades for selected day */}
+              {/* Selected day summary */}
               {selectedDayIdx !== null && (() => {
-                const dayTrades = closedTrades.filter((t) => new Date(t.open_time).getDay() === selectedDayIdx);
-                const dayName = DAY_NAMES[selectedDayIdx];
-                const dayPnl = dayTrades.reduce((s, t) => s + t.profit_loss!, 0);
-                const dayWins = dayTrades.filter((t) => t.profit_loss! > 0).length;
+                const dayStat = byDay.find((d) => d.dayIdx === selectedDayIdx);
+                if (!dayStat) return null;
                 return (
                   <div className="bg-gray-900 border border-blue-800/50 rounded-xl p-5">
-                    <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center justify-between">
                       <div>
-                        <h3 className="font-semibold">Трейды — {dayName}</h3>
+                        <h3 className="font-semibold">{dayStat.day}</h3>
                         <p className="text-xs text-gray-500 mt-0.5">
-                          {dayTrades.length} трейдов · {dayWins}W / {dayTrades.length - dayWins}L ·{" "}
-                          <span className={dayPnl >= 0 ? "text-green-400" : "text-red-400"}>
-                            {dayPnl >= 0 ? "+" : ""}${dayPnl.toFixed(2)}
+                          {dayStat.trades} трейдов · Винрейт {dayStat.winRate}% ·{" "}
+                          <span className={dayStat.pnl >= 0 ? "text-green-400" : "text-red-400"}>
+                            {fmt(dayStat.pnl)}
                           </span>
                         </p>
                       </div>
@@ -817,43 +867,25 @@ export default function AnalyticsPage() {
                         <X size={18} />
                       </button>
                     </div>
-                    <div className="space-y-1 max-h-80 overflow-y-auto">
-                      {dayTrades.sort((a, b) => new Date(b.open_time).getTime() - new Date(a.open_time).getTime()).map((t) => (
-                        <div
-                          key={t.id}
-                          onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
-                          className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-gray-800 cursor-pointer transition-colors"
-                        >
-                          <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${t.direction === "buy" ? "bg-green-900 text-green-300" : "bg-red-900 text-red-300"}`}>
-                            {t.direction.toUpperCase()}
-                          </span>
-                          <span className="text-sm font-medium w-24 truncate">{t.symbol}</span>
-                          <span className="text-xs text-gray-500">{format(new Date(t.open_time), "dd.MM.yy HH:mm")}</span>
-                          <span className="text-xs text-gray-500 ml-auto">{t.lots} лот</span>
-                          <span className={`text-sm font-medium w-20 text-right ${t.profit_loss! >= 0 ? "text-green-400" : "text-red-400"}`}>
-                            {t.profit_loss! >= 0 ? "+" : ""}${t.profit_loss!.toFixed(2)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 );
               })()}
 
               {/* By hour */}
-              <ResizableChart title="Вин рейт по часам" subtitle="В какое время торгуешь лучше всего" defaultHeight={200}>
+              <ResizableChart id="hourly-wr" title="Вин рейт по часам" subtitle="В какое время торгуешь лучше всего" defaultHeight={200}>
                 {(h) => (
                   <ResponsiveContainer width="100%" height={h}>
-                    <BarChart data={timeStats.byHour} barSize={14}>
+                    <BarChart data={byHour} barSize={14} onClick={(state) => { if (state?.activeLabel) setSelectedHour(parseInt(String(state.activeLabel))); }} style={{ cursor: "pointer", outline: "none" }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                       <XAxis dataKey="hour" tick={{ fontSize: 10, fill: "#9ca3af" }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v) => `${v}%`} />
                       <Tooltip
+                        cursor={{ fill: "rgba(255,255,255,0.05)" }}
                         contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }}
                         formatter={(v: unknown, name: unknown) => name === "winRate" ? [`${v}%`, "Вин рейт"] : [`${v}`, "Сделок"]}
                       />
-                      <Bar dataKey="winRate" name="winRate" radius={[3, 3, 0, 0]}>
-                        {timeStats.byHour.map((entry, i) => (
+                      <Bar dataKey="winRate" name="winRate" radius={[3, 3, 0, 0]} activeBar={false}>
+                        {byHour.map((entry, i) => (
                           <Cell key={i} fill={winBg(entry.winRate)} />
                         ))}
                       </Bar>
@@ -863,13 +895,13 @@ export default function AnalyticsPage() {
               </ResizableChart>
 
               {/* Best/worst time summary */}
-              {timeStats.byHour.length > 0 && (() => {
-                const sorted = [...timeStats.byHour].filter((h) => h.trades >= 2).sort((a, b) => b.winRate - a.winRate);
+              {byHour.length > 0 && (() => {
+                const sorted = [...byHour].filter((h) => h.trades >= 2).sort((a, b) => b.winRate - a.winRate);
                 if (sorted.length === 0) return null;
                 const best = sorted[0];
                 const worst = sorted[sorted.length - 1];
-                const bestDay = [...timeStats.byDay].filter((d) => d.trades >= 2).sort((a, b) => b.winRate - a.winRate)[0];
-                const worstDay = [...timeStats.byDay].filter((d) => d.trades >= 2).sort((a, b) => a.winRate - b.winRate)[0];
+                const bestDay = [...byDay].filter((d) => d.trades >= 2).sort((a, b) => b.winRate - a.winRate)[0];
+                const worstDay = [...byDay].filter((d) => d.trades >= 2).sort((a, b) => a.winRate - b.winRate)[0];
                 return (
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     {[
@@ -895,6 +927,28 @@ export default function AnalyticsPage() {
         </div>
       )}
     </div>
+
+    {instrumentSymbol && !showTradeModal && (
+      <LazyTradesModal
+        title={instrumentSymbol}
+        accountId={accountId || undefined}
+        symbol={instrumentSymbol}
+        accounts={accounts}
+        onClose={() => setInstrumentSymbol(null)}
+        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+      />
+    )}
+
+    {selectedHour !== null && !showTradeModal && (
+      <LazyTradesModal
+        title={`Трейды в ${selectedHour}:00`}
+        accountId={accountId || undefined}
+        filterFn={(t) => new Date(t.open_time).getHours() === selectedHour}
+        accounts={accounts}
+        onClose={() => setSelectedHour(null)}
+        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+      />
+    )}
 
     {showTradeModal && (
       <TradeModal

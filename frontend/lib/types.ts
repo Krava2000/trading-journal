@@ -121,6 +121,23 @@ export interface Goal {
   progress_pct: number;
 }
 
+export interface EquityPoint { date: string; equity: number; }
+export interface SymbolPnl { symbol: string; pl: number; }
+export interface ConfluenceStatItem {
+  confluence_id: number; confluence_name: string; confluence_color: string;
+  count: number; wins: number; losses: number;
+  win_rate: number; total_pnl: number; avg_pnl: number; profit_factor: number;
+}
+export interface StreakData {
+  max_win_streak: number; max_loss_streak: number;
+  current_streak: number; is_current_win: boolean;
+  max_drawdown_pct: number; avg_r: number | null;
+  drawdown_series: { date: string; dd: number }[];
+  r_distribution: { label: string; count: number }[];
+}
+export interface HourStat { hour: string; win_rate: number; trades: number; pnl: number; }
+export interface DayStat { day: string; day_idx: number; win_rate: number; trades: number; pnl: number; }
+
 export interface Analytics {
   total_trades: number;
   winning_trades: number;
@@ -133,4 +150,11 @@ export interface Analytics {
   best_trade: number;
   worst_trade: number;
   avg_rr: number | null;
+  long_short: { long_win_rate: number | null; short_win_rate: number | null; long_pnl: number | null; short_pnl: number | null } | null;
+  cancel_stats: { cancel_pct: number | null; avg_daily_cancel_pct: number | null } | null;
+  equity_curve: EquityPoint[] | null;
+  by_symbol: SymbolPnl[] | null;
+  confluence_stats: ConfluenceStatItem[] | null;
+  streaks: StreakData | null;
+  time_stats: { by_hour: HourStat[]; by_day: DayStat[] } | null;
 }
