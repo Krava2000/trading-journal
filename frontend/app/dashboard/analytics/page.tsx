@@ -195,11 +195,15 @@ function TradesListModal({
 }) {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [hideCancelled, setHideCancelled] = useState(true);
   const [sortKey, setSortKey] = useState<ITSortKey>("open_time");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
   const filtered = useMemo(() => {
     let list = baseTrades;
+    if (hideCancelled) {
+      list = list.filter((t) => t.status !== "cancelled");
+    }
     if (dateFrom) {
       const from = new Date(dateFrom).getTime();
       list = list.filter((t) => new Date(t.open_time).getTime() >= from);
@@ -209,7 +213,7 @@ function TradesListModal({
       list = list.filter((t) => new Date(t.open_time).getTime() <= to);
     }
     return list;
-  }, [baseTrades, dateFrom, dateTo]);
+  }, [baseTrades, dateFrom, dateTo, hideCancelled]);
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
@@ -280,6 +284,10 @@ function TradesListModal({
               Сбросить
             </Button>
           )}
+          <label className="flex items-center gap-1.5 ml-auto cursor-pointer select-none">
+            <input type="checkbox" checked={hideCancelled} onChange={(e) => setHideCancelled(e.target.checked)} className="accent-primary" />
+            <span className="text-xs text-muted-foreground">Скрыть отменённые</span>
+          </label>
         </div>
 
         {/* Table */}
