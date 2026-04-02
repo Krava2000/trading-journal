@@ -662,6 +662,7 @@ export default function TradesPage() {
 
       {/* Table */}
       <div className="border border-border rounded-xl overflow-hidden bg-background">
+        <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -727,6 +728,7 @@ export default function TradesPage() {
             )}
           </TableBody>
         </Table>
+        </div>
       </div>
 
       {/* DataTable footer */}
