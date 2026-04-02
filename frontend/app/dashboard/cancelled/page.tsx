@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { Search, XCircle } from "lucide-react";
 import { useTrades, useAccounts } from "@/lib/queries";
 import { useDebounce } from "@/lib/useDebounce";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export default function CancelledPage() {
   const [search, setSearch] = useState("");
@@ -44,16 +45,17 @@ export default function CancelledPage() {
             className="w-full bg-gray-800 border border-gray-700 rounded-lg pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-blue-500"
           />
         </div>
-        <select
-          value={accountFilter}
-          onChange={(e) => setAccountFilter(e.target.value)}
-          className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-        >
-          <option value="">Все счета</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={String(a.id)}>{a.name}</option>
-          ))}
-        </select>
+        <Select value={accountFilter || null} onValueChange={(v) => setAccountFilter(v === "all" ? "" : v ?? "")}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Table */}

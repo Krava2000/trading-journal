@@ -2,8 +2,15 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
-import { X, ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks } from "@/lib/queries";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface Props {
   trade: Trade | null;
@@ -98,27 +105,33 @@ function Lightbox({
       className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center"
       onClick={onClose}
     >
-      <button
+      <Button
+        variant="ghost"
+        size="icon"
         onClick={onClose}
         className="absolute top-4 right-4 text-white/70 hover:text-white"
       >
         <X size={28} />
-      </button>
+      </Button>
 
       {images.length > 1 && (
         <>
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={prev}
             className="absolute left-4 text-white/70 hover:text-white p-2 bg-black/40 rounded-full"
           >
             <ChevronLeft size={28} />
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={next}
             className="absolute right-4 text-white/70 hover:text-white p-2 bg-black/40 rounded-full"
           >
             <ChevronRight size={28} />
-          </button>
+          </Button>
         </>
       )}
 
@@ -310,47 +323,51 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         />
       )}
 
-      <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4">
-        <div className="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-          <div className="flex items-center justify-between p-5 border-b border-gray-800 flex-shrink-0">
-            <h3 className="font-semibold">{trade ? "Редактировать сделку" : "Новая сделка"}</h3>
-            <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={20} /></button>
-          </div>
+      <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+        <DialogContent className="max-w-5xl w-[95vw] max-h-[90vh] overflow-y-auto" showCloseButton={true}>
+          <DialogHeader>
+            <DialogTitle>{trade ? "Редактировать сделку" : "Новая сделка"}</DialogTitle>
+          </DialogHeader>
 
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="p-5 space-y-3 overflow-y-auto flex-1">
+          <div className="space-y-3">
             {/* ── Compact top block ──────────────────────────────────────────── */}
             <div className="grid grid-cols-4 gap-2">
               {/* Счёт + Символ + Направление в одну строку */}
               <div className="col-span-2">
-                <label className="block text-[10px] text-gray-500 mb-0.5">Счёт *</label>
-                <select
-                  value={form.account_id}
-                  onChange={(e) => set("account_id", e.target.value)}
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500"
-                  required
-                >
-                  <option value="">Выберите счёт</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
-                </select>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Счёт *</Label>
+                <Select value={form.account_id || null} onValueChange={(v) => set("account_id", v === "none" ? "" : v ?? "")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Выберите счёт">
+                      {(value) => { const acc = accounts.find(a => String(a.id) === value); return acc?.name ?? "Выберите счёт"; }}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" label="Выберите счёт">Выберите счёт</SelectItem>
+                    {accounts.map((a) => (
+                      <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div>
-                <label className="block text-[10px] text-gray-500 mb-0.5">Символ *</label>
-                <input value={form.symbol} onChange={(e) => set("symbol", e.target.value)}
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Символ *</Label>
+                <Input value={form.symbol} onChange={(e) => set("symbol", e.target.value)}
                   placeholder="EURUSD" required
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500 uppercase"
+                  className="uppercase"
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-gray-500 mb-0.5">Напр. *</label>
-                <select value={form.direction} onChange={(e) => set("direction", e.target.value)}
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500"
-                >
-                  <option value="buy">BUY</option>
-                  <option value="sell">SELL</option>
-                </select>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Напр. *</Label>
+                <Select value={form.direction} onValueChange={(v) => set("direction", v ?? "")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="buy" label="BUY">BUY</SelectItem>
+                    <SelectItem value="sell" label="SELL">SELL</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Цены — 3 колонки */}
@@ -364,66 +381,65 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 { key: "mfe", label: "MFE (R)" },
               ].map(({ key, label, required }) => (
                 <div key={key}>
-                  <label className="block text-[10px] text-gray-500 mb-0.5">{label}</label>
-                  <input
+                  <Label className="text-[10px] text-muted-foreground mb-0.5">{label}</Label>
+                  <Input
                     type="number" step="any"
                     value={form[key as keyof typeof form]}
                     onChange={(e) => set(key, e.target.value)}
                     required={required}
-                    className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500"
                   />
                 </div>
               ))}
 
               {/* Время */}
               <div className="col-span-2">
-                <label className="block text-[10px] text-gray-500 mb-0.5">Открытие *</label>
-                <input type="datetime-local" value={form.open_time}
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Открытие *</Label>
+                <Input type="datetime-local" value={form.open_time}
                   onChange={(e) => set("open_time", e.target.value)} required
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500"
                 />
               </div>
               <div className="col-span-2">
-                <label className="block text-[10px] text-gray-500 mb-0.5">Закрытие</label>
-                <input type="datetime-local" value={form.close_time}
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Закрытие</Label>
+                <Input type="datetime-local" value={form.close_time}
                   onChange={(e) => set("close_time", e.target.value)}
-                  className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               {/* Конфлюэнсы */}
               <div className="col-span-4">
-                <label className="block text-xs text-gray-400 mb-1">Конфлюэнсы / Сетап</label>
+                <Label className="text-xs text-muted-foreground mb-1">Конфлюэнсы / Сетап</Label>
                 <div className="relative">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     onClick={() => setShowConfluenceDropdown((v) => !v)}
-                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-left flex items-center justify-between focus:outline-none focus:border-blue-500"
+                    className="w-full justify-between h-auto min-h-[2.25rem] px-3 py-2 text-sm text-left"
                   >
                     {selectedNames.length === 0 ? (
-                      <span className="text-gray-500">Выберите конфлюэнсы...</span>
+                      <span className="text-muted-foreground">Выберите конфлюэнсы...</span>
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {selectedNames.map((c) => (
-                          <span
+                          <Badge
                             key={c.id}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium"
-                            style={{ backgroundColor: c.color + "33", color: c.color }}
+                            variant="outline"
+                            className="gap-1 px-2 py-0.5 text-xs font-medium"
+                            style={{ backgroundColor: c.color + "33", color: c.color, borderColor: c.color + "55" }}
                           >
                             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c.color }} />
                             {c.name}
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                     )}
-                    <ChevronDown size={14} className="text-gray-500 flex-shrink-0 ml-2" />
-                  </button>
+                    <ChevronDown size={14} className="text-muted-foreground flex-shrink-0 ml-2" />
+                  </Button>
 
                   {showConfluenceDropdown && (
-                    <div className="absolute z-10 mt-1 w-full bg-gray-800 border border-gray-700 rounded-lg shadow-xl max-h-52 overflow-y-auto">
+                    <div className="absolute z-10 mt-1 w-full bg-popover border border-border rounded-lg shadow-xl max-h-52 overflow-y-auto">
                       {allConfluences.length === 0 ? (
-                        <p className="px-3 py-3 text-sm text-gray-500">
-                          Нет конфлюэнсов. Создайте их во вкладке "Конфлюэнсы".
+                        <p className="px-3 py-3 text-sm text-muted-foreground">
+                          Нет конфлюэнсов. Создайте их во вкладке &quot;Конфлюэнсы&quot;.
                         </p>
                       ) : (
                         allConfluences.map((c) => {
@@ -433,13 +449,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                               key={c.id}
                               type="button"
                               onClick={() => toggleConfluence(c.id)}
-                              className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-gray-700 transition-colors ${
-                                selected ? "bg-gray-700/50" : ""
+                              className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-muted transition-colors ${
+                                selected ? "bg-muted/50" : ""
                               }`}
                             >
                               <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.color }} />
                               <span className="flex-1">{c.name}</span>
-                              {selected && <span className="text-blue-400 text-xs">✓</span>}
+                              {selected && <span className="text-blue-400 text-xs">&#10003;</span>}
                             </button>
                           );
                         })
@@ -451,35 +467,33 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Эмоции */}
               <div className="col-span-4">
-                <label className="block text-xs text-gray-400 mb-1">Эмоциональное состояние</label>
-                <input value={form.emotion} onChange={(e) => set("emotion", e.target.value)}
+                <Label className="text-xs text-muted-foreground mb-1">Эмоциональное состояние</Label>
+                <Input value={form.emotion} onChange={(e) => set("emotion", e.target.value)}
                   placeholder="Спокойный, Уверенный..."
-                  className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               {/* Оценка исполнения */}
               <div className="col-span-4">
-                <label className="block text-xs text-gray-400 mb-2">Оценка исполнения</label>
+                <Label className="text-xs text-muted-foreground mb-2">Оценка исполнения</Label>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map((score) => {
                     const labels = ["", "Плохо", "Слабо", "Норм", "Хорошо", "Отлично"];
                     const colors = ["", "bg-red-600", "bg-orange-600", "bg-yellow-600", "bg-blue-600", "bg-green-600"];
                     const selected = form.execution_score === String(score);
                     return (
-                      <button
+                      <Button
                         key={score}
                         type="button"
+                        variant={selected ? "default" : "outline"}
                         onClick={() => set("execution_score", selected ? "" : String(score))}
-                        className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors border ${
-                          selected
-                            ? `${colors[score]} border-transparent text-white`
-                            : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                        className={`flex-1 py-2 h-auto flex-col ${
+                          selected ? `${colors[score]} border-transparent text-white hover:opacity-90` : ""
                         }`}
                       >
                         <div>{score}</div>
                         <div className="text-xs opacity-70">{labels[score]}</div>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -487,7 +501,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Ряд 1: Класс + Источник */}
               <div className="col-span-4">
-                <label className="block text-[10px] text-gray-500 mb-0.5">Класс / Источник</label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Класс / Источник</Label>
                 <div className="flex gap-1">
                   {[
                     { v: "A+", label: "A+", cls: "bg-green-600", field: "classification" as const },
@@ -496,15 +510,16 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                   ].map(({ v, label, cls, field }) => {
                     const selected = form.classification === v;
                     return (
-                      <button key={v} type="button"
-                        onClick={() => set(field, selected ? "" : v)}
-                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                      <Badge key={v}
+                        variant={selected ? "default" : "outline"}
+                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
+                          selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
                         }`}
-                      >{label}</button>
+                        onClick={() => set(field, selected ? "" : v)}
+                      >{label}</Badge>
                     );
                   })}
-                  <div className="w-px bg-gray-700" />
+                  <Separator orientation="vertical" className="mx-0.5" />
                   {[
                     { v: "ai",        label: "AI",         cls: "bg-blue-600" },
                     { v: "manual",    label: "Manual",     cls: "bg-orange-600" },
@@ -512,19 +527,20 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                   ].map(({ v, label, cls }) => {
                     const selected = form.source === v;
                     return (
-                      <button key={v} type="button"
-                        onClick={() => set("source", selected ? "" : v)}
-                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                      <Badge key={v}
+                        variant={selected ? "default" : "outline"}
+                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
+                          selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
                         }`}
-                      >{label}</button>
+                        onClick={() => set("source", selected ? "" : v)}
+                      >{label}</Badge>
                     );
                   })}
                 </div>
               </div>
               {/* Ряд 2: Статус */}
               <div className="col-span-4">
-                <label className="block text-[10px] text-gray-500 mb-0.5">Статус</label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">Статус</Label>
                 <div className="flex gap-1">
                   {[
                     { v: "miss_delivered",   label: "Miss Delivered",    cls: "bg-purple-600" },
@@ -534,12 +550,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                   ].map(({ v, label, cls }) => {
                     const selected = form.status_class === v;
                     return (
-                      <button key={v} type="button"
-                        onClick={() => set("status_class", selected ? "" : v)}
-                        className={`flex-1 py-1 rounded text-[10px] font-medium border transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                      <Badge key={v}
+                        variant={selected ? "default" : "outline"}
+                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
+                          selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
                         }`}
-                      >{label}</button>
+                        onClick={() => set("status_class", selected ? "" : v)}
+                      >{label}</Badge>
                     );
                   })}
                 </div>
@@ -548,35 +565,36 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             {/* Заметки */}
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Заметки</label>
+              <Label className="text-xs text-muted-foreground mb-1">Заметки</Label>
               <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)}
                 rows={2} placeholder="Описание сетапа, что пошло не так..."
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 resize-none"
+                className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none"
               />
             </div>
 
+            <Separator />
+
             {/* ── Контекст сделки (для анализа / бота) ───────────────────────── */}
-            <div className="space-y-3 border border-gray-800 rounded-xl p-4">
-              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Контекст сделки</p>
+            <div className="space-y-3 border border-border rounded-xl p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контекст сделки</p>
 
               {/* Таймфрейм */}
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Таймфрейм входа</label>
+                <Label className="text-xs text-muted-foreground mb-1.5">Таймфрейм входа</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {["M1","M5","M15","M30","H1","H4","D1","W1"].map((tf) => (
-                    <button key={tf} type="button"
+                    <Button key={tf} type="button" size="sm"
+                      variant={form.timeframe === tf ? "default" : "outline"}
                       onClick={() => set("timeframe", form.timeframe === tf ? "" : tf)}
-                      className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                        form.timeframe === tf ? "bg-blue-600 border-blue-600 text-white" : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
-                      }`}
-                    >{tf}</button>
+                      className="px-2.5 py-1 text-xs font-medium"
+                    >{tf}</Button>
                   ))}
                 </div>
               </div>
 
               {/* Качество входа */}
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Качество входа</label>
+                <Label className="text-xs text-muted-foreground mb-1.5">Качество входа</Label>
                 <div className="flex gap-1.5">
                   {[
                     { v: "exact",  label: "Точно в зону",   cls: "text-green-400" },
@@ -584,40 +602,42 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     { v: "early",  label: "Рано",           cls: "text-yellow-400"},
                     { v: "late",   label: "Поздно",         cls: "text-red-400"   },
                   ].map(({ v, label, cls }) => (
-                    <button key={v} type="button"
+                    <Button key={v} type="button" size="sm"
+                      variant={form.entry_quality === v ? "default" : "outline"}
                       onClick={() => set("entry_quality", form.entry_quality === v ? "" : v)}
-                      className={`flex-1 py-1.5 rounded text-xs border transition-colors ${
-                        form.entry_quality === v ? `bg-gray-700 border-gray-500 ${cls} font-medium` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                      className={`flex-1 py-1.5 text-xs ${
+                        form.entry_quality === v ? `${cls} font-medium` : ""
                       }`}
-                    >{label}</button>
+                    >{label}</Button>
                   ))}
                 </div>
               </div>
 
               {/* Причина выхода */}
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Причина выхода</label>
+                <Label className="text-xs text-muted-foreground mb-1.5">Причина выхода</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     { v: "hit_tp",        label: "Hit TP",         cls: "text-green-400" },
                     { v: "hit_sl",        label: "Hit SL",         cls: "text-red-400"   },
                     { v: "manual_profit", label: "Руки (профит)",  cls: "text-blue-400"  },
                     { v: "manual_fear",   label: "Руки (страх)",   cls: "text-yellow-400"},
-                    { v: "manual_other",  label: "Руки (другое)",  cls: "text-gray-400"  },
+                    { v: "manual_other",  label: "Руки (другое)",  cls: "text-muted-foreground"  },
                   ].map(({ v, label, cls }) => (
-                    <button key={v} type="button"
+                    <Button key={v} type="button" size="sm"
+                      variant={form.exit_reason === v ? "default" : "outline"}
                       onClick={() => set("exit_reason", form.exit_reason === v ? "" : v)}
-                      className={`px-2.5 py-1.5 rounded text-xs border transition-colors ${
-                        form.exit_reason === v ? `bg-gray-700 border-gray-500 ${cls} font-medium` : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
+                      className={`px-2.5 py-1.5 text-xs ${
+                        form.exit_reason === v ? `${cls} font-medium` : ""
                       }`}
-                    >{label}</button>
+                    >{label}</Button>
                   ))}
                 </div>
               </div>
 
               {/* Рыночный контекст */}
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Рыночный контекст</label>
+                <Label className="text-xs text-muted-foreground mb-1.5">Рыночный контекст</Label>
                 <div className="flex gap-1.5">
                   {[
                     { v: "trend",     label: "Тренд"     },
@@ -625,19 +645,18 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     { v: "reversal",  label: "Разворот"  },
                     { v: "breakout",  label: "Пробой"    },
                   ].map(({ v, label }) => (
-                    <button key={v} type="button"
+                    <Button key={v} type="button" size="sm"
+                      variant={form.market_context === v ? "default" : "outline"}
                       onClick={() => set("market_context", form.market_context === v ? "" : v)}
-                      className={`flex-1 py-1.5 rounded text-xs border transition-colors ${
-                        form.market_context === v ? "bg-blue-600 border-blue-600 text-white font-medium" : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
-                      }`}
-                    >{label}</button>
+                      className="flex-1 py-1.5 text-xs"
+                    >{label}</Button>
                   ))}
                 </div>
               </div>
 
               {/* Сессия */}
               <div>
-                <label className="block text-xs text-gray-500 mb-1.5">Торговая сессия</label>
+                <Label className="text-xs text-muted-foreground mb-1.5">Торговая сессия</Label>
                 <div className="flex gap-1.5">
                   {[
                     { v: "asian",      label: "Азия"        },
@@ -645,49 +664,48 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     { v: "new_york",   label: "Нью-Йорк"   },
                     { v: "london_ny",  label: "Перекрытие"  },
                   ].map(({ v, label }) => (
-                    <button key={v} type="button"
+                    <Button key={v} type="button" size="sm"
+                      variant={form.session === v ? "default" : "outline"}
                       onClick={() => set("session", form.session === v ? "" : v)}
-                      className={`flex-1 py-1.5 rounded text-xs border transition-colors ${
-                        form.session === v ? "bg-blue-600 border-blue-600 text-white font-medium" : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-500"
-                      }`}
-                    >{label}</button>
+                      className="flex-1 py-1.5 text-xs"
+                    >{label}</Button>
                   ))}
                 </div>
               </div>
             </div>
 
+            <Separator />
+
             {/* ── Чеклист правил ──────────────────────────────────────────────── */}
             {allRules.length > 0 && (
               <div>
-                <label className="block text-xs text-gray-400 mb-2">Чеклист правил</label>
+                <Label className="text-xs text-muted-foreground mb-2">Чеклист правил</Label>
                 <div className="space-y-2">
                   {allRules.map((rule) => {
                     const val = ruleChecks[rule.id];
                     return (
-                      <div key={rule.id} className="flex items-center gap-3 bg-gray-800/60 rounded-lg px-3 py-2">
+                      <div key={rule.id} className="flex items-center gap-3 bg-muted/40 rounded-lg px-3 py-2">
                         <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: rule.color }} />
-                        <span className="flex-1 text-sm text-gray-300">{rule.name}</span>
+                        <span className="flex-1 text-sm">{rule.name}</span>
                         <div className="flex gap-1">
-                          <button
-                            type="button"
+                          <Button
+                            type="button" size="xs"
+                            variant={val === true ? "default" : "outline"}
                             onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: true }))}
-                            className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${
-                              val === true ? "bg-green-600 text-white" : "bg-gray-700 text-gray-400 hover:bg-gray-600"
-                            }`}
-                          >✓ Соблюдал</button>
-                          <button
-                            type="button"
+                            className={val === true ? "bg-green-600 text-white hover:bg-green-700" : ""}
+                          >&#10003; Соблюдал</Button>
+                          <Button
+                            type="button" size="xs"
+                            variant={val === false ? "destructive" : "outline"}
                             onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: false }))}
-                            className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${
-                              val === false ? "bg-red-600 text-white" : "bg-gray-700 text-gray-400 hover:bg-gray-600"
-                            }`}
-                          >✗ Нарушил</button>
+                            className={val === false ? "bg-red-600 text-white hover:bg-red-700" : ""}
+                          >&#10007; Нарушил</Button>
                           {val !== undefined && (
-                            <button
-                              type="button"
+                            <Button
+                              type="button" size="xs" variant="ghost"
                               onClick={() => setRuleChecks((p) => { const n = { ...p }; delete n[rule.id]; return n; })}
-                              className="px-1.5 py-0.5 rounded text-xs text-gray-600 hover:text-gray-400"
-                            >×</button>
+                              className="text-muted-foreground hover:text-foreground"
+                            >&times;</Button>
                           )}
                         </div>
                       </div>
@@ -697,9 +715,11 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               </div>
             )}
 
+            <Separator />
+
             {/* ── Фотографии ──────────────────────────────────────────────────── */}
             <div>
-              <label className="block text-xs text-gray-400 mb-2">Фотографии сетапа</label>
+              <Label className="text-xs text-muted-foreground mb-2">Фотографии сетапа</Label>
 
               {/* Existing + pending thumbnails */}
               {(savedImages.length > 0 || pendingPreviews.length > 0) && (
@@ -710,24 +730,24 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                       <img
                         src={imgUrl(img.file_path)}
                         alt=""
-                        className="w-full h-full object-cover rounded-lg border border-gray-700 cursor-pointer"
+                        className="w-full h-full object-cover rounded-lg border border-border cursor-pointer"
                         onClick={() => setLightboxIdx(i)}
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 rounded-lg transition-colors flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100">
-                        <button
-                          type="button"
+                        <Button
+                          type="button" size="icon-xs" variant="ghost"
                           onClick={(e) => { e.stopPropagation(); setLightboxIdx(i); }}
-                          className="p-1 bg-black/60 rounded text-white"
+                          className="bg-black/60 text-white hover:bg-black/80"
                         >
                           <ZoomIn size={14} />
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          type="button" size="icon-xs" variant="destructive"
                           onClick={(e) => deleteImage(e, img)}
-                          className="p-1 bg-red-600/80 rounded text-white"
+                          className="bg-red-600/80 text-white hover:bg-red-700"
                         >
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -741,15 +761,15 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                         className="w-full h-full object-cover rounded-lg border border-blue-700/60 cursor-pointer"
                         onClick={() => setLightboxIdx(savedImages.length + i)}
                       />
-                      <div className="absolute top-0.5 right-0.5 bg-blue-600 rounded text-white text-[9px] px-1">new</div>
+                      <Badge variant="default" className="absolute top-0.5 right-0.5 text-[9px] px-1">new</Badge>
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 rounded-lg transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                        <button
-                          type="button"
+                        <Button
+                          type="button" size="icon-xs" variant="destructive"
                           onClick={() => removePending(i)}
-                          className="p-1 bg-red-600/80 rounded text-white"
+                          className="bg-red-600/80 text-white hover:bg-red-700"
                         >
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -765,14 +785,14 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 className={`border-2 border-dashed rounded-lg px-4 py-5 text-center cursor-pointer transition-colors ${
                   dragOver
                     ? "border-blue-500 bg-blue-500/10"
-                    : "border-gray-700 hover:border-gray-500 hover:bg-gray-800/40"
+                    : "border-border hover:border-muted-foreground hover:bg-muted/40"
                 }`}
               >
-                <Upload size={20} className="mx-auto mb-1.5 text-gray-500" />
-                <p className="text-sm text-gray-400">
+                <Upload size={20} className="mx-auto mb-1.5 text-muted-foreground" />
+                <p className="text-sm text-muted-foreground">
                   Перетащи скриншоты сюда или <span className="text-blue-400">выбери файлы</span>
                 </p>
-                <p className="text-xs text-gray-600 mt-0.5">PNG, JPG, WebP, GIF</p>
+                <p className="text-xs text-muted-foreground/60 mt-0.5">PNG, JPG, WebP, GIF</p>
               </div>
               <input
                 ref={fileInputRef}
@@ -786,24 +806,22 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
           </div>
 
-            <div className="flex-shrink-0 border-t border-gray-800 p-4 flex items-center justify-between">
+            <Separator className="my-4" />
+
+            <div className="flex items-center justify-between">
               {error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
-                <button type="button" onClick={onClose}
-                  className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
-                >
+                <Button type="button" variant="ghost" onClick={onClose}>
                   Отмена
-                </button>
-                <button type="submit" disabled={loading}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
-                >
+                </Button>
+                <Button type="submit" disabled={loading}>
                   {loading ? "Сохранение..." : "Сохранить"}
-                </button>
+                </Button>
               </div>
             </div>
           </form>
-        </div>
-      </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

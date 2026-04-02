@@ -1,7 +1,8 @@
 "use client";
-import { useState, memo } from "react";
+import { useState, useMemo, memo } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, X, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
+import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade } from "@/lib/queries";
@@ -9,6 +10,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDebounce } from "@/lib/useDebounce";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const PAGE_SIZE = 15;
 
@@ -106,8 +114,8 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
   return filtered.length;
 }
 
-function ExportModal({ accountId, symbol, showCancelled, onClose }: {
-  accountId?: string; symbol?: string; showCancelled: boolean; onClose: () => void;
+function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
+  accountId?: string; symbol?: string; showCancelled: boolean; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -128,65 +136,61 @@ function ExportModal({ accountId, symbol, showCancelled, onClose }: {
       params.set("sort_dir", "desc");
       const res = await api.get<{ items: Trade[] }>(`/trades/?${params}`);
       const count = exportToCsv(res.data.items, "", "");
-      if (count > 0) onClose();
+      if (count > 0) onOpenChange(false);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-md">
-        <div className="flex items-center justify-between p-5 border-b border-gray-800">
-          <h3 className="font-semibold">Экспорт в CSV</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={20} /></button>
-        </div>
-        <div className="p-5 space-y-4">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Экспорт в CSV</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-gray-400 mb-1">От</label>
-              <input
+              <Label className="text-xs text-muted-foreground mb-1">От</Label>
+              <Input
                 type="date"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
-              <label className="block text-xs text-gray-400 mb-1">До</label>
-              <input
+              <Label className="text-xs text-muted-foreground mb-1">До</Label>
+              <Input
                 type="date"
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
-
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-muted-foreground">
             Экспортируются все сделки с текущими фильтрами. Опционально укажите диапазон дат.
           </p>
         </div>
-        <div className="flex gap-3 justify-end p-5 pt-0">
-          <button onClick={onClose} className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors">
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Отмена
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleExport}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium transition-colors"
           >
             <Download size={15} /> {loading ? "Загрузка..." : "Скачать CSV"}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function ImportModal({ accounts, onClose, onDone }: {
+function ImportModal({ accounts, open, onOpenChange, onDone }: {
   accounts: { id: number; name: string }[];
-  onClose: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
   const { enabled: singleMode, accountId: activeAccountId } = useActiveAccount();
@@ -221,41 +225,40 @@ function ImportModal({ accounts, onClose, onDone }: {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-900 border border-gray-800 rounded-xl w-full max-w-md">
-        <div className="flex items-center justify-between p-5 border-b border-gray-800">
-          <h3 className="font-semibold">Импорт из MT5 CSV</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={20} /></button>
-        </div>
-        <div className="p-5 space-y-4">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Импорт из MT5 CSV</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
           {singleMode && activeAccountId ? (
             <p className="text-xs text-blue-400 bg-blue-500/10 rounded-lg px-3 py-2">
               Счёт: <strong>{accounts.find(a => a.id === activeAccountId)?.name ?? activeAccountId}</strong>
             </p>
           ) : (
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Счёт</label>
-              <select
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
-              </select>
+              <Label className="text-xs text-muted-foreground mb-1">Счёт</Label>
+              <Select value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Выберите счёт">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Выберите счёт"; }}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {accounts.map((a) => (
+                    <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
           <div>
-            <label className="block text-xs text-gray-400 mb-1">CSV файл</label>
-            <input
+            <Label className="text-xs text-muted-foreground mb-1">CSV файл</Label>
+            <Input
               type="file"
               accept=".xlsx,.xls,.html,.htm,.xml,.csv,.tsv"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 file:mr-3 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-gray-700 file:text-gray-300"
             />
           </div>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-muted-foreground">
             В MT5: История → ПКМ → Отчёт → Open XML (Excel 2007)<br />
             Экспортируются Позиции и Ордера
           </p>
@@ -272,22 +275,21 @@ function ImportModal({ accounts, onClose, onDone }: {
             </div>
           )}
         </div>
-        <div className="flex gap-3 justify-end p-5 pt-0">
-          <button onClick={onClose} className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors">
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {result ? "Закрыть" : "Отмена"}
-          </button>
+          </Button>
           {!result && (
-            <button
+            <Button
               onClick={handleImport}
               disabled={!file || !accountId || loading}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium transition-colors"
             >
               <Upload size={15} /> {loading ? "Импорт..." : "Импортировать"}
-            </button>
+            </Button>
           )}
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -322,16 +324,6 @@ export default function TradesPage() {
     qc.invalidateQueries({ queryKey: ["analytics"] });
   }
 
-  function handleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortDir(sortDir === "asc" ? "desc" : "asc");
-    } else {
-      setSortKey(key);
-      setSortDir("asc");
-    }
-    setPage(1);
-  }
-
   function openEdit(trade: Trade) {
     setEditTrade(trade);
     setShowModal(true);
@@ -342,68 +334,306 @@ export default function TradesPage() {
     deleteMutation.mutate(id);
   }
 
-  const cols: { key: SortKey; label: string; align: "left" | "right" }[] = [
-    { key: "symbol", label: "Символ", align: "left" },
-    { key: "direction", label: "Направление", align: "left" },
-    { key: "entry_price", label: "Вход", align: "right" },
-    { key: "exit_price", label: "Выход", align: "right" },
-    { key: "lots", label: "Лоты", align: "right" },
-    { key: "profit_loss", label: "P&L", align: "right" },
-    { key: "open_time", label: "Дата", align: "left" },
-  ];
-  const extraCols = ["R / MFE(R)", "Оценка", "Класс", "Сессия", "Конфлюенсы"];
+  // -- TanStack Table: sorting state bridged to server-side sort --
+  const sorting: SortingState = useMemo(
+    () => [{ id: sortKey, desc: sortDir === "desc" }],
+    [sortKey, sortDir]
+  );
+
+  function onSortingChange(updaterOrValue: SortingState | ((old: SortingState) => SortingState)) {
+    const next = typeof updaterOrValue === "function" ? updaterOrValue(sorting) : updaterOrValue;
+    if (next.length === 0) {
+      // reset
+      setSortKey("open_time");
+      setSortDir("desc");
+    } else {
+      const col = next[0];
+      setSortKey(col.id as SortKey);
+      setSortDir(col.desc ? "desc" : "asc");
+    }
+    setPage(1);
+  }
+
+  // -- Column definitions --
+  const columns: ColumnDef<Trade, unknown>[] = useMemo(() => [
+    {
+      accessorKey: "symbol",
+      header: "Символ",
+      enableSorting: true,
+      cell: ({ row }) => {
+        const t = row.original;
+        return (
+          <span className={`font-medium ${t.status === "cancelled" ? "line-through text-muted-foreground" : ""}`}>
+            {t.symbol}
+          </span>
+        );
+      },
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "direction",
+      header: "Направление",
+      enableSorting: true,
+      cell: ({ row }) => {
+        const t = row.original;
+        return (
+          <div className="flex items-center gap-1">
+            <Badge className={
+              t.direction === "buy" ? "bg-green-900 text-green-300 border-transparent" : "bg-red-900 text-red-300 border-transparent"
+            }>
+              {t.direction === "buy" ? "BUY" : "SELL"}
+            </Badge>
+            {t.status === "cancelled" && (
+              <Badge variant="secondary">Отменён</Badge>
+            )}
+          </div>
+        );
+      },
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "entry_price",
+      header: "Вход",
+      enableSorting: true,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">{row.original.entry_price}</span>
+      ),
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "exit_price",
+      header: "Выход",
+      enableSorting: true,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">{row.original.exit_price ?? "\u2014"}</span>
+      ),
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "lots",
+      header: "Лоты",
+      enableSorting: true,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground">{row.original.lots}</span>
+      ),
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "profit_loss",
+      header: "P&L",
+      enableSorting: true,
+      cell: ({ row }) => {
+        const pl = row.original.profit_loss;
+        return (
+          <span className={`font-medium ${
+            pl == null ? "text-muted-foreground" :
+            pl >= 0 ? "text-green-400" : "text-red-400"
+          }`}>
+            {pl != null ? `$${pl.toFixed(2)}` : "\u2014"}
+          </span>
+        );
+      },
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "open_time",
+      header: "Дата",
+      enableSorting: true,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground text-xs">
+          {format(new Date(row.original.open_time), "dd.MM.yy HH:mm")}
+        </span>
+      ),
+      meta: { align: "left" },
+    },
+    {
+      id: "r_mfe",
+      header: "R / MFE(R)",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const t = row.original;
+        if (!t.stop_loss || !t.exit_price) return <span className="text-muted-foreground">{"\u2014"}</span>;
+        const risk = Math.abs(t.entry_price - t.stop_loss);
+        if (risk === 0) return <span className="text-muted-foreground">{"\u2014"}</span>;
+        const reward = t.direction === "buy" ? t.exit_price - t.entry_price : t.entry_price - t.exit_price;
+        const r = reward / risk;
+        const mfeStr = t.mfe != null ? `${t.mfe.toFixed(2)}R` : null;
+        return (
+          <span className={`text-xs font-medium ${r >= 0 ? "text-green-400" : "text-red-400"}`}>
+            {r >= 0 ? "+" : ""}{r.toFixed(2)}R
+            {mfeStr != null && <span className="text-blue-400"> / {mfeStr}</span>}
+          </span>
+        );
+      },
+      meta: { align: "right" },
+    },
+    {
+      id: "execution_score",
+      accessorKey: "execution_score",
+      header: "Оценка",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const score = row.original.execution_score;
+        if (score == null) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        return (
+          <Badge className={`font-bold ${
+            score >= 4 ? "bg-green-900/50 text-green-400 border-transparent" :
+            score >= 3 ? "bg-blue-900/50 text-blue-400 border-transparent" :
+            "bg-red-900/50 text-red-400 border-transparent"
+          }`}>{score}/5</Badge>
+        );
+      },
+      meta: { align: "center" },
+    },
+    {
+      id: "classification",
+      accessorKey: "classification",
+      header: "Класс",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const cls = row.original.classification;
+        if (!cls) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        const colorMap: Record<string, string> = {
+          "A+": "bg-green-900/50 text-green-400",
+          A: "bg-emerald-900/50 text-emerald-400",
+          B: "bg-yellow-900/50 text-yellow-400",
+          C: "bg-red-900/50 text-red-400",
+          miss_delivered: "bg-purple-900/50 text-purple-400",
+          miss_breached: "bg-purple-900/50 text-purple-300",
+          cancel_delivered: "bg-gray-700/50 text-gray-400",
+          cancel_breached: "bg-gray-700/50 text-gray-300",
+        };
+        return (
+          <Badge className={`font-bold ${colorMap[cls] ?? "bg-gray-700/50 text-gray-400"} border-transparent`}>
+            {cls}
+          </Badge>
+        );
+      },
+      meta: { align: "center" },
+    },
+    {
+      id: "session",
+      accessorKey: "session",
+      header: "Сессия",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const session = row.original.session;
+        if (!session) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        const labelMap: Record<string, string> = { asian: "Азия", london: "Лондон", new_york: "NY", london_ny: "Overlap" };
+        return (
+          <Badge className="bg-purple-900/40 text-purple-300 border-purple-800/40">
+            {labelMap[session] ?? session}
+          </Badge>
+        );
+      },
+      meta: { align: "left" },
+    },
+    {
+      id: "confluences",
+      header: "Конфлюенсы",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const confluences = row.original.confluences;
+        if (!confluences || confluences.length === 0) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        return (
+          <div className="flex flex-wrap gap-1">
+            {confluences.map((c) => (
+              <Badge key={c.id} className="bg-blue-900/50 text-blue-300 border-blue-800/50">
+                {c.name}
+              </Badge>
+            ))}
+          </div>
+        );
+      },
+      meta: { align: "left" },
+    },
+    {
+      id: "actions",
+      header: "",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={(e) => { e.stopPropagation(); deleteTrade(row.original.id); }}
+          className="text-muted-foreground hover:text-destructive"
+        >
+          Удалить
+        </Button>
+      ),
+      meta: { align: "left" },
+    },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], []);
+
+  const table = useReactTable({
+    data: trades,
+    columns,
+    state: {
+      sorting,
+      pagination: {
+        pageIndex: page - 1,
+        pageSize: PAGE_SIZE,
+      },
+    },
+    onSortingChange,
+    manualSorting: true,
+    manualPagination: true,
+    pageCount: totalPages,
+    getCoreRowModel: getCoreRowModel(),
+  });
 
   return (
     <div className="p-6">
       <div className="flex items-center justify-between mb-5">
         <div>
           <h2 className="text-xl font-bold">Сделки</h2>
-          <p className="text-sm text-gray-400">{totalCount} сделок</p>
+          <p className="text-sm text-muted-foreground">{totalCount} сделок</p>
         </div>
         <div className="flex gap-2">
-          <button
+          <Button
+            variant="outline"
             onClick={() => setShowExport(true)}
-            className="flex items-center gap-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
           >
             <Download size={15} /> Экспорт
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="outline"
             onClick={() => setShowImport(true)}
-            className="flex items-center gap-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
           >
             <Upload size={15} /> Импорт MT5
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={() => { setEditTrade(null); setShowModal(true); }}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
           >
             <Plus size={16} /> Добавить
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Filters */}
       <div className="flex gap-3 mb-4 flex-wrap items-center">
         <div className="relative flex-1 max-w-xs">
-          <Search size={14} className="absolute left-3 top-2.5 text-gray-500" />
-          <input
+          <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
+          <Input
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Поиск по символу..."
-            className="w-full bg-gray-800 border border-gray-700 rounded-lg pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+            className="pl-8"
           />
         </div>
-        <select
-          value={accountFilter}
-          onChange={(e) => { setAccountFilter(e.target.value); setPage(1); }}
-          className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-        >
-          <option value="">Все счета</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={String(a.id)}>{a.name}</option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-gray-400 hover:text-white transition-colors">
+        <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setPage(1); }}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-muted-foreground hover:text-foreground transition-colors">
           <input
             type="checkbox"
             checked={showCancelled}
@@ -413,162 +643,95 @@ export default function TradesPage() {
           Отменённые
         </label>
         {(sortKey !== "open_time" || sortDir !== "desc") && (
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => { setSortKey("open_time"); setSortDir("desc"); setPage(1); }}
-            className="text-xs text-gray-500 hover:text-white border border-gray-700 rounded-lg px-2 py-1.5 transition-colors"
           >
             Сброс сортировки
-          </button>
+          </Button>
         )}
       </div>
 
       {/* Table */}
-      <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-gray-800 text-gray-400 text-xs uppercase">
-              {cols.map(({ key, label, align }) => (
-                <th
-                  key={key}
-                  onClick={() => handleSort(key)}
-                  className={`px-4 py-3 cursor-pointer hover:text-white select-none transition-colors ${
-                    align === "right" ? "text-right" : "text-left"
-                  } ${sortKey === key ? "text-white" : ""}`}
-                >
-                  <span className={`inline-flex items-center ${align === "right" ? "flex-row-reverse" : ""}`}>
-                    {label}
-                    <SortIcon col={key} sortKey={sortKey} sortDir={sortDir} />
-                  </span>
-                </th>
-              ))}
-              {extraCols.map((label) => (
-                <th key={label} className="px-4 py-3 text-left">{label}</th>
-              ))}
-              <th className="px-4 py-3" />
-            </tr>
-          </thead>
-          <tbody>
-            {trades.length === 0 ? (
-              <tr>
-                <td colSpan={12} className="text-center py-12 text-gray-500">
-                  Нет сделок. Добавьте первую.
-                </td>
-              </tr>
-            ) : (
-              trades.map((t) => (
-                <tr
-                  key={t.id}
-                  className={`border-b border-gray-800/50 hover:bg-gray-800/30 cursor-pointer transition-colors ${
-                    t.status === "cancelled" ? "opacity-50" : ""
-                  }`}
-                  onClick={() => openEdit(t)}
-                >
-                  <td className="px-4 py-3 font-medium">
-                    <span className={t.status === "cancelled" ? "line-through text-gray-500" : ""}>{t.symbol}</span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                      t.direction === "buy" ? "bg-green-900 text-green-300" : "bg-red-900 text-red-300"
-                    }`}>
-                      {t.direction === "buy" ? "BUY" : "SELL"}
-                    </span>
-                    {t.status === "cancelled" && (
-                      <span className="ml-1 px-2 py-0.5 rounded text-xs font-medium bg-gray-800 text-gray-500">Отменён</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right text-gray-300">{t.entry_price}</td>
-                  <td className="px-4 py-3 text-right text-gray-300">{t.exit_price ?? "—"}</td>
-                  <td className="px-4 py-3 text-right text-gray-300">{t.lots}</td>
-                  <td className={`px-4 py-3 text-right font-medium ${
-                    t.profit_loss == null ? "text-gray-500" :
-                    t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
-                  }`}>
-                    {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
-                  </td>
-                  <td className="px-4 py-3 text-gray-400 text-xs">
-                    {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
-                  </td>
-                  {/* R-Multiple */}
-                  <td className="px-4 py-3 text-right text-xs font-medium">
-                    {(() => {
-                      if (!t.stop_loss || !t.exit_price) return <span className="text-gray-600">—</span>;
-                      const risk = Math.abs(t.entry_price - t.stop_loss);
-                      if (risk === 0) return <span className="text-gray-600">—</span>;
-                      const reward = t.direction === "buy" ? t.exit_price - t.entry_price : t.entry_price - t.exit_price;
-                      const r = reward / risk;
-                      const mfeStr = t.mfe != null ? `${t.mfe.toFixed(2)}R` : null;
-                      return <span className={r >= 0 ? "text-green-400" : "text-red-400"}>{r >= 0 ? "+" : ""}{r.toFixed(2)}R{mfeStr != null ? <span className="text-blue-400"> / {mfeStr}</span> : ""}</span>;
-                    })()}
-                  </td>
-                  {/* Execution score */}
-                  <td className="px-4 py-3 text-center">
-                    {t.execution_score != null ? (
-                      <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${
-                        t.execution_score >= 4 ? "bg-green-900/50 text-green-400" :
-                        t.execution_score >= 3 ? "bg-blue-900/50 text-blue-400" :
-                        "bg-red-900/50 text-red-400"
-                      }`}>{t.execution_score}/5</span>
-                    ) : <span className="text-gray-600 text-xs">—</span>}
-                  </td>
-                  {/* Classification */}
-                  <td className="px-4 py-3 text-center">
-                    {t.classification ? (
-                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                        { "A+": "bg-green-900/50 text-green-400", A: "bg-emerald-900/50 text-emerald-400",
-                          B: "bg-yellow-900/50 text-yellow-400", C: "bg-red-900/50 text-red-400",
-                          miss_delivered: "bg-purple-900/50 text-purple-400", miss_breached: "bg-purple-900/50 text-purple-300",
-                          cancel_delivered: "bg-gray-700/50 text-gray-400", cancel_breached: "bg-gray-700/50 text-gray-300",
-                        }[t.classification] ?? "bg-gray-700/50 text-gray-400"
-                      }`}>{t.classification}</span>
-                    ) : <span className="text-gray-600 text-xs">—</span>}
-                  </td>
-                  {/* Session */}
-                  <td className="px-4 py-3">
-                    {t.session ? (
-                      <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-900/40 text-purple-300 border border-purple-800/40">
-                        {{ asian: "Азия", london: "Лондон", new_york: "NY", london_ny: "Overlap" }[t.session] ?? t.session}
-                      </span>
-                    ) : <span className="text-gray-600 text-xs">—</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    {t.confluences && t.confluences.length > 0 ? (
-                      <div className="flex flex-wrap gap-1">
-                        {t.confluences.map((c) => (
-                          <span key={c.id} className="px-1.5 py-0.5 rounded text-xs bg-blue-900/50 text-blue-300 border border-blue-800/50">
-                            {c.name}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-gray-600 text-xs">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => deleteTrade(t.id)}
-                      className="text-gray-600 hover:text-red-400 text-xs transition-colors"
+      <div className="border border-border rounded-xl overflow-hidden">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id} className="border-border">
+                {headerGroup.headers.map((header) => {
+                  const align = (header.column.columnDef.meta as { align?: string })?.align ?? "left";
+                  const canSort = header.column.getCanSort();
+                  const colId = header.column.id as SortKey;
+                  return (
+                    <TableHead
+                      key={header.id}
+                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      className={`px-4 py-3 ${canSort ? "cursor-pointer hover:text-foreground" : ""} select-none transition-colors text-xs uppercase text-muted-foreground ${
+                        align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
+                      } ${sortKey === colId ? "text-foreground" : ""}`}
                     >
-                      Удалить
-                    </button>
-                  </td>
-                </tr>
-              ))
+                      <span className={`inline-flex items-center ${align === "right" ? "flex-row-reverse" : ""}`}>
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(header.column.columnDef.header, header.getContext())}
+                        {canSort && <SortIcon col={colId} sortKey={sortKey} sortDir={sortDir} />}
+                      </span>
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="text-center py-12 text-muted-foreground">
+                  Нет сделок. Добавьте первую.
+                </TableCell>
+              </TableRow>
+            ) : (
+              table.getRowModel().rows.map((row) => {
+                const t = row.original;
+                return (
+                  <TableRow
+                    key={row.id}
+                    className={`border-border/50 hover:bg-muted/30 cursor-pointer transition-colors ${
+                      t.status === "cancelled" ? "opacity-50" : ""
+                    }`}
+                    onClick={() => openEdit(t)}
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const align = (cell.column.columnDef.meta as { align?: string })?.align ?? "left";
+                      return (
+                        <TableCell
+                          key={cell.id}
+                          className={`px-4 py-3 ${
+                            align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
+                          }`}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                );
+              })
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
 
       {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between mt-4">
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-muted-foreground">
             {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalCount)} из {totalCount}
           </p>
           <div className="flex items-center gap-1">
-            <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-              className="p-2 rounded-lg hover:bg-gray-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
+            <Button variant="ghost" size="icon" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
               <ChevronLeft size={16} />
-            </button>
+            </Button>
             {Array.from({ length: totalPages }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
               .reduce<(number | "...")[]>((acc, p, idx, arr) => {
@@ -578,40 +741,37 @@ export default function TradesPage() {
               }, [])
               .map((p, i) =>
                 p === "..." ? (
-                  <span key={`dots-${i}`} className="px-2 text-gray-600">…</span>
+                  <span key={`dots-${i}`} className="px-2 text-muted-foreground">...</span>
                 ) : (
-                  <button key={p} onClick={() => setPage(p as number)}
-                    className={`w-8 h-8 rounded-lg text-sm transition-colors ${
-                      page === p ? "bg-blue-600 text-white" : "hover:bg-gray-800 text-gray-400"
-                    }`}>
+                  <Button key={p} variant={page === p ? "default" : "ghost"} size="icon"
+                    onClick={() => setPage(p as number)}
+                    className="w-8 h-8 text-sm"
+                  >
                     {p}
-                  </button>
+                  </Button>
                 )
               )}
-            <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-              className="p-2 rounded-lg hover:bg-gray-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
+            <Button variant="ghost" size="icon" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
               <ChevronRight size={16} />
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      {showExport && (
-        <ExportModal
-          accountId={accountFilter || undefined}
-          symbol={debouncedSearch || undefined}
-          showCancelled={showCancelled}
-          onClose={() => setShowExport(false)}
-        />
-      )}
+      <ExportModal
+        accountId={accountFilter || undefined}
+        symbol={debouncedSearch || undefined}
+        showCancelled={showCancelled}
+        open={showExport}
+        onOpenChange={setShowExport}
+      />
 
-      {showImport && (
-        <ImportModal
-          accounts={accounts}
-          onClose={() => setShowImport(false)}
-          onDone={load}
-        />
-      )}
+      <ImportModal
+        accounts={accounts}
+        open={showImport}
+        onOpenChange={setShowImport}
+        onDone={load}
+      />
 
       {showModal && (
         <TradeModal

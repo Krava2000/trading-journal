@@ -3,6 +3,9 @@ import { useState } from "react";
 import { useRules, useCreateRule, useUpdateRule, useDeleteRule, useTrades } from "@/lib/queries";
 import { Rule } from "@/lib/types";
 import { Plus, Pencil, Trash2, X, Save, GripVertical } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 const COLORS = [
   "#3b82f6", "#22c55e", "#ef4444", "#f59e0b", "#8b5cf6",
@@ -23,41 +26,41 @@ function RuleForm({
   const [color, setColor] = useState(initial?.color ?? COLORS[0]);
 
   return (
-    <div className="bg-gray-800 border border-gray-700 rounded-xl p-4 space-y-3">
-      <input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Название правила..."
-        className="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-        autoFocus
-      />
-      <input
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        placeholder="Описание (необязательно)"
-        className="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-      />
-      <div className="flex gap-2 flex-wrap">
-        {COLORS.map((c) => (
-          <button
-            key={c}
-            onClick={() => setColor(c)}
-            className={`w-6 h-6 rounded-full transition-transform ${color === c ? "ring-2 ring-white ring-offset-1 ring-offset-gray-800 scale-110" : ""}`}
-            style={{ background: c }}
-          />
-        ))}
-      </div>
-      <div className="flex gap-2 justify-end">
-        <button onClick={onCancel} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Отмена</button>
-        <button
-          onClick={() => name.trim() && onSave({ name: name.trim(), description, color })}
-          disabled={!name.trim()}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm transition-colors"
-        >
-          <Save size={13} /> Сохранить
-        </button>
-      </div>
-    </div>
+    <Card>
+      <CardContent className="space-y-3">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Название правила..."
+          autoFocus
+        />
+        <Input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Описание (необязательно)"
+        />
+        <div className="flex gap-2 flex-wrap">
+          {COLORS.map((c) => (
+            <button
+              key={c}
+              onClick={() => setColor(c)}
+              className={`w-6 h-6 rounded-full transition-transform ${color === c ? "ring-2 ring-white ring-offset-1 ring-offset-background scale-110" : ""}`}
+              style={{ background: c }}
+            />
+          ))}
+        </div>
+        <div className="flex gap-2 justify-end">
+          <Button variant="ghost" size="sm" onClick={onCancel}>Отмена</Button>
+          <Button
+            size="sm"
+            onClick={() => name.trim() && onSave({ name: name.trim(), description, color })}
+            disabled={!name.trim()}
+          >
+            <Save size={13} /> Сохранить
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -87,15 +90,12 @@ export default function RulesPage() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">Правила торговли</h2>
-          <p className="text-sm text-gray-400">Настрой свои правила — они появятся в чеклисте при редактировании сделки</p>
+          <p className="text-sm text-muted-foreground">Настрой свои правила — они появятся в чеклисте при редактировании сделки</p>
         </div>
         {!adding && (
-          <button
-            onClick={() => setAdding(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium transition-colors"
-          >
+          <Button onClick={() => setAdding(true)}>
             <Plus size={16} /> Добавить правило
-          </button>
+          </Button>
         )}
       </div>
 
@@ -110,19 +110,21 @@ export default function RulesPage() {
       )}
 
       {rules.length === 0 && !adding ? (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-12 text-center">
-          <p className="text-gray-500 mb-4">Правил ещё нет</p>
-          <p className="text-sm text-gray-600">
-            Добавь свои правила входа и выхода из сделки.<br />
-            Они будут показываться при каждом редактировании сделки как чеклист.
-          </p>
-          <button
-            onClick={() => setAdding(true)}
-            className="mt-4 flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium mx-auto transition-colors"
-          >
-            <Plus size={16} /> Добавить первое правило
-          </button>
-        </div>
+        <Card>
+          <CardContent className="p-12 text-center">
+            <p className="text-muted-foreground mb-4">Правил ещё нет</p>
+            <p className="text-sm text-muted-foreground/60">
+              Добавь свои правила входа и выхода из сделки.<br />
+              Они будут показываться при каждом редактировании сделки как чеклист.
+            </p>
+            <Button
+              onClick={() => setAdding(true)}
+              className="mt-4 mx-auto"
+            >
+              <Plus size={16} /> Добавить первое правило
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-2">
           {rules.map((rule, idx) => (
@@ -137,24 +139,33 @@ export default function RulesPage() {
                   onCancel={() => setEditingId(null)}
                 />
               ) : (
-                <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 flex items-center gap-3 group">
-                  <GripVertical size={16} className="text-gray-700 flex-shrink-0" />
-                  <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: rule.color }} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium">{rule.name}</p>
-                    {rule.description && <p className="text-xs text-gray-500 truncate">{rule.description}</p>}
-                  </div>
-                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={() => setEditingId(rule.id)}
-                      className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded"
-                    ><Pencil size={13} /></button>
-                    <button
-                      onClick={() => deleteRule.mutate(rule.id)}
-                      className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-gray-700 rounded"
-                    ><Trash2 size={13} /></button>
-                  </div>
-                </div>
+                <Card size="sm">
+                  <CardContent className="flex items-center gap-3 py-0">
+                    <GripVertical size={16} className="text-muted-foreground/40 flex-shrink-0" />
+                    <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: rule.color }} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium">{rule.name}</p>
+                      {rule.description && <p className="text-xs text-muted-foreground truncate">{rule.description}</p>}
+                    </div>
+                    <div className="flex gap-1 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => setEditingId(rule.id)}
+                      >
+                        <Pencil size={13} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => deleteRule.mutate(rule.id)}
+                        className="hover:text-destructive"
+                      >
+                        <Trash2 size={13} />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
               )}
             </div>
           ))}
@@ -162,13 +173,17 @@ export default function RulesPage() {
       )}
 
       {rules.length > 0 && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-5">
-          <h3 className="font-semibold mb-2">Как использовать</h3>
-          <p className="text-sm text-gray-400">
-            При открытии любой сделки на редактирование ты увидишь раздел <span className="text-white">"Чеклист правил"</span> где сможешь отметить — соблюдал или нарушал каждое правило.
-            В будущем здесь появится статистика: какой у тебя вин рейт когда соблюдаешь все правила vs когда нарушаешь.
-          </p>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Как использовать</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              При открытии любой сделки на редактирование ты увидишь раздел <span className="text-foreground">"Чеклист правил"</span> где сможешь отметить — соблюдал или нарушал каждое правило.
+              В будущем здесь появится статистика: какой у тебя вин рейт когда соблюдаешь все правила vs когда нарушаешь.
+            </p>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

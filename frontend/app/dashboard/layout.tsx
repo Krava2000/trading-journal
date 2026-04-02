@@ -6,6 +6,9 @@ import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
 import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const navItems = [
   { href: "/dashboard", label: "Обзор", icon: LayoutDashboard },
@@ -30,7 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useRealtimeSync();
 
   useEffect(() => {
-    // Sync theme class on mount (in case SSR didn't apply it)
+    document.documentElement.classList.toggle("dark", theme === "dark");
     document.documentElement.classList.toggle("light", theme === "light");
   }, []);
 
@@ -44,56 +47,61 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   return (
-    <div className="flex h-screen overflow-hidden">
-      {/* Sidebar — fixed height, nav scrolls independently */}
-      <aside className="w-56 flex-shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col h-screen">
-        <div className="p-5 border-b border-gray-800">
-          <h1 className="font-bold text-lg text-white">Trading Journal</h1>
-          {user && <p className="text-xs text-gray-500 mt-1">@{user.username}</p>}
-        </div>
+    <TooltipProvider>
+      <div className="flex h-screen overflow-hidden">
+        {/* Sidebar */}
+        <aside className="w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen">
+          <div className="p-5 border-b border-sidebar-border">
+            <h1 className="font-bold text-lg text-sidebar-foreground">Trading Journal</h1>
+            {user && <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>}
+          </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {navItems.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                  active
-                    ? "bg-blue-600 text-white"
-                    : "text-gray-400 hover:bg-gray-800 hover:text-white"
-                }`}
-              >
-                <Icon size={16} />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
+          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            {navItems.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                    active
+                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                      : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  }`}
+                >
+                  <Icon size={16} />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
 
-        <div className="p-3 border-t border-gray-800 space-y-1">
-          <button
-            onClick={toggleTheme}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-400 hover:bg-gray-800 hover:text-white w-full transition-colors"
-          >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            {theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-          </button>
-          <button
-            onClick={logout}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-400 hover:bg-gray-800 hover:text-white w-full transition-colors"
-          >
-            <LogOut size={16} />
-            Выйти
-          </button>
-        </div>
-      </aside>
+          <Separator className="bg-sidebar-border" />
+          <div className="p-3 space-y-1">
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+              onClick={toggleTheme}
+            >
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+              {theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+              onClick={logout}
+            >
+              <LogOut size={16} />
+              Выйти
+            </Button>
+          </div>
+        </aside>
 
-      {/* Main content — scrolls independently */}
-      <main className="flex-1 overflow-auto">
-        {children}
-      </main>
-    </div>
+        {/* Main content */}
+        <main className="flex-1 overflow-auto">
+          {children}
+        </main>
+      </div>
+    </TooltipProvider>
   );
 }

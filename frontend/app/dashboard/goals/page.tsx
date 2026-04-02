@@ -4,6 +4,12 @@ import { useGoals, useCreateGoal, useDeleteGoal, useAccounts } from "@/lib/queri
 import { Goal } from "@/lib/types";
 import { format } from "date-fns";
 import { Plus, Trash2, Target, TrendingUp, BarChart2, Trophy } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const TARGET_TYPES = [
   { value: "profit", label: "P&L ($)", icon: TrendingUp, placeholder: "напр. 500" },
@@ -66,40 +72,44 @@ function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
   };
 
   return (
-    <div className={`bg-gray-900 border rounded-xl p-5 space-y-4 ${isComplete ? "border-green-700/50" : "border-gray-800"}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2">
-            {isComplete && <span className="text-green-400 text-sm">✓</span>}
-            <h3 className="font-semibold text-sm">{goal.title}</h3>
+    <Card className={isComplete ? "border-green-700/50" : ""}>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              {isComplete && <span className="text-green-400 text-sm">✓</span>}
+              <CardTitle className="text-sm">{goal.title}</CardTitle>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {formatPeriod(goal.period, goal.period_type)} · {tt?.label}
+            </p>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {formatPeriod(goal.period, goal.period_type)} · {tt?.label}
-          </p>
+          <Button variant="ghost" size="icon-xs" onClick={onDelete} className="text-muted-foreground hover:text-destructive flex-shrink-0">
+            <Trash2 size={14} />
+          </Button>
         </div>
-        <button onClick={onDelete} className="text-gray-600 hover:text-red-400 p-1 transition-colors flex-shrink-0">
-          <Trash2 size={14} />
-        </button>
-      </div>
+      </CardHeader>
 
-      <div>
-        <div className="flex justify-between text-xs text-gray-400 mb-1.5">
-          <span>{formatVal(goal.current_value)}</span>
-          <span className={isComplete ? "text-green-400" : ""}>{goal.progress_pct.toFixed(0)}%</span>
-          <span>{formatTarget(goal.target_value)}</span>
+      <CardContent className="space-y-4">
+        <div>
+          <div className="flex justify-between text-xs text-muted-foreground mb-1.5">
+            <span>{formatVal(goal.current_value)}</span>
+            <span className={isComplete ? "text-green-400" : ""}>{goal.progress_pct.toFixed(0)}%</span>
+            <span>{formatTarget(goal.target_value)}</span>
+          </div>
+          <div className="h-2 bg-muted rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${progressColor(pct)}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
         </div>
-        <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all ${progressColor(pct)}`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      </div>
 
-      {isComplete && (
-        <p className="text-xs text-green-400 text-center">Цель достигнута!</p>
-      )}
-    </div>
+        {isComplete && (
+          <p className="text-xs text-green-400 text-center">Цель достигнута!</p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -153,124 +163,120 @@ export default function GoalsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">Цели</h2>
-          <p className="text-sm text-gray-400">Ставь цели на месяц или неделю и отслеживай прогресс</p>
+          <p className="text-sm text-muted-foreground">Ставь цели на месяц или неделю и отслеживай прогресс</p>
         </div>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium transition-colors"
-        >
+        <Button onClick={() => setShowForm((v) => !v)}>
           <Plus size={16} /> Новая цель
-        </button>
+        </Button>
       </div>
 
       {/* Create form */}
       {showForm && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
-          <h3 className="font-semibold text-sm">Новая цель</h3>
-          <input
-            value={form.title}
-            onChange={(e) => set("title", e.target.value)}
-            placeholder="Название цели..."
-            className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-            autoFocus
-          />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm">Новая цель</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Input
+              value={form.title}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="Название цели..."
+              autoFocus
+            />
 
-          <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1">Период</Label>
+                <div className="flex gap-2">
+                  {PERIOD_TYPES.map(({ value, label }) => (
+                    <Button
+                      key={value}
+                      variant={form.period_type === value ? "default" : "outline"}
+                      size="lg"
+                      className="flex-1"
+                      onClick={() => set("period_type", value)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1">Счёт</Label>
+                <Select value={form.account_id || null} onValueChange={(v) => set("account_id", v === "all" ? "" : v ?? "")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+                    {accounts.map((a) => <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Период</label>
-              <div className="flex gap-2">
-                {PERIOD_TYPES.map(({ value, label }) => (
-                  <button
+              <Label className="text-xs text-muted-foreground mb-2">Тип цели</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {TARGET_TYPES.map(({ value, label, icon: Icon }) => (
+                  <Button
                     key={value}
-                    onClick={() => set("period_type", value)}
-                    className={`flex-1 py-2 rounded-lg text-sm border transition-colors ${
-                      form.period_type === value
-                        ? "bg-blue-600 border-blue-600 text-white"
-                        : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"
-                    }`}
+                    variant={form.target_type === value ? "default" : "outline"}
+                    className="justify-start gap-2"
+                    onClick={() => set("target_type", value)}
                   >
+                    <Icon size={14} />
                     {label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
+
             <div>
-              <label className="block text-xs text-gray-400 mb-1">Счёт</label>
-              <select
-                value={form.account_id}
-                onChange={(e) => set("account_id", e.target.value)}
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
+              <Label className="text-xs text-muted-foreground mb-1">
+                Цель ({TARGET_TYPES.find((t) => t.value === form.target_type)?.label})
+              </Label>
+              <Input
+                type="number"
+                step="any"
+                value={form.target_value}
+                onChange={(e) => set("target_value", e.target.value)}
+                placeholder={TARGET_TYPES.find((t) => t.value === form.target_type)?.placeholder}
+              />
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={() => setShowForm(false)}>Отмена</Button>
+              <Button
+                onClick={handleCreate}
+                disabled={!form.title || !form.target_value || createGoal.isPending}
               >
-                <option value="">Все счета</option>
-                {accounts.map((a) => <option key={a.id} value={String(a.id)}>{a.name}</option>)}
-              </select>
+                Создать
+              </Button>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs text-gray-400 mb-2">Тип цели</label>
-            <div className="grid grid-cols-2 gap-2">
-              {TARGET_TYPES.map(({ value, label, icon: Icon }) => (
-                <button
-                  key={value}
-                  onClick={() => set("target_type", value)}
-                  className={`flex items-center gap-2 p-3 rounded-lg border text-sm transition-colors ${
-                    form.target_type === value
-                      ? "bg-blue-900/40 border-blue-600 text-white"
-                      : "bg-gray-800 border-gray-700 text-gray-400 hover:border-gray-600"
-                  }`}
-                >
-                  <Icon size={14} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">
-              Цель ({TARGET_TYPES.find((t) => t.value === form.target_type)?.label})
-            </label>
-            <input
-              type="number"
-              step="any"
-              value={form.target_value}
-              onChange={(e) => set("target_value", e.target.value)}
-              placeholder={TARGET_TYPES.find((t) => t.value === form.target_type)?.placeholder}
-              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <div className="flex gap-2 justify-end">
-            <button onClick={() => setShowForm(false)} className="px-3 py-2 text-sm text-gray-400 hover:text-white">Отмена</button>
-            <button
-              onClick={handleCreate}
-              disabled={!form.title || !form.target_value || createGoal.isPending}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
-            >
-              Создать
-            </button>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Goals list */}
       {goals.length === 0 ? (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-12 text-center">
-          <Target size={40} className="mx-auto text-gray-700 mb-3" />
-          <p className="text-gray-500 mb-2">Целей ещё нет</p>
-          <p className="text-sm text-gray-600">Поставь цель на этот месяц — напр. заработать $500 или достичь 60% вин рейта</p>
-        </div>
+        <Card>
+          <CardContent className="p-12 text-center">
+            <Target size={40} className="mx-auto text-muted-foreground/30 mb-3" />
+            <p className="text-muted-foreground mb-2">Целей ещё нет</p>
+            <p className="text-sm text-muted-foreground/60">Поставь цель на этот месяц — напр. заработать $500 или достичь 60% вин рейта</p>
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-6">
           {periods.map((period) => (
             <div key={period}>
               <div className="flex items-center gap-2 mb-3">
-                <h3 className="text-sm font-medium text-gray-300">
+                <h3 className="text-sm font-medium text-muted-foreground">
                   {formatPeriod(period, byPeriod[period][0].period_type)}
                 </h3>
                 {period === currentPeriod && (
-                  <span className="text-xs bg-blue-600/30 text-blue-400 px-2 py-0.5 rounded-full">Текущий</span>
+                  <Badge variant="secondary" className="text-xs">Текущий</Badge>
                 )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

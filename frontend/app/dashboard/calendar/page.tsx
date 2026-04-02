@@ -11,6 +11,9 @@ import {
 } from "recharts";
 import { format } from "date-fns";
 import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
 
@@ -102,9 +105,9 @@ function ResizableCard({
   }
 
   return (
-    <div
+    <Card
       ref={containerRef}
-      className="relative bg-gray-900 border border-gray-800 rounded-xl"
+      className="relative"
       style={{
         width: size.width ? size.width : undefined,
         flexShrink: size.width ? 0 : undefined,
@@ -116,24 +119,26 @@ function ResizableCard({
 
       {/* Reset button — shown when size is custom */}
       {isCustom && (
-        <button
+        <Button
+          variant="ghost"
+          size="icon-xs"
           onClick={() => onReset(id)}
           title="Сбросить размер"
-          className="absolute top-2 right-8 text-gray-600 hover:text-gray-300 transition-colors z-10"
+          className="absolute top-2 right-8 text-muted-foreground hover:text-foreground z-10"
         >
           <RotateCcw size={11} />
-        </button>
+        </Button>
       )}
 
       {/* Resize handle — bottom-right corner */}
       <div
         onMouseDown={onMouseDown}
         title="Изменить размер"
-        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 text-gray-700 hover:text-gray-400 transition-colors rounded-br-xl select-none"
+        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 text-muted-foreground hover:text-foreground transition-colors rounded-br-xl select-none"
       >
         <GripHorizontal size={12} style={{ transform: "rotate(45deg)" }} />
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -286,22 +291,26 @@ export default function CalendarPage() {
     const h = sizes[id]?.height ?? 160;
     return (
       <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onReset={resetSize}>
-        <div className="p-4">
+        <CardContent className="p-4">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-gray-400">{title}</p>
+            <p className="text-xs font-semibold text-muted-foreground">{title}</p>
             {hasData && (
-              <button onClick={() => setExpandedChart(id)}
-                className="text-gray-600 hover:text-gray-300 transition-colors mr-4">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setExpandedChart(id)}
+                className="text-muted-foreground hover:text-foreground mr-4"
+              >
                 <Maximize2 size={13} />
-              </button>
+              </Button>
             )}
           </div>
           {hasData ? renderChart(h) : (
-            <div style={{ height: h }} className="flex items-center justify-center text-gray-600 text-sm">
+            <div style={{ height: h }} className="flex items-center justify-center text-muted-foreground text-sm">
               Нет данных
             </div>
           )}
-        </div>
+        </CardContent>
         {expandedChart === id && (
           <ChartModal title={title} onClose={() => setExpandedChart(null)}>
             {renderExpanded()}
@@ -321,34 +330,39 @@ export default function CalendarPage() {
 
         {/* Recent trades */}
         <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onReset={resetSize}>
-          <div className="p-4">
-            <div className="flex gap-4 mb-3 border-b border-gray-800">
+          <CardContent className="p-4">
+            <div className="flex gap-4 mb-3 border-b border-border">
               {(["recent", "open"] as const).map((tab) => (
-                <button key={tab} onClick={() => setActiveTab(tab)}
-                  className={`text-xs pb-2 font-medium transition-colors ${
-                    activeTab === tab ? "text-white border-b-2 border-blue-500" : "text-gray-500 hover:text-gray-300"
-                  }`}>
+                <Button
+                  key={tab}
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setActiveTab(tab)}
+                  className={`text-xs pb-2 rounded-none font-medium transition-colors ${
+                    activeTab === tab ? "text-foreground border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
                   {tab === "recent" ? "Recent trades" : `Open positions (${openTrades.length})`}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="space-y-1 overflow-y-auto" style={{ height: sizes.recent?.height ?? 200 }}>
               {(activeTab === "recent" ? recentTrades : openTrades).map((t) => (
                 <div key={t.id} className="flex items-center justify-between text-xs py-1">
-                  <span className="text-gray-500 w-20">{format(new Date(t.open_time), "MM/dd/yyyy")}</span>
+                  <span className="text-muted-foreground w-20">{format(new Date(t.open_time), "MM/dd/yyyy")}</span>
                   <span className="font-medium flex-1 text-center">{t.symbol}</span>
                   <span className={`font-semibold w-20 text-right ${
-                    t.profit_loss == null ? "text-gray-500" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                    t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
                     {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
                   </span>
                 </div>
               ))}
               {(activeTab === "recent" ? recentTrades : openTrades).length === 0 && (
-                <p className="text-center text-gray-600 py-8 text-xs">Нет сделок</p>
+                <p className="text-center text-muted-foreground py-8 text-xs">Нет сделок</p>
               )}
             </div>
-          </div>
+          </CardContent>
         </ResizableCard>
 
         <ChartCard id="equity" title="Account balance" hasData={equityCurve.length > 0}

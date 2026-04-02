@@ -14,38 +14,42 @@ import { Trade, Account, DailyNote } from "@/lib/types";
 import TradeModal from "@/components/TradeModal";
 import { useAccounts } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 const MOODS = [
-  { val: 1, emoji: "😣", label: "Плохо" },
-  { val: 2, emoji: "😕", label: "Так себе" },
-  { val: 3, emoji: "😐", label: "Нейтрально" },
-  { val: 4, emoji: "🙂", label: "Хорошо" },
-  { val: 5, emoji: "😄", label: "Отлично" },
+  { val: 1, emoji: "\u{1F623}", label: "\u041F\u043B\u043E\u0445\u043E" },
+  { val: 2, emoji: "\u{1F615}", label: "\u0422\u0430\u043A \u0441\u0435\u0431\u0435" },
+  { val: 3, emoji: "\u{1F610}", label: "\u041D\u0435\u0439\u0442\u0440\u0430\u043B\u044C\u043D\u043E" },
+  { val: 4, emoji: "\u{1F642}", label: "\u0425\u043E\u0440\u043E\u0448\u043E" },
+  { val: 5, emoji: "\u{1F604}", label: "\u041E\u0442\u043B\u0438\u0447\u043D\u043E" },
 ];
 
 // ── TipTap Toolbar ─────────────────────────────────────────────────────────────
 function Toolbar({ editor, onImageUpload }: { editor: any; onImageUpload: () => void }) {
   if (!editor) return null;
   const btn = (active: boolean) =>
-    `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-gray-400 hover:bg-gray-700 hover:text-white"}`;
+    `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
 
   return (
-    <div className="flex items-center gap-0.5 flex-wrap border-b border-gray-800 pb-2 mb-2">
+    <div className="flex items-center gap-0.5 flex-wrap border-b border-border pb-2 mb-2">
       <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btn(editor.isActive("heading", { level: 1 }))}><Heading1 size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btn(editor.isActive("heading", { level: 2 }))}><Heading2 size={14} /></button>
-      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} className={btn(editor.isActive("bold"))}><Bold size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} className={btn(editor.isActive("italic"))}><Italic size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} className={btn(editor.isActive("underline"))}><UnderlineIcon size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} className={btn(editor.isActive("strike"))}><Strikethrough size={14} /></button>
-      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={14} /></button>
-      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={onImageUpload} className={btn(false)} title="Вставить фото"><ImageIcon size={14} /></button>
-      <div className="w-px h-4 bg-gray-700 mx-0.5" />
+      <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={14} /></button>
     </div>
@@ -159,18 +163,18 @@ function DayEditor({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <Button
             onClick={handleSave}
             disabled={upsert.isPending}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-xs font-medium transition-colors"
+            size="sm"
           >
             <Save size={12} />
             {saved ? "Сохранено!" : upsert.isPending ? "..." : "Сохранить"}
-          </button>
+          </Button>
           {showClose && onClose && (
-            <button onClick={onClose} className="p-1 text-gray-500 hover:text-white transition-colors">
+            <Button variant="ghost" size="icon-xs" onClick={onClose}>
               <X size={16} />
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -182,11 +186,11 @@ function DayEditor({
             key={val}
             onClick={() => setMood((m) => (m === val ? undefined : val))}
             className={`flex-1 py-1.5 rounded-lg text-center transition-colors border ${
-              mood === val ? "border-blue-500 bg-blue-900/30" : "border-gray-700 hover:border-gray-600 bg-gray-800"
+              mood === val ? "border-blue-500 bg-blue-900/30" : "border-border hover:border-muted-foreground bg-card"
             }`}
           >
             <div className="text-base">{emoji}</div>
-            <div className="text-[10px] text-gray-400">{label}</div>
+            <div className="text-[10px] text-muted-foreground">{label}</div>
           </button>
         ))}
       </div>
@@ -204,8 +208,8 @@ function DayEditor({
         const wins = closed.filter((t) => t.profit_loss! > 0).length;
         const losses = closed.filter((t) => t.profit_loss! < 0).length;
         return (
-          <div className="flex-shrink-0 flex items-center gap-3 text-xs bg-gray-800/50 rounded-lg px-3 py-1.5">
-            <span className="text-gray-500">{dayTrades.length} трейдов</span>
+          <div className="flex-shrink-0 flex items-center gap-3 text-xs bg-muted/50 rounded-lg px-3 py-1.5">
+            <span className="text-muted-foreground">{dayTrades.length} трейдов</span>
             <span className="text-green-400">{wins}W</span>
             <span className="text-red-400">{losses}L</span>
             <span className={pnl >= 0 ? "text-green-400" : "text-red-400"}>
@@ -216,12 +220,12 @@ function DayEditor({
       })()}
 
       {/* Editor */}
-      <div className="bg-gray-900 border border-gray-800 rounded-xl p-3 flex-1 flex flex-col min-h-0">
+      <Card className="flex-1 flex flex-col min-h-0 p-3 gap-0">
         <Toolbar editor={editor} onImageUpload={handleImageUpload} />
         <div className="flex-1 overflow-y-auto min-h-0">
           <EditorContent editor={editor} />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -262,7 +266,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
       }`}
     >
       <div className={`w-1 h-16 rounded-full transition-colors flex items-center justify-center ${
-        dragging ? "bg-blue-500" : "bg-gray-700 group-hover:bg-blue-400"
+        dragging ? "bg-blue-500" : "bg-muted-foreground/30 group-hover:bg-blue-400"
       }`} />
     </div>
   );
@@ -305,60 +309,66 @@ export default function JournalPage() {
     <div className="p-6 flex gap-6 h-[calc(100vh-0px)] overflow-hidden">
       {/* Left: calendar */}
       <div className="w-72 flex-shrink-0 flex flex-col gap-4 overflow-y-auto">
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-          <div className="flex items-center justify-between mb-4">
-            <button onClick={() => setCurrentMonth((m) => subMonths(m, 1))} className="p-1 text-gray-400 hover:text-white"><ChevronLeft size={16} /></button>
-            <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: ru })}</span>
-            <button onClick={() => setCurrentMonth((m) => addMonths(m, 1))} className="p-1 text-gray-400 hover:text-white"><ChevronRight size={16} /></button>
-          </div>
+        <Card size="sm" className="p-0">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-4">
+              <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => subMonths(m, 1))}>
+                <ChevronLeft size={16} />
+              </Button>
+              <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: ru })}</span>
+              <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => addMonths(m, 1))}>
+                <ChevronRight size={16} />
+              </Button>
+            </div>
 
-          <div className="grid grid-cols-7 mb-1">
-            {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
-              <div key={d} className="text-center text-xs text-gray-600 py-1">{d}</div>
-            ))}
-          </div>
+            <div className="grid grid-cols-7 mb-1">
+              {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
+                <div key={d} className="text-center text-xs text-muted-foreground/50 py-1">{d}</div>
+              ))}
+            </div>
 
-          <div className="grid grid-cols-7 gap-1">
-            {Array.from({ length: firstDayOfWeek }).map((_, i) => <div key={`empty-${i}`} />)}
-            {days.map((day) => {
-              const dateStr = format(day, "yyyy-MM-dd");
-              const note = notesByDate[dateStr];
-              const isSelected = dateStr === selectedDate;
-              const isSecond = dateStr === secondDate;
-              const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
-              const hasNote = !!note?.content && note.content !== "<p></p>";
-              const hasMood = note?.mood != null;
-              const moodEmoji = hasMood ? MOODS.find((m) => m.val === note.mood)?.emoji : null;
+            <div className="grid grid-cols-7 gap-1">
+              {Array.from({ length: firstDayOfWeek }).map((_, i) => <div key={`empty-${i}`} />)}
+              {days.map((day) => {
+                const dateStr = format(day, "yyyy-MM-dd");
+                const note = notesByDate[dateStr];
+                const isSelected = dateStr === selectedDate;
+                const isSecond = dateStr === secondDate;
+                const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
+                const hasNote = !!note?.content && note.content !== "<p></p>";
+                const hasMood = note?.mood != null;
+                const moodEmoji = hasMood ? MOODS.find((m) => m.val === note.mood)?.emoji : null;
 
-              return (
-                <button
-                  key={dateStr}
-                  onClick={(e) => handleDayClick(dateStr, e)}
-                  className={`relative aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-colors ${
-                    isSelected
-                      ? "bg-blue-600 text-white"
-                      : isSecond
-                      ? "bg-purple-600 text-white"
-                      : isToday
-                      ? "bg-blue-900/40 text-blue-300 hover:bg-blue-900/60"
-                      : "hover:bg-gray-800 text-gray-300"
-                  }`}
-                >
-                  <span>{format(day, "d")}</span>
-                  {moodEmoji && <span className="text-[10px] leading-none">{moodEmoji}</span>}
-                  {hasNote && !moodEmoji && (
-                    <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-blue-400 rounded-full" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={dateStr}
+                    onClick={(e) => handleDayClick(dateStr, e)}
+                    className={`relative aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-colors ${
+                      isSelected
+                        ? "bg-blue-600 text-white"
+                        : isSecond
+                        ? "bg-purple-600 text-white"
+                        : isToday
+                        ? "bg-blue-900/40 text-blue-300 hover:bg-blue-900/60"
+                        : "hover:bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    <span>{format(day, "d")}</span>
+                    {moodEmoji && <span className="text-[10px] leading-none">{moodEmoji}</span>}
+                    {hasNote && !moodEmoji && (
+                      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-blue-400 rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Split hint */}
-          <p className="text-[10px] text-gray-600 mt-3 text-center">
-            Ctrl + клик — открыть второй день
-          </p>
-        </div>
+            {/* Split hint */}
+            <p className="text-[10px] text-muted-foreground/50 mt-3 text-center">
+              Ctrl + клик — открыть второй день
+            </p>
+          </CardContent>
+        </Card>
 
         {/* Trades for selected days */}
         {[...new Set([selectedDate, secondDate].filter(Boolean))].map((d) => {
@@ -370,35 +380,39 @@ export default function JournalPage() {
           if (!dt.length) return null;
           const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + t.profit_loss!, 0);
           return (
-            <div key={d} className="bg-gray-900 border border-gray-800 rounded-xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-[10px] text-gray-500 uppercase tracking-wide">{d}</h4>
-                <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                  {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
-                </span>
-              </div>
-              <div className="space-y-0.5">
-                {dt.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
-                    className="w-full flex items-center justify-between text-xs text-gray-400 hover:text-white hover:bg-gray-800 rounded px-1.5 py-1 transition-colors"
-                  >
-                    <span>
-                      <span className={`font-medium ${t.direction === "buy" ? "text-green-500" : "text-red-500"}`}>
-                        {t.direction === "buy" ? "B" : "S"}
+            <Card key={d} size="sm" className="p-0">
+              <CardContent className="p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-[10px] text-muted-foreground uppercase tracking-wide">{d}</h4>
+                  <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                    {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  {dt.map((t) => (
+                    <Button
+                      key={t.id}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => { setEditTrade(t); setShowTradeModal(true); }}
+                      className="w-full flex items-center justify-between text-xs text-muted-foreground hover:text-foreground px-1.5 py-1 h-auto"
+                    >
+                      <span>
+                        <span className={`font-medium ${t.direction === "buy" ? "text-green-500" : "text-red-500"}`}>
+                          {t.direction === "buy" ? "B" : "S"}
+                        </span>
+                        {" "}{t.symbol}
                       </span>
-                      {" "}{t.symbol}
-                    </span>
-                    {t.profit_loss != null && (
-                      <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
-                        {t.profit_loss >= 0 ? "+" : ""}${t.profit_loss.toFixed(2)}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
+                      {t.profit_loss != null && (
+                        <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
+                          {t.profit_loss >= 0 ? "+" : ""}${t.profit_loss.toFixed(2)}
+                        </span>
+                      )}
+                    </Button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
           );
         })}
       </div>
