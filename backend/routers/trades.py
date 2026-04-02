@@ -128,6 +128,8 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
 @router.get("/analytics", response_model=AnalyticsSummary)
 def get_analytics(
     account_id: Optional[int] = Query(None),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
@@ -141,6 +143,16 @@ def get_analytics(
     acct_filter = [Trade.account_id.in_(user_account_ids)]
     if account_id:
         acct_filter.append(Trade.account_id == account_id)
+    if from_date:
+        try:
+            acct_filter.append(Trade.open_time >= datetime.fromisoformat(from_date))
+        except ValueError:
+            pass
+    if to_date:
+        try:
+            acct_filter.append(Trade.open_time <= datetime.fromisoformat(to_date + "T23:59:59"))
+        except ValueError:
+            pass
     pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
 
     # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────

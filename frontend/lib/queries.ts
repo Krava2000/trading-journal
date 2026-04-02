@@ -12,7 +12,7 @@ export interface PaginatedTrades {
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
   trades: (...args: unknown[]) => ["trades", ...args],
-  analytics: (accountId?: string) => ["analytics", accountId],
+  analytics: (accountId?: string, fromDate?: string, toDate?: string) => ["analytics", accountId, fromDate, toDate],
   accounts: () => ["accounts"],
   confluences: () => ["confluences"],
   journal: (month?: string) => ["journal", month],
@@ -63,11 +63,15 @@ export function useTrades(
 }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
-export function useAnalytics(accountId?: string) {
-  const params = accountId ? `?account_id=${accountId}` : "";
+export function useAnalytics(accountId?: string, fromDate?: string, toDate?: string) {
+  const params = new URLSearchParams();
+  if (accountId) params.set("account_id", accountId);
+  if (fromDate) params.set("from_date", fromDate);
+  if (toDate) params.set("to_date", toDate);
+  const qs = params.toString();
   return useQuery({
-    queryKey: KEYS.analytics(accountId),
-    queryFn: () => api.get<Analytics>(`/trades/analytics${params}`).then((r) => r.data),
+    queryKey: KEYS.analytics(accountId, fromDate, toDate),
+    queryFn: () => api.get<Analytics>(`/trades/analytics${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
   });
 }
