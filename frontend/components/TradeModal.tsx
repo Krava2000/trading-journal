@@ -324,13 +324,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       )}
 
       <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto" showCloseButton={true}>
+        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true}>
           <DialogHeader>
             <DialogTitle>{trade ? "Редактировать сделку" : "Новая сделка"}</DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="space-y-3">
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="space-y-3 overflow-y-auto flex-1 pr-1">
             {/* ── Compact top block ──────────────────────────────────────────── */}
             <div className="grid grid-cols-4 gap-2">
               {/* Счёт + Символ + Направление в одну строку */}
@@ -806,9 +806,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
           </div>
 
-            <Separator className="my-4" />
+            <Separator className="my-4 shrink-0" />
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               {error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
                 <Button type="button" variant="ghost" onClick={onClose}>
