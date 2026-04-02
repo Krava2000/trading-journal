@@ -40,19 +40,23 @@ export function useTrades(
   sortDir = "desc",
   status?: string,
   includeCancelled = false,
+  fromDate?: string,
+  toDate?: string,
 ) {
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
   if (status) params.set("status", status);
   if (includeCancelled) params.set("include_cancelled", "true");
+  if (fromDate) params.set("from_date", fromDate);
+  if (toDate) params.set("to_date", toDate);
   params.set("page", String(page));
   params.set("page_size", String(pageSize));
   params.set("sort_by", sortBy);
   params.set("sort_dir", sortDir);
 
   return useQuery({
-    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled),
+    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
     staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
   });

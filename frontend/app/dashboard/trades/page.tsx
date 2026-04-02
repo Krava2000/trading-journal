@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -152,19 +153,11 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-xs text-muted-foreground mb-1">От</Label>
-              <Input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
+              <DatePicker value={from} onChange={setFrom} placeholder="Начало" />
             </div>
             <div>
               <Label className="text-xs text-muted-foreground mb-1">До</Label>
-              <Input
-                type="date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-              />
+              <DatePicker value={to} onChange={setTo} placeholder="Конец" />
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -305,13 +298,17 @@ export default function TradesPage() {
   const [pageSize, setPageSize] = useState<number>(15);
   const [sortKey, setSortKey] = useState<SortKey>("open_time");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const debouncedSearch = useDebounce(search, 400);
   const qc = useQueryClient();
   const { data, refetch } = useTrades(
     accountFilter || undefined,
     debouncedSearch || undefined,
     page, pageSize, sortKey, sortDir,
-    undefined, showCancelled
+    undefined, showCancelled,
+    fromDate || undefined,
+    toDate || undefined,
   );
   const trades = data?.items ?? [];
   const totalPages = data?.pages ?? 1;
@@ -642,6 +639,16 @@ export default function TradesPage() {
           />
           Отменённые
         </label>
+        <div className="flex items-center gap-2">
+          <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder="От" className="w-36" />
+          <span className="text-muted-foreground text-sm">—</span>
+          <DatePicker value={toDate} onChange={(v) => { setToDate(v); setPage(1); }} placeholder="До" className="w-36" />
+          {(fromDate || toDate) && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setPage(1); }}>
+              ✕
+            </Button>
+          )}
+        </div>
         {(sortKey !== "open_time" || sortDir !== "desc") && (
           <Button
             variant="outline"

@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
 
 type Tab = "overview" | "confluences" | "streaks" | "time";
 type SortDir = "asc" | "desc";
@@ -271,15 +272,9 @@ function TradesListModal({
         {/* Filters */}
         <div className="flex items-center gap-3 px-5 py-2 border-b border-border text-sm">
           <span className="text-muted-foreground">Дата:</span>
-          <Input
-            type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
-            className="w-auto"
-          />
+          <DatePicker value={dateFrom} onChange={setDateFrom} placeholder="От" className="w-36" />
           <span className="text-muted-foreground">—</span>
-          <Input
-            type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
-            className="w-auto"
-          />
+          <DatePicker value={dateTo} onChange={setDateTo} placeholder="До" className="w-36" />
           {(dateFrom || dateTo) && (
             <Button variant="ghost" size="xs" onClick={() => { setDateFrom(""); setDateTo(""); }}>
               Сбросить
