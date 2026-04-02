@@ -361,6 +361,85 @@ function TradesListModal({
   );
 }
 
+/* ── Generic inline trade list (used in day card and confluence combo) ────── */
+function InlineTradesList({
+  accountId,
+  filterFn,
+  accounts,
+  onEditTrade,
+}: {
+  accountId?: string;
+  filterFn: (t: Trade) => boolean;
+  accounts: Account[];
+  onEditTrade: (t: Trade) => void;
+}) {
+  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const trades = useMemo(() => {
+    const items = data?.items ?? [];
+    return items.filter(filterFn);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  const stats = useMemo(() => {
+    const pnlTrades = trades.filter((t) => t.profit_loss != null);
+    const wins = pnlTrades.filter((t) => t.profit_loss! > 0);
+    const totalPnl = pnlTrades.reduce((s, t) => s + t.profit_loss!, 0);
+    return { count: trades.length, winRate: pnlTrades.length ? Math.round(wins.length / pnlTrades.length * 100) : 0, totalPnl };
+  }, [trades]);
+
+  const accountMap = useMemo(() => {
+    const m: Record<number, string> = {};
+    accounts.forEach((a) => { m[a.id] = a.name; });
+    return m;
+  }, [accounts]);
+
+  if (!data) return <p className="text-sm text-muted-foreground py-2">Загрузка...</p>;
+  if (trades.length === 0) return <p className="text-sm text-muted-foreground py-2">Нет трейдов с выбранными конфлюенсами</p>;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">
+        {stats.count} трейдов · Винрейт {stats.winRate}% ·{" "}
+        <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
+          {stats.totalPnl >= 0 ? "+" : ""}${stats.totalPnl.toFixed(2)}
+        </span>
+      </p>
+      <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+        <Table>
+          <TableHeader className="sticky top-0 bg-card z-10">
+            <TableRow>
+              <TableHead className="text-xs">Счёт</TableHead>
+              <TableHead className="text-xs">Направл.</TableHead>
+              <TableHead className="text-xs">Символ</TableHead>
+              <TableHead className="text-xs text-right">P&L</TableHead>
+              <TableHead className="text-xs">Дата</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {trades.map((t) => (
+              <TableRow key={t.id} className="cursor-pointer hover:bg-muted/30" onClick={() => onEditTrade(t)}>
+                <TableCell className="text-xs text-muted-foreground">{accountMap[t.account_id] ?? t.account_id}</TableCell>
+                <TableCell>
+                  <Badge className={t.direction === "buy" ? "bg-green-900/60 text-green-300 border-transparent text-xs" : "bg-red-900/60 text-red-300 border-transparent text-xs"}>
+                    {t.direction === "buy" ? "BUY" : "SELL"}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-xs font-medium">{t.symbol}</TableCell>
+                <TableCell className={`text-xs text-right font-medium ${t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
 /* ── Lazy Trades Modal (fetches trades on demand) ─────────────────────────── */
 function LazyTradesModal({
   title,
@@ -408,7 +487,6 @@ export default function AnalyticsPage() {
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [instrumentSymbol, setInstrumentSymbol] = useState<string | null>(null);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
-  const [showConfModal, setShowConfModal] = useState(false);
   const qc = useQueryClient();
 
   // Chart order per tab
@@ -698,14 +776,9 @@ export default function AnalyticsPage() {
                     <h3 className="font-semibold">Комбо-анализ</h3>
                     <p className="text-xs text-muted-foreground mt-0.5">Трейды, в которых присутствуют ВСЕ выбранные конфлюенсы</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button size="xs" onClick={() => setShowConfModal(true)}>
-                      Показать трейды
-                    </Button>
-                    <Button variant="outline" size="xs" onClick={() => { setSelectedConfs(new Set()); setShowConfModal(false); }}>
-                      Сбросить выбор
-                    </Button>
-                  </div>
+                  <Button variant="outline" size="xs" onClick={() => setSelectedConfs(new Set())}>
+                    Сбросить выбор
+                  </Button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {[...selectedConfs].map((id) => {
@@ -720,7 +793,12 @@ export default function AnalyticsPage() {
                     );
                   })}
                 </div>
-                <p className="text-sm text-muted-foreground">Комбо-анализ: выбери конфлюенсы для сравнения</p>
+                <InlineTradesList
+                  accountId={accountId || undefined}
+                  filterFn={(t) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id))}
+                  accounts={accounts}
+                  onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+                />
               </Card>
             )}
           </div>
@@ -873,12 +951,12 @@ export default function AnalyticsPage() {
                   </div>
                 </Card>
 
-                {/* Selected day summary */}
+                {/* Selected day inline trades */}
                 {selectedDayIdx !== null && (() => {
                   const dayStat = byDay.find((d) => d.dayIdx === selectedDayIdx);
                   if (!dayStat) return null;
                   return (
-                    <Card className="border-blue-800/50 p-5">
+                    <Card className="border-blue-800/50 p-5 space-y-4">
                       <div className="flex items-center justify-between">
                         <div>
                           <h3 className="font-semibold">{dayStat.day}</h3>
@@ -893,6 +971,12 @@ export default function AnalyticsPage() {
                           <X size={18} />
                         </Button>
                       </div>
+                      <InlineTradesList
+                        accountId={accountId || undefined}
+                        filterFn={(t) => new Date(t.open_time).getDay() === selectedDayIdx}
+                        accounts={accounts}
+                        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+                      />
                     </Card>
                   );
                 })()}
@@ -979,27 +1063,7 @@ export default function AnalyticsPage() {
       />
     )}
 
-    {selectedDayIdx !== null && !showTradeModal && !selectedHour && (
-      <LazyTradesModal
-        title={byDay.find((d) => d.dayIdx === selectedDayIdx)?.day ?? "День"}
-        accountId={accountId || undefined}
-        filterFn={(t) => new Date(t.open_time).getDay() === selectedDayIdx}
-        accounts={accounts}
-        onClose={() => setSelectedDayIdx(null)}
-        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
-      />
-    )}
 
-    {showConfModal && selectedConfs.size > 0 && !showTradeModal && (
-      <LazyTradesModal
-        title={`Конфлюенсы: ${[...selectedConfs].map((id) => confStatsRaw.find((s) => s.confluence_id === id)?.confluence_name ?? id).join(" + ")}`}
-        accountId={accountId || undefined}
-        filterFn={(t) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id))}
-        accounts={accounts}
-        onClose={() => setShowConfModal(false)}
-        onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
-      />
-    )}
 
     {showTradeModal && (
       <TradeModal
