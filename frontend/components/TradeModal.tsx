@@ -324,7 +324,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       )}
 
       <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
-        <DialogContent className="max-w-5xl w-[95vw] max-h-[90vh] overflow-y-auto" showCloseButton={true}>
+        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto" showCloseButton={true}>
           <DialogHeader>
             <DialogTitle>{trade ? "Редактировать сделку" : "Новая сделка"}</DialogTitle>
           </DialogHeader>
