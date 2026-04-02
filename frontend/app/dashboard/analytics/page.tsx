@@ -950,7 +950,7 @@ export default function AnalyticsPage() {
                 <Card className="p-5">
                   <h3 className="font-semibold mb-1">Вин рейт по дням недели</h3>
                   <p className="text-xs text-muted-foreground mb-4">По времени открытия сделки · кликни на день чтобы увидеть трейды</p>
-                  <div className="grid grid-cols-7 gap-2">
+                  <div className={`grid gap-2`} style={{ gridTemplateColumns: `repeat(${byDay.length || 5}, minmax(0, 1fr))` }}>
                     {byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
                       const isSelected = selectedDayIdx === dayIdx;
                       return (
