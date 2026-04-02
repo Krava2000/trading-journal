@@ -529,7 +529,11 @@ export default function AnalyticsPage() {
   const streakData = a?.streaks ?? null;
   const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };
   const byHour = useMemo(() => timeStats.by_hour.map((h) => ({ ...h, winRate: h.win_rate })), [timeStats]);
-  const byDay = useMemo(() => timeStats.by_day.map((d) => ({ ...d, winRate: d.win_rate, dayIdx: d.day_idx })), [timeStats]);
+  const byDay = useMemo(() => {
+    const mapped = timeStats.by_day.map((d) => ({ ...d, winRate: d.win_rate, dayIdx: d.day_idx }));
+    // Sort Mon(1)→Sun(0): remap 0(Sun)→7 so it sorts last
+    return mapped.sort((a, b) => (a.dayIdx || 7) - (b.dayIdx || 7));
+  }, [timeStats]);
 
   const confFilterFn = useCallback(
     (t: Trade) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id)),
