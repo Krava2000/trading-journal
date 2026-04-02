@@ -2,8 +2,7 @@
 import { useState, useMemo, memo } from "react";
 import { format } from "date-fns";
 import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
-import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState, RowSelectionState } from "@tanstack/react-table";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade } from "@/lib/queries";
@@ -306,8 +305,6 @@ export default function TradesPage() {
   const [pageSize, setPageSize] = useState<number>(15);
   const [sortKey, setSortKey] = useState<SortKey>("open_time");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-
   const debouncedSearch = useDebounce(search, 400);
   const qc = useQueryClient();
   const { data, refetch } = useTrades(
@@ -359,28 +356,6 @@ export default function TradesPage() {
 
   // -- Column definitions --
   const columns: ColumnDef<Trade, unknown>[] = useMemo(() => [
-    {
-      id: "select",
-      header: ({ table }) => (
-        <Checkbox
-          checked={table.getIsAllPageRowsSelected()}
-          indeterminate={table.getIsSomePageRowsSelected()}
-          onCheckedChange={(checked) => table.toggleAllPageRowsSelected(!!checked)}
-          aria-label="Select all"
-          onClick={(e) => e.stopPropagation()}
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(checked) => row.toggleSelected(!!checked)}
-          aria-label="Select row"
-          onClick={(e) => e.stopPropagation()}
-        />
-      ),
-      enableSorting: false,
-      meta: { align: "center" },
-    },
     {
       accessorKey: "symbol",
       header: "Символ",
@@ -596,19 +571,16 @@ export default function TradesPage() {
     columns,
     state: {
       sorting,
-      rowSelection,
       pagination: {
         pageIndex: page - 1,
         pageSize,
       },
     },
     onSortingChange,
-    onRowSelectionChange: setRowSelection,
     manualSorting: true,
     manualPagination: true,
     pageCount: totalPages,
     getCoreRowModel: getCoreRowModel(),
-    enableRowSelection: true,
   });
 
   return (
@@ -753,14 +725,14 @@ export default function TradesPage() {
       {/* DataTable footer */}
       <div className="flex items-center justify-between mt-3 px-1">
         <p className="text-sm text-muted-foreground">
-          {Object.keys(rowSelection).length} из {totalCount} строк выбрано
+          {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalCount)} из {totalCount}
         </p>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground whitespace-nowrap">Строк на странице</span>
             <Select
               value={String(pageSize)}
-              onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); setRowSelection({}); }}
+              onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); }}
             >
               <SelectTrigger className="h-8 w-[70px]">
                 <SelectValue>{() => String(pageSize)}</SelectValue>
