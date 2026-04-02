@@ -110,7 +110,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <ChevronLeft size={16} />
           </Button>
           <span className="font-semibold text-sm w-36 text-center">
-            {format(currentMonth, "MMMM yyyy", { locale: ru })}
+            {format(currentMonth, "LLLL yyyy", { locale: ru })}
           </span>
           <Button variant="ghost" size="icon-sm" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
             <ChevronRight size={16} />
