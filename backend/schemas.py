@@ -8,8 +8,8 @@ from .models import AccountType, TradeDirection, TradeStatus
 
 class UserCreate(BaseModel):
     email: EmailStr
-    username: str
-    password: str
+    username: str = Field(min_length=3)
+    password: str = Field(min_length=8)
 
 class UserOut(BaseModel):
     id: int
