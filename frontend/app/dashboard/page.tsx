@@ -1,5 +1,6 @@
 "use client";
 import { useMemo } from "react";
+import Link from "next/link";
 import { useAnalytics, useTrades, useAccounts } from "@/lib/queries";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
@@ -196,7 +197,7 @@ export default function DashboardPage() {
           <CardContent className="p-5">
             <div className="flex items-center justify-between mb-3">
               <p className="font-semibold text-sm">Последние сделки</p>
-              <a href="/dashboard/trades" className="text-xs text-primary hover:underline">Все →</a>
+              <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">Все →</Link>
             </div>
             {recentTrades.length === 0 ? (
               <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">Нет сделок</div>
@@ -249,7 +250,7 @@ export default function DashboardPage() {
               <Label className="mb-1">Активный счёт</Label>
               {accounts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Сначала <a href="/dashboard/accounts" className="text-primary hover:underline">добавьте счёт</a>
+                  Сначала <Link href="/dashboard/accounts" className="text-primary hover:underline">добавьте счёт</Link>
                 </p>
               ) : (
                 <Select value={accountId ? String(accountId) : null} onValueChange={(v) => setAccountId(v === "none" ? null : Number(v))}>
@@ -276,7 +277,7 @@ export default function DashboardPage() {
           <Card>
             <CardContent className="p-8 text-center text-muted-foreground">
               <Wallet size={32} className="mx-auto mb-2 opacity-40" />
-              <p>Нет счетов. <a href="/dashboard/accounts" className="text-primary hover:underline">Добавить счёт</a></p>
+              <p>Нет счетов. <Link href="/dashboard/accounts" className="text-primary hover:underline">Добавить счёт</Link></p>
             </CardContent>
           </Card>
         ) : (
