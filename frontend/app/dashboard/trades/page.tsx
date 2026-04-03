@@ -1,13 +1,12 @@
 "use client";
-import { useState, useMemo, memo } from "react";
+import { useState, useMemo, memo, useRef, useEffect } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
-import { useTrades, useAccounts, useDeleteTrade } from "@/lib/queries";
+import { useTrades, useAccounts, useDeleteTrade, useAnalytics } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
-import { useDebounce } from "@/lib/useDebounce";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
 import { Button } from "@/components/ui/button";
@@ -286,8 +285,44 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
   );
 }
 
+function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: string[]; selected: Set<string>; onChange: (s: Set<string>) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function handler(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+  function toggle(sym: string) {
+    const next = new Set(selected);
+    if (next.has(sym)) next.delete(sym); else next.add(sym);
+    onChange(next);
+  }
+  const label = selected.size === 0 ? "Все инструменты" : selected.size <= 2 ? [...selected].join(", ") : `${selected.size} инструментов`;
+  return (
+    <div className="relative" ref={ref}>
+      <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)} className="w-[180px] justify-between text-xs font-normal">
+        <span className="truncate">{label}</span>
+        <ChevronDown className="w-3 h-3 ml-1 shrink-0" />
+      </Button>
+      {open && (
+        <div className="absolute top-full mt-1 left-0 z-50 w-52 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover shadow-xl p-1">
+          {allSymbols.length === 0 && <p className="text-xs text-muted-foreground px-2 py-1">Нет данных</p>}
+          {allSymbols.map((sym) => (
+            <label key={sym} className="flex items-center gap-2 px-2 py-1.5 rounded-md text-sm hover:bg-accent cursor-pointer transition-colors">
+              <input type="checkbox" checked={selected.has(sym)} onChange={() => toggle(sym)} className="accent-primary" />
+              {sym}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TradesPage() {
-  const [search, setSearch] = useState("");
+  const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -300,11 +335,11 @@ export default function TradesPage() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const debouncedSearch = useDebounce(search, 400);
+  const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
   const qc = useQueryClient();
   const { data, refetch } = useTrades(
     accountFilter || undefined,
-    debouncedSearch || undefined,
+    symbolFilterStr,
     page, pageSize, sortKey, sortDir,
     undefined, showCancelled,
     fromDate || undefined,
@@ -314,6 +349,8 @@ export default function TradesPage() {
   const totalPages = data?.pages ?? 1;
   const totalCount = data?.total ?? 0;
   const { data: accounts = [] } = useAccounts();
+  const { data: analyticsData } = useAnalytics();
+  const allSymbols = useMemo(() => (analyticsData?.by_symbol ?? []).map((s) => s.symbol).sort(), [analyticsData]);
   const deleteMutation = useDeleteTrade();
 
   function load() {
@@ -610,15 +647,11 @@ export default function TradesPage() {
 
       {/* Filters */}
       <div className="flex gap-3 mb-4 flex-wrap items-center">
-        <div className="relative flex-1 max-w-xs">
-          <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Поиск по символу..."
-            className="pl-8"
-          />
-        </div>
+        <SymbolMultiSelect
+          allSymbols={allSymbols}
+          selected={symbolFilter}
+          onChange={(s) => { setSymbolFilter(s); setPage(1); }}
+        />
         <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setPage(1); }}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
@@ -775,7 +808,7 @@ export default function TradesPage() {
 
       <ExportModal
         accountId={accountFilter || undefined}
-        symbol={debouncedSearch || undefined}
+        symbol={symbolFilterStr}
         showCancelled={showCancelled}
         open={showExport}
         onOpenChange={setShowExport}
