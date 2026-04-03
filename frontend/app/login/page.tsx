@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/useT";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((s) => s.login);
   const router = useRouter();
+  const t = useT();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -23,7 +25,7 @@ export default function LoginPage() {
       await login(username, password);
       router.push("/dashboard");
     } catch {
-      setError("Неверный логин или пароль");
+      setError(t("auth.loginError"));
     } finally {
       setLoading(false);
     }
@@ -33,13 +35,13 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Trading Journal</CardTitle>
-          <CardDescription>Войдите в аккаунт</CardDescription>
+          <CardTitle className="text-2xl">{t("auth.loginTitle")}</CardTitle>
+          <CardDescription>{t("auth.loginSub")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="username">Логин</Label>
+              <Label htmlFor="username">{t("auth.username")}</Label>
               <Input
                 id="username"
                 type="text"
@@ -50,7 +52,7 @@ export default function LoginPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Пароль</Label>
+              <Label htmlFor="password">{t("auth.password")}</Label>
               <Input
                 id="password"
                 type="password"
@@ -64,14 +66,14 @@ export default function LoginPage() {
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <Button type="submit" disabled={loading} className="w-full">
-              {loading ? "Вход..." : "Войти"}
+              {loading ? t("auth.logging") : t("auth.loginBtn")}
             </Button>
           </form>
 
           <p className="text-center text-sm text-muted-foreground mt-4">
-            Нет аккаунта?{" "}
+            {t("auth.noAccount")}{" "}
             <a href="/register" className="text-primary hover:underline">
-              Зарегистрироваться
+              {t("auth.register")}
             </a>
           </p>
         </CardContent>

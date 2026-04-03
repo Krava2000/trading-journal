@@ -6,12 +6,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/useT";
 
 export default function RegisterPage() {
   const [form, setForm] = useState({ email: "", username: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const t = useT();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,7 +24,7 @@ export default function RegisterPage() {
       router.push("/login");
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(msg || "Ошибка регистрации");
+      setError(msg || t("auth.registerError"));
     } finally {
       setLoading(false);
     }
@@ -32,8 +34,8 @@ export default function RegisterPage() {
     <div className="min-h-screen flex items-center justify-center">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Регистрация</CardTitle>
-          <CardDescription>Создайте аккаунт</CardDescription>
+          <CardTitle className="text-2xl">{t("auth.registerTitle")}</CardTitle>
+          <CardDescription>{t("auth.registerSub")}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -74,14 +76,14 @@ export default function RegisterPage() {
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <Button type="submit" disabled={loading} className="w-full">
-              {loading ? "Создание..." : "Создать аккаунт"}
+              {loading ? t("auth.registering") : t("auth.registerBtn")}
             </Button>
           </form>
 
           <p className="text-center text-sm text-muted-foreground mt-4">
-            Уже есть аккаунт?{" "}
+            {t("auth.hasAccount")}{" "}
             <a href="/login" className="text-primary hover:underline">
-              Войти
+              {t("auth.login")}
             </a>
           </p>
         </CardContent>

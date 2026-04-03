@@ -5,25 +5,13 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
-
-const navItems = [
-  { href: "/dashboard", label: "Обзор", icon: LayoutDashboard },
-  { href: "/dashboard/trades", label: "Сделки", icon: TrendingUp },
-  { href: "/dashboard/calendar", label: "Календарь", icon: CalendarDays },
-  { href: "/dashboard/analytics", label: "Аналитика", icon: BarChart2 },
-  { href: "/dashboard/journal", label: "Дневник", icon: BookOpen },
-  { href: "/dashboard/goals", label: "Цели", icon: Target },
-  { href: "/dashboard/rules", label: "Правила", icon: ShieldCheck },
-  { href: "/dashboard/calculator", label: "Калькулятор", icon: Calculator },
-  { href: "/dashboard/accounts", label: "Счета", icon: Wallet },
-  { href: "/dashboard/confluences", label: "Конфлюэнсы", icon: Layers },
-  { href: "/dashboard/trading", label: "Менеджмент", icon: MonitorCheck },
-];
+import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -71,6 +59,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [showAccent, setShowAccent] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+  const t = useT();
+  const { lang, setLang } = useLangStore();
+
+  const navItems = [
+    { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard },
+    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp },
+    { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2 },
+    { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen },
+    { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
+    { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck },
+    { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator },
+    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet },
+    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers },
+    { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
+  ];
 
   useRealtimeSync();
 
@@ -127,7 +131,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               onClick={toggleTheme}
             >
               {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-              {theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+              {t(theme === "dark" ? "nav.lightTheme" : "nav.darkTheme")}
             </Button>
             <div className="relative">
               <Button
@@ -136,7 +140,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 onClick={() => setShowAccent((v) => !v)}
               >
                 <Palette size={16} />
-                Цвет темы
+                {t("nav.themeColor")}
               </Button>
               {showAccent && (
                 <AccentPicker current={accent} onSelect={(a) => { setAccent(a); setShowAccent(false); }} onClose={() => setShowAccent(false)} />
@@ -145,10 +149,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Button
               variant="ghost"
               className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+              onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+            >
+              <Languages size={16} />
+              {lang === "ru" ? "English" : "Русский"}
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
               onClick={logout}
             >
               <LogOut size={16} />
-              Выйти
+              {t("nav.logout")}
             </Button>
           </div>
         </aside>

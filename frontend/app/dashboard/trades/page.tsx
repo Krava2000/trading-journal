@@ -9,6 +9,7 @@ import { useTrades, useAccounts, useDeleteTrade, useAnalytics } from "@/lib/quer
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
+import { useT } from "@/lib/useT";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -286,6 +287,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
 }
 
 function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: string[]; selected: Set<string>; onChange: (s: Set<string>) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -299,7 +301,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
     if (next.has(sym)) next.delete(sym); else next.add(sym);
     onChange(next);
   }
-  const label = selected.size === 0 ? "Все инструменты" : selected.size <= 2 ? [...selected].join(", ") : `${selected.size} инструментов`;
+  const label = selected.size === 0 ? t("trades.allInstruments") : selected.size <= 2 ? [...selected].join(", ") : `${selected.size} ${t("trades.instruments")}`;
   return (
     <div className="relative" ref={ref}>
       <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)} className="w-[180px] justify-between text-xs font-normal">
@@ -308,7 +310,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
       </Button>
       {open && (
         <div className="absolute top-full mt-1 left-0 z-50 w-52 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover shadow-xl p-1">
-          {allSymbols.length === 0 && <p className="text-xs text-muted-foreground px-2 py-1">Нет данных</p>}
+          {allSymbols.length === 0 && <p className="text-xs text-muted-foreground px-2 py-1">{t("trades.noData")}</p>}
           {allSymbols.map((sym) => (
             <label key={sym} className="flex items-center gap-2 px-2 py-1.5 rounded-md text-sm hover:bg-accent cursor-pointer transition-colors">
               <input type="checkbox" checked={selected.has(sym)} onChange={() => toggle(sym)} className="accent-primary" />
@@ -322,6 +324,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 }
 
 export default function TradesPage() {
+  const t = useT();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -364,7 +367,7 @@ export default function TradesPage() {
   }
 
   async function deleteTrade(id: number) {
-    if (!confirm("Удалить сделку?")) return;
+    if (!confirm(t("trades.confirmDelete"))) return;
     deleteMutation.mutate(id);
   }
 
@@ -592,13 +595,13 @@ export default function TradesPage() {
           onClick={(e) => { e.stopPropagation(); deleteTrade(row.original.id); }}
           className="text-muted-foreground hover:text-destructive"
         >
-          Удалить
+          {t("trades.delete")}
         </Button>
       ),
       meta: { align: "left" },
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], []);
+  ], [t]);
 
   const table = useReactTable({
     data: trades,
@@ -621,26 +624,26 @@ export default function TradesPage() {
     <div className="p-6">
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h2 className="text-xl font-bold">Сделки</h2>
-          <p className="text-sm text-muted-foreground">{totalCount} сделок</p>
+          <h2 className="text-xl font-bold">{t("trades.title")}</h2>
+          <p className="text-sm text-muted-foreground">{totalCount} {t("trades.count")}</p>
         </div>
         <div className="flex gap-2">
           <Button
             variant="outline"
             onClick={() => setShowExport(true)}
           >
-            <Download size={15} /> Экспорт
+            <Download size={15} /> {t("trades.export")}
           </Button>
           <Button
             variant="outline"
             onClick={() => setShowImport(true)}
           >
-            <Upload size={15} /> Импорт MT5
+            <Upload size={15} /> {t("trades.importMt5")}
           </Button>
           <Button
             onClick={() => { setEditTrade(null); setShowModal(true); }}
           >
-            <Plus size={16} /> Добавить
+            <Plus size={16} /> {t("trades.add")}
           </Button>
         </div>
       </div>
@@ -654,10 +657,10 @@ export default function TradesPage() {
         />
         <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setPage(1); }}>
           <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+            <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.allAccounts"); }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            <SelectItem value="all" label={t("trades.allAccounts")}>{t("trades.allAccounts")}</SelectItem>
             {accounts.map((a) => (
               <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
             ))}
@@ -670,7 +673,7 @@ export default function TradesPage() {
             onChange={(e) => { setShowCancelled(e.target.checked); setPage(1); }}
             className="w-4 h-4 rounded accent-blue-500"
           />
-          Отменённые
+          {t("trades.cancelled")}
         </label>
         <div className="flex items-center gap-2">
           <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder="От" className="w-36" />
@@ -728,7 +731,7 @@ export default function TradesPage() {
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="text-center py-12 text-muted-foreground">
-                  Нет сделок. Добавьте первую.
+                  {t("trades.noTrades")}
                 </TableCell>
               </TableRow>
             ) : (
@@ -771,7 +774,7 @@ export default function TradesPage() {
         </p>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground whitespace-nowrap">Строк на странице</span>
+            <span className="text-sm text-muted-foreground whitespace-nowrap">{t("trades.rowsPerPage")}</span>
             <Select
               value={String(pageSize)}
               onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); }}

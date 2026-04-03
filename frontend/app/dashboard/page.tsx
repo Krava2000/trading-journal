@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useT } from "@/lib/useT";
 
 export default function DashboardPage() {
   const { data: analytics } = useAnalytics();
@@ -28,6 +29,7 @@ export default function DashboardPage() {
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const qc = useQueryClient();
+  const t = useT();
 
   const a = analytics;
   const recentTrades = recentData?.items ?? [];
@@ -38,11 +40,11 @@ export default function DashboardPage() {
     const now = new Date();
     const weekStart = startOfWeek(now, { weekStartsOn: 1 });
     let tPnl = 0, tCnt = 0, wPnl = 0, wCnt = 0;
-    allTrades.forEach((t) => {
-      const d = new Date(t.close_time || t.open_time);
-      if (t.profit_loss != null) {
-        if (isToday(d)) { tPnl += t.profit_loss; tCnt++; }
-        if (isAfter(d, weekStart)) { wPnl += t.profit_loss; wCnt++; }
+    allTrades.forEach((tr) => {
+      const d = new Date(tr.close_time || tr.open_time);
+      if (tr.profit_loss != null) {
+        if (isToday(d)) { tPnl += tr.profit_loss; tCnt++; }
+        if (isAfter(d, weekStart)) { wPnl += tr.profit_loss; wCnt++; }
       }
     });
     return { todayPnl: tPnl, todayCount: tCnt, weekPnl: wPnl, weekCount: wCnt };
@@ -68,8 +70,8 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold">Обзор</h2>
-          <p className="text-muted-foreground text-sm">Общая статистика по всем счетам</p>
+          <h2 className="text-xl font-bold">{t("overview.title")}</h2>
+          <p className="text-muted-foreground text-sm">{t("overview.subtitle")}</p>
         </div>
       </div>
 
@@ -81,12 +83,12 @@ export default function DashboardPage() {
               <div className="p-2 rounded-lg bg-blue-500/20">
                 <Zap size={18} className="text-blue-400" />
               </div>
-              <span className="text-sm text-muted-foreground">Сегодня</span>
+              <span className="text-sm text-muted-foreground">{t("overview.today")}</span>
             </div>
             <p className={`text-2xl font-bold ${todayPnl >= 0 ? "text-green-400" : "text-red-400"}`}>
               {fmt(todayPnl)}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">{todayCount} сделок</p>
+            <p className="text-xs text-muted-foreground mt-1">{todayCount} {t("overview.trades")}</p>
           </CardContent>
         </Card>
 
@@ -96,12 +98,12 @@ export default function DashboardPage() {
               <div className="p-2 rounded-lg bg-violet-500/20">
                 <BarChart3 size={18} className="text-violet-400" />
               </div>
-              <span className="text-sm text-muted-foreground">Эта неделя</span>
+              <span className="text-sm text-muted-foreground">{t("overview.thisWeek")}</span>
             </div>
             <p className={`text-2xl font-bold ${weekPnl >= 0 ? "text-green-400" : "text-red-400"}`}>
               {fmt(weekPnl)}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">{weekCount} сделок</p>
+            <p className="text-xs text-muted-foreground mt-1">{weekCount} {t("overview.trades")}</p>
           </CardContent>
         </Card>
 
@@ -111,17 +113,17 @@ export default function DashboardPage() {
               <div className="p-2 rounded-lg bg-orange-500/20">
                 <Flame size={18} className="text-orange-400" />
               </div>
-              <span className="text-sm text-muted-foreground">Текущая серия</span>
+              <span className="text-sm text-muted-foreground">{t("overview.currentStreak")}</span>
             </div>
             <p className="text-2xl font-bold">
               {streaks ? (
                 <span className={streaks.is_current_win ? "text-green-400" : "text-red-400"}>
-                  {Math.abs(streaks.current_streak)} {streaks.is_current_win ? "побед" : "поражений"}
+                  {Math.abs(streaks.current_streak)} {streaks.is_current_win ? t("overview.wins") : t("overview.losses")}
                 </span>
               ) : "—"}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Макс: {streaks?.max_win_streak ?? 0}W / {streaks?.max_loss_streak ?? 0}L
+              {t("overview.max")}: {streaks?.max_win_streak ?? 0}W / {streaks?.max_loss_streak ?? 0}L
             </p>
           </CardContent>
         </Card>
@@ -130,14 +132,14 @@ export default function DashboardPage() {
       {/* ── Main Stats Grid ────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          { label: "Всего сделок", value: a ? String(a.total_trades) : "—", sub: a ? `${a.winning_trades}W / ${a.losing_trades}L` : undefined, icon: Target, color: "text-blue-400" },
-          { label: "Винрейт", value: a ? `${a.win_rate}%` : "—", sub: undefined, icon: Trophy, color: "text-green-400", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
-          { label: "Profit Factor", value: a ? String(a.profit_factor) : "—", icon: BarChart3, color: "text-violet-400", positive: a ? a.profit_factor >= 1 : undefined },
-          { label: "Общий P&L", value: a ? `$${a.total_profit_loss.toFixed(2)}` : "—", icon: TrendingUp, color: "text-emerald-400", positive: a ? a.total_profit_loss >= 0 : undefined },
-          { label: "Средняя прибыль", value: a ? `$${a.avg_profit}` : "—", icon: ArrowUpRight, color: "text-green-400", positive: true },
-          { label: "Средний убыток", value: a ? `$${a.avg_loss}` : "—", icon: ArrowDownRight, color: "text-red-400", positive: false },
-          { label: "Лучшая сделка", value: a ? `$${a.best_trade}` : "—", icon: TrendingUp, color: "text-green-400", positive: true },
-          { label: "Худшая сделка", value: a ? `$${a.worst_trade}` : "—", icon: TrendingDown, color: "text-red-400", positive: false },
+          { label: t("overview.totalTrades"), value: a ? String(a.total_trades) : "—", sub: a ? `${a.winning_trades}W / ${a.losing_trades}L` : undefined, icon: Target, color: "text-blue-400" },
+          { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—", sub: undefined, icon: Trophy, color: "text-green-400", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
+          { label: t("overview.profitFactor"), value: a ? String(a.profit_factor) : "—", icon: BarChart3, color: "text-violet-400", positive: a ? a.profit_factor >= 1 : undefined },
+          { label: t("overview.totalPnl"), value: a ? `$${a.total_profit_loss.toFixed(2)}` : "—", icon: TrendingUp, color: "text-emerald-400", positive: a ? a.total_profit_loss >= 0 : undefined },
+          { label: t("overview.avgProfit"), value: a ? `$${a.avg_profit}` : "—", icon: ArrowUpRight, color: "text-green-400", positive: true },
+          { label: t("overview.avgLoss"), value: a ? `$${a.avg_loss}` : "—", icon: ArrowDownRight, color: "text-red-400", positive: false },
+          { label: t("overview.bestTrade"), value: a ? `$${a.best_trade}` : "—", icon: TrendingUp, color: "text-green-400", positive: true },
+          { label: t("overview.worstTrade"), value: a ? `$${a.worst_trade}` : "—", icon: TrendingDown, color: "text-red-400", positive: false },
         ].map(({ label, value, sub, icon: Icon, color, positive, pct }) => (
           <Card key={label}>
             <CardContent className="p-5">
@@ -168,8 +170,8 @@ export default function DashboardPage() {
         <Card>
           <CardContent className="p-5">
             <div className="flex items-center justify-between mb-3">
-              <p className="font-semibold text-sm">Equity Curve</p>
-              <span className="text-xs text-muted-foreground">Последние 30 сделок</span>
+              <p className="font-semibold text-sm">{t("overview.equityCurve")}</p>
+              <span className="text-xs text-muted-foreground">{t("overview.last30")}</span>
             </div>
             {miniEquity.length > 1 ? (
               <ResponsiveContainer width="100%" height={140}>
@@ -191,7 +193,7 @@ export default function DashboardPage() {
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">Нет данных</div>
+              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">{t("overview.noData")}</div>
             )}
           </CardContent>
         </Card>
@@ -200,32 +202,32 @@ export default function DashboardPage() {
         <Card>
           <CardContent className="p-5">
             <div className="flex items-center justify-between mb-3">
-              <p className="font-semibold text-sm">Последние сделки</p>
-              <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">Все →</Link>
+              <p className="font-semibold text-sm">{t("overview.recentTrades")}</p>
+              <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">{t("overview.allTrades")}</Link>
             </div>
             {recentTrades.length === 0 ? (
-              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">Нет сделок</div>
+              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">{t("overview.noTrades")}</div>
             ) : (
               <div className="space-y-2">
-                {recentTrades.map((t: Trade) => (
-                  <div key={t.id} onClick={() => setEditTrade(t)} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0 cursor-pointer hover:bg-muted/50 rounded-lg px-2 -mx-2 transition-colors">
+                {recentTrades.map((tr: Trade) => (
+                  <div key={tr.id} onClick={() => setEditTrade(tr)} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0 cursor-pointer hover:bg-muted/50 rounded-lg px-2 -mx-2 transition-colors">
                     <div className="flex items-center gap-3">
                       <Badge
-                        variant={t.direction === "buy" ? "default" : "destructive"}
+                        variant={tr.direction === "buy" ? "default" : "destructive"}
                         className="text-[10px] w-10 justify-center"
                       >
-                        {t.direction === "buy" ? "BUY" : "SELL"}
+                        {tr.direction === "buy" ? "BUY" : "SELL"}
                       </Badge>
-                      <span className="text-sm font-medium">{t.symbol}</span>
+                      <span className="text-sm font-medium">{tr.symbol}</span>
                     </div>
                     <div className="text-right">
                       <span className={`text-sm font-semibold ${
-                        t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                        tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                       }`}>
-                        {t.profit_loss != null ? fmt(t.profit_loss) : "open"}
+                        {tr.profit_loss != null ? fmt(tr.profit_loss) : t("common.open")}
                       </span>
                       <p className="text-[10px] text-muted-foreground">
-                        {format(new Date(t.open_time), "dd.MM HH:mm")}
+                        {format(new Date(tr.open_time), "dd.MM HH:mm")}
                       </p>
                     </div>
                   </div>
@@ -243,26 +245,26 @@ export default function DashboardPage() {
             <div className="flex items-center gap-3">
               <UserCheck size={20} className={enabled ? "text-primary" : "text-muted-foreground"} />
               <div>
-                <p className="font-medium text-sm">Менеджмент одного аккаунта</p>
-                <p className="text-xs text-muted-foreground">Все операции автоматически используют выбранный счёт</p>
+                <p className="font-medium text-sm">{t("overview.singleAccount")}</p>
+                <p className="text-xs text-muted-foreground">{t("overview.singleAccountDesc")}</p>
               </div>
             </div>
             <Switch checked={enabled} onCheckedChange={setEnabled} />
           </div>
           {enabled && (
             <div className="mt-4 pt-4 border-t border-border">
-              <Label className="mb-1">Активный счёт</Label>
+              <Label className="mb-1">{t("overview.activeAccount")}</Label>
               {accounts.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  Сначала <Link href="/dashboard/accounts" className="text-primary hover:underline">добавьте счёт</Link>
+                  <Link href="/dashboard/accounts" className="text-primary hover:underline">{t("overview.addAccount")}</Link>
                 </p>
               ) : (
                 <Select value={accountId ? String(accountId) : null} onValueChange={(v) => setAccountId(v === "none" ? null : Number(v))}>
                   <SelectTrigger className="w-full max-w-xs">
-                    <SelectValue placeholder="— выберите счёт —">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "— выберите счёт —"; }}</SelectValue>
+                    <SelectValue placeholder={t("overview.selectAccount")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("overview.selectAccount"); }}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none" label="— выберите счёт —">— выберите счёт —</SelectItem>
+                    <SelectItem value="none" label={t("overview.selectAccount")}>{t("overview.selectAccount")}</SelectItem>
                     {accounts.map((a) => (
                       <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
                     ))}
@@ -276,12 +278,12 @@ export default function DashboardPage() {
 
       {/* ── Accounts ───────────────────────────────────────────────────────────── */}
       <div>
-        <h3 className="text-lg font-semibold mb-3">Счета</h3>
+        <h3 className="text-lg font-semibold mb-3">{t("overview.accounts")}</h3>
         {accounts.length === 0 ? (
           <Card>
             <CardContent className="p-8 text-center text-muted-foreground">
               <Wallet size={32} className="mx-auto mb-2 opacity-40" />
-              <p>Нет счетов. <Link href="/dashboard/accounts" className="text-primary hover:underline">Добавить счёт</Link></p>
+              <p>{t("overview.noAccounts")} <Link href="/dashboard/accounts" className="text-primary hover:underline">{t("overview.addAccountLink")}</Link></p>
             </CardContent>
           </Card>
         ) : (
@@ -310,13 +312,13 @@ export default function DashboardPage() {
                         {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        от ${acc.initial_balance.toLocaleString()}
+                        {t("overview.from")} ${acc.initial_balance.toLocaleString()}
                       </span>
                     </div>
                     {acc.max_drawdown && ddUsed != null && (
                       <div className="mt-3">
                         <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
-                          <span>Просадка</span>
+                          <span>{t("overview.drawdown")}</span>
                           <span>{ddUsed.toFixed(1)}% / {acc.max_drawdown}%</span>
                         </div>
                         <div className="h-1.5 rounded-full bg-muted overflow-hidden">

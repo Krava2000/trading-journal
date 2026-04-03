@@ -1,0 +1,356 @@
+export type Lang = "ru" | "en";
+
+export const translations: Record<Lang, Record<string, string>> = {
+  ru: {
+    // Nav
+    "nav.overview": "Обзор",
+    "nav.trades": "Сделки",
+    "nav.calendar": "Календарь",
+    "nav.analytics": "Аналитика",
+    "nav.journal": "Дневник",
+    "nav.goals": "Цели",
+    "nav.rules": "Правила",
+    "nav.calculator": "Калькулятор",
+    "nav.accounts": "Счета",
+    "nav.confluences": "Конфлюэнсы",
+    "nav.trading": "Менеджмент",
+    "nav.lightTheme": "Светлая тема",
+    "nav.darkTheme": "Тёмная тема",
+    "nav.themeColor": "Цвет темы",
+    "nav.logout": "Выйти",
+
+    // Login/Register
+    "auth.login": "Войти",
+    "auth.register": "Зарегистрироваться",
+    "auth.loginTitle": "Trading Journal",
+    "auth.loginSub": "Войдите в аккаунт",
+    "auth.registerTitle": "Регистрация",
+    "auth.registerSub": "Создайте аккаунт",
+    "auth.username": "Логин",
+    "auth.password": "Пароль",
+    "auth.email": "Email",
+    "auth.loginBtn": "Войти",
+    "auth.registerBtn": "Создать аккаунт",
+    "auth.logging": "Вход...",
+    "auth.registering": "Создание...",
+    "auth.noAccount": "Нет аккаунта?",
+    "auth.hasAccount": "Уже есть аккаунт?",
+    "auth.loginError": "Неверный логин или пароль",
+    "auth.registerError": "Ошибка регистрации",
+
+    // Dashboard overview
+    "overview.title": "Обзор",
+    "overview.subtitle": "Общая статистика по всем счетам",
+    "overview.today": "Сегодня",
+    "overview.thisWeek": "Эта неделя",
+    "overview.currentStreak": "Текущая серия",
+    "overview.wins": "побед",
+    "overview.losses": "поражений",
+    "overview.max": "Макс",
+    "overview.trades": "сделок",
+    "overview.totalTrades": "Всего сделок",
+    "overview.winRate": "Винрейт",
+    "overview.profitFactor": "Profit Factor",
+    "overview.totalPnl": "Общий P&L",
+    "overview.avgProfit": "Средняя прибыль",
+    "overview.avgLoss": "Средний убыток",
+    "overview.bestTrade": "Лучшая сделка",
+    "overview.worstTrade": "Худшая сделка",
+    "overview.equityCurve": "Equity Curve",
+    "overview.last30": "Последние 30 сделок",
+    "overview.recentTrades": "Последние сделки",
+    "overview.allTrades": "Все →",
+    "overview.noData": "Нет данных",
+    "overview.noTrades": "Нет сделок",
+    "overview.singleAccount": "Менеджмент одного аккаунта",
+    "overview.singleAccountDesc":
+      "Все операции автоматически используют выбранный счёт",
+    "overview.activeAccount": "Активный счёт",
+    "overview.addAccountFirst": "Сначала",
+    "overview.addAccount": "добавьте счёт",
+    "overview.selectAccount": "— выберите счёт —",
+    "overview.accounts": "Счета",
+    "overview.noAccounts": "Нет счетов.",
+    "overview.addAccountLink": "Добавить счёт",
+    "overview.drawdown": "Просадка",
+    "overview.from": "от",
+    "overview.initial": "Начальный",
+
+    // Trades page
+    "trades.title": "Сделки",
+    "trades.count": "сделок",
+    "trades.export": "Экспорт",
+    "trades.importMt5": "Импорт МТ5",
+    "trades.add": "Добавить",
+    "trades.allInstruments": "Все инструменты",
+    "trades.allAccounts": "Все счета",
+    "trades.cancelled": "Отменённые",
+    "trades.from": "От",
+    "trades.to": "До",
+    "trades.symbol": "СИМВОЛ",
+    "trades.direction": "НАПРАВЛЕНИЕ",
+    "trades.entry": "ВХОД",
+    "trades.exit": "ВЫХОД",
+    "trades.lots": "ЛОТЫ",
+    "trades.pnl": "P&L",
+    "trades.date": "ДАТА",
+    "trades.rMfe": "R / MFE(R)",
+    "trades.rating": "ОЦЕНКА",
+    "trades.class": "КЛАСС",
+    "trades.session": "СЕССИЯ",
+    "trades.confluences": "КОНФЛЮЕНСЫ",
+    "trades.delete": "Удалить",
+    "trades.confirmDelete": "Удалить сделку?",
+    "trades.noTrades": "Нет сделок. Добавьте первую.",
+    "trades.rowsPerPage": "Строк на странице",
+    "trades.pageOf": "Страница {page} из {pages}",
+    "trades.showing": "{from}–{to} из {total}",
+
+    // Analytics
+    "analytics.title": "Аналитика",
+    "analytics.subtitle": "Детальный анализ торговли",
+    "analytics.overview": "Обзор",
+    "analytics.confluences": "Конфлюенсы",
+    "analytics.streaks": "Серии",
+    "analytics.time": "Время",
+    "analytics.allInstruments": "Все инструменты",
+    "analytics.allAccounts": "Все счета",
+    "analytics.winRateLong": "Винрейт Long",
+    "analytics.winRateShort": "Винрейт Short",
+    "analytics.pnlLong": "P&L Long",
+    "analytics.pnlShort": "P&L Short",
+    "analytics.cancelPct": "% Отменённых сделок",
+    "analytics.avgDailyCancel": "Ср. % отмен сделок/день",
+    "analytics.avgRR": "Avg RR",
+    "analytics.avgWin": "Avg Win",
+    "analytics.instruments": "инструментов",
+    "analytics.pnlByInstrument": "P&L по инструментам",
+    "analytics.hideCancelled": "Скрыть отменённые",
+
+    // Calendar
+    "calendar.title": "Календарь",
+    "calendar.monthlyStats": "Monthly stats",
+    "calendar.week": "Нед.",
+    "calendar.days": "дн.",
+    "calendar.thisMonth": "Этот месяц",
+    "calendar.recentTrades": "Последние сделки",
+    "calendar.openPositions": "Открытые",
+
+    // Journal
+    "journal.title": "Дневник",
+
+    // Goals
+    "goals.title": "Цели",
+
+    // Rules
+    "rules.title": "Правила",
+    "rules.followed": "Соблюдал",
+    "rules.violated": "Нарушил",
+
+    // Calculator
+    "calculator.title": "Калькулятор",
+
+    // Accounts
+    "accounts.title": "Счета",
+
+    // Confluences
+    "confluences.title": "Конфлюэнсы",
+
+    // Trading
+    "trading.title": "Менеджмент",
+
+    // Cancelled
+    "cancelled.title": "Отменённые ордера",
+
+    // TradeModal
+    "modal.editTrade": "Редактировать сделку",
+    "modal.newTrade": "Новая сделка",
+    "modal.save": "Сохранить",
+    "modal.saving": "Сохранение...",
+    "modal.cancel": "Отмена",
+    "modal.account": "Счёт",
+
+    // Common
+    "common.open": "open",
+    "common.reset": "Сбросить",
+    "common.noData": "Нет данных",
+    "common.loading": "Загрузка...",
+    "common.language": "Язык",
+  },
+  en: {
+    // Nav
+    "nav.overview": "Overview",
+    "nav.trades": "Trades",
+    "nav.calendar": "Calendar",
+    "nav.analytics": "Analytics",
+    "nav.journal": "Journal",
+    "nav.goals": "Goals",
+    "nav.rules": "Rules",
+    "nav.calculator": "Calculator",
+    "nav.accounts": "Accounts",
+    "nav.confluences": "Confluences",
+    "nav.trading": "Trading",
+    "nav.lightTheme": "Light theme",
+    "nav.darkTheme": "Dark theme",
+    "nav.themeColor": "Theme color",
+    "nav.logout": "Log out",
+
+    // Login/Register
+    "auth.login": "Sign in",
+    "auth.register": "Sign up",
+    "auth.loginTitle": "Trading Journal",
+    "auth.loginSub": "Sign in to your account",
+    "auth.registerTitle": "Register",
+    "auth.registerSub": "Create an account",
+    "auth.username": "Username",
+    "auth.password": "Password",
+    "auth.email": "Email",
+    "auth.loginBtn": "Sign in",
+    "auth.registerBtn": "Create account",
+    "auth.logging": "Signing in...",
+    "auth.registering": "Creating...",
+    "auth.noAccount": "Don't have an account?",
+    "auth.hasAccount": "Already have an account?",
+    "auth.loginError": "Invalid username or password",
+    "auth.registerError": "Registration error",
+
+    // Dashboard overview
+    "overview.title": "Overview",
+    "overview.subtitle": "Overall stats across all accounts",
+    "overview.today": "Today",
+    "overview.thisWeek": "This week",
+    "overview.currentStreak": "Current streak",
+    "overview.wins": "wins",
+    "overview.losses": "losses",
+    "overview.max": "Max",
+    "overview.trades": "trades",
+    "overview.totalTrades": "Total trades",
+    "overview.winRate": "Win rate",
+    "overview.profitFactor": "Profit Factor",
+    "overview.totalPnl": "Total P&L",
+    "overview.avgProfit": "Avg profit",
+    "overview.avgLoss": "Avg loss",
+    "overview.bestTrade": "Best trade",
+    "overview.worstTrade": "Worst trade",
+    "overview.equityCurve": "Equity Curve",
+    "overview.last30": "Last 30 trades",
+    "overview.recentTrades": "Recent trades",
+    "overview.allTrades": "All →",
+    "overview.noData": "No data",
+    "overview.noTrades": "No trades",
+    "overview.singleAccount": "Single account mode",
+    "overview.singleAccountDesc":
+      "All operations automatically use the selected account",
+    "overview.activeAccount": "Active account",
+    "overview.addAccountFirst": "First",
+    "overview.addAccount": "add an account",
+    "overview.selectAccount": "— select account —",
+    "overview.accounts": "Accounts",
+    "overview.noAccounts": "No accounts.",
+    "overview.addAccountLink": "Add account",
+    "overview.drawdown": "Drawdown",
+    "overview.from": "from",
+    "overview.initial": "Initial",
+
+    // Trades page
+    "trades.title": "Trades",
+    "trades.count": "trades",
+    "trades.export": "Export",
+    "trades.importMt5": "Import MT5",
+    "trades.add": "Add",
+    "trades.allInstruments": "All instruments",
+    "trades.allAccounts": "All accounts",
+    "trades.cancelled": "Cancelled",
+    "trades.from": "From",
+    "trades.to": "To",
+    "trades.symbol": "SYMBOL",
+    "trades.direction": "DIRECTION",
+    "trades.entry": "ENTRY",
+    "trades.exit": "EXIT",
+    "trades.lots": "LOTS",
+    "trades.pnl": "P&L",
+    "trades.date": "DATE",
+    "trades.rMfe": "R / MFE(R)",
+    "trades.rating": "RATING",
+    "trades.class": "CLASS",
+    "trades.session": "SESSION",
+    "trades.confluences": "CONFLUENCES",
+    "trades.delete": "Delete",
+    "trades.confirmDelete": "Delete trade?",
+    "trades.noTrades": "No trades. Add your first one.",
+    "trades.rowsPerPage": "Rows per page",
+    "trades.pageOf": "Page {page} of {pages}",
+    "trades.showing": "{from}–{to} of {total}",
+
+    // Analytics
+    "analytics.title": "Analytics",
+    "analytics.subtitle": "Detailed trading analysis",
+    "analytics.overview": "Overview",
+    "analytics.confluences": "Confluences",
+    "analytics.streaks": "Streaks",
+    "analytics.time": "Time",
+    "analytics.allInstruments": "All instruments",
+    "analytics.allAccounts": "All accounts",
+    "analytics.winRateLong": "Win Rate Long",
+    "analytics.winRateShort": "Win Rate Short",
+    "analytics.pnlLong": "P&L Long",
+    "analytics.pnlShort": "P&L Short",
+    "analytics.cancelPct": "% Cancelled trades",
+    "analytics.avgDailyCancel": "Avg % daily cancels",
+    "analytics.avgRR": "Avg RR",
+    "analytics.avgWin": "Avg Win",
+    "analytics.instruments": "instruments",
+    "analytics.pnlByInstrument": "P&L by instrument",
+    "analytics.hideCancelled": "Hide cancelled",
+
+    // Calendar
+    "calendar.title": "Calendar",
+    "calendar.monthlyStats": "Monthly stats",
+    "calendar.week": "Wk",
+    "calendar.days": "days",
+    "calendar.thisMonth": "This month",
+    "calendar.recentTrades": "Recent trades",
+    "calendar.openPositions": "Open",
+
+    // Journal
+    "journal.title": "Journal",
+
+    // Goals
+    "goals.title": "Goals",
+
+    // Rules
+    "rules.title": "Rules",
+    "rules.followed": "Followed",
+    "rules.violated": "Violated",
+
+    // Calculator
+    "calculator.title": "Calculator",
+
+    // Accounts
+    "accounts.title": "Accounts",
+
+    // Confluences
+    "confluences.title": "Confluences",
+
+    // Trading
+    "trading.title": "Trading",
+
+    // Cancelled
+    "cancelled.title": "Cancelled orders",
+
+    // TradeModal
+    "modal.editTrade": "Edit trade",
+    "modal.newTrade": "New trade",
+    "modal.save": "Save",
+    "modal.saving": "Saving...",
+    "modal.cancel": "Cancel",
+    "modal.account": "Account",
+
+    // Common
+    "common.open": "open",
+    "common.reset": "Reset",
+    "common.noData": "No data",
+    "common.loading": "Loading...",
+    "common.language": "Language",
+  },
+};
