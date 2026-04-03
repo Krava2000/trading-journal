@@ -117,9 +117,14 @@ class TestJournalCRUD:
 class TestJournalIsolation:
 
     def _make_user2(self, client):
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass123"})
-        return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        """Create user2 with a SEPARATE client to avoid cookie contamination."""
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        client2 = TestClient(app)
+        client2.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
+        resp = client2.post("/auth/login", json={"username": "other", "password": "pass123"})
+        headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        return client2, headers2
 
     def test_user2_cannot_see_user1_notes(self, client, auth_headers):
         client.put("/journal/2026-03-18", json={
@@ -128,12 +133,12 @@ class TestJournalIsolation:
             "mood": 4,
         }, headers=auth_headers)
 
-        headers2 = self._make_user2(client)
+        client2, headers2 = self._make_user2(client)
 
-        resp = client.get("/journal/2026-03-18", headers=headers2)
+        resp = client2.get("/journal/2026-03-18", headers=headers2)
         assert resp.status_code == 404
 
-        notes = client.get("/journal/", params={"month": "2026-03"}, headers=headers2).json()
+        notes = client2.get("/journal/", params={"month": "2026-03"}, headers=headers2).json()
         assert len(notes) == 0
 
     def test_user2_cannot_update_user1_note(self, client, auth_headers):
@@ -143,10 +148,10 @@ class TestJournalIsolation:
             "mood": 4,
         }, headers=auth_headers)
 
-        headers2 = self._make_user2(client)
+        client2, headers2 = self._make_user2(client)
 
         # User2 PUT creates a separate note, doesn't overwrite user1's
-        client.put("/journal/2026-03-18", json={
+        client2.put("/journal/2026-03-18", json={
             "date": "2026-03-18",
             "content": "User2 note",
             "mood": 1,
@@ -163,8 +168,8 @@ class TestJournalIsolation:
             "mood": 4,
         }, headers=auth_headers)
 
-        headers2 = self._make_user2(client)
-        client.delete("/journal/2026-03-18", headers=headers2)
+        client2, headers2 = self._make_user2(client)
+        client2.delete("/journal/2026-03-18", headers=headers2)
 
         # User1's note still exists
         resp = client.get("/journal/2026-03-18", headers=auth_headers)

@@ -57,6 +57,10 @@ def test_confluences_isolated_per_user(client, auth_headers, confluence):
     assert resp.json() == []
 
 
-def test_confluence_unauthorized(client, confluence):
-    resp = client.get("/confluences/")
+def test_confluence_unauthorized(confluence):
+    """Fresh client with no cookies/headers should get 401."""
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    fresh = TestClient(app)
+    resp = fresh.get("/confluences/")
     assert resp.status_code == 401
