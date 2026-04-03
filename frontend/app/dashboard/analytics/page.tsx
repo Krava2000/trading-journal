@@ -481,10 +481,80 @@ function LazyTradesModal({
   );
 }
 
+/* ── Symbol multi-select dropdown ─────────────────────────────────────────── */
+function SymbolMultiSelect({
+  allSymbols,
+  selected,
+  onChange,
+}: {
+  allSymbols: string[];
+  selected: Set<string>;
+  onChange: (s: Set<string>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handler(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  function toggle(sym: string) {
+    const next = new Set(selected);
+    if (next.has(sym)) next.delete(sym); else next.add(sym);
+    onChange(next);
+  }
+
+  const label = selected.size === 0
+    ? "Все инструменты"
+    : selected.size <= 2
+      ? [...selected].join(", ")
+      : `${selected.size} инструментов`;
+
+  return (
+    <div className="relative" ref={ref}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen((v) => !v)}
+        className="w-[170px] justify-between text-xs font-normal"
+      >
+        <span className="truncate">{label}</span>
+        <ChevronDown className="w-3 h-3 ml-1 shrink-0" />
+      </Button>
+      {open && (
+        <div className="absolute top-full mt-1 right-0 z-50 w-52 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover shadow-xl p-1">
+          {allSymbols.length === 0 && (
+            <p className="text-xs text-muted-foreground px-2 py-1">Нет данных</p>
+          )}
+          {allSymbols.map((sym) => (
+            <label
+              key={sym}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-md text-sm hover:bg-accent cursor-pointer transition-colors"
+            >
+              <input
+                type="checkbox"
+                checked={selected.has(sym)}
+                onChange={() => toggle(sym)}
+                className="accent-primary"
+              />
+              {sym}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AnalyticsPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
-  const [symbolFilter, setSymbolFilter] = useState("");
+  const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [selectedConfs, setSelectedConfs] = useState<Set<number>>(new Set());
   const [sortCol, setSortCol] = useState("winRate");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -528,8 +598,9 @@ export default function AnalyticsPage() {
   }
 
   const { data: accounts = [] } = useAccounts();
+  const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
   const { data: analyticsAll } = useAnalytics(accountId || undefined);
-  const { data: analytics } = useAnalytics(accountId || undefined, symbolFilter || undefined, fromDate || undefined, toDate || undefined);
+  const { data: analytics } = useAnalytics(accountId || undefined, symbolFilterStr, fromDate || undefined, toDate || undefined);
 
   // All symbols for the filter dropdown (from unfiltered analytics)
   const allSymbols = useMemo(() => {
@@ -593,26 +664,15 @@ export default function AnalyticsPage() {
           <h2 className="text-xl font-bold">Аналитика</h2>
           <p className="text-sm text-muted-foreground">Детальный анализ торговли</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Select value={symbolFilter || null} onValueChange={(v) => setSymbolFilter(v === "all" ? "" : v ?? "")}>
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Все инструменты">{(value: string) => value === "all" ? "Все инструменты" : value}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" label="Все инструменты">Все инструменты</SelectItem>
-              {allSymbols.map((s) => <SelectItem key={s} value={s} label={s}>{s}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" label="Все счета">Все счета</SelectItem>
-              {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+        <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Tabs */}
@@ -626,11 +686,16 @@ export default function AnalyticsPage() {
           </TabsList>
           {tab === "overview" && (
             <div className="flex items-center gap-2">
+              <SymbolMultiSelect
+                allSymbols={allSymbols}
+                selected={symbolFilter}
+                onChange={setSymbolFilter}
+              />
               <DatePicker value={fromDate} onChange={setFromDate} placeholder="От" className="w-[130px]" />
               <span className="text-muted-foreground">—</span>
               <DatePicker value={toDate} onChange={setToDate} placeholder="До" className="w-[130px]" />
-              {(fromDate || toDate) && (
-                <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); }}>
+              {(fromDate || toDate || symbolFilter.size > 0) && (
+                <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
                   <X size={14} />
                 </Button>
               )}
@@ -759,11 +824,6 @@ export default function AnalyticsPage() {
         <TabsContent value="confluences">
           <div className="space-y-6 pt-4">
             <div className="flex items-center gap-3">
-              <Input value={symbolFilter} onChange={(e) => setSymbolFilter(e.target.value)}
-                placeholder="Фильтр по символу (XAUUSD, BTCUSDT...)"
-                className="w-64"
-              />
-              {symbolFilter && <Button variant="ghost" size="xs" onClick={() => setSymbolFilter("")}>Сбросить</Button>}
               <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} трейдов с P&L</span>
             </div>
 

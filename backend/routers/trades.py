@@ -145,7 +145,11 @@ def get_analytics(
     if account_id:
         acct_filter.append(Trade.account_id == account_id)
     if symbol:
-        acct_filter.append(Trade.symbol.ilike(f"%{symbol}%"))
+        symbols = [s.strip() for s in symbol.split(",") if s.strip()]
+        if len(symbols) == 1:
+            acct_filter.append(Trade.symbol.ilike(f"%{symbols[0]}%"))
+        elif len(symbols) > 1:
+            acct_filter.append(Trade.symbol.in_(symbols))
     if from_date:
         try:
             acct_filter.append(Trade.open_time >= datetime.fromisoformat(from_date))
