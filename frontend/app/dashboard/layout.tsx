@@ -84,12 +84,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) {
-      router.push("/login");
-      return;
-    }
-    fetchMe();
+    fetchMe().then(() => {
+      // If fetchMe fails (401), api interceptor redirects to /login
+    });
   }, []);
 
   return (

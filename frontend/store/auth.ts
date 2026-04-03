@@ -20,14 +20,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   loading: false,
 
   login: async (username, password) => {
-    const res = await api.post("/auth/login", { username, password });
-    localStorage.setItem("token", res.data.access_token);
+    // Backend sets httpOnly cookie automatically
+    await api.post("/auth/login", { username, password });
     const me = await api.get("/auth/me");
     set({ user: me.data });
   },
 
   logout: () => {
-    localStorage.removeItem("token");
+    api.post("/auth/logout").catch(() => {});
     set({ user: null });
     window.location.href = "/login";
   },

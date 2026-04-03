@@ -10,12 +10,12 @@ export function useRealtimeSync() {
     let stopped = false;
 
     function connect() {
-      const token = localStorage.getItem("token");
-      if (!token || stopped) return;
+      if (stopped) return;
 
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
       const wsUrl = apiUrl.replace(/^http/, "ws");
-      const ws = new WebSocket(`${wsUrl}/ws?token=${token}`);
+      // No token in URL — browser sends httpOnly cookie automatically
+      const ws = new WebSocket(`${wsUrl}/ws`);
       wsRef.current = ws;
 
       ws.onmessage = (event) => {
