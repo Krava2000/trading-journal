@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from typing import List
 from ..database import get_db
 from ..models import Tag, User
@@ -15,13 +16,14 @@ router = APIRouter(prefix="/tags", tags=["tags"])
 
 @router.get("/", response_model=List[TagOut])
 def get_tags(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return db.query(Tag).all()
+    # User's tags + legacy global tags (user_id is NULL)
+    return db.query(Tag).filter(or_(Tag.user_id == user.id, Tag.user_id.is_(None))).all()
 
 @router.post("/", response_model=TagOut, status_code=201)
 def create_tag(data: TagCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    if db.query(Tag).filter(Tag.name == data.name).first():
+    if db.query(Tag).filter(Tag.name == data.name, or_(Tag.user_id == user.id, Tag.user_id.is_(None))).first():
         raise HTTPException(status_code=400, detail="Tag already exists")
-    tag = Tag(name=data.name, color=data.color)
+    tag = Tag(name=data.name, color=data.color, user_id=user.id)
     db.add(tag)
     db.commit()
     db.refresh(tag)
@@ -29,7 +31,7 @@ def create_tag(data: TagCreate, db: Session = Depends(get_db), user: User = Depe
 
 @router.delete("/{tag_id}", status_code=204)
 def delete_tag(tag_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    tag = db.query(Tag).filter(Tag.id == tag_id).first()
+    tag = db.query(Tag).filter(Tag.id == tag_id, or_(Tag.user_id == user.id, Tag.user_id.is_(None))).first()
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
     db.delete(tag)

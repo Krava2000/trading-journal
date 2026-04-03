@@ -131,7 +131,7 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
       if (from) params.set("from_date", from);
       if (to) params.set("to_date", to);
       params.set("page", "1");
-      params.set("page_size", "10000");
+      params.set("page_size", "5000");
       params.set("sort_by", "open_time");
       params.set("sort_dir", "desc");
       const res = await api.get<{ items: Trade[] }>(`/trades/?${params}`);

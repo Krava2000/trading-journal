@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Optional, List
 from datetime import datetime
 from .models import AccountType, TradeDirection, TradeStatus
@@ -125,11 +125,11 @@ class TradeCreate(BaseModel):
     account_id: int
     symbol: str
     direction: TradeDirection
-    entry_price: float
-    exit_price: Optional[float] = None
+    entry_price: float = Field(gt=0)
+    exit_price: Optional[float] = Field(None, gt=0)
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
-    lots: float
+    lots: float = Field(gt=0)
     profit_loss: Optional[float] = None
     profit_loss_pips: Optional[float] = None
     commission: float = 0.0

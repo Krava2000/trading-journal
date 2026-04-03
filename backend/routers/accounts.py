@@ -56,11 +56,11 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
             ok = mt5.login(int(data.mt5_login), password=data.mt5_password, server=data.mt5_server)
             if not ok:
                 err = mt5.last_error()
-                raise HTTPException(status_code=400, detail=f"Не удалось подключиться к MT5: {err[1]}")
+                raise HTTPException(status_code=400, detail="Не удалось подключиться к MT5")
         except HTTPException:
             raise
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Ошибка MT5: {e}")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Ошибка MT5: не удалось подключиться")
 
     dump = _encrypt_sensitive(data.model_dump())
     account = Account(**dump, user_id=user.id)
@@ -128,7 +128,7 @@ def delete_account(account_id: int, db: Session = Depends(get_db), user: User = 
         raise
     except Exception as e:
         logging.error(f"delete_account error: {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/sync-all", status_code=200)

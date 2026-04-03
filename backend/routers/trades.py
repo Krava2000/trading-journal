@@ -49,7 +49,7 @@ def get_trades(
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(15, ge=1, le=50000),
+    page_size: int = Query(15, ge=1, le=5000),
     sort_by: str = Query("open_time"),
     sort_dir: str = Query("desc"),
     db: Session = Depends(get_db),

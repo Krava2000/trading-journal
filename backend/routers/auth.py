@@ -1,10 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Response
+import time
+from collections import defaultdict
+
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User
 from ..schemas import UserCreate, UserOut, Token, LoginRequest
 from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME
 from ..config import settings
+
+
+class RateLimiter:
+    def __init__(self, max_attempts: int = 5, window_seconds: int = 300):
+        self.max_attempts = max_attempts
+        self.window = window_seconds
+        self._attempts: dict[str, list[float]] = defaultdict(list)
+
+    def is_limited(self, key: str) -> bool:
+        now = time.time()
+        # Clean old attempts
+        self._attempts[key] = [t for t in self._attempts[key] if now - t < self.window]
+        return len(self._attempts[key]) >= self.max_attempts
+
+    def record(self, key: str):
+        self._attempts[key].append(time.time())
+
+login_limiter = RateLimiter(max_attempts=5, window_seconds=300)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -37,9 +58,15 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     return user
 
 @router.post("/login", response_model=Token)
-def login(data: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+
+    if login_limiter.is_limited(ip):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
+
     user = db.query(User).filter(User.username == data.username).first()
     if not user or not verify_password(data.password, user.hashed_password):
+        login_limiter.record(ip)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     token = create_access_token({"sub": user.username})

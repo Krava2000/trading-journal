@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
     MAX_UPLOAD_SIZE_MB: int = 10

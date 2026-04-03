@@ -16,12 +16,12 @@ router = APIRouter(prefix="/trading", tags=["trading"])
 def _login_account(mt5, account: Account) -> bool:
     """Логинится в MT5 под нужным аккаунтом."""
     if not mt5.initialize():
-        raise HTTPException(status_code=503, detail=f"MT5 терминал недоступен: {mt5.last_error()}")
+        raise HTTPException(status_code=503, detail="MT5 терминал недоступен")
     if account.mt5_login and account.mt5_password:
         from ..encryption import decrypt
         ok = mt5.login(account.mt5_login, password=decrypt(account.mt5_password), server=account.mt5_server or "")
         if not ok:
-            raise HTTPException(status_code=400, detail=f"MT5 login failed: {mt5.last_error()}")
+            raise HTTPException(status_code=400, detail="MT5 login failed")
     return True
 
 
@@ -246,7 +246,7 @@ def place_order(data: OrderRequest, db: Session = Depends(get_db), user: User = 
     result = mt5.order_send(request)
 
     if result is None:
-        raise HTTPException(status_code=500, detail=f"MT5 вернул None: {mt5.last_error()}")
+        raise HTTPException(status_code=500, detail="MT5 order failed")
 
     if result.retcode != mt5.TRADE_RETCODE_DONE:
         # Попробуем другой filling mode
@@ -257,7 +257,7 @@ def place_order(data: OrderRequest, db: Session = Depends(get_db), user: User = 
         if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
             raise HTTPException(
                 status_code=400,
-                detail=f"Ошибка ордера [{result.retcode if result else '?'}]: {result.comment if result else mt5.last_error()}"
+                detail="Ошибка выполнения ордера"
             )
 
     return {
@@ -308,7 +308,7 @@ def close_position(ticket: int, account_id: int, db: Session = Depends(get_db), 
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         raise HTTPException(
             status_code=400,
-            detail=f"Ошибка закрытия [{result.retcode if result else '?'}]: {result.comment if result else mt5.last_error()}"
+            detail="Ошибка закрытия позиции"
         )
 
     return {"ok": True, "ticket": ticket}
@@ -333,7 +333,7 @@ def cancel_order(ticket: int, account_id: int, db: Session = Depends(get_db), us
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         raise HTTPException(
             status_code=400,
-            detail=f"Ошибка отмены [{result.retcode if result else '?'}]: {result.comment if result else mt5.last_error()}"
+            detail="Ошибка отмены ордера"
         )
 
     return {"ok": True, "ticket": ticket}

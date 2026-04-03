@@ -81,6 +81,22 @@ with engine.connect() as conn:
         except Exception as e:
             if "already exists" not in str(e).lower():
                 logger.warning("Index ix_trades_bybit_order_id failed: %s", e)
+    # Tags: add user_id column + migrate existing tags to first user
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE tags ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id)"))
+        else:
+            conn.execute(text("ALTER TABLE tags ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration tags.user_id failed: %s", e)
+    # Assign orphan tags to first user
+    try:
+        conn.execute(text(
+            "UPDATE tags SET user_id = (SELECT id FROM users ORDER BY id LIMIT 1) WHERE user_id IS NULL"
+        ))
+    except Exception:
+        pass
     conn.commit()
 
 # Добавляем индексы если не существуют (для существующих БД)
@@ -133,9 +149,40 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+# Sliding session: refresh cookie if token past half its lifetime
+from starlette.middleware.base import BaseHTTPMiddleware
+from backend.auth import COOKIE_NAME, _decode_token, create_access_token
+from jose import jwt as _jwt
+from datetime import datetime, timezone
+
+class SlidingSessionMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        token = request.cookies.get(COOKIE_NAME)
+        if token:
+            try:
+                payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+                exp = payload.get("exp", 0)
+                iat = payload.get("iat", exp - settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+                now = datetime.now(timezone.utc).timestamp()
+                half = (exp - iat) / 2
+                # Refresh if past half lifetime
+                if now > iat + half:
+                    new_token = create_access_token({"sub": payload["sub"]})
+                    response.set_cookie(
+                        key=COOKIE_NAME, value=new_token,
+                        httponly=True, secure=False, samesite="lax",
+                        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, path="/",
+                    )
+            except Exception:
+                pass
+        return response
+
+app.add_middleware(SlidingSessionMiddleware)
 
 app.include_router(auth.router)
 app.include_router(accounts.router)
