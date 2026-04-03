@@ -1,72 +1,237 @@
 "use client";
-import { useEffect, useState } from "react";
-import api from "@/lib/api";
-import { Analytics, Account } from "@/lib/types";
-import { Wallet, UserCheck } from "lucide-react";
+import { useMemo } from "react";
+import { useAnalytics, useTrades, useAccounts } from "@/lib/queries";
+import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  AreaChart, Area, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { format, isToday, startOfWeek, isAfter } from "date-fns";
+import {
+  Wallet, UserCheck, TrendingUp, TrendingDown, BarChart3,
+  Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
+} from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-function StatCard({ label, value, sub, positive }: {
-  label: string; value: string; sub?: string; positive?: boolean;
-}) {
-  return (
-    <Card>
-      <CardContent className="p-5">
-        <p className="text-sm text-muted-foreground mb-1">{label}</p>
-        <p className={`text-2xl font-bold ${positive === true ? "text-green-400" : positive === false ? "text-red-400" : ""}`}>
-          {value}
-        </p>
-        {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
-      </CardContent>
-    </Card>
-  );
-}
-
 export default function DashboardPage() {
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const { data: analytics } = useAnalytics();
+  const { data: accounts = [] } = useAccounts();
+  const { data: recentData } = useTrades(undefined, undefined, 1, 5, "open_time", "desc", undefined, false);
+  const { data: allData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", false);
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
 
-  useEffect(() => {
-    api.get<Analytics>("/trades/analytics").then((r) => setAnalytics(r.data));
-    api.get<Account[]>("/accounts/").then((r) => {
-      setAccounts(r.data);
-      if (r.data.length === 1 && !accountId) {
-        setAccountId(r.data[0].id);
+  const a = analytics;
+  const recentTrades = recentData?.items ?? [];
+  const allTrades = allData?.items ?? [];
+
+  // Today & this week stats
+  const { todayPnl, todayCount, weekPnl, weekCount } = useMemo(() => {
+    const now = new Date();
+    const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+    let tPnl = 0, tCnt = 0, wPnl = 0, wCnt = 0;
+    allTrades.forEach((t) => {
+      const d = new Date(t.close_time || t.open_time);
+      if (t.profit_loss != null) {
+        if (isToday(d)) { tPnl += t.profit_loss; tCnt++; }
+        if (isAfter(d, weekStart)) { wPnl += t.profit_loss; wCnt++; }
       }
     });
-  }, []);
+    return { todayPnl: tPnl, todayCount: tCnt, weekPnl: wPnl, weekCount: wCnt };
+  }, [allTrades]);
 
-  const a = analytics;
+  // Mini equity (last 30 points)
+  const miniEquity = useMemo(() => {
+    const curve = a?.equity_curve ?? [];
+    return curve.slice(-30);
+  }, [a]);
+
+  const streaks = a?.streaks;
 
   const typeBadge = (type: string) => {
     const v = type === "real" ? "default" : type === "funded" ? "secondary" : "outline";
     return <Badge variant={v as "default" | "secondary" | "outline"}>{type}</Badge>;
   };
 
+  const fmt = (n: number) => (n >= 0 ? `+$${n.toFixed(2)}` : `-$${Math.abs(n).toFixed(2)}`);
+
   return (
     <div className="p-6 space-y-6">
-      <div>
-        <h2 className="text-xl font-bold">Обзор</h2>
-        <p className="text-muted-foreground text-sm">Общая статистика по всем счетам</p>
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold">Обзор</h2>
+          <p className="text-muted-foreground text-sm">Общая статистика по всем счетам</p>
+        </div>
       </div>
 
+      {/* ── Hero: Today / Week / Streak ────────────────────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card className="bg-gradient-to-br from-blue-500/10 to-blue-600/5 border-blue-500/20">
+          <CardContent className="p-5">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2 rounded-lg bg-blue-500/20">
+                <Zap size={18} className="text-blue-400" />
+              </div>
+              <span className="text-sm text-muted-foreground">Сегодня</span>
+            </div>
+            <p className={`text-2xl font-bold ${todayPnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+              {fmt(todayPnl)}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">{todayCount} сделок</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-violet-500/10 to-violet-600/5 border-violet-500/20">
+          <CardContent className="p-5">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2 rounded-lg bg-violet-500/20">
+                <BarChart3 size={18} className="text-violet-400" />
+              </div>
+              <span className="text-sm text-muted-foreground">Эта неделя</span>
+            </div>
+            <p className={`text-2xl font-bold ${weekPnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+              {fmt(weekPnl)}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">{weekCount} сделок</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-orange-500/10 to-orange-600/5 border-orange-500/20">
+          <CardContent className="p-5">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2 rounded-lg bg-orange-500/20">
+                <Flame size={18} className="text-orange-400" />
+              </div>
+              <span className="text-sm text-muted-foreground">Текущая серия</span>
+            </div>
+            <p className="text-2xl font-bold">
+              {streaks ? (
+                <span className={streaks.is_current_win ? "text-green-400" : "text-red-400"}>
+                  {Math.abs(streaks.current_streak)} {streaks.is_current_win ? "побед" : "поражений"}
+                </span>
+              ) : "—"}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Макс: {streaks?.max_win_streak ?? 0}W / {streaks?.max_loss_streak ?? 0}L
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Main Stats Grid ────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <StatCard label="Всего сделок" value={a ? String(a.total_trades) : "—"} sub={a ? `${a.winning_trades}W / ${a.losing_trades}L` : undefined} />
-        <StatCard label="Винрейт" value={a ? `${a.win_rate}%` : "—"} positive={a ? a.win_rate >= 50 : undefined} />
-        <StatCard label="Profit Factor" value={a ? String(a.profit_factor) : "—"} positive={a ? a.profit_factor >= 1 : undefined} />
-        <StatCard label="Общий P&L" value={a ? `$${a.total_profit_loss.toFixed(2)}` : "—"} positive={a ? a.total_profit_loss >= 0 : undefined} />
-        <StatCard label="Средняя прибыль" value={a ? `$${a.avg_profit}` : "—"} positive={true} />
-        <StatCard label="Средний убыток" value={a ? `$${a.avg_loss}` : "—"} positive={false} />
-        <StatCard label="Лучшая сделка" value={a ? `$${a.best_trade}` : "—"} positive={true} />
-        <StatCard label="Худшая сделка" value={a ? `$${a.worst_trade}` : "—"} positive={false} />
+        {[
+          { label: "Всего сделок", value: a ? String(a.total_trades) : "—", sub: a ? `${a.winning_trades}W / ${a.losing_trades}L` : undefined, icon: Target, color: "text-blue-400" },
+          { label: "Винрейт", value: a ? `${a.win_rate}%` : "—", sub: undefined, icon: Trophy, color: "text-green-400", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
+          { label: "Profit Factor", value: a ? String(a.profit_factor) : "—", icon: BarChart3, color: "text-violet-400", positive: a ? a.profit_factor >= 1 : undefined },
+          { label: "Общий P&L", value: a ? `$${a.total_profit_loss.toFixed(2)}` : "—", icon: TrendingUp, color: "text-emerald-400", positive: a ? a.total_profit_loss >= 0 : undefined },
+          { label: "Средняя прибыль", value: a ? `$${a.avg_profit}` : "—", icon: ArrowUpRight, color: "text-green-400", positive: true },
+          { label: "Средний убыток", value: a ? `$${a.avg_loss}` : "—", icon: ArrowDownRight, color: "text-red-400", positive: false },
+          { label: "Лучшая сделка", value: a ? `$${a.best_trade}` : "—", icon: TrendingUp, color: "text-green-400", positive: true },
+          { label: "Худшая сделка", value: a ? `$${a.worst_trade}` : "—", icon: TrendingDown, color: "text-red-400", positive: false },
+        ].map(({ label, value, sub, icon: Icon, color, positive, pct }) => (
+          <Card key={label}>
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-sm text-muted-foreground">{label}</p>
+                <Icon size={16} className={color} />
+              </div>
+              <p className={`text-2xl font-bold ${positive === true ? "text-green-400" : positive === false ? "text-red-400" : ""}`}>
+                {value}
+              </p>
+              {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
+              {pct != null && (
+                <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${pct >= 50 ? "bg-green-500" : "bg-red-500"}`}
+                    style={{ width: `${Math.min(100, pct)}%` }}
+                  />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      {/* Single account mode */}
+      {/* ── Equity Mini-Chart + Recent Trades ──────────────────────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Mini equity */}
+        <Card>
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between mb-3">
+              <p className="font-semibold text-sm">Equity Curve</p>
+              <span className="text-xs text-muted-foreground">Последние 30 сделок</span>
+            </div>
+            {miniEquity.length > 1 ? (
+              <ResponsiveContainer width="100%" height={140}>
+                <AreaChart data={miniEquity}>
+                  <defs>
+                    <linearGradient id="miniEqGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.3} />
+                      <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="date" hide />
+                  <YAxis hide />
+                  <Tooltip
+                    contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, fontSize: 12 }}
+                    labelStyle={{ color: "#9ca3af" }}
+                    formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Equity"]}
+                  />
+                  <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#miniEqGrad)" dot={false} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">Нет данных</div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Recent trades */}
+        <Card>
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between mb-3">
+              <p className="font-semibold text-sm">Последние сделки</p>
+              <a href="/dashboard/trades" className="text-xs text-primary hover:underline">Все →</a>
+            </div>
+            {recentTrades.length === 0 ? (
+              <div className="h-[140px] flex items-center justify-center text-muted-foreground text-sm">Нет сделок</div>
+            ) : (
+              <div className="space-y-2">
+                {recentTrades.map((t: Trade) => (
+                  <div key={t.id} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0">
+                    <div className="flex items-center gap-3">
+                      <Badge
+                        variant={t.direction === "buy" ? "default" : "destructive"}
+                        className="text-[10px] w-10 justify-center"
+                      >
+                        {t.direction === "buy" ? "BUY" : "SELL"}
+                      </Badge>
+                      <span className="text-sm font-medium">{t.symbol}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className={`text-sm font-semibold ${
+                        t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                      }`}>
+                        {t.profit_loss != null ? fmt(t.profit_loss) : "open"}
+                      </span>
+                      <p className="text-[10px] text-muted-foreground">
+                        {format(new Date(t.open_time), "dd.MM HH:mm")}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Single account mode ────────────────────────────────────────────────── */}
       <Card>
         <CardContent className="p-5">
           <div className="flex items-center justify-between">
@@ -104,7 +269,7 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
 
-      {/* Accounts */}
+      {/* ── Accounts ───────────────────────────────────────────────────────────── */}
       <div>
         <h3 className="text-lg font-semibold mb-3">Счета</h3>
         {accounts.length === 0 ? (
@@ -116,28 +281,53 @@ export default function DashboardPage() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {accounts.map((acc) => (
-              <Card key={acc.id}>
-                <CardContent className="p-5">
-                  <div className="flex justify-between items-start mb-3">
-                    <div>
-                      <p className="font-semibold">{acc.name}</p>
-                      <p className="text-xs text-muted-foreground">{acc.broker || acc.prop_firm || "—"}</p>
+            {accounts.map((acc) => {
+              const balance = acc.current_balance ?? acc.initial_balance;
+              const pnl = balance - acc.initial_balance;
+              const ddUsed = acc.max_drawdown && acc.initial_balance
+                ? Math.max(0, ((acc.initial_balance - balance) / acc.initial_balance) * 100)
+                : null;
+              return (
+                <Card key={acc.id}>
+                  <CardContent className="p-5">
+                    <div className="flex justify-between items-start mb-3">
+                      <div>
+                        <p className="font-semibold">{acc.name}</p>
+                        <p className="text-xs text-muted-foreground">{acc.broker || acc.prop_firm || "—"}</p>
+                      </div>
+                      {typeBadge(acc.account_type)}
                     </div>
-                    {typeBadge(acc.account_type)}
-                  </div>
-                  <p className="text-xl font-bold">
-                    ${(acc.current_balance ?? acc.initial_balance).toLocaleString()}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Начальный: ${acc.initial_balance.toLocaleString()}
-                  </p>
-                  {acc.max_drawdown && (
-                    <p className="text-xs text-muted-foreground">Max DD: {acc.max_drawdown}%</p>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
+                    <p className="text-xl font-bold">
+                      ${balance.toLocaleString()}
+                    </p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                        {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        от ${acc.initial_balance.toLocaleString()}
+                      </span>
+                    </div>
+                    {acc.max_drawdown && ddUsed != null && (
+                      <div className="mt-3">
+                        <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
+                          <span>Просадка</span>
+                          <span>{ddUsed.toFixed(1)}% / {acc.max_drawdown}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              ddUsed / acc.max_drawdown > 0.8 ? "bg-red-500" : ddUsed / acc.max_drawdown > 0.5 ? "bg-yellow-500" : "bg-green-500"
+                            }`}
+                            style={{ width: `${Math.min(100, (ddUsed / acc.max_drawdown) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>
