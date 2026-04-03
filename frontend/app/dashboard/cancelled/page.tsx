@@ -3,7 +3,6 @@ import { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { Search, XCircle } from "lucide-react";
 import { useTrades, useAccounts } from "@/lib/queries";
-import { useDebounce } from "@/lib/useDebounce";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -13,10 +12,9 @@ export default function CancelledPage() {
   const [search, setSearch] = useState("");
   const [accountFilter, setAccountFilter] = useState("");
 
-  const debouncedSearch = useDebounce(search, 400);
   const { data } = useTrades(
     accountFilter || undefined,
-    debouncedSearch || undefined,
+    search || undefined,
     1, 500, "open_time", "desc",
     "cancelled"
   );
