@@ -1,6 +1,8 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
+import TradeModal from "@/components/TradeModal";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts } from "@/lib/queries";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
@@ -24,6 +26,8 @@ export default function DashboardPage() {
   const { data: recentData } = useTrades(undefined, undefined, 1, 5, "open_time", "desc", undefined, false);
   const { data: allData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", false);
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
+  const [editTrade, setEditTrade] = useState<Trade | null>(null);
+  const qc = useQueryClient();
 
   const a = analytics;
   const recentTrades = recentData?.items ?? [];
@@ -204,7 +208,7 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-2">
                 {recentTrades.map((t: Trade) => (
-                  <div key={t.id} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0">
+                  <div key={t.id} onClick={() => setEditTrade(t)} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0 cursor-pointer hover:bg-muted/50 rounded-lg px-2 -mx-2 transition-colors">
                     <div className="flex items-center gap-3">
                       <Badge
                         variant={t.direction === "buy" ? "default" : "destructive"}
@@ -332,6 +336,20 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Trade edit modal */}
+      {editTrade && (
+        <TradeModal
+          trade={editTrade}
+          accounts={accounts}
+          onClose={() => setEditTrade(null)}
+          onSaved={() => {
+            setEditTrade(null);
+            qc.invalidateQueries({ queryKey: ["trades"] });
+            qc.invalidateQueries({ queryKey: ["analytics"] });
+          }}
+        />
+      )}
     </div>
   );
 }
