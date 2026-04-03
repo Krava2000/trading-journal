@@ -128,6 +128,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
 @router.get("/analytics", response_model=AnalyticsSummary)
 def get_analytics(
     account_id: Optional[int] = Query(None),
+    symbol: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
     db: Session = Depends(get_db),
@@ -143,6 +144,8 @@ def get_analytics(
     acct_filter = [Trade.account_id.in_(user_account_ids)]
     if account_id:
         acct_filter.append(Trade.account_id == account_id)
+    if symbol:
+        acct_filter.append(Trade.symbol.ilike(f"%{symbol}%"))
     if from_date:
         try:
             acct_filter.append(Trade.open_time >= datetime.fromisoformat(from_date))

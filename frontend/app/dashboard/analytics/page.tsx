@@ -528,7 +528,13 @@ export default function AnalyticsPage() {
   }
 
   const { data: accounts = [] } = useAccounts();
-  const { data: analytics } = useAnalytics(accountId || undefined, fromDate || undefined, toDate || undefined);
+  const { data: analyticsAll } = useAnalytics(accountId || undefined);
+  const { data: analytics } = useAnalytics(accountId || undefined, symbolFilter || undefined, fromDate || undefined, toDate || undefined);
+
+  // All symbols for the filter dropdown (from unfiltered analytics)
+  const allSymbols = useMemo(() => {
+    return (analyticsAll?.by_symbol ?? []).map((s) => s.symbol).sort();
+  }, [analyticsAll]);
 
   // Derived from analytics (server-computed)
   const a = analytics;
@@ -587,15 +593,26 @@ export default function AnalyticsPage() {
           <h2 className="text-xl font-bold">Аналитика</h2>
           <p className="text-sm text-muted-foreground">Детальный анализ торговли</p>
         </div>
-        <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
-            {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2">
+          <Select value={symbolFilter || null} onValueChange={(v) => setSymbolFilter(v === "all" ? "" : v ?? "")}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="Все инструменты">{(value: string) => value === "all" ? "Все инструменты" : value}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" label="Все инструменты">Все инструменты</SelectItem>
+              {allSymbols.map((s) => <SelectItem key={s} value={s} label={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
+            <SelectTrigger className="w-[180px]">
+              <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+              {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Tabs */}
