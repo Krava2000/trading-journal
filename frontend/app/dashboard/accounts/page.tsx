@@ -5,6 +5,7 @@ import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
 import { Plus, RefreshCcw } from "lucide-react";
+import { useT } from "@/lib/useT";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ const emptyForm = {
 };
 
 export default function AccountsPage() {
+  const t = useT();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -66,12 +68,12 @@ export default function AccountsPage() {
       setShowForm(false);
       load();
     } catch (e: any) {
-      alert(e?.response?.data?.detail || "Ошибка при создании счёта");
+      alert(e?.response?.data?.detail || t("accounts.errorCreate"));
     }
   }
 
   async function deleteAccount(id: number) {
-    if (!confirm("Удалить счёт и все его сделки?")) return;
+    if (!confirm(t("accounts.confirmDelete"))) return;
     await api.delete(`/accounts/${id}`);
     load();
   }
@@ -86,7 +88,7 @@ export default function AccountsPage() {
       await api.post("/accounts/sync-all");
       pollSyncStatus(-1);
     } catch (e: any) {
-      alert(e?.response?.data?.detail || "Ошибка синка");
+      alert(e?.response?.data?.detail || t("accounts.syncError"));
       setSyncing(null);
     }
   }
@@ -122,7 +124,7 @@ export default function AccountsPage() {
       await api.post(`/accounts/${id}/connect-mt5`);
       pollSyncStatus(id);
     } catch (e: any) {
-      alert(e?.response?.data?.detail || "Ошибка подключения");
+      alert(e?.response?.data?.detail || t("accounts.connectError"));
       setSyncing(null);
     }
   }
@@ -138,16 +140,16 @@ export default function AccountsPage() {
     <div className="p-6">
       <div className="flex items-center justify-between mb-5">
         <div>
-          <h2 className="text-xl font-bold">Счета</h2>
-          <p className="text-sm text-muted-foreground">{accounts.length} счетов</p>
+          <h2 className="text-xl font-bold">{t("accounts.title")}</h2>
+          <p className="text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={syncAll} disabled={!!syncing}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
-            Синхронизировать все
+            {t("accounts.syncAll")}
           </Button>
           <Button onClick={() => setShowForm(true)}>
-            <Plus size={16} /> Добавить счёт
+            <Plus size={16} /> {t("accounts.addAccount")}
           </Button>
         </div>
       </div>
@@ -188,8 +190,8 @@ export default function AccountsPage() {
                 <span className="text-sm text-muted-foreground ml-1">{acc.currency}</span>
               </p>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>Начальный: ${acc.initial_balance.toLocaleString()}</span>
-                {acc.trade_count > 0 && <span>• {acc.trade_count} сделок</span>}
+                <span>{t("accounts.initial")}: ${acc.initial_balance.toLocaleString()}</span>
+                {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
               {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.bybit_api_key) && (
@@ -198,7 +200,7 @@ export default function AccountsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex gap-4 text-xs text-muted-foreground">
                       {acc.max_drawdown && <span>Max DD: {acc.max_drawdown}%</span>}
-                      {acc.profit_target && <span>Цель: {acc.profit_target}%</span>}
+                      {acc.profit_target && <span>{t("accounts.target")}: {acc.profit_target}%</span>}
                       {acc.mt5_login && (
                         <span className="flex items-center gap-1 text-green-500">
                           <Plug size={11} /> MT5 #{acc.mt5_login}
@@ -220,7 +222,7 @@ export default function AccountsPage() {
                           className="text-blue-400 hover:text-blue-300"
                         >
                           <RefreshCw size={11} className={syncing === acc.id ? "animate-spin" : ""} />
-                          {syncing === acc.id ? "Синхронизация..." : "Синхронизировать"}
+                          {syncing === acc.id ? t("accounts.syncing") : t("accounts.sync")}
                         </Button>
                         {syncError && syncing !== acc.id && (
                           <span className="text-xs text-destructive">{syncError}</span>
@@ -239,21 +241,21 @@ export default function AccountsPage() {
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="sm:max-w-lg" showCloseButton>
           <DialogHeader>
-            <DialogTitle>Новый счёт</DialogTitle>
+            <DialogTitle>{t("accounts.newAccount")}</DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
-                <Label className="text-xs text-muted-foreground mb-1">Название *</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.nameLabel")}</Label>
                 <Input value={form.name} onChange={(e) => set("name", e.target.value)}
-                  placeholder="ICMarkets Real, FTMO Challenge..."
+                  placeholder={t("accounts.namePlaceholder")}
                   required
                 />
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Тип счёта</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
                 <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -268,7 +270,7 @@ export default function AccountsPage() {
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Валюта</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
                 <Select value={form.currency} onValueChange={(v) => set("currency", v ?? "USD")}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -282,14 +284,14 @@ export default function AccountsPage() {
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Брокер</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.broker")}</Label>
                 <Input value={form.broker} onChange={(e) => set("broker", e.target.value)}
-                  placeholder="ICMarkets, Pepperstone..."
+                  placeholder={t("accounts.brokerPlaceholder")}
                 />
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Начальный баланс *</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
                 <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
                   placeholder="10000"
                   required
@@ -297,14 +299,14 @@ export default function AccountsPage() {
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Проп фирма</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.propFirm")}</Label>
                 <Input value={form.prop_firm} onChange={(e) => set("prop_firm", e.target.value)}
-                  placeholder="FTMO, Funded Next..."
+                  placeholder={t("accounts.propFirmPlaceholder")}
                 />
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Max Drawdown %</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.maxDrawdown")}</Label>
                 <Input type="number" step="0.1" value={form.max_drawdown}
                   onChange={(e) => set("max_drawdown", e.target.value)}
                   placeholder="10"
@@ -312,7 +314,7 @@ export default function AccountsPage() {
               </div>
 
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Цель по прибыли %</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.profitTarget")}</Label>
                 <Input type="number" step="0.1" value={form.profit_target}
                   onChange={(e) => set("profit_target", e.target.value)}
                   placeholder="10"
@@ -323,27 +325,27 @@ export default function AccountsPage() {
             {/* MT5 секция */}
             <Separator />
             <div>
-              <p className="text-xs text-muted-foreground mb-2">MT5 подключение <span className="opacity-60">(опционально — только Windows)</span></p>
+              <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")} <span className="opacity-60">{t("accounts.mt5Optional")}</span></p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-1">Логин MT5</Label>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Login")}</Label>
                   <Input type="number" value={form.mt5_login}
                     onChange={(e) => set("mt5_login", e.target.value)}
                     placeholder="12345678"
                   />
                 </div>
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-1">Сервер MT5</Label>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Server")}</Label>
                   <Input value={form.mt5_server}
                     onChange={(e) => set("mt5_server", e.target.value)}
                     placeholder="ICMarkets-Live01"
                   />
                 </div>
                 <div className="col-span-2">
-                  <Label className="text-xs text-muted-foreground mb-1">Пароль MT5</Label>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Password")}</Label>
                   <Input type="password" value={form.mt5_password}
                     onChange={(e) => set("mt5_password", e.target.value)}
-                    placeholder="Пароль от торгового счёта"
+                    placeholder={t("accounts.mt5PasswordPlaceholder")}
                   />
                 </div>
               </div>
@@ -352,7 +354,7 @@ export default function AccountsPage() {
             {/* Bybit секция */}
             <Separator />
             <div>
-              <p className="text-xs text-muted-foreground mb-2">Bybit API <span className="opacity-60">(опционально — работает на любой ОС)</span></p>
+              <p className="text-xs text-muted-foreground mb-2">{t("accounts.bybitSection")} <span className="opacity-60">{t("accounts.bybitOptional")}</span></p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2">
                   <Label className="text-xs text-muted-foreground mb-1">API Key</Label>
@@ -380,10 +382,10 @@ export default function AccountsPage() {
 
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
-                Отмена
+                {t("accounts.cancel")}
               </Button>
               <Button type="submit">
-                Создать
+                {t("accounts.create")}
               </Button>
             </DialogFooter>
           </form>

@@ -10,6 +10,7 @@ import { format } from "date-fns";
 import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
+import { useT } from "@/lib/useT";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -146,7 +147,7 @@ function ResizableChart({
           variant="ghost"
           size="icon-xs"
           onClick={handleReset}
-          title="Сбросить размер"
+          title="Reset size"
         >
           <RotateCcw size={12} />
         </Button>
@@ -193,6 +194,7 @@ function TradesListModal({
   onClose: () => void;
   onEditTrade: (t: Trade) => void;
 }) {
+  const t = useT();
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [hideCancelled, setHideCancelled] = useState(true);
@@ -261,7 +263,7 @@ function TradesListModal({
             <div>
               <DialogTitle className="text-lg font-bold">{title}</DialogTitle>
               <p className="text-xs text-muted-foreground">
-                {stats.count} трейдов · Винрейт {stats.winRate.toFixed(1)}% ·{" "}
+                {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(1)}% ·{" "}
                 <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
                   {fmt(stats.totalPnl)}
                 </span>
@@ -281,12 +283,12 @@ function TradesListModal({
           <DatePicker value={dateTo} onChange={setDateTo} placeholder="До" className="w-36" />
           {(dateFrom || dateTo) && (
             <Button variant="ghost" size="xs" onClick={() => { setDateFrom(""); setDateTo(""); }}>
-              Сбросить
+              {t("common.reset")}
             </Button>
           )}
           <label className="flex items-center gap-1.5 ml-auto cursor-pointer select-none">
             <input type="checkbox" checked={hideCancelled} onChange={(e) => setHideCancelled(e.target.checked)} className="accent-primary" />
-            <span className="text-xs text-muted-foreground">Скрыть отменённые</span>
+            <span className="text-xs text-muted-foreground">{t("analytics.hideCancelled")}</span>
           </label>
         </div>
 
@@ -354,7 +356,7 @@ function TradesListModal({
                 );
               })}
               {sorted.length === 0 && (
-                <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Нет трейдов за выбранный период</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">{t("common.noData")}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
@@ -378,6 +380,7 @@ function InlineTradesList({
   onEditTrade: (t: Trade) => void;
   showStats?: boolean;
 }) {
+  const t = useT();
   const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
   const trades = useMemo(() => {
     const items = data?.items ?? [];
@@ -397,14 +400,14 @@ function InlineTradesList({
     return m;
   }, [accounts]);
 
-  if (!data) return <p className="text-sm text-muted-foreground py-2">Загрузка...</p>;
-  if (trades.length === 0) return <p className="text-sm text-muted-foreground py-2">Нет трейдов с выбранными конфлюенсами</p>;
+  if (!data) return <p className="text-sm text-muted-foreground py-2">{t("common.loading")}</p>;
+  if (trades.length === 0) return <p className="text-sm text-muted-foreground py-2">{t("common.noData")}</p>;
 
   return (
     <div className="space-y-3">
       {showStats && (
         <p className="text-xs text-muted-foreground">
-          {stats.count} трейдов · Винрейт {stats.winRate}% ·{" "}
+          {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate}% ·{" "}
           <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
             {stats.totalPnl >= 0 ? "+" : ""}${stats.totalPnl.toFixed(2)}
           </span>
@@ -491,6 +494,7 @@ function SymbolMultiSelect({
   selected: Set<string>;
   onChange: (s: Set<string>) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -510,10 +514,10 @@ function SymbolMultiSelect({
   }
 
   const label = selected.size === 0
-    ? "Все инструменты"
+    ? t("analytics.allInstruments")
     : selected.size <= 2
       ? [...selected].join(", ")
-      : `${selected.size} инструментов`;
+      : `${selected.size} ${t("analytics.instruments")}`;
 
   return (
     <div className="relative" ref={ref}>
@@ -529,7 +533,7 @@ function SymbolMultiSelect({
       {open && (
         <div className="absolute top-full mt-1 right-0 z-50 w-52 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover shadow-xl p-1">
           {allSymbols.length === 0 && (
-            <p className="text-xs text-muted-foreground px-2 py-1">Нет данных</p>
+            <p className="text-xs text-muted-foreground px-2 py-1">{t("common.noData")}</p>
           )}
           {allSymbols.map((sym) => (
             <label
@@ -552,6 +556,7 @@ function SymbolMultiSelect({
 }
 
 export default function AnalyticsPage() {
+  const t = useT();
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
@@ -661,15 +666,15 @@ export default function AnalyticsPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-xl font-bold">Аналитика</h2>
-          <p className="text-sm text-muted-foreground">Детальный анализ торговли</p>
+          <h2 className="text-xl font-bold">{t("analytics.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("analytics.subtitle")}</p>
         </div>
         <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
           <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+            <SelectValue placeholder={t("analytics.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("analytics.allAccounts"); }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+            <SelectItem value="all" label={t("analytics.allAccounts")}>{t("analytics.allAccounts")}</SelectItem>
             {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -679,10 +684,10 @@ export default function AnalyticsPage() {
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <div className="flex items-center justify-between gap-3">
           <TabsList variant="line">
-            <TabsTrigger value="overview">Обзор</TabsTrigger>
-            <TabsTrigger value="confluences">Конфлюенсы</TabsTrigger>
-            <TabsTrigger value="streaks">Серии</TabsTrigger>
-            <TabsTrigger value="time">Время</TabsTrigger>
+            <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
+            <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
+            <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
+            <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
           </TabsList>
           {tab === "overview" && (
             <div className="flex items-center gap-2">
@@ -708,10 +713,10 @@ export default function AnalyticsPage() {
           <div className="space-y-6 pt-4">
             <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
               {[
-                { label: "Сделок", value: a?.total_trades ?? "—" },
-                { label: "Винрейт", value: a ? `${a.win_rate}%` : "—" },
+                { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
+                { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
                 { label: "Profit Factor", value: a?.profit_factor ?? "—" },
-                { label: "Общий P&L", value: a ? `$${a.total_profit_loss}` : "—" },
+                { label: t("overview.totalPnl"), value: a ? `$${a.total_profit_loss}` : "—" },
                 { label: "Avg RR", value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
                 { label: "Avg Win", value: a ? `$${a.avg_profit}` : "—" },
               ].map(({ label, value }) => (
@@ -727,19 +732,19 @@ export default function AnalyticsPage() {
             <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">Винрейт Long</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.winRateLong")}</p>
                   <p className="text-lg font-bold text-green-400">{longShortStats.long_win_rate != null ? `${longShortStats.long_win_rate}%` : "—"}</p>
                 </CardContent>
               </Card>
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">Винрейт Short</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.winRateShort")}</p>
                   <p className="text-lg font-bold text-red-400">{longShortStats.short_win_rate != null ? `${longShortStats.short_win_rate}%` : "—"}</p>
                 </CardContent>
               </Card>
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">P&L Long</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.pnlLong")}</p>
                   <p className={`text-lg font-bold ${longShortStats.long_pnl == null ? "" : longShortStats.long_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
                     {longShortStats.long_pnl != null ? fmt(longShortStats.long_pnl) : "—"}
                   </p>
@@ -747,7 +752,7 @@ export default function AnalyticsPage() {
               </Card>
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">P&L Short</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.pnlShort")}</p>
                   <p className={`text-lg font-bold ${longShortStats.short_pnl == null ? "" : longShortStats.short_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
                     {longShortStats.short_pnl != null ? fmt(longShortStats.short_pnl) : "—"}
                   </p>
@@ -755,13 +760,13 @@ export default function AnalyticsPage() {
               </Card>
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">% Отменённых сделок</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.cancelPct")}</p>
                   <p className="text-lg font-bold text-orange-400">{cancelStats.cancel_pct != null ? `${cancelStats.cancel_pct}%` : "—"}</p>
                 </CardContent>
               </Card>
               <Card className="text-center py-3">
                 <CardContent className="p-0">
-                  <p className="text-xs text-muted-foreground mb-1">Ср. % отмен сделок/день</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("analytics.avgDailyCancel")}</p>
                   <p className="text-lg font-bold text-orange-400">{cancelStats.avg_daily_cancel_pct != null ? `${cancelStats.avg_daily_cancel_pct}%` : "—"}</p>
                 </CardContent>
               </Card>
@@ -790,7 +795,7 @@ export default function AnalyticsPage() {
                 </ResizableChart>
               );
               if (key === "symbol" && bySymbol.length > 0) return (
-                <ResizableChart id="symbol" key="symbol" title="P&L по инструментам" defaultHeight={220} dragProps={makeDragProps("symbol", setOverviewOrder)}>
+                <ResizableChart id="symbol" key="symbol" title={t("analytics.pnlByInstrument")} defaultHeight={220} dragProps={makeDragProps("symbol", setOverviewOrder)}>
                   {(h) => (
                     <ResponsiveContainer width="100%" height={h}>
                       <BarChart data={bySymbol} onClick={(state) => { if (state?.activeLabel) setInstrumentSymbol(String(state.activeLabel)); }} style={{ cursor: "pointer", outline: "none" }}>
@@ -824,7 +829,7 @@ export default function AnalyticsPage() {
         <TabsContent value="confluences">
           <div className="space-y-6 pt-4">
             <div className="flex items-center gap-3">
-              <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} трейдов с P&L</span>
+              <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} {t("overview.totalTrades").toLowerCase()}</span>
             </div>
 
             <Card className="p-0 overflow-hidden">
@@ -837,7 +842,7 @@ export default function AnalyticsPage() {
               </CardHeader>
 
               {confStatsRaw.length === 0 ? (
-                <div className="p-10 text-center text-muted-foreground text-sm">Нет данных — добавь конфлюенсы к сделкам</div>
+                <div className="p-10 text-center text-muted-foreground text-sm">{t("common.noData")}</div>
               ) : (
                 <Table>
                   <TableHeader>
@@ -904,7 +909,7 @@ export default function AnalyticsPage() {
                     <p className="text-xs text-muted-foreground mt-0.5">Трейды, в которых присутствуют ВСЕ выбранные конфлюенсы</p>
                   </div>
                   <Button variant="outline" size="xs" onClick={() => setSelectedConfs(new Set())}>
-                    Сбросить выбор
+                    {t("common.reset")}
                   </Button>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -935,7 +940,7 @@ export default function AnalyticsPage() {
         <TabsContent value="streaks">
           <div className="space-y-6 pt-4">
             {!streakData ? (
-              <div className="text-center text-muted-foreground py-16">Нет закрытых сделок</div>
+              <div className="text-center text-muted-foreground py-16">{t("common.noData")}</div>
             ) : (
               <>
                 {/* Streak cards */}
@@ -1038,7 +1043,7 @@ export default function AnalyticsPage() {
         <TabsContent value="time">
           <div className="space-y-6 pt-4">
             {byHour.length === 0 ? (
-              <div className="text-center text-muted-foreground py-16">Нет закрытых сделок</div>
+              <div className="text-center text-muted-foreground py-16">{t("common.noData")}</div>
             ) : (
               <>
                 {/* By day of week */}
@@ -1088,7 +1093,7 @@ export default function AnalyticsPage() {
                         <div>
                           <h3 className="font-semibold">{dayStat.day}</h3>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            {dayStat.trades} трейдов · Винрейт {dayStat.winRate}% ·{" "}
+                            {dayStat.trades} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {dayStat.winRate}% ·{" "}
                             <span className={dayStat.pnl >= 0 ? "text-green-400" : "text-red-400"}>
                               {fmt(dayStat.pnl)}
                             </span>

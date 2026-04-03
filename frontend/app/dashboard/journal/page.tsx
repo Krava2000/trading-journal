@@ -2,8 +2,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useJournal, useUpsertNote, useTrades } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
-import { ru } from "date-fns/locale";
+import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
+import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -21,12 +23,12 @@ import { Separator } from "@/components/ui/separator";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-const MOODS = [
-  { val: 1, emoji: "\u{1F623}", label: "\u041F\u043B\u043E\u0445\u043E" },
-  { val: 2, emoji: "\u{1F615}", label: "\u0422\u0430\u043A \u0441\u0435\u0431\u0435" },
-  { val: 3, emoji: "\u{1F610}", label: "\u041D\u0435\u0439\u0442\u0440\u0430\u043B\u044C\u043D\u043E" },
-  { val: 4, emoji: "\u{1F642}", label: "\u0425\u043E\u0440\u043E\u0448\u043E" },
-  { val: 5, emoji: "\u{1F604}", label: "\u041E\u0442\u043B\u0438\u0447\u043D\u043E" },
+const MOOD_KEYS = [
+  { val: 1, emoji: "\u{1F623}", key: "journal.moodBad" },
+  { val: 2, emoji: "\u{1F615}", key: "journal.moodMeh" },
+  { val: 3, emoji: "\u{1F610}", key: "journal.moodNeutral" },
+  { val: 4, emoji: "\u{1F642}", key: "journal.moodGood" },
+  { val: 5, emoji: "\u{1F604}", key: "journal.moodGreat" },
 ];
 
 // ── TipTap Toolbar ─────────────────────────────────────────────────────────────
@@ -48,7 +50,7 @@ function Toolbar({ editor, onImageUpload }: { editor: any; onImageUpload: () => 
       <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={14} /></button>
       <Separator orientation="vertical" className="h-4 mx-0.5" />
-      <button type="button" onClick={onImageUpload} className={btn(false)} title="Вставить фото"><ImageIcon size={14} /></button>
+      <button type="button" onClick={onImageUpload} className={btn(false)} title="Insert photo"><ImageIcon size={14} /></button>
       <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={14} /></button>
@@ -72,6 +74,8 @@ function DayEditor({
   onClose?: () => void;
   showClose: boolean;
 }) {
+  const t = useT();
+  const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
   const upsert = useUpsertNote();
@@ -82,7 +86,7 @@ function DayEditor({
       StarterKit,
       UnderlineExt,
       ResizableImage,
-      Placeholder.configure({ placeholder: "Что планировал, что произошло, какие выводы..." }),
+      Placeholder.configure({ placeholder: t("journal.placeholder") }),
     ],
     content: "",
     editorProps: {
@@ -159,7 +163,7 @@ function DayEditor({
       <div className="flex items-center justify-between flex-shrink-0">
         <div>
           <p className="text-sm font-semibold">
-            {format(new Date(date + "T12:00:00"), "d MMMM yyyy, EEEE", { locale: ru })}
+            {format(new Date(date + "T12:00:00"), "d MMMM yyyy, EEEE", { locale: lang === "ru" ? ru : enUS })}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -169,7 +173,7 @@ function DayEditor({
             size="sm"
           >
             <Save size={12} />
-            {saved ? "Сохранено!" : upsert.isPending ? "..." : "Сохранить"}
+            {saved ? t("journal.saved") : upsert.isPending ? "..." : t("journal.save")}
           </Button>
           {showClose && onClose && (
             <Button variant="ghost" size="icon-xs" onClick={onClose}>
@@ -181,7 +185,7 @@ function DayEditor({
 
       {/* Mood */}
       <div className="flex gap-1.5 flex-shrink-0">
-        {MOODS.map(({ val, emoji, label }) => (
+        {MOOD_KEYS.map(({ val, emoji, key }) => (
           <button
             key={val}
             onClick={() => setMood((m) => (m === val ? undefined : val))}
@@ -190,7 +194,7 @@ function DayEditor({
             }`}
           >
             <div className="text-base">{emoji}</div>
-            <div className="text-[10px] text-muted-foreground">{label}</div>
+            <div className="text-[10px] text-muted-foreground">{t(key)}</div>
           </button>
         ))}
       </div>
@@ -209,7 +213,7 @@ function DayEditor({
         const losses = closed.filter((t) => t.profit_loss! < 0).length;
         return (
           <div className="flex-shrink-0 flex items-center gap-3 text-xs bg-muted/50 rounded-lg px-3 py-1.5">
-            <span className="text-muted-foreground">{dayTrades.length} трейдов</span>
+            <span className="text-muted-foreground">{dayTrades.length} {t("journal.trades")}</span>
             <span className="text-green-400">{wins}W</span>
             <span className="text-red-400">{losses}L</span>
             <span className={pnl >= 0 ? "text-green-400" : "text-red-400"}>
@@ -273,6 +277,8 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
 }
 
 export default function JournalPage() {
+  const t = useT();
+  const lang = useLangStore((s) => s.lang);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [secondDate, setSecondDate] = useState<string | null>(null);
@@ -315,14 +321,14 @@ export default function JournalPage() {
               <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => subMonths(m, 1))}>
                 <ChevronLeft size={16} />
               </Button>
-              <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: ru })}</span>
+              <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: lang === "ru" ? ru : enUS })}</span>
               <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => addMonths(m, 1))}>
                 <ChevronRight size={16} />
               </Button>
             </div>
 
             <div className="grid grid-cols-7 mb-1">
-              {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
+              {t("journal.weekDays").split(",").map((d) => (
                 <div key={d} className="text-center text-xs text-muted-foreground/50 py-1">{d}</div>
               ))}
             </div>
@@ -337,7 +343,7 @@ export default function JournalPage() {
                 const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
                 const hasNote = !!note?.content && note.content !== "<p></p>";
                 const hasMood = note?.mood != null;
-                const moodEmoji = hasMood ? MOODS.find((m) => m.val === note.mood)?.emoji : null;
+                const moodEmoji = hasMood ? MOOD_KEYS.find((m) => m.val === note.mood)?.emoji : null;
 
                 return (
                   <button
@@ -365,7 +371,7 @@ export default function JournalPage() {
 
             {/* Split hint */}
             <p className="text-[10px] text-muted-foreground/50 mt-3 text-center">
-              Ctrl + клик — открыть второй день
+              {t("journal.ctrlHint")}
             </p>
           </CardContent>
         </Card>

@@ -10,17 +10,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useT } from "@/lib/useT";
 
-const TARGET_TYPES = [
-  { value: "profit", label: "P&L ($)", icon: TrendingUp, placeholder: "напр. 500" },
-  { value: "winrate", label: "Вин рейт (%)", icon: BarChart2, placeholder: "напр. 60" },
-  { value: "trades", label: "Кол-во сделок", icon: Target, placeholder: "напр. 20" },
-  { value: "rr", label: "Avg R-Multiple", icon: Trophy, placeholder: "напр. 1.5" },
+const TARGET_TYPE_KEYS = [
+  { value: "profit", labelKey: "goals.targetProfit", icon: TrendingUp, placeholderKey: "goals.egProfit" },
+  { value: "winrate", labelKey: "goals.targetWinrate", icon: BarChart2, placeholderKey: "goals.egWinrate" },
+  { value: "trades", labelKey: "goals.targetTrades", icon: Target, placeholderKey: "goals.egTrades" },
+  { value: "rr", labelKey: "goals.targetRR", icon: Trophy, placeholderKey: "goals.egRR" },
 ];
 
-const PERIOD_TYPES = [
-  { value: "monthly", label: "Месяц" },
-  { value: "weekly", label: "Неделя" },
+const PERIOD_TYPE_KEYS = [
+  { value: "monthly", labelKey: "goals.monthly" },
+  { value: "weekly", labelKey: "goals.weekly" },
 ];
 
 function currentMonthPeriod() {
@@ -50,7 +51,8 @@ function progressColor(pct: number) {
 }
 
 function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
-  const tt = TARGET_TYPES.find((t) => t.value === goal.target_type);
+  const t = useT();
+  const tt = TARGET_TYPE_KEYS.find((x) => x.value === goal.target_type);
   const pct = Math.min(goal.progress_pct, 100);
   const isComplete = goal.progress_pct >= 100;
   const isProfit = goal.target_type === "profit";
@@ -81,7 +83,7 @@ function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
               <CardTitle className="text-sm">{goal.title}</CardTitle>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {formatPeriod(goal.period, goal.period_type)} · {tt?.label}
+              {formatPeriod(goal.period, goal.period_type)} · {tt ? t(tt.labelKey) : ""}
             </p>
           </div>
           <Button variant="ghost" size="icon-xs" onClick={onDelete} className="text-muted-foreground hover:text-destructive flex-shrink-0">
@@ -106,7 +108,7 @@ function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
         </div>
 
         {isComplete && (
-          <p className="text-xs text-green-400 text-center">Цель достигнута!</p>
+          <p className="text-xs text-green-400 text-center">{t("goals.achieved")}</p>
         )}
       </CardContent>
     </Card>
@@ -114,6 +116,7 @@ function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
 }
 
 export default function GoalsPage() {
+  const t = useT();
   const { data: goals = [] } = useGoals();
   const { data: accounts = [] } = useAccounts();
   const createGoal = useCreateGoal();
@@ -162,11 +165,11 @@ export default function GoalsPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold">Цели</h2>
-          <p className="text-sm text-muted-foreground">Ставь цели на месяц или неделю и отслеживай прогресс</p>
+          <h2 className="text-xl font-bold">{t("goals.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("goals.subtitle")}</p>
         </div>
         <Button onClick={() => setShowForm((v) => !v)}>
-          <Plus size={16} /> Новая цель
+          <Plus size={16} /> {t("goals.newGoal")}
         </Button>
       </div>
 
@@ -174,21 +177,21 @@ export default function GoalsPage() {
       {showForm && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Новая цель</CardTitle>
+            <CardTitle className="text-sm">{t("goals.newGoal")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <Input
               value={form.title}
               onChange={(e) => set("title", e.target.value)}
-              placeholder="Название цели..."
+              placeholder={t("goals.goalName")}
               autoFocus
             />
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Период</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("goals.period")}</Label>
                 <div className="flex gap-2">
-                  {PERIOD_TYPES.map(({ value, label }) => (
+                  {PERIOD_TYPE_KEYS.map(({ value, labelKey }) => (
                     <Button
                       key={value}
                       variant={form.period_type === value ? "default" : "outline"}
@@ -196,19 +199,19 @@ export default function GoalsPage() {
                       className="flex-1"
                       onClick={() => set("period_type", value)}
                     >
-                      {label}
+                      {t(labelKey)}
                     </Button>
                   ))}
                 </div>
               </div>
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Счёт</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("goals.accountLabel")}</Label>
                 <Select value={form.account_id || null} onValueChange={(v) => set("account_id", v === "all" ? "" : v ?? "")}>
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Все счета">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Все счета"; }}</SelectValue>
+                    <SelectValue placeholder={t("goals.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("goals.allAccounts"); }}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all" label="Все счета">Все счета</SelectItem>
+                    <SelectItem value="all" label={t("goals.allAccounts")}>{t("goals.allAccounts")}</SelectItem>
                     {accounts.map((a) => <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
@@ -216,9 +219,9 @@ export default function GoalsPage() {
             </div>
 
             <div>
-              <Label className="text-xs text-muted-foreground mb-2">Тип цели</Label>
+              <Label className="text-xs text-muted-foreground mb-2">{t("goals.targetType")}</Label>
               <div className="grid grid-cols-2 gap-2">
-                {TARGET_TYPES.map(({ value, label, icon: Icon }) => (
+                {TARGET_TYPE_KEYS.map(({ value, labelKey, icon: Icon }) => (
                   <Button
                     key={value}
                     variant={form.target_type === value ? "default" : "outline"}
@@ -226,7 +229,7 @@ export default function GoalsPage() {
                     onClick={() => set("target_type", value)}
                   >
                     <Icon size={14} />
-                    {label}
+                    {t(labelKey)}
                   </Button>
                 ))}
               </div>
@@ -234,24 +237,24 @@ export default function GoalsPage() {
 
             <div>
               <Label className="text-xs text-muted-foreground mb-1">
-                Цель ({TARGET_TYPES.find((t) => t.value === form.target_type)?.label})
+                {t("goals.targetLabel")} ({(() => { const tt = TARGET_TYPE_KEYS.find((x) => x.value === form.target_type); return tt ? t(tt.labelKey) : ""; })()})
               </Label>
               <Input
                 type="number"
                 step="any"
                 value={form.target_value}
                 onChange={(e) => set("target_value", e.target.value)}
-                placeholder={TARGET_TYPES.find((t) => t.value === form.target_type)?.placeholder}
+                placeholder={(() => { const tt = TARGET_TYPE_KEYS.find((x) => x.value === form.target_type); return tt ? t(tt.placeholderKey) : ""; })()}
               />
             </div>
 
             <div className="flex gap-2 justify-end">
-              <Button variant="ghost" onClick={() => setShowForm(false)}>Отмена</Button>
+              <Button variant="ghost" onClick={() => setShowForm(false)}>{t("goals.cancel")}</Button>
               <Button
                 onClick={handleCreate}
                 disabled={!form.title || !form.target_value || createGoal.isPending}
               >
-                Создать
+                {t("goals.create")}
               </Button>
             </div>
           </CardContent>
@@ -263,8 +266,8 @@ export default function GoalsPage() {
         <Card>
           <CardContent className="p-12 text-center">
             <Target size={40} className="mx-auto text-muted-foreground/30 mb-3" />
-            <p className="text-muted-foreground mb-2">Целей ещё нет</p>
-            <p className="text-sm text-muted-foreground/60">Поставь цель на этот месяц — напр. заработать $500 или достичь 60% вин рейта</p>
+            <p className="text-muted-foreground mb-2">{t("goals.noGoals")}</p>
+            <p className="text-sm text-muted-foreground/60">{t("goals.noGoalsHint")}</p>
           </CardContent>
         </Card>
       ) : (
@@ -276,7 +279,7 @@ export default function GoalsPage() {
                   {formatPeriod(period, byPeriod[period][0].period_type)}
                 </h3>
                 {period === currentPeriod && (
-                  <Badge variant="secondary" className="text-xs">Текущий</Badge>
+                  <Badge variant="secondary" className="text-xs">{t("goals.current")}</Badge>
                 )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

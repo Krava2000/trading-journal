@@ -4,6 +4,7 @@ import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
 import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks } from "@/lib/queries";
+import { useT } from "@/lib/useT";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -154,6 +155,7 @@ function Lightbox({
 
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function TradeModal({ trade, accounts, onClose, onSaved }: Props) {
+  const t = useT();
   const [form, setForm] = useState(trade ? toFormValues(trade) : emptyForm);
   const [selectedConfluences, setSelectedConfluences] = useState<number[]>(
     trade?.confluences?.map((c) => c.id) ?? []
@@ -230,7 +232,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       await api.delete(`/trades/${trade!.id}/images/${img.id}`);
       setSavedImages((prev) => prev.filter((i) => i.id !== img.id));
     } catch {
-      setError("Не удалось удалить изображение");
+      setError(t("modal.deleteImageError"));
     }
   }
 
@@ -305,7 +307,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       onClose();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(typeof msg === "string" ? msg : "Ошибка сохранения");
+      setError(typeof msg === "string" ? msg : t("modal.saveError"));
     } finally {
       setLoading(false);
     }
@@ -326,7 +328,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
         <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true}>
           <DialogHeader>
-            <DialogTitle>{trade ? "Редактировать сделку" : "Новая сделка"}</DialogTitle>
+            <DialogTitle>{trade ? t("modal.editTrade") : t("modal.newTrade")}</DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -335,15 +337,15 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             <div className="grid grid-cols-4 gap-2">
               {/* Счёт + Символ + Направление в одну строку */}
               <div className="col-span-2">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Счёт *</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.accountLabel")}</Label>
                 <Select value={form.account_id || null} onValueChange={(v) => set("account_id", v === "none" ? "" : v ?? "")}>
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Выберите счёт">
-                      {(value) => { const acc = accounts.find(a => String(a.id) === value); return acc?.name ?? "Выберите счёт"; }}
+                    <SelectValue placeholder={t("modal.selectAccount")}>
+                      {(value) => { const acc = accounts.find(a => String(a.id) === value); return acc?.name ?? t("modal.selectAccount"); }}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none" label="Выберите счёт">Выберите счёт</SelectItem>
+                    <SelectItem value="none" label={t("modal.selectAccount")}>{t("modal.selectAccount")}</SelectItem>
                     {accounts.map((a) => (
                       <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
                     ))}
@@ -351,14 +353,14 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </Select>
               </div>
               <div>
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Символ *</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.symbol")}</Label>
                 <Input value={form.symbol} onChange={(e) => set("symbol", e.target.value)}
                   placeholder="EURUSD" required
                   className="uppercase"
                 />
               </div>
               <div>
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Напр. *</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.direction")}</Label>
                 <Select value={form.direction} onValueChange={(v) => set("direction", v ?? "")}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -372,16 +374,16 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Цены — 3 колонки */}
               {[
-                { key: "entry_price", label: "Вход *", required: true },
-                { key: "exit_price", label: "Выход" },
-                { key: "stop_loss", label: "SL" },
-                { key: "take_profit", label: "TP" },
-                { key: "lots", label: "Лоты *", required: true },
-                { key: "profit_loss", label: "P&L ($)" },
-                { key: "mfe", label: "MFE (R)" },
-              ].map(({ key, label, required }) => (
+                { key: "entry_price", labelKey: "modal.entryPrice", required: true },
+                { key: "exit_price", labelKey: "modal.exitPrice" },
+                { key: "stop_loss", labelKey: "modal.sl" },
+                { key: "take_profit", labelKey: "modal.tp" },
+                { key: "lots", labelKey: "modal.lots", required: true },
+                { key: "profit_loss", labelKey: "modal.pnl" },
+                { key: "mfe", labelKey: "modal.mfe" },
+              ].map(({ key, labelKey, required }) => (
                 <div key={key}>
-                  <Label className="text-[10px] text-muted-foreground mb-0.5">{label}</Label>
+                  <Label className="text-[10px] text-muted-foreground mb-0.5">{t(labelKey)}</Label>
                   <Input
                     type="number" step="any"
                     value={form[key as keyof typeof form]}
@@ -393,13 +395,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Время */}
               <div className="col-span-2">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Открытие *</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.openTime")}</Label>
                 <Input type="datetime-local" value={form.open_time}
                   onChange={(e) => set("open_time", e.target.value)} required
                 />
               </div>
               <div className="col-span-2">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Закрытие</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.closeTime")}</Label>
                 <Input type="datetime-local" value={form.close_time}
                   onChange={(e) => set("close_time", e.target.value)}
                 />
@@ -407,7 +409,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Конфлюэнсы */}
               <div className="col-span-4">
-                <Label className="text-xs text-muted-foreground mb-1">Конфлюэнсы / Сетап</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("modal.confluences")}</Label>
                 <div className="relative">
                   <Button
                     type="button"
@@ -416,7 +418,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     className="w-full justify-between h-auto min-h-[2.25rem] px-3 py-2 text-sm text-left"
                   >
                     {selectedNames.length === 0 ? (
-                      <span className="text-muted-foreground">Выберите конфлюэнсы...</span>
+                      <span className="text-muted-foreground">{t("modal.selectConfluences")}</span>
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {selectedNames.map((c) => (
@@ -439,7 +441,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     <div className="absolute z-10 mt-1 w-full bg-popover border border-border rounded-lg shadow-xl max-h-52 overflow-y-auto">
                       {allConfluences.length === 0 ? (
                         <p className="px-3 py-3 text-sm text-muted-foreground">
-                          Нет конфлюэнсов. Создайте их во вкладке &quot;Конфлюэнсы&quot;.
+                          {t("modal.noConfluences")}
                         </p>
                       ) : (
                         allConfluences.map((c) => {
@@ -467,18 +469,18 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Эмоции */}
               <div className="col-span-4">
-                <Label className="text-xs text-muted-foreground mb-1">Эмоциональное состояние</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("modal.emotion")}</Label>
                 <Input value={form.emotion} onChange={(e) => set("emotion", e.target.value)}
-                  placeholder="Спокойный, Уверенный..."
+                  placeholder={t("modal.emotionPlaceholder")}
                 />
               </div>
 
               {/* Оценка исполнения */}
               <div className="col-span-4">
-                <Label className="text-xs text-muted-foreground mb-2">Оценка исполнения</Label>
+                <Label className="text-xs text-muted-foreground mb-2">{t("modal.executionScore")}</Label>
                 <div className="flex gap-2">
                   {[1, 2, 3, 4, 5].map((score) => {
-                    const labels = ["", "Плохо", "Слабо", "Норм", "Хорошо", "Отлично"];
+                    const labels = ["", t("modal.scoreBad"), t("modal.scoreWeak"), t("modal.scoreOk"), t("modal.scoreGood"), t("modal.scoreGreat")];
                     const colors = ["", "bg-red-600", "bg-orange-600", "bg-yellow-600", "bg-blue-600", "bg-green-600"];
                     const selected = form.execution_score === String(score);
                     return (
@@ -501,7 +503,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Ряд 1: Класс + Источник */}
               <div className="col-span-4">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Класс / Источник</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.classSource")}</Label>
                 <div className="flex gap-1">
                   {[
                     { v: "A+", label: "A+", cls: "bg-green-600", field: "classification" as const },
@@ -540,7 +542,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               </div>
               {/* Ряд 2: Статус */}
               <div className="col-span-4">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">Статус</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.status")}</Label>
                 <div className="flex gap-1">
                   {[
                     { v: "miss_delivered",   label: "Miss Delivered",    cls: "bg-purple-600" },
@@ -565,9 +567,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             {/* Заметки */}
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Заметки</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("modal.notes")}</Label>
               <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)}
-                rows={2} placeholder="Описание сетапа, что пошло не так..."
+                rows={2} placeholder={t("modal.notesPlaceholder")}
                 className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none"
               />
             </div>
@@ -576,11 +578,11 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             {/* ── Контекст сделки (для анализа / бота) ───────────────────────── */}
             <div className="space-y-3 border border-border rounded-xl p-4">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Контекст сделки</p>
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("modal.tradeContext")}</p>
 
               {/* Таймфрейм */}
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">Таймфрейм входа</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.timeframe")}</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {["M1","M5","M15","M30","H1","H4","D1","W1"].map((tf) => (
                     <Button key={tf} type="button" size="sm"
@@ -594,13 +596,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Качество входа */}
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">Качество входа</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.entryQuality")}</Label>
                 <div className="flex gap-1.5">
                   {[
-                    { v: "exact",  label: "Точно в зону",   cls: "text-green-400" },
-                    { v: "ok",     label: "Нормально",      cls: "text-blue-400"  },
-                    { v: "early",  label: "Рано",           cls: "text-yellow-400"},
-                    { v: "late",   label: "Поздно",         cls: "text-red-400"   },
+                    { v: "exact",  label: t("modal.entryExact"),   cls: "text-green-400" },
+                    { v: "ok",     label: t("modal.entryOk"),      cls: "text-blue-400"  },
+                    { v: "early",  label: t("modal.entryEarly"),           cls: "text-yellow-400"},
+                    { v: "late",   label: t("modal.entryLate"),         cls: "text-red-400"   },
                   ].map(({ v, label, cls }) => (
                     <Button key={v} type="button" size="sm"
                       variant={form.entry_quality === v ? "default" : "outline"}
@@ -615,14 +617,14 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Причина выхода */}
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">Причина выхода</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.exitReason")}</Label>
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { v: "hit_tp",        label: "Hit TP",         cls: "text-green-400" },
-                    { v: "hit_sl",        label: "Hit SL",         cls: "text-red-400"   },
-                    { v: "manual_profit", label: "Руки (профит)",  cls: "text-blue-400"  },
-                    { v: "manual_fear",   label: "Руки (страх)",   cls: "text-yellow-400"},
-                    { v: "manual_other",  label: "Руки (другое)",  cls: "text-muted-foreground"  },
+                    { v: "hit_tp",        label: "Hit TP",                    cls: "text-green-400" },
+                    { v: "hit_sl",        label: "Hit SL",                    cls: "text-red-400"   },
+                    { v: "manual_profit", label: t("modal.exitManualProfit"), cls: "text-blue-400"  },
+                    { v: "manual_fear",   label: t("modal.exitManualFear"),   cls: "text-yellow-400"},
+                    { v: "manual_other",  label: t("modal.exitManualOther"),  cls: "text-muted-foreground"  },
                   ].map(({ v, label, cls }) => (
                     <Button key={v} type="button" size="sm"
                       variant={form.exit_reason === v ? "default" : "outline"}
@@ -637,13 +639,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Рыночный контекст */}
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">Рыночный контекст</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.marketContext")}</Label>
                 <div className="flex gap-1.5">
                   {[
-                    { v: "trend",     label: "Тренд"     },
-                    { v: "flat",      label: "Флэт"      },
-                    { v: "reversal",  label: "Разворот"  },
-                    { v: "breakout",  label: "Пробой"    },
+                    { v: "trend",     label: t("modal.trend")     },
+                    { v: "flat",      label: t("modal.flat")      },
+                    { v: "reversal",  label: t("modal.reversal")  },
+                    { v: "breakout",  label: t("modal.breakout")  },
                   ].map(({ v, label }) => (
                     <Button key={v} type="button" size="sm"
                       variant={form.market_context === v ? "default" : "outline"}
@@ -656,13 +658,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
               {/* Сессия */}
               <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">Торговая сессия</Label>
+                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.session")}</Label>
                 <div className="flex gap-1.5">
                   {[
-                    { v: "asian",      label: "Азия"        },
-                    { v: "london",     label: "Лондон"      },
-                    { v: "new_york",   label: "Нью-Йорк"   },
-                    { v: "london_ny",  label: "Перекрытие"  },
+                    { v: "asian",      label: t("modal.sessionAsian")    },
+                    { v: "london",     label: t("modal.sessionLondon")   },
+                    { v: "new_york",   label: t("modal.sessionNY")       },
+                    { v: "london_ny",  label: t("modal.sessionOverlap")  },
                   ].map(({ v, label }) => (
                     <Button key={v} type="button" size="sm"
                       variant={form.session === v ? "default" : "outline"}
@@ -679,7 +681,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             {/* ── Чеклист правил ──────────────────────────────────────────────── */}
             {allRules.length > 0 && (
               <div>
-                <Label className="text-xs text-muted-foreground mb-2">Чеклист правил</Label>
+                <Label className="text-xs text-muted-foreground mb-2">{t("modal.ruleChecklist")}</Label>
                 <div className="space-y-2">
                   {allRules.map((rule) => {
                     const val = ruleChecks[rule.id];
@@ -693,13 +695,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                             variant={val === true ? "default" : "outline"}
                             onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: true }))}
                             className={val === true ? "bg-green-600 text-white hover:bg-green-700" : ""}
-                          >&#10003; Соблюдал</Button>
+                          >&#10003; {t("rules.followed")}</Button>
                           <Button
                             type="button" size="xs"
                             variant={val === false ? "destructive" : "outline"}
                             onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: false }))}
                             className={val === false ? "bg-red-600 text-white hover:bg-red-700" : ""}
-                          >&#10007; Нарушил</Button>
+                          >&#10007; {t("rules.violated")}</Button>
                           {val !== undefined && (
                             <Button
                               type="button" size="xs" variant="ghost"
@@ -719,7 +721,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             {/* ── Фотографии ──────────────────────────────────────────────────── */}
             <div>
-              <Label className="text-xs text-muted-foreground mb-2">Фотографии сетапа</Label>
+              <Label className="text-xs text-muted-foreground mb-2">{t("modal.photos")}</Label>
 
               {/* Existing + pending thumbnails */}
               {(savedImages.length > 0 || pendingPreviews.length > 0) && (
@@ -790,7 +792,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               >
                 <Upload size={20} className="mx-auto mb-1.5 text-muted-foreground" />
                 <p className="text-sm text-muted-foreground">
-                  Перетащи скриншоты сюда или <span className="text-blue-400">выбери файлы</span>
+                  {t("modal.dropPhotos")} <span className="text-blue-400">{t("modal.selectFiles")}</span>
                 </p>
                 <p className="text-xs text-muted-foreground/60 mt-0.5">PNG, JPG, WebP, GIF</p>
               </div>
@@ -812,10 +814,10 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               {error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
                 <Button type="button" variant="ghost" onClick={onClose}>
-                  Отмена
+                  {t("modal.cancel")}
                 </Button>
                 <Button type="submit" disabled={loading}>
-                  {loading ? "Сохранение..." : "Сохранить"}
+                  {loading ? t("modal.saving") : t("modal.save")}
                 </Button>
               </div>
             </div>

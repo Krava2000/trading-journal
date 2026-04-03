@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardAction }
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/lib/useT";
 
 const COLORS = [
   "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6",
@@ -22,6 +23,7 @@ function ConfluenceForm({
   onSave: (data: { name: string; description: string; color: string }) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [color, setColor] = useState(initial?.color ?? COLORS[0]);
@@ -37,7 +39,7 @@ function ConfluenceForm({
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <Label className="text-xs text-muted-foreground mb-1">Название *</Label>
+            <Label className="text-xs text-muted-foreground mb-1">{t("confluences.nameLabel")}</Label>
             <Input
               autoFocus
               value={name}
@@ -47,15 +49,15 @@ function ConfluenceForm({
             />
           </div>
           <div>
-            <Label className="text-xs text-muted-foreground mb-1">Описание</Label>
+            <Label className="text-xs text-muted-foreground mb-1">{t("confluences.descLabel")}</Label>
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Необязательное описание..."
+              placeholder={t("confluences.descPlaceholder")}
             />
           </div>
           <div>
-            <Label className="text-xs text-muted-foreground mb-1">Цвет</Label>
+            <Label className="text-xs text-muted-foreground mb-1">{t("confluences.colorLabel")}</Label>
             <div className="flex gap-2 flex-wrap">
               {COLORS.map((c) => (
                 <button
@@ -73,10 +75,10 @@ function ConfluenceForm({
           </div>
           <div className="flex gap-2 justify-end">
             <Button type="button" variant="ghost" onClick={onCancel}>
-              Отмена
+              {t("confluences.cancel")}
             </Button>
             <Button type="submit">
-              <Check size={14} /> Сохранить
+              <Check size={14} /> {t("confluences.save")}
             </Button>
           </div>
         </form>
@@ -86,6 +88,7 @@ function ConfluenceForm({
 }
 
 export default function ConfluencesPage() {
+  const t = useT();
   const { data: confluences = [] } = useConfluences();
   const createMutation = useCreateConfluence();
   const updateMutation = useUpdateConfluence();
@@ -103,7 +106,7 @@ export default function ConfluencesPage() {
   }
 
   function handleDelete(id: number) {
-    if (!confirm("Удалить конфлюэнс?")) return;
+    if (!confirm(t("confluences.confirmDelete"))) return;
     deleteMutation.mutate(id);
   }
 
@@ -111,12 +114,12 @@ export default function ConfluencesPage() {
     <div className="p-6 max-w-2xl">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-xl font-bold">Конфлюэнсы</h2>
-          <p className="text-sm text-muted-foreground">Создайте свои конфлюэнсы для разметки сделок</p>
+          <h2 className="text-xl font-bold">{t("confluences.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("confluences.subtitle")}</p>
         </div>
         {!showAdd && (
           <Button onClick={() => setShowAdd(true)}>
-            <Plus size={16} /> Добавить
+            <Plus size={16} /> {t("confluences.add")}
           </Button>
         )}
       </div>
@@ -129,8 +132,8 @@ export default function ConfluencesPage() {
 
       {confluences.length === 0 && !showAdd ? (
         <div className="text-center py-16 text-muted-foreground">
-          <p>Конфлюэнсов пока нет.</p>
-          <p className="text-sm mt-1">Добавьте первый — например, "Fibonacci 61.8%" или "Key Level".</p>
+          <p>{t("confluences.empty")}</p>
+          <p className="text-sm mt-1">{t("confluences.emptyHint")}</p>
         </div>
       ) : (
         <div className="space-y-2">

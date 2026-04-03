@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/lib/useT";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
 
@@ -146,6 +147,7 @@ function ResizableCard({
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function CalendarPage() {
+  const t = useT();
   const { data: tradesData } = useTrades(undefined, undefined, 1, 2000);
   const trades = tradesData?.items ?? [];
   const { data: accounts = [] } = useAccounts();
@@ -308,7 +310,7 @@ export default function CalendarPage() {
           </div>
           {hasData ? renderChart(h) : (
             <div style={{ height: h }} className="flex items-center justify-center text-muted-foreground text-sm">
-              Нет данных
+              {t("overview.noData")}
             </div>
           )}
         </CardContent>
@@ -334,8 +336,8 @@ export default function CalendarPage() {
           <CardContent className="p-4">
             <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "recent" | "open")}>
               <TabsList variant="line" className="mb-3">
-                <TabsTrigger value="recent" className="text-xs">Последние сделки</TabsTrigger>
-                <TabsTrigger value="open" className="text-xs">Открытые ({openTrades.length})</TabsTrigger>
+                <TabsTrigger value="recent" className="text-xs">{t("calendar.recentTrades")}</TabsTrigger>
+                <TabsTrigger value="open" className="text-xs">{t("calendar.openPositions")} ({openTrades.length})</TabsTrigger>
               </TabsList>
             </Tabs>
             <div className="space-y-1 overflow-y-auto" style={{ height: sizes.recent?.height ?? 200 }}>
@@ -351,7 +353,7 @@ export default function CalendarPage() {
                 </div>
               ))}
               {(activeTab === "recent" ? recentTrades : openTrades).length === 0 && (
-                <p className="text-center text-muted-foreground py-8 text-xs">Нет сделок</p>
+                <p className="text-center text-muted-foreground py-8 text-xs">{t("overview.noTrades")}</p>
               )}
             </div>
           </CardContent>

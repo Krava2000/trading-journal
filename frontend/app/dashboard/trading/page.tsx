@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
 import { ChevronDown, X, TrendingUp, TrendingDown, RefreshCw, AlertCircle, Settings, Zap, Star, StarOff } from "lucide-react";
+import { useT } from "@/lib/useT";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +99,7 @@ const modeBtn = (current: string, val: string, label: string, set: (v: any) => v
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function TradingPage() {
+  const t = useT();
   const [accounts, setAccounts] = useState<MT5Account[]>([]);
   const [acct, setAcct] = useState<MT5Account | null>(null);
 
@@ -256,23 +258,23 @@ export default function TradingPage() {
       if (isStopLimit) body.stop_limit_price = parseFloat(stopLimitPrice);
 
       const r = await api.post("/trading/order", body);
-      setSuccess(`Ордер #${r.data.ticket} выставлен!`);
+      setSuccess(t("trading.orderPlaced", { ticket: String(r.data.ticket) }));
       setTimeout(() => setSuccess(null), 4000);
       refreshPositions();
     } catch (e: any) {
-      setError(e?.response?.data?.detail || "Ошибка");
+      setError(e?.response?.data?.detail || t("trading.error"));
     } finally { setPlacing(false); }
   }
 
   async function closePosition(ticket: number) {
-    if (!acct || !confirm(`Закрыть #${ticket}?`)) return;
+    if (!acct || !confirm(t("trading.confirmClose", { ticket: String(ticket) }))) return;
     try { await api.delete(`/trading/position/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: any) { alert(e?.response?.data?.detail || "Ошибка"); }
+    catch (e: any) { alert(e?.response?.data?.detail || t("trading.error")); }
   }
   async function cancelOrder(ticket: number) {
-    if (!acct || !confirm(`Отменить #${ticket}?`)) return;
+    if (!acct || !confirm(t("trading.confirmCancel", { ticket: String(ticket) }))) return;
     try { await api.delete(`/trading/order/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: any) { alert(e?.response?.data?.detail || "Ошибка"); }
+    catch (e: any) { alert(e?.response?.data?.detail || t("trading.error")); }
   }
 
   const filteredSymbols = (allSymbols.length > 0 ? allSymbols : POPULAR_SYMBOLS)
@@ -284,7 +286,7 @@ export default function TradingPage() {
     <div className="flex h-screen overflow-hidden">
       {/* Account sidebar */}
       <aside className="w-52 bg-card border-r border-border flex flex-col p-3 gap-2 overflow-y-auto shrink-0">
-        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider px-1 mb-1">Аккаунты</p>
+        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider px-1 mb-1">{t("trading.accounts")}</p>
         {accounts.map(a => (
           <Button key={a.id} variant={acct?.id === a.id ? "default" : "outline"} onClick={() => setAcct(a)}
             className={`h-auto text-left justify-start px-3 py-2.5 flex flex-col items-start ${acct?.id === a.id ? "" : "text-muted-foreground"}`}>
@@ -293,11 +295,11 @@ export default function TradingPage() {
             {a.current_balance != null && <p className="text-xs opacity-70">${a.current_balance.toLocaleString()}</p>}
           </Button>
         ))}
-        {accounts.length === 0 && <p className="text-xs text-muted-foreground px-1">Нет MT5 аккаунтов</p>}
+        {accounts.length === 0 && <p className="text-xs text-muted-foreground px-1">{t("trading.noMt5")}</p>}
       </aside>
 
       {!acct ? (
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">Выберите аккаунт</div>
+        <div className="flex-1 flex items-center justify-center text-muted-foreground">{t("trading.selectAccount")}</div>
       ) : (
         <div className="flex-1 flex flex-col overflow-hidden">
 
@@ -313,7 +315,7 @@ export default function TradingPage() {
                 <Card className="absolute top-full left-0 mt-1 w-60 z-50 shadow-xl">
                   <CardContent className="p-2">
                     <Input autoFocus value={symbolSearch} onChange={e => setSymbolSearch(e.target.value)}
-                      placeholder="Поиск..." className="mb-2" />
+                      placeholder={t("trading.search")} className="mb-2" />
                     <div className="max-h-60 overflow-y-auto">
                       {filteredSymbols.map(s => (
                         <Button key={s} variant="ghost" size="sm" onClick={() => { setSymbol(s); setShowSymbolDD(false); setSymbolSearch(""); }}
@@ -334,7 +336,7 @@ export default function TradingPage() {
                 <div><p className="text-xs text-muted-foreground">ASK</p><p className="text-lg font-bold text-green-400">{fmt(tick.ask, digits)}</p></div>
                 <div><p className="text-xs text-muted-foreground">SPREAD</p><p className="text-sm text-muted-foreground">{tick.spread}</p></div>
               </div>
-            ) : <p className="text-sm text-muted-foreground">Загрузка...</p>}
+            ) : <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
 
             {/* Favorites bar */}
             <div className="flex items-center gap-1 border-l border-border pl-4 overflow-x-auto max-w-md">
@@ -344,7 +346,7 @@ export default function TradingPage() {
                   {fav}
                 </Button>
               ))}
-              <Button variant="ghost" size="icon-xs" onClick={() => toggleFavorite(symbol)} title={favorites.includes(symbol) ? "Убрать из избранного" : "Добавить в избранное"}
+              <Button variant="ghost" size="icon-xs" onClick={() => toggleFavorite(symbol)} title={favorites.includes(symbol) ? t("trading.removeFav") : t("trading.addFav")}
                 className="shrink-0 text-muted-foreground hover:text-yellow-400">
                 {favorites.includes(symbol) ? <StarOff size={14} /> : <Star size={14} />}
               </Button>
@@ -364,7 +366,7 @@ export default function TradingPage() {
 
                 {/* Order type */}
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-2 block">Тип ордера</Label>
+                  <Label className="text-xs text-muted-foreground mb-2 block">{t("trading.orderType")}</Label>
                   <div className="grid grid-cols-2 gap-1">
                     {ORDER_TYPES.map(ot => (
                       <Button key={ot.value} variant={orderType === ot.value ? "default" : "outline"} size="sm"
@@ -383,13 +385,13 @@ export default function TradingPage() {
                 {/* Pending price */}
                 {isPending && (
                   <div>
-                    <Label className="text-xs text-muted-foreground mb-1 block">{isStopLimit ? "Цена Stop" : "Цена"}</Label>
+                    <Label className="text-xs text-muted-foreground mb-1 block">{isStopLimit ? t("trading.stopPrice") : t("trading.price")}</Label>
                     <Input type="number" value={customPrice} onChange={e => setCustomPrice(e.target.value)}
                       placeholder={tick ? fmt(isBuy ? tick.ask : tick.bid, digits) : "0.00000"}
                       step={tick?.point} />
                     {isStopLimit && (
                       <Input type="number" value={stopLimitPrice} onChange={e => setStopLimitPrice(e.target.value)}
-                        placeholder="Цена Limit" step={tick?.point} className="mt-2" />
+                        placeholder={t("trading.limitPrice")} step={tick?.point} className="mt-2" />
                     )}
                   </div>
                 )}
@@ -397,10 +399,10 @@ export default function TradingPage() {
                 {/* Volume */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <Label className="text-xs text-muted-foreground">Объём</Label>
+                    <Label className="text-xs text-muted-foreground">{t("trading.volume")}</Label>
                     <div className="flex gap-1">
-                      {modeBtn(volMode, "manual", "Ручной", setVolMode)}
-                      {modeBtn(volMode, "auto", "Авто $", setVolMode)}
+                      {modeBtn(volMode, "manual", t("trading.manual"), setVolMode)}
+                      {modeBtn(volMode, "auto", t("trading.autoUsd"), setVolMode)}
                     </div>
                   </div>
                   {volMode === "manual" ? (
@@ -430,7 +432,7 @@ export default function TradingPage() {
                       </div>
                       {autoLots != null && (
                         <p className="text-xs text-blue-400 mt-1">
-                          = {autoLots.toFixed(2)} лот{!slPrice ? " (укажите SL)" : ""}
+                          = {autoLots.toFixed(2)} {t("trading.lot")}{!slPrice ? ` (${t("trading.specifySl")})` : ""}
                         </p>
                       )}
                     </div>
@@ -442,8 +444,8 @@ export default function TradingPage() {
                   <div className="flex items-center justify-between mb-1">
                     <Label className="text-xs text-red-400">Stop Loss</Label>
                     <div className="flex gap-1">
-                      {modeBtn(slMode, "price", "Цена", setSlMode)}
-                      {modeBtn(slMode, "pips", "Пипсы", setSlMode)}
+                      {modeBtn(slMode, "price", t("trading.priceSl"), setSlMode)}
+                      {modeBtn(slMode, "pips", t("trading.pips"), setSlMode)}
                       {modeBtn(slMode, "usd", "$", setSlMode)}
                     </div>
                   </div>
@@ -462,8 +464,8 @@ export default function TradingPage() {
                   <div className="flex items-center justify-between mb-1">
                     <Label className="text-xs text-green-400">Take Profit</Label>
                     <div className="flex gap-1">
-                      {modeBtn(tpMode, "price", "Цена", setTpMode)}
-                      {modeBtn(tpMode, "pips", "Пипсы", setTpMode)}
+                      {modeBtn(tpMode, "price", t("trading.priceSl"), setTpMode)}
+                      {modeBtn(tpMode, "pips", t("trading.pips"), setTpMode)}
                       {modeBtn(tpMode, "usd", "$", setTpMode)}
                     </div>
                   </div>
@@ -489,8 +491,8 @@ export default function TradingPage() {
 
                 {/* Comment */}
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-1 block">Комментарий</Label>
-                  <Input value={comment} onChange={e => setComment(e.target.value)} placeholder="Опционально" />
+                  <Label className="text-xs text-muted-foreground mb-1 block">{t("trading.comment")}</Label>
+                  <Input value={comment} onChange={e => setComment(e.target.value)} placeholder={t("trading.optional")} />
                 </div>
 
                 {/* Error / Success */}
@@ -508,7 +510,7 @@ export default function TradingPage() {
                   } text-white`}>
                   {placing ? <RefreshCw size={14} className="animate-spin" /> : (isBuy ? <TrendingUp size={14} /> : <TrendingDown size={14} />)}
                   {isPending
-                    ? `Выставить ${ORDER_TYPES.find(o => o.value === orderType)?.label}`
+                    ? `${t("trading.place")} ${ORDER_TYPES.find(o => o.value === orderType)?.label}`
                     : `${isBuy ? "Buy" : "Sell"} ${effectiveLots.toFixed(2)} ${symbol}`}
                 </Button>
 
@@ -526,11 +528,11 @@ export default function TradingPage() {
                 <div className="pt-1 flex gap-2">
                   <Button variant="outline" size="sm" onClick={() => setShowDefaults(v => !v)}
                     className="flex-1 text-muted-foreground">
-                    <Settings size={12} /> Настройки по умолчанию
+                    <Settings size={12} /> {t("trading.defaultSettings")}
                   </Button>
                   <Button variant="outline" size="sm" onClick={applyDefaults}
                     className="text-muted-foreground">
-                    <Zap size={12} /> Применить
+                    <Zap size={12} /> {t("trading.apply")}
                   </Button>
                 </div>
 
@@ -538,39 +540,39 @@ export default function TradingPage() {
                 {showDefaults && (
                   <Card>
                     <CardHeader className="p-4 pb-2">
-                      <CardTitle className="text-xs font-semibold">Настройки по умолчанию</CardTitle>
+                      <CardTitle className="text-xs font-semibold">{t("trading.defaultSettings")}</CardTitle>
                     </CardHeader>
                     <CardContent className="p-4 pt-0 space-y-3 text-xs">
                       <div>
-                        <Label className="text-muted-foreground mb-1 block">SL по умолчанию</Label>
+                        <Label className="text-muted-foreground mb-1 block">{t("trading.defaultSl")}</Label>
                         <div className="flex gap-1 mb-1.5">
-                          {modeBtn(defaults.slMode, "pips", "Пипсы", v => setDefaults(d => ({...d, slMode: v})))}
+                          {modeBtn(defaults.slMode, "pips", t("trading.pips"), v => setDefaults(d => ({...d, slMode: v})))}
                           {modeBtn(defaults.slMode, "usd",  "$",     v => setDefaults(d => ({...d, slMode: v})))}
                         </div>
                         <Input type="number" value={defaults.slValue} onChange={e => setDefaults(d => ({...d, slValue: e.target.value}))} />
                       </div>
                       <div>
-                        <Label className="text-muted-foreground mb-1 block">TP по умолчанию</Label>
+                        <Label className="text-muted-foreground mb-1 block">{t("trading.defaultTp")}</Label>
                         <div className="flex gap-1 mb-1.5">
-                          {modeBtn(defaults.tpMode, "pips", "Пипсы", v => setDefaults(d => ({...d, tpMode: v})))}
+                          {modeBtn(defaults.tpMode, "pips", t("trading.pips"), v => setDefaults(d => ({...d, tpMode: v})))}
                           {modeBtn(defaults.tpMode, "usd",  "$",     v => setDefaults(d => ({...d, tpMode: v})))}
                         </div>
                         <Input type="number" value={defaults.tpValue} onChange={e => setDefaults(d => ({...d, tpValue: e.target.value}))} />
                       </div>
                       <div>
-                        <Label className="text-muted-foreground mb-1 block">Объём по умолчанию</Label>
+                        <Label className="text-muted-foreground mb-1 block">{t("trading.defaultVol")}</Label>
                         <div className="flex gap-1 mb-1.5">
-                          {modeBtn(defaults.volMode, "manual", "Ручной", v => setDefaults(d => ({...d, volMode: v})))}
-                          {modeBtn(defaults.volMode, "auto",   "Авто $", v => setDefaults(d => ({...d, volMode: v})))}
+                          {modeBtn(defaults.volMode, "manual", t("trading.manual"), v => setDefaults(d => ({...d, volMode: v})))}
+                          {modeBtn(defaults.volMode, "auto",   t("trading.autoUsd"), v => setDefaults(d => ({...d, volMode: v})))}
                         </div>
                         {defaults.volMode === "manual"
                           ? <Input type="number" value={defaults.volume} onChange={e => setDefaults(d => ({...d, volume: e.target.value}))} />
                           : <Input type="number" value={defaults.riskUsd} onChange={e => setDefaults(d => ({...d, riskUsd: e.target.value}))}
-                              placeholder="Риск в $" />
+                              placeholder={t("trading.riskInUsd")} />
                         }
                       </div>
                       <Button onClick={saveDefaults} className="w-full">
-                        Сохранить
+                        {t("trading.save")}
                       </Button>
                     </CardContent>
                   </Card>
@@ -582,17 +584,17 @@ export default function TradingPage() {
             <div className="flex-1 overflow-y-auto p-5 space-y-6">
               <Tabs defaultValue="positions">
                 <TabsList>
-                  <TabsTrigger value="positions">Открытые позиции <Badge variant="secondary" className="ml-1.5">{positions.length}</Badge></TabsTrigger>
-                  <TabsTrigger value="pending">Отложенные <Badge variant="secondary" className="ml-1.5">{pending.length}</Badge></TabsTrigger>
+                  <TabsTrigger value="positions">{t("trading.openPositions")} <Badge variant="secondary" className="ml-1.5">{positions.length}</Badge></TabsTrigger>
+                  <TabsTrigger value="pending">{t("trading.pendingOrders")} <Badge variant="secondary" className="ml-1.5">{pending.length}</Badge></TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="positions" className="mt-3">
                   <div className="flex items-center justify-end mb-3">
                     <Button variant="ghost" size="xs" onClick={refreshPositions} className="text-muted-foreground">
-                      <RefreshCw size={11} /> Обновить
+                      <RefreshCw size={11} /> {t("trading.refresh")}
                     </Button>
                   </div>
-                  {positions.length === 0 ? <p className="text-sm text-muted-foreground">Нет открытых позиций</p> : (
+                  {positions.length === 0 ? <p className="text-sm text-muted-foreground">{t("trading.noPositions")}</p> : (
                     <div className="space-y-2">
                       {positions.map(pos => (
                         <Card key={pos.ticket}>
@@ -603,11 +605,11 @@ export default function TradingPage() {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-3">
                                 <span className="font-semibold text-sm">{pos.symbol}</span>
-                                <span className="text-xs text-muted-foreground">{pos.volume} лот</span>
+                                <span className="text-xs text-muted-foreground">{pos.volume} {t("trading.lot")}</span>
                               </div>
                               <div className="flex gap-4 text-xs text-muted-foreground mt-1 flex-wrap">
-                                <span>Откр: {pos.open_price.toFixed(digits)}</span>
-                                <span>Тек: {pos.current_price.toFixed(digits)}</span>
+                                <span>{t("trading.open")}: {pos.open_price.toFixed(digits)}</span>
+                                <span>{t("trading.current")}: {pos.current_price.toFixed(digits)}</span>
                                 {pos.sl > 0 && <span className="text-red-400">SL: {pos.sl.toFixed(digits)}</span>}
                                 {pos.tp > 0 && <span className="text-green-400">TP: {pos.tp.toFixed(digits)}</span>}
                               </div>
@@ -627,7 +629,7 @@ export default function TradingPage() {
                 </TabsContent>
 
                 <TabsContent value="pending" className="mt-3">
-                  {pending.length === 0 ? <p className="text-sm text-muted-foreground">Нет отложенных ордеров</p> : (
+                  {pending.length === 0 ? <p className="text-sm text-muted-foreground">{t("trading.noPending")}</p> : (
                     <div className="space-y-2">
                       {pending.map(ord => (
                         <Card key={ord.ticket}>
@@ -636,10 +638,10 @@ export default function TradingPage() {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-3">
                                 <span className="font-semibold text-sm">{ord.symbol}</span>
-                                <span className="text-xs text-muted-foreground">{ord.volume} лот</span>
+                                <span className="text-xs text-muted-foreground">{ord.volume} {t("trading.lot")}</span>
                               </div>
                               <div className="flex gap-4 text-xs text-muted-foreground mt-1">
-                                <span>Цена: {ord.price.toFixed(digits)}</span>
+                                <span>{t("trading.price")}: {ord.price.toFixed(digits)}</span>
                                 {ord.sl > 0 && <span className="text-red-400">SL: {ord.sl.toFixed(digits)}</span>}
                                 {ord.tp > 0 && <span className="text-green-400">TP: {ord.tp.toFixed(digits)}</span>}
                               </div>

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useT } from "@/lib/useT";
 
 // Standard contract sizes
 const CONTRACT_SIZES: Record<string, number> = {
@@ -33,6 +34,7 @@ function getPipSize(symbol: string): number {
 }
 
 export default function CalculatorPage() {
+  const t = useT();
   const { data: accounts = [] } = useAccounts();
 
   const [symbol, setSymbol] = useState("XAUUSD");
@@ -96,14 +98,14 @@ export default function CalculatorPage() {
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6">
       <div>
-        <h2 className="text-xl font-bold">Калькулятор позиции</h2>
-        <p className="text-sm text-muted-foreground">Рассчитай размер лота под свой риск</p>
+        <h2 className="text-xl font-bold">{t("calculator.pageTitle")}</h2>
+        <p className="text-sm text-muted-foreground">{t("calculator.subtitle")}</p>
       </div>
 
       {/* Symbol + direction */}
       <Card>
         <CardHeader>
-          <CardTitle>Инструмент</CardTitle>
+          <CardTitle>{t("calculator.instrument")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2 mb-2">
@@ -119,7 +121,7 @@ export default function CalculatorPage() {
           <Input
             value={symbol}
             onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-            placeholder="Символ (XAUUSD, EURUSD...)"
+            placeholder={t("calculator.symbolPlaceholder")}
             className="uppercase"
           />
           <div className="flex gap-2">
@@ -142,7 +144,7 @@ export default function CalculatorPage() {
       {/* Risk */}
       <Card>
         <CardHeader>
-          <CardTitle>Риск</CardTitle>
+          <CardTitle>{t("calculator.risk")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex gap-2">
@@ -150,36 +152,36 @@ export default function CalculatorPage() {
               variant={riskMode === "pct" ? "default" : "outline"}
               className="flex-1"
               onClick={() => setRiskMode("pct")}
-            >% от баланса</Button>
+            >{t("calculator.pctOfBalance")}</Button>
             <Button
               variant={riskMode === "usd" ? "default" : "outline"}
               className="flex-1"
               onClick={() => setRiskMode("usd")}
-            >Фиксированный $</Button>
+            >{t("calculator.fixedUsd")}</Button>
           </div>
 
           {riskMode === "pct" && (
             <>
               <div>
-                <Label className="text-xs text-muted-foreground mb-1">Счёт (для баланса)</Label>
+                <Label className="text-xs text-muted-foreground mb-1">{t("calculator.accountForBalance")}</Label>
                 <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "none" ? "" : v ?? "")}>
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Ввести вручную">{(value: string) => { if (!value || value === "none") return "Ввести вручную"; const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Ввести вручную"; }}</SelectValue>
+                    <SelectValue placeholder={t("calculator.enterManually")}>{(value: string) => { if (!value || value === "none") return t("calculator.enterManually"); const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("calculator.enterManually"); }}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none" label="Ввести вручную">Ввести вручную</SelectItem>
+                    <SelectItem value="none" label={t("calculator.enterManually")}>{t("calculator.enterManually")}</SelectItem>
                     {accounts.map((a) => { const lbl = `${a.name} ($${a.current_balance?.toFixed(0) ?? a.initial_balance})`; return <SelectItem key={a.id} value={String(a.id)} label={lbl}>{lbl}</SelectItem>; })}
                   </SelectContent>
                 </Select>
               </div>
               {!accountId && (
                 <div>
-                  <Label className="text-xs text-muted-foreground mb-1">Баланс счёта ($)</Label>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("calculator.accountBalance")}</Label>
                   <Input type="number" value={balance} onChange={(e) => setBalance(e.target.value)} placeholder="10000" />
                 </div>
               )}
               <div>
-                <Label className="text-xs text-muted-foreground mb-2">Риск %</Label>
+                <Label className="text-xs text-muted-foreground mb-2">{t("calculator.riskPct")}</Label>
                 <div className="flex gap-2 mb-2">
                   {QUICK_RISKS.map((r) => (
                     <Button
@@ -198,7 +200,7 @@ export default function CalculatorPage() {
 
           {riskMode === "usd" && (
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Риск ($)</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("calculator.riskUsd")}</Label>
               <Input type="number" value={riskUsd} onChange={(e) => setRiskUsd(e.target.value)} placeholder="100" />
             </div>
           )}
@@ -208,20 +210,20 @@ export default function CalculatorPage() {
       {/* Entry / SL / TP */}
       <Card>
         <CardHeader>
-          <CardTitle>Уровни</CardTitle>
+          <CardTitle>{t("calculator.levels")}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Вход</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("calculator.entry")}</Label>
               <Input type="number" step="any" value={entry} onChange={(e) => setEntry(e.target.value)} placeholder="2350.00" />
             </div>
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Stop Loss</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("calculator.stopLoss")}</Label>
               <Input type="number" step="any" value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} placeholder="2340.00" />
             </div>
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Take Profit</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("calculator.takeProfit")}</Label>
               <Input type="number" step="any" value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} placeholder="2375.00" />
             </div>
           </div>
@@ -232,36 +234,36 @@ export default function CalculatorPage() {
       {result && (
         <Card className="border-blue-800/50">
           <CardHeader>
-            <CardTitle>Результат</CardTitle>
+            <CardTitle>{t("calculator.result")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               {result.lots !== null && (
                 <div className="bg-blue-900/30 border border-blue-700/50 rounded-xl p-4 col-span-2 text-center">
-                  <p className="text-xs text-blue-300 mb-1">Размер позиции</p>
+                  <p className="text-xs text-blue-300 mb-1">{t("calculator.positionSize")}</p>
                   <p className="text-4xl font-bold text-white">{result.lots.toFixed(2)}</p>
-                  <p className="text-sm text-blue-300 mt-1">лота</p>
+                  <p className="text-sm text-blue-300 mt-1">{t("calculator.lots")}</p>
                 </div>
               )}
               <div className="bg-card rounded-xl p-3 text-center border border-border">
-                <p className="text-xs text-muted-foreground mb-1">SL в пипсах</p>
+                <p className="text-xs text-muted-foreground mb-1">{t("calculator.slPips")}</p>
                 <p className="text-lg font-bold text-red-400">{result.slPips.toFixed(1)}</p>
               </div>
               {result.tpPips && (
                 <div className="bg-card rounded-xl p-3 text-center border border-border">
-                  <p className="text-xs text-muted-foreground mb-1">TP в пипсах</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("calculator.tpPips")}</p>
                   <p className="text-lg font-bold text-green-400">{result.tpPips.toFixed(1)}</p>
                 </div>
               )}
               {result.riskAmount !== null && (
                 <div className="bg-card rounded-xl p-3 text-center border border-border">
-                  <p className="text-xs text-muted-foreground mb-1">Риск $</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("calculator.riskDollar")}</p>
                   <p className="text-lg font-bold text-red-400">${result.riskAmount.toFixed(2)}</p>
                 </div>
               )}
               {result.tpUsd !== null && (
                 <div className="bg-card rounded-xl p-3 text-center border border-border">
-                  <p className="text-xs text-muted-foreground mb-1">Потенциал $</p>
+                  <p className="text-xs text-muted-foreground mb-1">{t("calculator.potentialDollar")}</p>
                   <p className="text-lg font-bold text-green-400">${result.tpUsd.toFixed(2)}</p>
                 </div>
               )}
@@ -276,7 +278,7 @@ export default function CalculatorPage() {
             </div>
             <Separator />
             <p className="text-xs text-muted-foreground text-center">
-              Pip = {result.pip} · Contract = {result.contract} · Расчёт приблизительный
+              Pip = {result.pip} · Contract = {result.contract} · {t("calculator.approximate")}
             </p>
           </CardContent>
         </Card>

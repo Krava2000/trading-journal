@@ -6,6 +6,7 @@ import { Plus, Pencil, Trash2, X, Save, GripVertical } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/lib/useT";
 
 const COLORS = [
   "#3b82f6", "#22c55e", "#ef4444", "#f59e0b", "#8b5cf6",
@@ -21,6 +22,7 @@ function RuleForm({
   onSave: (data: { name: string; description: string; color: string }) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [color, setColor] = useState(initial?.color ?? COLORS[0]);
@@ -31,13 +33,13 @@ function RuleForm({
         <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Название правила..."
+          placeholder={t("rules.ruleName")}
           autoFocus
         />
         <Input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Описание (необязательно)"
+          placeholder={t("rules.ruleDesc")}
         />
         <div className="flex gap-2 flex-wrap">
           {COLORS.map((c) => (
@@ -50,13 +52,13 @@ function RuleForm({
           ))}
         </div>
         <div className="flex gap-2 justify-end">
-          <Button variant="ghost" size="sm" onClick={onCancel}>Отмена</Button>
+          <Button variant="ghost" size="sm" onClick={onCancel}>{t("rules.cancel")}</Button>
           <Button
             size="sm"
             onClick={() => name.trim() && onSave({ name: name.trim(), description, color })}
             disabled={!name.trim()}
           >
-            <Save size={13} /> Сохранить
+            <Save size={13} /> {t("rules.save")}
           </Button>
         </div>
       </CardContent>
@@ -65,6 +67,7 @@ function RuleForm({
 }
 
 export default function RulesPage() {
+  const t = useT();
   const { data: rules = [] } = useRules();
   const createRule = useCreateRule();
   const updateRule = useUpdateRule();
@@ -89,12 +92,12 @@ export default function RulesPage() {
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold">Правила торговли</h2>
-          <p className="text-sm text-muted-foreground">Настрой свои правила — они появятся в чеклисте при редактировании сделки</p>
+          <h2 className="text-xl font-bold">{t("rules.pageTitle")}</h2>
+          <p className="text-sm text-muted-foreground">{t("rules.subtitle")}</p>
         </div>
         {!adding && (
           <Button onClick={() => setAdding(true)}>
-            <Plus size={16} /> Добавить правило
+            <Plus size={16} /> {t("rules.addRule")}
           </Button>
         )}
       </div>
@@ -112,16 +115,16 @@ export default function RulesPage() {
       {rules.length === 0 && !adding ? (
         <Card>
           <CardContent className="p-12 text-center">
-            <p className="text-muted-foreground mb-4">Правил ещё нет</p>
+            <p className="text-muted-foreground mb-4">{t("rules.noRules")}</p>
             <p className="text-sm text-muted-foreground/60">
-              Добавь свои правила входа и выхода из сделки.<br />
-              Они будут показываться при каждом редактировании сделки как чеклист.
+              {t("rules.noRulesHint1")}<br />
+              {t("rules.noRulesHint2")}
             </p>
             <Button
               onClick={() => setAdding(true)}
               className="mt-4 mx-auto"
             >
-              <Plus size={16} /> Добавить первое правило
+              <Plus size={16} /> {t("rules.addFirst")}
             </Button>
           </CardContent>
         </Card>
@@ -175,12 +178,11 @@ export default function RulesPage() {
       {rules.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Как использовать</CardTitle>
+            <CardTitle>{t("rules.howToUse")}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground">
-              При открытии любой сделки на редактирование ты увидишь раздел <span className="text-foreground">"Чеклист правил"</span> где сможешь отметить — соблюдал или нарушал каждое правило.
-              В будущем здесь появится статистика: какой у тебя вин рейт когда соблюдаешь все правила vs когда нарушаешь.
+              {t("rules.howToUseText1")} <span className="text-foreground">{t("rules.howToUseChecklist")}</span> {t("rules.howToUseText2")}
             </p>
           </CardContent>
         </Card>

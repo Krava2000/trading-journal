@@ -8,6 +8,7 @@ import {
 import { ru } from "date-fns/locale";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
+import { useT } from "@/lib/useT";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,7 @@ interface Props {
 const WEEKDAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
+  const t = useT();
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);
@@ -117,16 +119,16 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <ChevronRight size={16} />
           </Button>
           <Button variant="outline" size="sm" className="ml-2 rounded-full" onClick={() => setCurrentMonth(new Date())}>
-            Этот месяц
+            {t("calendar.thisMonth")}
           </Button>
         </div>
 
         <div className="flex items-center gap-4 text-sm">
-          <span className="text-muted-foreground">Monthly stats:</span>
+          <span className="text-muted-foreground">{t("calendar.monthlyStats")}:</span>
           <span className={`font-bold ${monthStats.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
             {formatPnl(monthStats.pnl)}
           </span>
-          <span className="text-muted-foreground">{monthStats.tradingDays} days</span>
+          <span className="text-muted-foreground">{monthStats.tradingDays} {t("calendar.days")}</span>
         </div>
       </CardHeader>
 
@@ -192,7 +194,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
           {/* Weekly stats sidebar */}
           <div className="w-28 border-l border-border flex flex-col">
             <div className="text-xs text-muted-foreground text-center py-2 border-b border-border font-medium">
-              Неделя
+              {t("calendar.week")}
             </div>
             {weeks.map((week, i) => {
               const weekTrades = week.days.flatMap((d) => getDayStats(d).trades);
@@ -204,11 +206,11 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                     weekTrades.length > 0 ? "cursor-pointer hover:bg-muted/50" : ""
                   }`}
                 >
-                  <div className="text-xs text-muted-foreground mb-1">Нед. {i + 1}</div>
+                  <div className="text-xs text-muted-foreground mb-1">{t("calendar.week")} {i + 1}</div>
                   <div className={`text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
                     {formatPnl(week.pnl)}
                   </div>
-                  <div className="text-xs text-muted-foreground mt-0.5">{week.tradingDays} дн.</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{week.tradingDays} {t("calendar.days")}</div>
                 </div>
               );
             })}
@@ -238,11 +240,11 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             </DialogTitle>
             {selectedDay && (
               <DialogDescription>
-                {selectedDay.tradeCount} сделок{" "}
+                {selectedDay.tradeCount} {t("overview.trades")}{" "}
                 <span className={selectedDay.pnl >= 0 ? "text-green-500" : "text-red-500"}>
                   {selectedDay.pnl >= 0 ? "+" : ""}${selectedDay.pnl.toFixed(2)}
                 </span>
-                {" "}{selectedDay.winRate.toFixed(0)}% винрейт
+                {" "}{selectedDay.winRate.toFixed(0)}% {t("overview.winRate").toLowerCase()}
               </DialogDescription>
             )}
           </DialogHeader>
@@ -301,15 +303,15 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
         <DialogContent className="sm:max-w-3xl max-h-[80vh] flex flex-col" showCloseButton>
           <DialogHeader>
             <DialogTitle>
-              Неделя {selectedWeek?.idx} — {format(currentMonth, "LLLL yyyy", { locale: ru }).replace(/^./, c => c.toUpperCase())}
+              {t("calendar.week")} {selectedWeek?.idx} — {format(currentMonth, "LLLL yyyy", { locale: ru }).replace(/^./, c => c.toUpperCase())}
             </DialogTitle>
             {selectedWeek && (
               <DialogDescription>
-                {selectedWeek.trades.length} сделок{" "}
+                {selectedWeek.trades.length} {t("overview.trades")}{" "}
                 <span className={selectedWeek.pnl >= 0 ? "text-green-500" : "text-red-500"}>
                   {selectedWeek.pnl >= 0 ? "+" : ""}${selectedWeek.pnl.toFixed(2)}
                 </span>
-                {" "}{selectedWeek.tradingDays} торговых дн.
+                {" "}{selectedWeek.tradingDays} {t("calendar.days")}
               </DialogDescription>
             )}
           </DialogHeader>

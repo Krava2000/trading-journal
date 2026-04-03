@@ -395,13 +395,13 @@ export default function TradesPage() {
   const columns: ColumnDef<Trade, unknown>[] = useMemo(() => [
     {
       accessorKey: "symbol",
-      header: "Символ",
+      header: t("trades.symbol"),
       enableSorting: true,
       cell: ({ row }) => {
-        const t = row.original;
+        const tr = row.original;
         return (
-          <span className={`font-medium ${t.status === "cancelled" ? "line-through text-muted-foreground" : ""}`}>
-            {t.symbol}
+          <span className={`font-medium ${tr.status === "cancelled" ? "line-through text-muted-foreground" : ""}`}>
+            {tr.symbol}
           </span>
         );
       },
@@ -409,19 +409,19 @@ export default function TradesPage() {
     },
     {
       accessorKey: "direction",
-      header: "Направление",
+      header: t("trades.direction"),
       enableSorting: true,
       cell: ({ row }) => {
-        const t = row.original;
+        const tr = row.original;
         return (
           <div className="flex items-center gap-1">
             <Badge className={
-              t.direction === "buy" ? "bg-green-900 text-green-300 border-transparent" : "bg-red-900 text-red-300 border-transparent"
+              tr.direction === "buy" ? "bg-green-900 text-green-300 border-transparent" : "bg-red-900 text-red-300 border-transparent"
             }>
-              {t.direction === "buy" ? "BUY" : "SELL"}
+              {tr.direction === "buy" ? "BUY" : "SELL"}
             </Badge>
-            {t.status === "cancelled" && (
-              <Badge variant="secondary">Отменён</Badge>
+            {tr.status === "cancelled" && (
+              <Badge variant="secondary">{t("trades.cancelledBadge")}</Badge>
             )}
           </div>
         );
@@ -430,7 +430,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "entry_price",
-      header: "Вход",
+      header: t("trades.entry"),
       enableSorting: true,
       cell: ({ row }) => (
         <span className="text-muted-foreground">{row.original.entry_price}</span>
@@ -439,7 +439,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "exit_price",
-      header: "Выход",
+      header: t("trades.exit"),
       enableSorting: true,
       cell: ({ row }) => (
         <span className="text-muted-foreground">{row.original.exit_price ?? "\u2014"}</span>
@@ -448,7 +448,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "lots",
-      header: "Лоты",
+      header: t("trades.lots"),
       enableSorting: true,
       cell: ({ row }) => (
         <span className="text-muted-foreground">{row.original.lots}</span>
@@ -457,7 +457,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "profit_loss",
-      header: "P&L",
+      header: t("trades.pnl"),
       enableSorting: true,
       cell: ({ row }) => {
         const pl = row.original.profit_loss;
@@ -474,7 +474,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "open_time",
-      header: "Дата",
+      header: t("trades.date"),
       enableSorting: true,
       cell: ({ row }) => (
         <span className="text-muted-foreground text-xs">
@@ -485,16 +485,16 @@ export default function TradesPage() {
     },
     {
       id: "r_mfe",
-      header: "R / MFE(R)",
+      header: t("trades.rMfe"),
       enableSorting: false,
       cell: ({ row }) => {
-        const t = row.original;
-        if (!t.stop_loss || !t.exit_price) return <span className="text-muted-foreground">{"\u2014"}</span>;
-        const risk = Math.abs(t.entry_price - t.stop_loss);
+        const tr = row.original;
+        if (!tr.stop_loss || !tr.exit_price) return <span className="text-muted-foreground">{"\u2014"}</span>;
+        const risk = Math.abs(tr.entry_price - tr.stop_loss);
         if (risk === 0) return <span className="text-muted-foreground">{"\u2014"}</span>;
-        const reward = t.direction === "buy" ? t.exit_price - t.entry_price : t.entry_price - t.exit_price;
+        const reward = tr.direction === "buy" ? tr.exit_price - tr.entry_price : tr.entry_price - tr.exit_price;
         const r = reward / risk;
-        const mfeStr = t.mfe != null ? `${t.mfe.toFixed(2)}R` : null;
+        const mfeStr = tr.mfe != null ? `${tr.mfe.toFixed(2)}R` : null;
         return (
           <span className={`text-xs font-medium ${r >= 0 ? "text-green-400" : "text-red-400"}`}>
             {r >= 0 ? "+" : ""}{r.toFixed(2)}R
@@ -507,7 +507,7 @@ export default function TradesPage() {
     {
       id: "execution_score",
       accessorKey: "execution_score",
-      header: "Оценка",
+      header: t("trades.rating"),
       enableSorting: false,
       cell: ({ row }) => {
         const score = row.original.execution_score;
@@ -525,7 +525,7 @@ export default function TradesPage() {
     {
       id: "classification",
       accessorKey: "classification",
-      header: "Класс",
+      header: t("trades.class"),
       enableSorting: false,
       cell: ({ row }) => {
         const cls = row.original.classification;
@@ -551,7 +551,7 @@ export default function TradesPage() {
     {
       id: "session",
       accessorKey: "session",
-      header: "Сессия",
+      header: t("trades.session"),
       enableSorting: false,
       cell: ({ row }) => {
         const session = row.original.session;
@@ -567,7 +567,7 @@ export default function TradesPage() {
     },
     {
       id: "confluences",
-      header: "Конфлюенсы",
+      header: t("trades.confluences"),
       enableSorting: false,
       cell: ({ row }) => {
         const confluences = row.original.confluences;
@@ -676,9 +676,9 @@ export default function TradesPage() {
           {t("trades.cancelled")}
         </label>
         <div className="flex items-center gap-2">
-          <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder="От" className="w-36" />
+          <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder={t("trades.from")} className="w-36" />
           <span className="text-muted-foreground text-sm">—</span>
-          <DatePicker value={toDate} onChange={(v) => { setToDate(v); setPage(1); }} placeholder="До" className="w-36" />
+          <DatePicker value={toDate} onChange={(v) => { setToDate(v); setPage(1); }} placeholder={t("trades.to")} className="w-36" />
           {(fromDate || toDate) && (
             <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setPage(1); }}>
               ✕
@@ -691,7 +691,7 @@ export default function TradesPage() {
             size="sm"
             onClick={() => { setSortKey("open_time"); setSortDir("desc"); setPage(1); }}
           >
-            Сброс сортировки
+            {t("common.reset")}
           </Button>
         )}
       </div>
@@ -736,14 +736,14 @@ export default function TradesPage() {
               </TableRow>
             ) : (
               table.getRowModel().rows.map((row) => {
-                const t = row.original;
+                const tr = row.original;
                 return (
                   <TableRow
                     key={row.id}
                     className={`border-border/50 hover:bg-muted/30 cursor-pointer transition-colors ${
-                      t.status === "cancelled" ? "opacity-50" : ""
+                      tr.status === "cancelled" ? "opacity-50" : ""
                     }`}
-                    onClick={() => openEdit(t)}
+                    onClick={() => openEdit(tr)}
                   >
                     {row.getVisibleCells().map((cell) => {
                       const align = (cell.column.columnDef.meta as { align?: string })?.align ?? "left";
@@ -770,7 +770,7 @@ export default function TradesPage() {
       {/* DataTable footer */}
       <div className="flex items-center justify-between mt-3 px-1">
         <p className="text-sm text-muted-foreground">
-          {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalCount)} из {totalCount}
+          {t("trades.showing", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, totalCount), total: totalCount })}
         </p>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
@@ -790,7 +790,7 @@ export default function TradesPage() {
             </Select>
           </div>
           <span className="text-sm text-muted-foreground whitespace-nowrap">
-            Страница {page} из {totalPages}
+            {t("trades.pageOf", { page: String(page), pages: String(totalPages) })}
           </span>
           <div className="flex items-center gap-1">
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage(1)} disabled={page === 1}>
