@@ -41,25 +41,27 @@ taskkill //F //IM node.exe //T
 
 ### Stack
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL (`localhost:5432/trading_journal`)
-- **Frontend**: Next.js 16 (App Router) + TanStack Query + Tailwind CSS
+- **Frontend**: Next.js 16 (App Router) + TanStack Query + Tailwind CSS + shadcn/ui (@base-ui/react primitives)
 - **Auth**: JWT tokens stored in `localStorage`, sent via `Authorization: Bearer` header
 - **Real-time**: WebSocket at `/ws?token=...` — backend pushes `{type:"update", resource:"all"}` to invalidate TanStack Query cache on the frontend
+- **UI Components**: `frontend/components/ui/` — shadcn/ui components built on @base-ui/react (dialog, select, tabs, button, input, etc.)
+- **Theming**: Dark/light mode + accent color picker (blue, green, orange, red, rose, violet, yellow, neutral) via CSS custom properties + `accent-*` classes in `globals.css`. State in `store/theme.ts` (Zustand + persist)
 
 ### Backend structure (`backend/`)
 - `main.py` — FastAPI app, lifespan starts `mt5_sync` and `bybit_sync` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
-- `models.py` — SQLAlchemy ORM: `User → Account → Trade`, plus `Tag`, `TradeTag`, `Confluence`, `TradeConfluence`, `TradeImage`
+- `models.py` — SQLAlchemy ORM: `User → Account → Trade`, plus `Tag`, `TradeTag`, `Confluence`, `TradeConfluence`, `TradeImage`, `Rule`, `TradeRuleCheck`. Account→Trade has `cascade="all, delete-orphan"` + `ondelete="CASCADE"` on FK
 - `schemas.py` — Pydantic schemas. `TradeOut` has a `@field_validator` to flatten `TradeConfluence` join objects into `Confluence` objects
 - `encryption.py` — Fernet symmetric encryption for sensitive fields (`mt5_password`, `bybit_api_key`, `bybit_api_secret`). `decrypt()` is tolerant of unencrypted legacy values
 - `mt5_sync.py` — Background thread syncing MT5 accounts. Uses **ID-first pagination** pattern. `_group_deals()` returns `(new_trades, close_updates)` to handle both new positions and close-only deals in incremental windows
 - `bybit_sync.py` — Background thread syncing Bybit Exchange API accounts (linear/inverse perpetuals only — NOT Bybit MT5/CFD accounts)
 - `routers/accounts.py` — Encrypts sensitive fields on write, masks `bybit_api_key` on read (first 4 + last 4 chars)
-- `routers/trades.py` — Server-side pagination via `GET /?page=&page_size=&sort_by=&sort_dir=`. Uses ID-first pagination to avoid SQLAlchemy `joinedload` + `LIMIT` bug (joinedload applies LIMIT to joined rows, not entities)
+- `routers/trades.py` — Server-side pagination via `GET /?page=&page_size=&sort_by=&sort_dir=`. Uses ID-first pagination to avoid SQLAlchemy `joinedload` + `LIMIT` bug. `GET /analytics` accepts `account_id`, `symbol` (comma-separated for multi-select), `from_date`, `to_date` — all filters apply to every sub-query (stats, equity curve, by_symbol, confluences, streaks, time_stats). Trades list also supports comma-separated `symbol` param
 - `routers/trading.py` — MT5 order placement endpoints
 - `ws_manager.py` — Per-user WebSocket connection registry
 
 ### Frontend structure (`frontend/`)
 - `lib/api.ts` — Axios instance, base URL from `NEXT_PUBLIC_API_URL`, auto-attaches JWT, redirects to `/login` on 401
-- `lib/queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`). `useTrades` returns `PaginatedTrades {items, total, page, pages}` — not a raw array
+- `lib/queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`). `useTrades` returns `PaginatedTrades {items, total, page, pages}` — not a raw array. `useAnalytics(accountId?, symbol?, fromDate?, toDate?)` returns full analytics object
 - `lib/types.ts` — TypeScript interfaces matching backend Pydantic schemas
 - `app/dashboard/` — All dashboard pages use TanStack Query hooks (not raw `api.get`) so WebSocket cache invalidations propagate automatically
 - `providers/` — TanStack Query provider wrapping the app

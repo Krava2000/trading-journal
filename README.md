@@ -15,14 +15,17 @@ Personal trading journal for tracking, analyzing, and improving your trading per
 - **Trade Classification** — Grade trades A+/A/B/C/miss/discarded
 - **Bot Training Data** — Timeframe, entry quality, exit reason, market context, session fields for future ML analysis
 - **Photo Attachments** — Drag & drop screenshots to trades and journal entries
-- **Dark / Light Mode**
+- **Dark / Light Mode** + accent color picker (8 colors)
+- **Confluence Management** — Create and manage trade confluences/setups
+- **Live Trading** — MT5 order placement interface
+- **Cancelled Orders** — Separate view for cancelled/expired orders
 
 ## Tech Stack
 
 | Layer | Tech |
 |-------|------|
 | Backend | FastAPI + SQLAlchemy + PostgreSQL (or SQLite) |
-| Frontend | Next.js 16 (App Router) + TanStack Query + Tailwind CSS |
+| Frontend | Next.js 16 (App Router) + TanStack Query + Tailwind CSS + shadcn/ui |
 | Auth | JWT (localStorage + Bearer header) |
 | Real-time | WebSocket push for cache invalidation |
 | Editor | TipTap (ProseMirror) with custom resizable image extension |
@@ -69,19 +72,13 @@ npm run dev
 
 Open http://localhost:3000
 
-### Mac (SQLite)
+### Mac (SQLite) — One Command
 
 ```bash
-# Uses SQLite by default if DATABASE_URL starts with sqlite://
-# Database stored at ./trading_journal.db (relative to where uvicorn runs)
-
-# Backend
-pip install -r backend/requirements-mac.txt
-python3 -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
-
-# Frontend (separate terminal)
-cd frontend && npm install && npm run dev
+chmod +x start-mac.sh && ./start-mac.sh
 ```
+
+This auto-creates a venv, installs deps, builds frontend, and starts both servers. Uses SQLite (no PostgreSQL needed). Auto-rebuilds frontend when source files change.
 
 ## Project Structure
 
@@ -116,9 +113,13 @@ frontend/
 │   │   ├── rules/       # Trading rules management
 │   │   ├── goals/       # Goals tracking
 │   │   ├── calculator/  # Position size calculator
-│   │   └── accounts/    # Account management
+│   │   ├── accounts/    # Account management
+│   │   ├── confluences/ # Confluence management
+│   │   ├── trading/     # MT5 order placement
+│   │   └── cancelled/   # Cancelled orders
 │   └── login/, register/
 ├── components/
+│   ├── ui/              # shadcn/ui components (@base-ui/react)
 │   ├── TradeModal.tsx   # Trade edit modal
 │   ├── ResizableImage.tsx # TipTap image extension with resize
 │   └── TradeCalendar.tsx
