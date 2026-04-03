@@ -5,10 +5,11 @@ import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths,
 } from "date-fns";
-import { ru } from "date-fns/locale";
+import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,10 +35,11 @@ interface Props {
   onTradeUpdated: () => void;
 }
 
-const WEEKDAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
-
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const t = useT();
+  const lang = useLangStore((s) => s.lang);
+  const dateLocale = lang === "ru" ? ru : enUS;
+  const weekdays = t("calendar.weekdaysSun").split(",");
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);
@@ -113,7 +115,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <ChevronLeft size={16} />
           </Button>
           <span className="font-semibold text-sm w-36 text-center">
-            {format(currentMonth, "LLLL yyyy", { locale: ru }).replace(/^./, c => c.toUpperCase())}
+            {format(currentMonth, "LLLL yyyy", { locale: dateLocale }).replace(/^./, c => c.toUpperCase())}
           </span>
           <Button variant="ghost" size="icon-sm" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
             <ChevronRight size={16} />
@@ -138,7 +140,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
           <div className="flex-1">
             {/* Weekday headers */}
             <div className="grid grid-cols-7 border-b border-border">
-              {WEEKDAYS.map((d) => (
+              {weekdays.map((d) => (
                 <div key={d} className="text-center text-xs text-muted-foreground py-2 font-medium">{d}</div>
               ))}
             </div>
@@ -236,7 +238,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
         <DialogContent className="sm:max-w-3xl max-h-[80vh] flex flex-col" showCloseButton>
           <DialogHeader>
             <DialogTitle>
-              {selectedDay && format(selectedDay.date, "d MMMM yyyy", { locale: ru })}
+              {selectedDay && format(selectedDay.date, "d MMMM yyyy", { locale: dateLocale })}
             </DialogTitle>
             {selectedDay && (
               <DialogDescription>
@@ -253,11 +255,11 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-popover">
                 <tr className="border-b border-border text-xs text-muted-foreground uppercase">
-                  <th className="text-left px-4 py-2">Символ</th>
+                  <th className="text-left px-4 py-2">{t("cancelled.symbol")}</th>
                   <th className="text-left px-4 py-2">Dir</th>
-                  <th className="text-right px-4 py-2">Вход</th>
-                  <th className="text-right px-4 py-2">Выход</th>
-                  <th className="text-right px-4 py-2">Лоты</th>
+                  <th className="text-right px-4 py-2">{t("trades.entry")}</th>
+                  <th className="text-right px-4 py-2">{t("trades.exit")}</th>
+                  <th className="text-right px-4 py-2">{t("trades.lots")}</th>
                   <th className="text-right px-4 py-2">P&L</th>
                   <th className="px-4 py-2"></th>
                 </tr>
@@ -303,7 +305,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
         <DialogContent className="sm:max-w-3xl max-h-[80vh] flex flex-col" showCloseButton>
           <DialogHeader>
             <DialogTitle>
-              {t("calendar.week")} {selectedWeek?.idx} — {format(currentMonth, "LLLL yyyy", { locale: ru }).replace(/^./, c => c.toUpperCase())}
+              {t("calendar.week")} {selectedWeek?.idx} — {format(currentMonth, "LLLL yyyy", { locale: dateLocale }).replace(/^./, c => c.toUpperCase())}
             </DialogTitle>
             {selectedWeek && (
               <DialogDescription>
@@ -320,12 +322,12 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-popover">
                 <tr className="border-b border-border text-xs text-muted-foreground uppercase">
-                  <th className="text-left px-4 py-2">Дата</th>
-                  <th className="text-left px-4 py-2">Символ</th>
+                  <th className="text-left px-4 py-2">{t("trades.date")}</th>
+                  <th className="text-left px-4 py-2">{t("cancelled.symbol")}</th>
                   <th className="text-left px-4 py-2">Dir</th>
-                  <th className="text-right px-4 py-2">Вход</th>
-                  <th className="text-right px-4 py-2">Выход</th>
-                  <th className="text-right px-4 py-2">Лоты</th>
+                  <th className="text-right px-4 py-2">{t("trades.entry")}</th>
+                  <th className="text-right px-4 py-2">{t("trades.exit")}</th>
+                  <th className="text-right px-4 py-2">{t("trades.lots")}</th>
                   <th className="text-right px-4 py-2">P&L</th>
                   <th className="px-4 py-2"></th>
                 </tr>

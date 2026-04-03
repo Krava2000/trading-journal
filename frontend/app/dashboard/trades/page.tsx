@@ -118,6 +118,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
 function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
   accountId?: string; symbol?: string; showCancelled: boolean; open: boolean; onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -147,32 +148,32 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Экспорт в CSV</DialogTitle>
+          <DialogTitle>{t("trades.exportTitle")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">От</Label>
-              <DatePicker value={from} onChange={setFrom} placeholder="Начало" />
+              <Label className="text-xs text-muted-foreground mb-1">{t("trades.from")}</Label>
+              <DatePicker value={from} onChange={setFrom} placeholder={t("trades.exportFrom")} />
             </div>
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">До</Label>
-              <DatePicker value={to} onChange={setTo} placeholder="Конец" />
+              <Label className="text-xs text-muted-foreground mb-1">{t("trades.to")}</Label>
+              <DatePicker value={to} onChange={setTo} placeholder={t("trades.exportTo")} />
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            Экспортируются все сделки с текущими фильтрами. Опционально укажите диапазон дат.
+            {t("trades.exportHint")}
           </p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Отмена
+            {t("trades.exportCancel")}
           </Button>
           <Button
             onClick={handleExport}
             disabled={loading}
           >
-            <Download size={15} /> {loading ? "Загрузка..." : "Скачать CSV"}
+            <Download size={15} /> {loading ? t("trades.exportLoading") : t("trades.exportDownload")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -186,6 +187,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
+  const t = useT();
   const { enabled: singleMode, accountId: activeAccountId } = useActiveAccount();
   const defaultId = singleMode && activeAccountId
     ? activeAccountId.toString()
@@ -210,7 +212,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       setResult(res.data);
       onDone();
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? "Ошибка импорта";
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
       setError(msg);
     } finally {
       setLoading(false);
@@ -221,19 +223,19 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Импорт из MT5 CSV</DialogTitle>
+          <DialogTitle>{t("trades.importTitle")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           {singleMode && activeAccountId ? (
             <p className="text-xs text-blue-400 bg-blue-500/10 rounded-lg px-3 py-2">
-              Счёт: <strong>{accounts.find(a => a.id === activeAccountId)?.name ?? activeAccountId}</strong>
+              {t("trades.importAccountFor")} <strong>{accounts.find(a => a.id === activeAccountId)?.name ?? activeAccountId}</strong>
             </p>
           ) : (
             <div>
-              <Label className="text-xs text-muted-foreground mb-1">Счёт</Label>
+              <Label className="text-xs text-muted-foreground mb-1">{t("trades.importAccount")}</Label>
               <Select value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Выберите счёт">{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : "Выберите счёт"; }}</SelectValue>
+                  <SelectValue placeholder={t("trades.importSelectAccount")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.importSelectAccount"); }}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {accounts.map((a) => (
@@ -244,7 +246,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             </div>
           )}
           <div>
-            <Label className="text-xs text-muted-foreground mb-1">CSV файл</Label>
+            <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCsvFile")}</Label>
             <Input
               type="file"
               accept=".xlsx,.xls,.html,.htm,.xml,.csv,.tsv"
@@ -252,8 +254,8 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            В MT5: История → ПКМ → Отчёт → Open XML (Excel 2007)<br />
-            Экспортируются Позиции и Ордера
+            {t("trades.importHint")}<br />
+            {t("trades.importHint2")}
           </p>
           {error && (
             <div className="flex items-start gap-2 text-red-400 text-sm bg-red-500/10 rounded-lg p-3">
@@ -264,20 +266,20 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           {result && (
             <div className="flex items-center gap-2 text-green-400 text-sm bg-green-500/10 rounded-lg p-3">
               <CheckCircle size={15} />
-              Импортировано {result.imported} новых из {result.total} сделок
+              {t("trades.importSuccess").replace("{imported}", String(result.imported)).replace("{total}", String(result.total))}
             </div>
           )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {result ? "Закрыть" : "Отмена"}
+            {result ? t("trades.importClose") : t("trades.importCancel")}
           </Button>
           {!result && (
             <Button
               onClick={handleImport}
               disabled={!file || !accountId || loading}
             >
-              <Upload size={15} /> {loading ? "Импорт..." : "Импортировать"}
+              <Upload size={15} /> {loading ? t("trades.importLoading") : t("trades.importBtn")}
             </Button>
           )}
         </DialogFooter>
@@ -556,7 +558,7 @@ export default function TradesPage() {
       cell: ({ row }) => {
         const session = row.original.session;
         if (!session) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
-        const labelMap: Record<string, string> = { asian: "Азия", london: "Лондон", new_york: "NY", london_ny: "Overlap" };
+        const labelMap: Record<string, string> = { asian: t("trades.sessionAsian"), london: t("trades.sessionLondon"), new_york: t("trades.sessionNY"), london_ny: t("trades.sessionOverlap") };
         return (
           <Badge className="bg-purple-900/40 text-purple-300 border-purple-800/40">
             {labelMap[session] ?? session}

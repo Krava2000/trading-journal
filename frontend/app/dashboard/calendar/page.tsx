@@ -72,6 +72,7 @@ function ResizableCard({
   onReset: (id: string) => void;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const isCustom = size.width !== DEFAULTS[id]?.width || size.height !== DEFAULTS[id]?.height;
@@ -125,7 +126,7 @@ function ResizableCard({
           variant="ghost"
           size="icon-xs"
           onClick={() => onReset(id)}
-          title="Сбросить размер"
+          title={t("calendar.resetSize")}
           className="absolute top-2 right-8 text-muted-foreground hover:text-foreground z-10"
         >
           <RotateCcw size={11} />
@@ -135,7 +136,7 @@ function ResizableCard({
       {/* Resize handle — bottom-right corner */}
       <div
         onMouseDown={onMouseDown}
-        title="Изменить размер"
+        title={t("calendar.resizeHandle")}
         className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 text-muted-foreground hover:text-foreground transition-colors rounded-br-xl select-none"
       >
         <GripHorizontal size={12} style={{ transform: "rotate(45deg)" }} />

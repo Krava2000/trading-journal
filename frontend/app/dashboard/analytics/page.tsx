@@ -77,6 +77,7 @@ function ResizableChart({
   children: (h: number) => React.ReactNode;
   dragProps?: DragProps;
 }) {
+  const t = useT();
   const storageKey = `chart-size-${id}`;
   const [height, setHeight] = useState(() => {
     if (typeof window === "undefined") return defaultHeight;
@@ -137,7 +138,7 @@ function ResizableChart({
       <div className="flex items-center justify-between mb-1">
         <div className="flex items-center gap-2">
           {dragProps && (
-            <span className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors" title="Перетащи для перестановки">
+            <span className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors" title={t("calendar.dragToReorder")}>
               <GripVertical size={14} />
             </span>
           )}
@@ -168,7 +169,7 @@ function ResizableChart({
           e.preventDefault();
         }}
         className="absolute bottom-0 right-0 w-6 h-6 cursor-se-resize flex items-end justify-end p-1 group"
-        title="Потяни чтобы изменить размер"
+        title={t("calendar.dragToResize")}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" className="text-muted-foreground group-hover:text-blue-400 transition-colors" fill="currentColor">
           <path d="M0 10L10 0V10H0Z" />
@@ -277,10 +278,10 @@ function TradesListModal({
 
         {/* Filters */}
         <div className="flex items-center gap-3 px-5 py-2 border-b border-border text-sm">
-          <span className="text-muted-foreground">Дата:</span>
-          <DatePicker value={dateFrom} onChange={setDateFrom} placeholder="От" className="w-36" />
+          <span className="text-muted-foreground">{t("analytics.dateLabel")}</span>
+          <DatePicker value={dateFrom} onChange={setDateFrom} placeholder={t("trades.from")} className="w-36" />
           <span className="text-muted-foreground">—</span>
-          <DatePicker value={dateTo} onChange={setDateTo} placeholder="До" className="w-36" />
+          <DatePicker value={dateTo} onChange={setDateTo} placeholder={t("trades.to")} className="w-36" />
           {(dateFrom || dateTo) && (
             <Button variant="ghost" size="xs" onClick={() => { setDateFrom(""); setDateTo(""); }}>
               {t("common.reset")}
@@ -297,22 +298,22 @@ function TradesListModal({
           <Table>
             <TableHeader className="sticky top-0 bg-popover z-10">
               <TableRow>
-                <TableHead className="text-left">Аккаунт</TableHead>
-                <TableHead className="text-left">Направл.</TableHead>
+                <TableHead className="text-left">{t("analytics.accountCol")}</TableHead>
+                <TableHead className="text-left">{t("analytics.dirCol")}</TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("entry_price")}>
-                  Вход<SortIcon col="entry_price" />
+                  {t("trades.entry")}<SortIcon col="entry_price" />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("exit_price")}>
-                  Выход<SortIcon col="exit_price" />
+                  {t("trades.exit")}<SortIcon col="exit_price" />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("lots")}>
-                  Лоты<SortIcon col="lots" />
+                  {t("trades.lots")}<SortIcon col="lots" />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("profit_loss")}>
                   P&L<SortIcon col="profit_loss" />
                 </TableHead>
                 <TableHead className="text-left cursor-pointer select-none" onClick={() => handleSort("open_time")}>
-                  Дата<SortIcon col="open_time" />
+                  {t("trades.date")}<SortIcon col="open_time" />
                 </TableHead>
                 <TableHead className="text-center">R</TableHead>
               </TableRow>
@@ -417,11 +418,11 @@ function InlineTradesList({
         <Table>
           <TableHeader className="sticky top-0 bg-card z-10">
             <TableRow>
-              <TableHead className="text-xs">Счёт</TableHead>
-              <TableHead className="text-xs">Направл.</TableHead>
-              <TableHead className="text-xs">Символ</TableHead>
+              <TableHead className="text-xs">{t("analytics.accountShort")}</TableHead>
+              <TableHead className="text-xs">{t("analytics.dirCol")}</TableHead>
+              <TableHead className="text-xs">{t("analytics.symbolCol")}</TableHead>
               <TableHead className="text-xs text-right">P&L</TableHead>
-              <TableHead className="text-xs">Дата</TableHead>
+              <TableHead className="text-xs">{t("analytics.dateCol")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -619,11 +620,12 @@ export default function AnalyticsPage() {
   const streakData = a?.streaks ?? null;
   const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };
   const byHour = useMemo(() => timeStats.by_hour.map((h) => ({ ...h, winRate: h.win_rate })), [timeStats]);
+  const dayNames = t("calendar.weekdaysSun").split(",");
   const byDay = useMemo(() => {
-    const mapped = timeStats.by_day.map((d) => ({ ...d, winRate: d.win_rate, dayIdx: d.day_idx }));
+    const mapped = timeStats.by_day.map((d) => ({ ...d, day: dayNames[d.day_idx] ?? d.day, winRate: d.win_rate, dayIdx: d.day_idx }));
     // Sort Mon(1)→Sun(0): remap 0(Sun)→7 so it sorts last
     return mapped.sort((a, b) => (a.dayIdx || 7) - (b.dayIdx || 7));
-  }, [timeStats]);
+  }, [timeStats, dayNames]);
 
   const confFilterFn = useCallback(
     (t: Trade) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id)),
@@ -696,9 +698,9 @@ export default function AnalyticsPage() {
                 selected={symbolFilter}
                 onChange={setSymbolFilter}
               />
-              <DatePicker value={fromDate} onChange={setFromDate} placeholder="От" className="w-[130px]" />
+              <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
               <span className="text-muted-foreground">—</span>
-              <DatePicker value={toDate} onChange={setToDate} placeholder="До" className="w-[130px]" />
+              <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
               {(fromDate || toDate || symbolFilter.size > 0) && (
                 <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
                   <X size={14} />
@@ -835,10 +837,10 @@ export default function AnalyticsPage() {
             <Card className="p-0 overflow-hidden">
               <CardHeader className="border-b border-border flex-row items-center justify-between px-5 py-4">
                 <div>
-                  <CardTitle>Статистика по конфлюенсам</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">Кликни на строку, чтобы добавить в комбо-анализ</p>
+                  <CardTitle>{t("analytics.confStats")}</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-0.5">{t("analytics.confStatsHint")}</p>
                 </div>
-                {selectedConfs.size > 0 && <span className="text-xs text-blue-400">{selectedConfs.size} выбрано</span>}
+                {selectedConfs.size > 0 && <span className="text-xs text-blue-400">{selectedConfs.size} {t("analytics.confSelected")}</span>}
               </CardHeader>
 
               {confStatsRaw.length === 0 ? (
@@ -848,11 +850,11 @@ export default function AnalyticsPage() {
                   <TableHeader>
                     <TableRow>
                       {[
-                        { key: "name", label: "Конфлюенс" },
-                        { key: "count", label: "Трейдов" },
-                        { key: "win_rate", label: "Вин Рейт" },
-                        { key: "wins", label: "Побед" },
-                        { key: "losses", label: "Потерь" },
+                        { key: "name", label: t("analytics.confHeader") },
+                        { key: "count", label: t("analytics.tradesCount") },
+                        { key: "win_rate", label: t("overview.winRate") },
+                        { key: "wins", label: t("analytics.winsCol") },
+                        { key: "losses", label: t("analytics.lossesCol") },
                         { key: "avg_pnl", label: "Avg P&L" },
                         { key: "total_pnl", label: "Total P&L" },
                         { key: "profit_factor", label: "PF" },
@@ -905,8 +907,8 @@ export default function AnalyticsPage() {
               <Card className="border-blue-800/60 p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="font-semibold">Комбо-анализ</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">Трейды, в которых присутствуют ВСЕ выбранные конфлюенсы</p>
+                    <h3 className="font-semibold">{t("analytics.confCombo")}</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t("analytics.confComboHint")}</p>
                   </div>
                   <Button variant="outline" size="xs" onClick={() => setSelectedConfs(new Set())}>
                     {t("common.reset")}
@@ -947,18 +949,18 @@ export default function AnalyticsPage() {
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   {[
                     {
-                      label: "Текущая серия",
-                      value: `${streakData.current_streak} ${streakData.is_current_win ? "побед" : "потерь"}`,
+                      label: t("analytics.currentStreak"),
+                      value: `${streakData.current_streak} ${streakData.is_current_win ? t("overview.wins") : t("overview.losses")}`,
                       cls: streakData.is_current_win ? "text-green-400" : "text-red-400",
-                      sub: streakData.is_current_win ? "Продолжаешь выигрывать" : "Осторожно — полоса потерь",
+                      sub: streakData.is_current_win ? t("analytics.keepWinning") : t("analytics.lossingStreak"),
                     },
-                    { label: "Макс серия побед", value: `${streakData.max_win_streak}`, cls: "text-green-400", sub: "Подряд" },
-                    { label: "Макс серия потерь", value: `${streakData.max_loss_streak}`, cls: "text-red-400", sub: "Подряд" },
+                    { label: t("analytics.maxWinStreak"), value: `${streakData.max_win_streak}`, cls: "text-green-400", sub: t("analytics.inARow") },
+                    { label: t("analytics.maxLossStreak"), value: `${streakData.max_loss_streak}`, cls: "text-red-400", sub: t("analytics.inARow") },
                     {
-                      label: "Макс просадка",
+                      label: t("analytics.maxDrawdown"),
                       value: `${streakData.max_drawdown_pct.toFixed(1)}%`,
                       cls: streakData.max_drawdown_pct > 10 ? "text-red-400" : streakData.max_drawdown_pct > 5 ? "text-yellow-400" : "text-green-400",
-                      sub: "От пика эквити",
+                      sub: t("analytics.fromEquityPeak"),
                     },
                   ].map(({ label, value, cls, sub }) => (
                     <Card key={label} className="p-5">
@@ -975,19 +977,19 @@ export default function AnalyticsPage() {
                 {streakData.avg_r !== null && (
                   <Card className="p-5 flex items-center gap-6">
                     <div>
-                      <p className="text-xs text-muted-foreground mb-1">Средний R-Multiple</p>
+                      <p className="text-xs text-muted-foreground mb-1">{t("analytics.avgRMultiple")}</p>
                       <p className={`text-3xl font-bold ${streakData.avg_r >= 0 ? "text-green-400" : "text-red-400"}`}>
                         {streakData.avg_r >= 0 ? "+" : ""}{streakData.avg_r.toFixed(2)}R
                       </p>
-                      <p className="text-xs text-muted-foreground/60 mt-1">По трейдам с заданным SL и выходом</p>
+                      <p className="text-xs text-muted-foreground/60 mt-1">{t("analytics.rMultipleDesc")}</p>
                     </div>
                     <div className="flex-1">
-                      <p className="text-xs text-muted-foreground mb-2">Что означает R-Multiple</p>
+                      <p className="text-xs text-muted-foreground mb-2">{t("analytics.whatIsR")}</p>
                       <p className="text-sm text-muted-foreground">
-                        {streakData.avg_r >= 2 ? "Отличный риск-менеджмент — зарабатываешь в 2+ раза больше риска" :
-                         streakData.avg_r >= 1 ? "Хороший R — зарабатываешь больше чем рискуешь" :
-                         streakData.avg_r >= 0 ? "R меньше 1 — стоит улучшить соотношение риск/прибыль" :
-                         "Отрицательный R — убыточная система, пересмотри подход"}
+                        {streakData.avg_r >= 2 ? t("analytics.rGreat") :
+                         streakData.avg_r >= 1 ? t("analytics.rGood") :
+                         streakData.avg_r >= 0 ? t("analytics.rBad") :
+                         t("analytics.rNegative")}
                       </p>
                     </div>
                   </Card>
@@ -996,14 +998,14 @@ export default function AnalyticsPage() {
                 {/* Drawdown + R distribution — reorderable */}
                 {streaksOrder.map((key) => {
                   if (key === "dd" && streakData.drawdown_series.length > 1) return (
-                    <ResizableChart id="dd" key="dd" title="Просадка от пика (%)" defaultHeight={200} dragProps={makeDragProps("dd", setStreaksOrder)}>
+                    <ResizableChart id="dd" key="dd" title={t("analytics.drawdownChart")} defaultHeight={200} dragProps={makeDragProps("dd", setStreaksOrder)}>
                       {(h) => (
                         <ResponsiveContainer width="100%" height={h}>
                           <LineChart data={streakData.drawdown_series}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                             <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                             <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`${v}%`, "Просадка"]} />
+                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`${v}%`, t("analytics.drawdownTooltip")]} />
                             <Line type="monotone" dataKey="dd" stroke="#ef4444" strokeWidth={2} dot={false} />
                           </LineChart>
                         </ResponsiveContainer>
@@ -1013,7 +1015,7 @@ export default function AnalyticsPage() {
                   if (key === "rdist" && streakData.r_distribution && streakData.r_distribution.length > 0) {
                     const chartData = streakData.r_distribution;
                     return (
-                    <ResizableChart id="rdist" key="rdist" title="Распределение R-Multiple" defaultHeight={180} dragProps={makeDragProps("rdist", setStreaksOrder)}>
+                    <ResizableChart id="rdist" key="rdist" title={t("analytics.rDistribution")} defaultHeight={180} dragProps={makeDragProps("rdist", setStreaksOrder)}>
                       {(h) => (
                         <ResponsiveContainer width="100%" height={h}>
                           <BarChart data={chartData}>
@@ -1048,8 +1050,8 @@ export default function AnalyticsPage() {
               <>
                 {/* By day of week */}
                 <Card className="p-5">
-                  <h3 className="font-semibold mb-1">Вин рейт по дням недели</h3>
-                  <p className="text-xs text-muted-foreground mb-4">По времени открытия сделки · кликни на день чтобы увидеть трейды</p>
+                  <h3 className="font-semibold mb-1">{t("analytics.wrByDay")}</h3>
+                  <p className="text-xs text-muted-foreground mb-4">{t("analytics.wrByDayHint")}</p>
                   <div className={`grid gap-2`} style={{ gridTemplateColumns: `repeat(${byDay.length || 5}, minmax(0, 1fr))` }}>
                     {byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
                       const isSelected = selectedDayIdx === dayIdx;
@@ -1073,7 +1075,7 @@ export default function AnalyticsPage() {
                           <div className={`text-xs font-bold mt-1 ${cnt > 0 ? winColor(winRate) : "text-muted-foreground/60"}`}>
                             {cnt > 0 ? `${winRate}%` : "—"}
                           </div>
-                          <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} тр.` : ""}</div>
+                          <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} ${t("analytics.tradesShort")}` : ""}</div>
                           <div className={`text-xs ${pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
                             {cnt > 0 ? (pnl >= 0 ? `+$${pnl.toFixed(0)}` : `-$${Math.abs(pnl).toFixed(0)}`) : ""}
                           </div>
@@ -1115,7 +1117,7 @@ export default function AnalyticsPage() {
                 })()}
 
                 {/* By hour */}
-                <ResizableChart id="hourly-wr" title="Вин рейт по часам" subtitle="В какое время торгуешь лучше всего" defaultHeight={200}>
+                <ResizableChart id="hourly-wr" title={t("analytics.wrByHour")} subtitle={t("analytics.wrByHourHint")} defaultHeight={200}>
                   {(h) => (
                     <ResponsiveContainer width="100%" height={h}>
                       <BarChart data={byHour} barSize={14} onClick={(state) => { if (state?.activeLabel) setSelectedHour(parseInt(String(state.activeLabel))); }} style={{ cursor: "pointer", outline: "none" }}>
@@ -1130,7 +1132,7 @@ export default function AnalyticsPage() {
                             return (
                               <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                                 <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}:00</p>
-                                <p style={{ color: winBg(wr), margin: 0 }}>Вин рейт : {wr}%</p>
+                                <p style={{ color: winBg(wr), margin: 0 }}>{t("analytics.wrTooltipLabel")} : {wr}%</p>
                               </div>
                             );
                           }}
@@ -1156,10 +1158,10 @@ export default function AnalyticsPage() {
                   return (
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                       {[
-                        { label: "Лучший час", value: best.hour, sub: `${best.winRate}% вин рейт`, cls: "text-green-400" },
-                        { label: "Худший час", value: worst.hour, sub: `${worst.winRate}% вин рейт`, cls: "text-red-400" },
-                        bestDay && { label: "Лучший день", value: bestDay.day, sub: `${bestDay.winRate}% вин рейт`, cls: "text-green-400" },
-                        worstDay && { label: "Худший день", value: worstDay.day, sub: `${worstDay.winRate}% вин рейт`, cls: "text-red-400" },
+                        { label: t("analytics.bestHour"), value: best.hour, sub: `${best.winRate}% ${t("analytics.winRateShort2")}`, cls: "text-green-400" },
+                        { label: t("analytics.worstHour"), value: worst.hour, sub: `${worst.winRate}% ${t("analytics.winRateShort2")}`, cls: "text-red-400" },
+                        bestDay && { label: t("analytics.bestDay"), value: bestDay.day, sub: `${bestDay.winRate}% ${t("analytics.winRateShort2")}`, cls: "text-green-400" },
+                        worstDay && { label: t("analytics.worstDay"), value: worstDay.day, sub: `${worstDay.winRate}% ${t("analytics.winRateShort2")}`, cls: "text-red-400" },
                       ].filter(Boolean).map((item) => {
                         const { label, value, sub, cls } = item as { label: string; value: string; sub: string; cls: string };
                         return (
@@ -1195,7 +1197,7 @@ export default function AnalyticsPage() {
 
     {selectedHour !== null && !showTradeModal && (
       <LazyTradesModal
-        title={`Трейды в ${selectedHour}:00`}
+        title={t("analytics.tradesInHour").replace("{hour}", String(selectedHour))}
         accountId={accountId || undefined}
         filterFn={(t) => new Date(t.open_time).getHours() === selectedHour}
         accounts={accounts}

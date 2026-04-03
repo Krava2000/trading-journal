@@ -25,6 +25,7 @@ const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
 ];
 
 function AccentPicker({ current, onSelect, onClose }: { current: AccentColor; onSelect: (a: AccentColor) => void; onClose: () => void }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,7 +38,7 @@ function AccentPicker({ current, onSelect, onClose }: { current: AccentColor; on
 
   return (
     <div ref={ref} className="absolute bottom-full left-0 mb-1 w-44 rounded-xl border border-border bg-popover p-2 shadow-xl z-50">
-      <p className="text-xs text-muted-foreground px-2 py-1 font-medium">Тема</p>
+      <p className="text-xs text-muted-foreground px-2 py-1 font-medium">{t("nav.themeColor")}</p>
       {ACCENTS.map(({ value, label, swatch }) => (
         <button
           key={value}
