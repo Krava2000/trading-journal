@@ -1,0 +1,292 @@
+"""
+Comprehensive tests for the /trades/analytics endpoint.
+"""
+
+import pytest
+
+
+def make_trade(account_id, symbol, direction, entry, exit_p, lots, pnl, open_t, close_t=None):
+    return {
+        "account_id": account_id,
+        "symbol": symbol,
+        "direction": direction,
+        "entry_price": entry,
+        "exit_price": exit_p,
+        "lots": lots,
+        "profit_loss": pnl,
+        "status": "closed",
+        "open_time": open_t,
+        "close_time": close_t or open_t.replace("T10:", "T14:"),
+    }
+
+
+def _create_trades(client, auth_headers, trades):
+    """Helper to POST multiple trades and assert 201 for each."""
+    for t in trades:
+        resp = client.post("/trades/", json=t, headers=auth_headers)
+        assert resp.status_code == 201, f"Failed to create trade: {resp.text}"
+
+
+# ---------------------------------------------------------------------------
+# Empty analytics
+# ---------------------------------------------------------------------------
+
+def test_no_trades_returns_all_zeros(client, auth_headers, account):
+    resp = client.get("/trades/analytics", headers=auth_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_trades"] == 0
+    assert data["winning_trades"] == 0
+    assert data["losing_trades"] == 0
+    assert data["win_rate"] == 0
+    assert data["total_profit_loss"] == 0
+    assert data["profit_factor"] == 0
+    assert data["equity_curve"] == []
+    assert data["by_symbol"] == []
+    assert data["time_stats"]["by_hour"] == []
+    assert data["time_stats"]["by_day"] == []
+
+
+# ---------------------------------------------------------------------------
+# Mixed trades — helper to seed 6 trades
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+def mixed_trades(client, auth_headers, account):
+    """Create 6 mixed trades and return (client, auth_headers, account_id)."""
+    aid = account["id"]
+    trades = [
+        make_trade(aid, "XAUUSD", "buy",  1900.0, 1920.0, 1.0,  200.0,  "2026-03-06T10:00:00"),
+        make_trade(aid, "XAUUSD", "sell", 1920.0, 1910.0, 1.0,  100.0,  "2026-03-07T11:00:00"),
+        make_trade(aid, "BTCUSD", "buy",  40000,  39500,  0.5, -250.0,  "2026-03-08T12:00:00"),
+        make_trade(aid, "EURUSD", "buy",  1.0800, 1.0850, 2.0,  100.0,  "2026-03-09T09:00:00"),
+        make_trade(aid, "EURUSD", "sell", 1.0850, 1.0900, 1.0, -50.0,   "2026-03-10T14:00:00"),
+        make_trade(aid, "BTCUSD", "sell", 41000,  40500,  0.5,  500.0,  "2026-03-10T08:00:00"),
+    ]
+    _create_trades(client, auth_headers, trades)
+    return client, auth_headers, aid
+
+
+def test_mixed_total_counts(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    assert data["total_trades"] == 6
+    assert data["winning_trades"] == 4   # 200, 100, 100, 500
+    assert data["losing_trades"] == 2    # -250, -50
+
+
+def test_mixed_win_rate(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    # 4 / 6 * 100 = 66.67
+    assert data["win_rate"] == pytest.approx(66.67, abs=0.01)
+
+
+def test_mixed_profit_factor(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    # gross_profit = 200 + 100 + 100 + 500 = 900
+    # gross_loss = 250 + 50 = 300  →  pf = 3.0
+    assert data["profit_factor"] == pytest.approx(3.0, abs=0.01)
+
+
+def test_mixed_total_pnl(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    # 200 + 100 - 250 + 100 - 50 + 500 = 600
+    assert data["total_profit_loss"] == pytest.approx(600.0, abs=0.01)
+
+
+def test_mixed_best_and_worst(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    assert data["best_trade"] == pytest.approx(500.0, abs=0.01)
+    assert data["worst_trade"] == pytest.approx(-250.0, abs=0.01)
+
+
+def test_mixed_by_symbol(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    by_sym = {s["symbol"]: s["pl"] for s in data["by_symbol"]}
+    assert "XAUUSD" in by_sym
+    assert "BTCUSD" in by_sym
+    assert "EURUSD" in by_sym
+    assert by_sym["XAUUSD"] == pytest.approx(300.0, abs=0.01)   # 200 + 100
+    assert by_sym["BTCUSD"] == pytest.approx(250.0, abs=0.01)   # -250 + 500
+    assert by_sym["EURUSD"] == pytest.approx(50.0, abs=0.01)    # 100 - 50
+
+
+def test_mixed_equity_curve_populated(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    assert len(data["equity_curve"]) == 6
+    # Last entry should sum to total P&L
+    assert data["equity_curve"][-1]["equity"] == pytest.approx(600.0, abs=0.01)
+
+
+def test_mixed_time_stats_populated(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/trades/analytics", headers=headers).json()
+    assert len(data["time_stats"]["by_hour"]) > 0
+    assert len(data["time_stats"]["by_day"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# Symbol filter
+# ---------------------------------------------------------------------------
+
+def test_single_symbol_filter(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "XAUUSD", "buy", 1900, 1920, 1.0, 200.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "BTCUSD", "buy", 40000, 41000, 0.5, 500.0, "2026-03-07T10:00:00"),
+        make_trade(aid, "EURUSD", "buy", 1.08, 1.09, 2.0, 200.0, "2026-03-08T10:00:00"),
+    ])
+    data = client.get("/trades/analytics?symbol=XAUUSD", headers=auth_headers).json()
+    assert data["total_trades"] == 1
+    assert data["total_profit_loss"] == pytest.approx(200.0, abs=0.01)
+    assert len(data["by_symbol"]) == 1
+    assert data["by_symbol"][0]["symbol"] == "XAUUSD"
+
+
+def test_comma_separated_symbols(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "XAUUSD", "buy", 1900, 1920, 1.0, 200.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "BTCUSD", "buy", 40000, 41000, 0.5, 500.0, "2026-03-07T10:00:00"),
+        make_trade(aid, "EURUSD", "buy", 1.08, 1.09, 2.0, 200.0, "2026-03-08T10:00:00"),
+    ])
+    data = client.get("/trades/analytics?symbol=XAUUSD,BTCUSD", headers=auth_headers).json()
+    assert data["total_trades"] == 2
+    assert data["total_profit_loss"] == pytest.approx(700.0, abs=0.01)
+    symbols_returned = {s["symbol"] for s in data["by_symbol"]}
+    assert symbols_returned == {"XAUUSD", "BTCUSD"}
+
+
+# ---------------------------------------------------------------------------
+# Date filter
+# ---------------------------------------------------------------------------
+
+def test_date_range_filter(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "XAUUSD", "buy", 1900, 1910, 1.0, 100.0, "2026-03-04T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1910, 1920, 1.0, 100.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1920, 1930, 1.0, 100.0, "2026-03-08T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1930, 1940, 1.0, 100.0, "2026-03-12T10:00:00"),
+    ])
+    data = client.get(
+        "/trades/analytics?from_date=2026-03-05&to_date=2026-03-10",
+        headers=auth_headers,
+    ).json()
+    # Only trades on 03-06 and 03-08 match
+    assert data["total_trades"] == 2
+    assert data["total_profit_loss"] == pytest.approx(200.0, abs=0.01)
+
+
+def test_from_date_only(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "XAUUSD", "buy", 1900, 1910, 1.0, 100.0, "2026-03-04T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1910, 1920, 1.0, 100.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1920, 1930, 1.0, 100.0, "2026-03-08T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1930, 1940, 1.0, 100.0, "2026-03-12T10:00:00"),
+    ])
+    data = client.get(
+        "/trades/analytics?from_date=2026-03-08",
+        headers=auth_headers,
+    ).json()
+    # Trades on 03-08 and 03-12
+    assert data["total_trades"] == 2
+
+
+def test_to_date_only(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "XAUUSD", "buy", 1900, 1910, 1.0, 100.0, "2026-03-04T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1910, 1920, 1.0, 100.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1920, 1930, 1.0, 100.0, "2026-03-08T10:00:00"),
+        make_trade(aid, "XAUUSD", "buy", 1930, 1940, 1.0, 100.0, "2026-03-12T10:00:00"),
+    ])
+    data = client.get(
+        "/trades/analytics?to_date=2026-03-06",
+        headers=auth_headers,
+    ).json()
+    # Trades on 03-04 and 03-06
+    assert data["total_trades"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Account filter
+# ---------------------------------------------------------------------------
+
+def test_account_filter(client, auth_headers, account):
+    # Create a second account
+    resp = client.post("/accounts/", json={
+        "name": "Second Account",
+        "initial_balance": 5000.0,
+        "account_type": "demo",
+        "currency": "USD",
+    }, headers=auth_headers)
+    account2 = resp.json()
+
+    # Trades on account 1
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "XAUUSD", "buy", 1900, 1920, 1.0, 200.0, "2026-03-06T10:00:00"),
+        make_trade(account["id"], "XAUUSD", "sell", 1920, 1910, 1.0, 100.0, "2026-03-07T10:00:00"),
+    ])
+    # Trade on account 2
+    _create_trades(client, auth_headers, [
+        make_trade(account2["id"], "BTCUSD", "buy", 40000, 41000, 0.5, 500.0, "2026-03-08T10:00:00"),
+    ])
+
+    # Filter by account 1
+    data = client.get(
+        f"/trades/analytics?account_id={account['id']}",
+        headers=auth_headers,
+    ).json()
+    assert data["total_trades"] == 2
+    assert data["total_profit_loss"] == pytest.approx(300.0, abs=0.01)
+
+    # Filter by account 2
+    data2 = client.get(
+        f"/trades/analytics?account_id={account2['id']}",
+        headers=auth_headers,
+    ).json()
+    assert data2["total_trades"] == 1
+    assert data2["total_profit_loss"] == pytest.approx(500.0, abs=0.01)
+
+    # No filter — all 3 trades
+    data_all = client.get("/trades/analytics", headers=auth_headers).json()
+    assert data_all["total_trades"] == 3
+
+
+# ---------------------------------------------------------------------------
+# Long / Short breakdown
+# ---------------------------------------------------------------------------
+
+def test_long_short_breakdown(client, auth_headers, account):
+    trades = [
+        # Longs (buy): 2 wins, 1 loss
+        make_trade(account["id"], "XAUUSD", "buy", 1900, 1920, 1.0,  200.0,  "2026-03-06T10:00:00"),
+        make_trade(account["id"], "XAUUSD", "buy", 1920, 1930, 1.0,  100.0,  "2026-03-07T10:00:00"),
+        make_trade(account["id"], "XAUUSD", "buy", 1930, 1910, 1.0, -200.0,  "2026-03-08T10:00:00"),
+        # Shorts (sell): 1 win, 2 losses
+        make_trade(account["id"], "XAUUSD", "sell", 1920, 1910, 1.0,  100.0,  "2026-03-09T10:00:00"),
+        make_trade(account["id"], "XAUUSD", "sell", 1910, 1920, 1.0, -100.0,  "2026-03-10T10:00:00"),
+        make_trade(account["id"], "XAUUSD", "sell", 1930, 1940, 1.0, -100.0,  "2026-03-11T10:00:00"),
+    ]
+    _create_trades(client, auth_headers, trades)
+
+    data = client.get("/trades/analytics", headers=auth_headers).json()
+    ls = data["long_short"]
+
+    # Long: 2 wins / 3 total = 66.7%
+    assert ls["long_win_rate"] == pytest.approx(66.7, abs=0.1)
+    # Long PnL: 200 + 100 - 200 = 100
+    assert ls["long_pnl"] == pytest.approx(100.0, abs=0.01)
+
+    # Short: 1 win / 3 total = 33.3%
+    assert ls["short_win_rate"] == pytest.approx(33.3, abs=0.1)
+    # Short PnL: 100 - 100 - 100 = -100
+    assert ls["short_pnl"] == pytest.approx(-100.0, abs=0.01)

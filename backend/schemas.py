@@ -235,6 +235,17 @@ class TradeOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @field_validator("tags", mode="before")
+    @classmethod
+    def extract_tags(cls, v):
+        result = []
+        for item in v:
+            if hasattr(item, "tag") and item.tag:
+                result.append(item.tag)
+            elif hasattr(item, "name"):
+                result.append(item)
+        return result
+
     @field_validator("confluences", mode="before")
     @classmethod
     def extract_confluences(cls, v):
