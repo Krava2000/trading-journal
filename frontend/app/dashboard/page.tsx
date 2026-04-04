@@ -13,8 +13,11 @@ import { format, isToday, startOfWeek, isAfter } from "date-fns";
 import {
   Wallet, UserCheck, TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
+  Download, Upload,
 } from "lucide-react";
+import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -72,6 +75,44 @@ export default function DashboardPage() {
         <div>
           <h2 className="text-xl font-bold">{t("overview.title")}</h2>
           <p className="text-muted-foreground text-sm">{t("overview.subtitle")}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={async () => {
+            try {
+              const res = await api.get("/backup/export", { responseType: "blob" });
+              const url = URL.createObjectURL(res.data);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `trading-journal-backup-${format(new Date(), "yyyy-MM-dd")}.zip`;
+              a.click();
+              URL.revokeObjectURL(url);
+            } catch { alert("Export failed"); }
+          }}>
+            <Download size={14} className="mr-1.5" />
+            {t("overview.exportBackup")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".zip";
+            input.onchange = async () => {
+              const file = input.files?.[0];
+              if (!file) return;
+              if (!confirm(t("overview.importConfirm"))) return;
+              try {
+                const form = new FormData();
+                form.append("file", file);
+                const res = await api.post("/backup/import", form);
+                const d = res.data;
+                alert(`${t("overview.importSuccess")}\n${t("overview.importAccounts")}: ${d.accounts}\n${t("overview.importTrades")}: ${d.trades}\n${t("overview.importImages")}: ${d.images}`);
+                qc.invalidateQueries();
+              } catch { alert("Import failed"); }
+            };
+            input.click();
+          }}>
+            <Upload size={14} className="mr-1.5" />
+            {t("overview.importBackup")}
+          </Button>
         </div>
       </div>
 

@@ -75,6 +75,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.drawdown": "Просадка",
     "overview.from": "от",
     "overview.initial": "Начальный",
+    "overview.exportBackup": "Экспорт",
+    "overview.importBackup": "Импорт",
+    "overview.importConfirm": "Импортировать данные из бэкапа? Существующие данные не будут затронуты.",
+    "overview.importSuccess": "Импорт завершён!",
+    "overview.importAccounts": "Счетов",
+    "overview.importTrades": "Сделок",
+    "overview.importImages": "Изображений",
 
     // Trades page
     "trades.title": "Сделки",
@@ -566,6 +573,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.drawdown": "Drawdown",
     "overview.from": "from",
     "overview.initial": "Initial",
+    "overview.exportBackup": "Export",
+    "overview.importBackup": "Import",
+    "overview.importConfirm": "Import data from backup? Existing data will not be affected.",
+    "overview.importSuccess": "Import complete!",
+    "overview.importAccounts": "Accounts",
+    "overview.importTrades": "Trades",
+    "overview.importImages": "Images",
 
     // Trades page
     "trades.title": "Trades",
