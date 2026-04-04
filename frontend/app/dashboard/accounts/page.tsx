@@ -194,7 +194,7 @@ export default function AccountsPage() {
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
-              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.bybit_api_key) && (
+              {(acc.max_drawdown || acc.profit_target || acc.mt5_login) && (
                 <>
                   <Separator className="my-3" />
                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -206,13 +206,8 @@ export default function AccountsPage() {
                           <Plug size={11} /> MT5 #{acc.mt5_login}
                         </span>
                       )}
-                      {acc.bybit_api_key && (
-                        <span className="flex items-center gap-1 text-yellow-500">
-                          <Plug size={11} /> Bybit API
-                        </span>
-                      )}
                     </div>
-                    {(acc.mt5_login || acc.bybit_api_key) && (
+                    {acc.mt5_login && (
                       <div className="flex flex-col items-end gap-1">
                         <Button
                           variant="ghost"
@@ -325,7 +320,7 @@ export default function AccountsPage() {
             {/* MT5 секция */}
             <Separator />
             <div>
-              <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")} <span className="opacity-60">{t("accounts.mt5Optional")}</span></p>
+              <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")}</p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Login")}</Label>
@@ -351,34 +346,7 @@ export default function AccountsPage() {
               </div>
             </div>
 
-            {/* Bybit секция */}
-            <Separator />
-            <div>
-              <p className="text-xs text-muted-foreground mb-2">{t("accounts.bybitSection")} <span className="opacity-60">{t("accounts.bybitOptional")}</span></p>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2">
-                  <Label className="text-xs text-muted-foreground mb-1">API Key</Label>
-                  <Input value={form.bybit_api_key}
-                    onChange={(e) => set("bybit_api_key", e.target.value)}
-                    placeholder="xxxxxxxxxxxxxxxxxxx"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <Label className="text-xs text-muted-foreground mb-1">API Secret</Label>
-                  <Input type="password" value={form.bybit_api_secret}
-                    onChange={(e) => set("bybit_api_secret", e.target.value)}
-                    placeholder="xxxxxxxxxxxxxxxxxxx"
-                  />
-                </div>
-                <div className="col-span-2 flex items-center gap-2">
-                  <input type="checkbox" id="bybit_testnet" checked={form.bybit_testnet}
-                    onChange={(e) => setForm(f => ({ ...f, bybit_testnet: e.target.checked }))}
-                    className="rounded"
-                  />
-                  <Label htmlFor="bybit_testnet" className="text-xs text-muted-foreground">Testnet</Label>
-                </div>
-              </div>
-            </div>
+            {/* Bybit секция скрыта */}
 
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>

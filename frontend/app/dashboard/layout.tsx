@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -64,18 +64,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { lang, setLang } = useLangStore();
 
   const navItems = [
-    { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard },
-    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp },
-    { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays },
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2 },
-    { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen },
-    { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
-    { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck },
-    // { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator },
-    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet },
-    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers },
+    { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
+    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
+    { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays, infoKey: "navInfo.calendar" },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics" },
+    { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen, infoKey: "navInfo.journal" },
+    // { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
+    { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck, infoKey: "navInfo.rules" },
+    { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
+    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
+    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
     // { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
+    { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
+    { href: "/dashboard/feature-request", label: t("nav.featureRequest"), icon: Lightbulb, infoKey: "navInfo.featureRequest" },
   ];
+
+  const [openInfo, setOpenInfo] = useState<string | null>(null);
 
   useRealtimeSync();
 
@@ -116,21 +120,48 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-            {navItems.map(({ href, label, icon: Icon }) => {
+            {navItems.map(({ href, label, icon: Icon, infoKey }) => {
               const active = pathname === href;
               return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
-                    active
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                      : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Icon size={16} />
-                  {label}
-                </Link>
+                <div key={href} className="relative group">
+                  <Link
+                    href={href}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                      active
+                        ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                        : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    }`}
+                  >
+                    <Icon size={16} />
+                    <span className="flex-1 truncate">{label}</span>
+                    {infoKey && (
+                      <button
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpenInfo(openInfo === href ? null : href); }}
+                        className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded-full hover:bg-white/10 shrink-0"
+                      >
+                        <Info size={12} />
+                      </button>
+                    )}
+                  </Link>
+                  {openInfo === href && infoKey && (
+                    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setOpenInfo(null)}>
+                      <div className="w-96 max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-start justify-between mb-3">
+                          <div className="flex items-center gap-2">
+                            <Icon size={18} className="text-primary" />
+                            <p className="font-semibold text-base">{label}</p>
+                          </div>
+                          <button onClick={() => setOpenInfo(null)} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+                            <X size={16} />
+                          </button>
+                        </div>
+                        <div className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                          {t(infoKey)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </nav>

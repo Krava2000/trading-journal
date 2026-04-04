@@ -26,7 +26,6 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/useT";
 
 const tt = {
@@ -42,7 +41,6 @@ export default function DashboardPage() {
   const { data: allData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", false);
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
-  const [tradesTab, setTradesTab] = useState<"recent" | "open">("recent");
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
@@ -50,8 +48,6 @@ export default function DashboardPage() {
   const a = analytics;
   const recentTrades = recentData?.items ?? [];
   const allTrades = allData?.items ?? [];
-  const openTrades = recentTrades.filter((tr) => tr.status === "open");
-
   // Closed trades sorted by close_time
   const closedTrades = useMemo(
     () => allTrades.filter((tr) => tr.profit_loss != null && tr.close_time)
@@ -394,23 +390,20 @@ export default function DashboardPage() {
         <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
 
-        {/* Recent trades / Open positions */}
+        {/* Recent trades */}
         <Card>
           <CardContent className="p-4">
-            <Tabs value={tradesTab} onValueChange={(v) => setTradesTab(v as "recent" | "open")}>
-              <TabsList variant="line" className="mb-3">
-                <TabsTrigger value="recent" className="text-xs">{t("overview.recentTrades")}</TabsTrigger>
-                <TabsTrigger value="open" className="text-xs">{t("overview.openPositions")} ({openTrades.length})</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-muted-foreground">{t("overview.recentTrades")}</p>
+              <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">{t("overview.allTrades")}</Link>
+            </div>
             <div className="space-y-0.5 overflow-y-auto max-h-[180px]">
-              {/* Table header */}
               <div className="flex items-center text-[10px] text-muted-foreground font-medium py-1 border-b border-border">
                 <span className="w-20">Close Date</span>
                 <span className="flex-1 text-center">Symbol</span>
                 <span className="w-20 text-right">Net P&L</span>
               </div>
-              {(tradesTab === "recent" ? recentTrades : openTrades).map((tr: Trade) => (
+              {recentTrades.map((tr: Trade) => (
                 <div key={tr.id} onClick={() => setEditTrade(tr)}
                   className="flex items-center text-xs py-1.5 cursor-pointer hover:bg-muted/50 rounded px-1 -mx-1 transition-colors">
                   <span className="text-muted-foreground w-20">{tr.close_time ? format(new Date(tr.close_time), "MM/dd/yyyy") : "—"}</span>
@@ -422,7 +415,7 @@ export default function DashboardPage() {
                   </span>
                 </div>
               ))}
-              {(tradesTab === "recent" ? recentTrades : openTrades).length === 0 && (
+              {recentTrades.length === 0 && (
                 <p className="text-center text-muted-foreground py-8 text-xs">{t("overview.noTrades")}</p>
               )}
             </div>
