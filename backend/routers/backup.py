@@ -149,15 +149,18 @@ def export_backup(
 
         # Add trade image files
         for img in trade_images:
-            file_path = UPLOADS_DIR / img.file_path.lstrip("/")
-            if not file_path.exists():
-                # Try with the raw file_path as stored (might already be relative)
-                alt_path = UPLOADS_DIR.parent / img.file_path.lstrip("/")
-                if alt_path.exists():
-                    file_path = alt_path
-            if file_path.exists():
-                arcname = "uploads/" + img.file_path.lstrip("/")
-                zf.write(str(file_path), arcname)
+            # file_path in DB might be "1_abc.png" or "uploads/1_abc.png"
+            raw = img.file_path.lstrip("/")
+            # Try multiple locations
+            candidates = [
+                UPLOADS_DIR / raw,
+                UPLOADS_DIR / Path(raw).name,
+                UPLOADS_DIR.parent / raw,
+            ]
+            for file_path in candidates:
+                if file_path.exists():
+                    zf.write(str(file_path), f"uploads/{raw}")
+                    break
 
         # Add journal images
         journal_dir = UPLOADS_DIR / "journal"
@@ -285,16 +288,26 @@ async def import_backup(
             existing_confluences[name] = conf.id
             summary["confluences"] += 1
 
-        # 4. Rules
+        # 4. Rules (skip duplicates by name)
+        existing_rules = {
+            r.name: r.id
+            for r in db.query(Rule).filter(Rule.user_id == user_id).all()
+        }
         for rule_data in data.get("rules", []):
             old_id = rule_data.pop("id", None)
             rule_data.pop("user_id", None)
             rule_data.pop("created_at", None)
+            name = rule_data.get("name", "")
+            if name in existing_rules:
+                if old_id is not None:
+                    rule_map[old_id] = existing_rules[name]
+                continue
             rule = Rule(user_id=user_id, **rule_data)
             db.add(rule)
             db.flush()
             if old_id is not None:
                 rule_map[old_id] = rule.id
+            existing_rules[name] = rule.id
             summary["rules"] += 1
 
         # 5. Trades
@@ -344,6 +357,9 @@ async def import_backup(
                         trade_map[old_id] = dup.id
                     continue
 
+            # Filter to only valid Trade columns
+            valid_cols = {c.name for c in Trade.__table__.columns} - {"id", "account_id", "created_at", "updated_at"}
+            trade_data = {k: v for k, v in trade_data.items() if k in valid_cols}
             trade = Trade(account_id=new_account_id, **trade_data)
             db.add(trade)
             db.flush()
@@ -420,7 +436,7 @@ async def import_backup(
 
         db.flush()
 
-        # 11. Restore image files and update TradeImage records
+        # 11. Restore image files and update TradeImage records (skip duplicates)
         for img_data in data.get("trade_images", []):
             old_trade_id = img_data.get("trade_id")
             new_trade_id = trade_map.get(old_trade_id)
@@ -429,6 +445,14 @@ async def import_backup(
 
             old_file_path = img_data.get("file_path", "")
             caption = img_data.get("caption")
+
+            # Skip if this image already exists for this trade
+            exists = db.query(TradeImage).filter(
+                TradeImage.trade_id == new_trade_id,
+                TradeImage.file_path == old_file_path,
+            ).first()
+            if exists:
+                continue
 
             # Try to extract the file from the ZIP
             zip_path = "uploads/" + old_file_path.lstrip("/")
