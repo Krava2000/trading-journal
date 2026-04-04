@@ -4,6 +4,15 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 import { useState, useCallback, useRef, useEffect } from "react";
 import { AlignLeft, AlignCenter, AlignRight, Trash2, GripVertical } from "lucide-react";
 
+// Extend TipTap's Commands interface to include our custom setImage command
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    resizableImage: {
+      setImage: (options: { src: string; alt?: string; width?: string; align?: string }) => ReturnType;
+    };
+  }
+}
+
 // ── Node View Component ─────────────────────────────────────────────────────
 function ImageNodeView({ node, updateAttributes, deleteNode, selected }: NodeViewProps) {
   const { src, width, align } = node.attrs;
@@ -165,13 +174,13 @@ export const ResizableImage = Node.create({
 
   addCommands() {
     return {
-      setImage: (options: { src: string; alt?: string; width?: string; align?: string }) => ({ commands }: any) => {
+      setImage: (options: { src: string; alt?: string; width?: string; align?: string }) => ({ commands }) => {
         return commands.insertContent({
           type: this.name,
           attrs: options,
         });
       },
-    } as any;
+    };
   },
 });
 

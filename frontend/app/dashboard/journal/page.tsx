@@ -6,7 +6,7 @@ import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import UnderlineExt from "@tiptap/extension-underline";
@@ -32,7 +32,7 @@ const MOOD_KEYS = [
 ];
 
 // ── TipTap Toolbar ─────────────────────────────────────────────────────────────
-function Toolbar({ editor, onImageUpload }: { editor: any; onImageUpload: () => void }) {
+function Toolbar({ editor, onImageUpload }: { editor: Editor | null; onImageUpload: () => void }) {
   if (!editor) return null;
   const btn = (active: boolean) =>
     `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
@@ -126,7 +126,7 @@ function DayEditor({
       const resp = await api.post<{ url: string }>("/journal/upload-image", fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      (editor.chain().focus() as any).setImage({ src: `${API_URL}${resp.data.url}` }).run();
+      editor.chain().focus().setImage({ src: `${API_URL}${resp.data.url}` }).run();
     } catch { /* ignore */ }
   }, [editor]);
 

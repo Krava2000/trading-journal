@@ -556,6 +556,154 @@ function SymbolMultiSelect({
   );
 }
 
+/* ── Monte Carlo Equity Simulation ────────────────────────────────────────── */
+function MonteCarloChart({ accountId, t, dragProps }: { accountId?: string; t: (key: string) => string; dragProps?: DragProps }) {
+  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const trades = data?.items ?? [];
+
+  const simulation = useMemo(() => {
+    const pnls = trades.filter(tr => tr.profit_loss != null).map(tr => tr.profit_loss!);
+    if (pnls.length < 10) return null;
+
+    const N_SIMS = 500;
+    const N_TRADES = Math.min(pnls.length, 100);
+    const results: number[][] = [];
+
+    for (let sim = 0; sim < N_SIMS; sim++) {
+      const curve = [0];
+      let equity = 0;
+      for (let i = 0; i < N_TRADES; i++) {
+        const randomPnl = pnls[Math.floor(Math.random() * pnls.length)];
+        equity += randomPnl;
+        curve.push(equity);
+      }
+      results.push(curve);
+    }
+
+    const chartData = [];
+    for (let i = 0; i <= N_TRADES; i++) {
+      const values = results.map(r => r[i]).sort((a, b) => a - b);
+      chartData.push({
+        trade: i,
+        p5: values[Math.floor(values.length * 0.05)],
+        p25: values[Math.floor(values.length * 0.25)],
+        median: values[Math.floor(values.length * 0.5)],
+        p75: values[Math.floor(values.length * 0.75)],
+        p95: values[Math.floor(values.length * 0.95)],
+      });
+    }
+
+    return chartData;
+  }, [trades]);
+
+  if (!simulation) return null;
+
+  return (
+    <ResizableChart id="mc" title={t("analytics.monteCarlo")} subtitle={t("analytics.monteCarloHint")} defaultHeight={220} dragProps={dragProps}>
+      {(h) => (
+        <ResponsiveContainer width="100%" height={h}>
+          <AreaChart data={simulation}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+            <XAxis dataKey="trade" tick={{ fontSize: 10, fill: "#9ca3af" }} />
+            <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v: number) => `$${v}`} />
+            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} />
+            <Area type="monotone" dataKey="p5" stroke="none" fill="#ef4444" fillOpacity={0.1} name="5th %ile" />
+            <Area type="monotone" dataKey="p25" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="25th %ile" />
+            <Area type="monotone" dataKey="median" stroke="#3b82f6" strokeWidth={2} fill="#3b82f6" fillOpacity={0.2} name="Median" />
+            <Area type="monotone" dataKey="p75" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="75th %ile" />
+            <Area type="monotone" dataKey="p95" stroke="none" fill="#22c55e" fillOpacity={0.1} name="95th %ile" />
+          </AreaChart>
+        </ResponsiveContainer>
+      )}
+    </ResizableChart>
+  );
+}
+
+/* ── P&L Heatmap (day x hour) ────────────────────────────────────────────── */
+function PnlHeatmap({ accountId }: { accountId?: string }) {
+  const t = useT();
+  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const trades = data?.items ?? [];
+
+  const dayNames = t("calendar.weekdaysSun").split(",");
+  const dayOrder = [1, 2, 3, 4, 5, 6, 0]; // Mon->Sun
+  const orderedDayNames = dayOrder.map((i) => dayNames[i]);
+
+  const grid = useMemo(() => {
+    const cells: Record<string, { pnl: number; count: number }> = {};
+    for (let d = 0; d < 7; d++) {
+      for (let h = 0; h < 24; h++) {
+        cells[`${d}-${h}`] = { pnl: 0, count: 0 };
+      }
+    }
+    trades.forEach((tr) => {
+      if (tr.profit_loss == null) return;
+      const date = new Date(tr.open_time);
+      const day = date.getDay();
+      const hour = date.getHours();
+      cells[`${day}-${hour}`].pnl += tr.profit_loss;
+      cells[`${day}-${hour}`].count++;
+    });
+    return cells;
+  }, [trades]);
+
+  const maxAbs = useMemo(
+    () => Math.max(1, ...Object.values(grid).map((c) => Math.abs(c.pnl))),
+    [grid],
+  );
+
+  function cellColor(pnl: number): string {
+    if (pnl === 0) return "transparent";
+    const intensity = Math.min(1, Math.abs(pnl) / maxAbs);
+    return pnl > 0
+      ? `rgba(34, 197, 94, ${(0.15 + intensity * 0.7).toFixed(2)})`
+      : `rgba(239, 68, 68, ${(0.15 + intensity * 0.7).toFixed(2)})`;
+  }
+
+  return (
+    <Card className="p-5">
+      <h3 className="font-semibold mb-1">{t("analytics.heatmap")}</h3>
+      <p className="text-xs text-muted-foreground mb-4">{t("analytics.heatmapHint")}</p>
+      <div className="overflow-x-auto">
+        <div
+          className="grid"
+          style={{ gridTemplateColumns: "60px repeat(24, 1fr)", gap: 2 }}
+        >
+          {/* Hour headers */}
+          <div />
+          {Array.from({ length: 24 }, (_, h) => (
+            <div key={h} className="text-[10px] text-muted-foreground text-center">
+              {h}
+            </div>
+          ))}
+          {/* Day rows */}
+          {dayOrder.map((dayIdx, rowIdx) => {
+            const nodes: React.ReactNode[] = [
+              <div key={`label-${dayIdx}`} className="text-xs text-muted-foreground flex items-center">
+                {orderedDayNames[rowIdx]}
+              </div>,
+            ];
+            for (let h = 0; h < 24; h++) {
+              const cell = grid[`${dayIdx}-${h}`];
+              nodes.push(
+                <div
+                  key={`${dayIdx}-${h}`}
+                  className="aspect-square rounded-sm flex items-center justify-center text-[9px] font-medium cursor-default"
+                  style={{ background: cellColor(cell.pnl), minHeight: 24 }}
+                  title={`${orderedDayNames[rowIdx]} ${h}:00 — $${cell.pnl.toFixed(0)} (${cell.count} trades)`}
+                >
+                  {cell.count > 0 ? cell.count : ""}
+                </div>,
+              );
+            }
+            return nodes;
+          })}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function AnalyticsPage() {
   const t = useT();
   const [tab, setTab] = useState<Tab>("overview");
@@ -575,7 +723,7 @@ export default function AnalyticsPage() {
 
   // Chart order per tab
   const [overviewOrder, setOverviewOrder] = useState(["equity", "symbol"]);
-  const [streaksOrder, setStreaksOrder] = useState(["dd", "rdist"]);
+  const [streaksOrder, setStreaksOrder] = useState(["dd", "rdist", "mc"]);
   const dragKey = useRef<string | null>(null);
   const dragOverKey = useRef<string | null>(null);
 
@@ -1034,6 +1182,9 @@ export default function AnalyticsPage() {
                     </ResizableChart>
                     );
                   }
+                  if (key === "mc") return (
+                    <MonteCarloChart key="mc" accountId={accountId || undefined} t={t} dragProps={makeDragProps("mc", setStreaksOrder)} />
+                  );
                   return null;
                 })}
               </>
@@ -1177,6 +1328,9 @@ export default function AnalyticsPage() {
                     </div>
                   );
                 })()}
+
+                {/* P&L Heatmap */}
+                <PnlHeatmap accountId={accountId || undefined} />
               </>
             )}
           </div>
