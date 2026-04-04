@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 10
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://yourdomain.com"
     GOOGLE_CLIENT_ID: str = ""
+    SMTP_EMAIL: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    APP_URL: str = "http://localhost:3000"
 
     model_config = {"env_file": str(ENV_FILE)}
 

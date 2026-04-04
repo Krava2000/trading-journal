@@ -30,6 +30,7 @@ export default function RegisterPage() {
   const [form, setForm] = useState({ email: "", username: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [registered, setRegistered] = useState(false);
   const router = useRouter();
   const t = useT();
 
@@ -77,13 +78,40 @@ export default function RegisterPage() {
     setError("");
     try {
       await api.post("/auth/register", form);
-      router.push("/login");
+      setRegistered(true);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
       setError(msg || t("auth.registerError"));
     } finally {
       setLoading(false);
     }
+  }
+
+  if (registered) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Card className="w-full max-w-sm">
+          <CardHeader className="text-center">
+            <Link href="/" className="flex items-center justify-center gap-2 mb-4">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
+              <span className="font-bold text-lg">TradeLens</span>
+            </Link>
+            <CardTitle className="text-2xl">Check your email</CardTitle>
+            <CardDescription>
+              We sent a verification link to <strong>{form.email}</strong>. Click the link to activate your account.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-center">
+            <p className="text-sm text-muted-foreground mb-4">
+              Didn&apos;t receive the email? Check your spam folder or try logging in to resend.
+            </p>
+            <Link href="/login">
+              <Button variant="outline" className="w-full">Go to Login</Button>
+            </Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   return (

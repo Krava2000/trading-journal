@@ -1,5 +1,7 @@
 import time
+import threading
 from collections import defaultdict
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
@@ -8,6 +10,7 @@ from ..models import User
 from ..schemas import UserCreate, UserOut, Token, LoginRequest
 from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME
 from ..config import settings
+from ..email_service import send_verification_email
 
 
 class RateLimiter:
@@ -55,6 +58,11 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     db.add(user)
     db.commit()
     db.refresh(user)
+
+    # Send verification email in background
+    verify_token = create_access_token({"sub": user.username, "type": "verify"}, timedelta(hours=24))
+    threading.Thread(target=send_verification_email, args=(user.email, verify_token), daemon=True).start()
+
     return user
 
 @router.post("/login", response_model=Token)
@@ -120,6 +128,7 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
             email=email,
             username=username,
             hashed_password=hash_password(secrets.token_hex(32)),
+            is_verified=True,
         )
         db.add(user)
         db.commit()
@@ -137,6 +146,38 @@ def demo_login(response: Response, db: Session = Depends(get_db)):
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
     return {"access_token": token, "token_type": "bearer"}
+
+@router.get("/verify-email")
+def verify_email(token: str, db: Session = Depends(get_db)):
+    """Verify email from link in verification email."""
+    try:
+        from jose import jwt as _jwt
+        payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+        if payload.get("type") != "verify":
+            raise HTTPException(status_code=400, detail="Invalid token type")
+        username = payload.get("sub")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.is_verified = True
+    db.commit()
+    return {"ok": True, "message": "Email verified successfully"}
+
+@router.post("/resend-verification")
+def resend_verification(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Resend verification email."""
+    if current_user.is_verified:
+        return {"ok": True, "message": "Already verified"}
+
+    verify_token = create_access_token({"sub": current_user.username, "type": "verify"}, timedelta(hours=24))
+    threading.Thread(target=send_verification_email, args=(current_user.email, verify_token), daemon=True).start()
+    return {"ok": True, "message": "Verification email sent"}
 
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
