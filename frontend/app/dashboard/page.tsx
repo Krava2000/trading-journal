@@ -185,7 +185,7 @@ export default function DashboardPage() {
                   <XAxis dataKey="date" hide />
                   <YAxis hide />
                   <Tooltip
-                    contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, fontSize: 12 }}
+                    contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, fontSize: 12, color: "#e5e7eb" }}
                     labelStyle={{ color: "#9ca3af" }}
                     formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Equity"]}
                   />

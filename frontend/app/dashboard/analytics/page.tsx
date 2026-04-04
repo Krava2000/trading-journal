@@ -608,7 +608,7 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
             <XAxis dataKey="trade" tick={{ fontSize: 10, fill: "#9ca3af" }} />
             <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v: number) => `$${v}`} />
-            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} />
+            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} />
             <Area type="monotone" dataKey="p5" stroke="none" fill="#ef4444" fillOpacity={0.1} name="5th %ile" />
             <Area type="monotone" dataKey="p25" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="25th %ile" />
             <Area type="monotone" dataKey="median" stroke="#3b82f6" strokeWidth={2} fill="#3b82f6" fillOpacity={0.2} name="Median" />
@@ -937,7 +937,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} labelStyle={{ color: "#9ca3af" }} />
+                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} />
                         <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -952,7 +952,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={true} vertical={false} />
                         <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                        <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} content={({ active, payload, label }) => {
+                        <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} content={({ active, payload, label }) => {
                           if (!active || !payload?.length) return null;
                           const val = payload[0].value as number;
                           return (
@@ -1154,7 +1154,7 @@ export default function AnalyticsPage() {
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                             <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                             <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} formatter={(v: unknown) => [`${v}%`, t("analytics.drawdownTooltip")]} />
+                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} formatter={(v: unknown) => [`${v}%`, t("analytics.drawdownTooltip")]} />
                             <Line type="monotone" dataKey="dd" stroke="#ef4444" strokeWidth={2} dot={false} />
                           </LineChart>
                         </ResponsiveContainer>
@@ -1171,7 +1171,7 @@ export default function AnalyticsPage() {
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                             <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                             <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8 }} />
+                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} />
                             <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                               {chartData.map((entry, i) => (
                                 <Cell key={i} fill={i < 3 ? "#ef4444" : "#22c55e"} />

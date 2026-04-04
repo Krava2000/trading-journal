@@ -211,7 +211,7 @@ export default function CalendarPage() {
   }
 
   const tt = {
-    contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11 },
+    contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
     labelStyle: { color: "#9ca3af" },
   };
 
