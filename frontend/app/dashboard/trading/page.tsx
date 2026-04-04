@@ -112,13 +112,13 @@ export default function TradingPage() {
   const [customPrice, setCustomPrice] = useState("");
 
   // SL / TP state
-  const [slMode, setSlMode] = useState<"price"|"pips"|"usd">("pips");
-  const [tpMode, setTpMode] = useState<"price"|"pips"|"usd">("pips");
+  const [slMode, setSlMode] = useState<string>("pips");
+  const [tpMode, setTpMode] = useState<string>("pips");
   const [slValue, setSlValue] = useState("50");
   const [tpValue, setTpValue] = useState("100");
 
   // Volume
-  const [volMode, setVolMode] = useState<"manual"|"auto">("manual");
+  const [volMode, setVolMode] = useState<string>("manual");
   const [volume, setVolume] = useState("0.01");
   const [riskUsd, setRiskUsd] = useState("50");
 
