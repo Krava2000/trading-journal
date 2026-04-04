@@ -71,10 +71,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen },
     { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
     { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck },
-    { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator },
+    // { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator },
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet },
     { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers },
-    { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
+    // { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
   ];
 
   useRealtimeSync();
