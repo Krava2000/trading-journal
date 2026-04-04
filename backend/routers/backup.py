@@ -325,22 +325,36 @@ async def import_backup(
             for dt_field in ("open_time", "close_time"):
                 trade_data[dt_field] = _parse_dt(trade_data.get(dt_field))
 
-            # Skip trades that already exist (by mt5_ticket or bybit_order_id)
+            # Skip trades that already exist for THIS user's accounts
+            user_account_ids = list(account_map.values())
             mt5_ticket = trade_data.get("mt5_ticket")
             if mt5_ticket is not None:
-                existing = db.query(Trade).filter(Trade.mt5_ticket == mt5_ticket).first()
+                existing = db.query(Trade).filter(
+                    Trade.mt5_ticket == mt5_ticket,
+                    Trade.account_id.in_(user_account_ids),
+                ).first()
                 if existing:
                     if old_id is not None:
                         trade_map[old_id] = existing.id
                     continue
+                # Clear mt5_ticket if it conflicts with another user's trade (unique constraint)
+                global_dup = db.query(Trade).filter(Trade.mt5_ticket == mt5_ticket).first()
+                if global_dup:
+                    trade_data["mt5_ticket"] = None
 
             bybit_order_id = trade_data.get("bybit_order_id")
             if bybit_order_id is not None:
-                existing = db.query(Trade).filter(Trade.bybit_order_id == bybit_order_id).first()
+                existing = db.query(Trade).filter(
+                    Trade.bybit_order_id == bybit_order_id,
+                    Trade.account_id.in_(user_account_ids),
+                ).first()
                 if existing:
                     if old_id is not None:
                         trade_map[old_id] = existing.id
                     continue
+                global_dup = db.query(Trade).filter(Trade.bybit_order_id == bybit_order_id).first()
+                if global_dup:
+                    trade_data["bybit_order_id"] = None
 
             # Skip trades that match by symbol + open_time + entry_price + lots (manual duplicates)
             open_time = trade_data.get("open_time")
