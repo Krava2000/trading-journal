@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/useT";
 
 function ResetForm() {
   const searchParams = useSearchParams();
@@ -16,11 +17,12 @@ function ResetForm() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const t = useT();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (password !== confirm) { setError("Passwords don't match"); return; }
-    if (password.length < 8) { setError("Password must be at least 8 characters"); return; }
+    if (password !== confirm) { setError(t("auth.passwordsDontMatch")); return; }
+    if (password.length < 8) { setError(t("auth.passwordMinLength")); return; }
     setLoading(true);
     setError("");
     try {
@@ -28,7 +30,7 @@ function ResetForm() {
       setDone(true);
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Reset failed. Link may be expired.");
+      setError(typeof detail === "string" ? detail : t("auth.resetFailed"));
     } finally {
       setLoading(false);
     }
@@ -37,8 +39,8 @@ function ResetForm() {
   if (!token) {
     return (
       <div className="text-center">
-        <p className="text-muted-foreground mb-4">Invalid reset link.</p>
-        <Link href="/forgot-password"><Button variant="outline">Request new link</Button></Link>
+        <p className="text-muted-foreground mb-4">{t("auth.invalidResetLink")}</p>
+        <Link href="/forgot-password"><Button variant="outline">{t("auth.requestNewLink")}</Button></Link>
       </div>
     );
   }
@@ -46,9 +48,9 @@ function ResetForm() {
   if (done) {
     return (
       <div className="text-center">
-        <CardTitle className="text-2xl mb-2">Password updated!</CardTitle>
-        <p className="text-muted-foreground mb-6">You can now sign in with your new password.</p>
-        <Link href="/login"><Button className="w-full">Go to Login</Button></Link>
+        <CardTitle className="text-2xl mb-2">{t("auth.passwordUpdated")}</CardTitle>
+        <p className="text-muted-foreground mb-6">{t("auth.passwordUpdatedSub")}</p>
+        <Link href="/login"><Button className="w-full">{t("auth.goToLogin")}</Button></Link>
       </div>
     );
   }
@@ -56,22 +58,23 @@ function ResetForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-2">
-        <Label htmlFor="password">New password</Label>
+        <Label htmlFor="password">{t("auth.newPassword")}</Label>
         <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" required />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="confirm">Confirm password</Label>
+        <Label htmlFor="confirm">{t("auth.confirmPassword")}</Label>
         <Input id="confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••••••" required />
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button type="submit" disabled={loading} className="w-full">
-        {loading ? "Updating..." : "Set new password"}
+        {loading ? t("auth.updating") : t("auth.setNewPassword")}
       </Button>
     </form>
   );
 }
 
 export default function ResetPasswordPage() {
+  const t = useT();
   return (
     <div className="min-h-screen flex items-center justify-center">
       <Card className="w-full max-w-sm">
@@ -80,11 +83,11 @@ export default function ResetPasswordPage() {
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
             <span className="font-bold text-lg">TradeLens</span>
           </Link>
-          <CardTitle className="text-2xl">Set new password</CardTitle>
-          <CardDescription>Enter your new password below.</CardDescription>
+          <CardTitle className="text-2xl">{t("auth.setNewPassword")}</CardTitle>
+          <CardDescription>{t("auth.setNewPasswordSub")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <Suspense fallback={<p className="text-center text-muted-foreground">Loading...</p>}>
+          <Suspense fallback={<p className="text-center text-muted-foreground">{t("common.loading")}</p>}>
             <ResetForm />
           </Suspense>
         </CardContent>

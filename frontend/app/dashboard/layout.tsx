@@ -100,9 +100,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Demo banner */}
         {user?.username === "demo" && (
           <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-2 text-sm font-medium flex items-center justify-center gap-4">
-            <span>You are viewing a demo with sample data</span>
-            <a href="/" className="px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs transition-colors">← Back to home</a>
-            <a href="/register" className="px-3 py-0.5 bg-white text-blue-700 rounded-full text-xs font-semibold hover:bg-white/90 transition-colors">Sign up free</a>
+            <span>{t("demo.banner")}</span>
+            <a href="/" className="px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs transition-colors">{t("demo.backHome")}</a>
+            <a href="/register" className="px-3 py-0.5 bg-white text-blue-700 rounded-full text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
           </div>
         )}
         {/* Sidebar */}

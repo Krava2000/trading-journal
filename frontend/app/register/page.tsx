@@ -97,17 +97,17 @@ export default function RegisterPage() {
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
               <span className="font-bold text-lg">TradeLens</span>
             </Link>
-            <CardTitle className="text-2xl">Check your email</CardTitle>
+            <CardTitle className="text-2xl">{t("auth.checkEmail")}</CardTitle>
             <CardDescription>
-              We sent a verification link to <strong>{form.email}</strong>. Click the link to activate your account.
+              {t("auth.checkEmailSent")} <strong>{form.email}</strong>. {t("auth.checkEmailActivate")}
             </CardDescription>
           </CardHeader>
           <CardContent className="text-center">
             <p className="text-sm text-muted-foreground mb-4">
-              Didn&apos;t receive the email? Check your spam folder or try logging in to resend.
+              {t("auth.didntReceive")}
             </p>
             <Link href="/login">
-              <Button variant="outline" className="w-full">Go to Login</Button>
+              <Button variant="outline" className="w-full">{t("auth.goToLogin")}</Button>
             </Link>
           </CardContent>
         </Card>
@@ -129,7 +129,7 @@ export default function RegisterPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{t("auth.email")}</Label>
               <Input
                 id="email"
                 type="text"
@@ -140,7 +140,7 @@ export default function RegisterPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
+              <Label htmlFor="username">{t("auth.username")}</Label>
               <Input
                 id="username"
                 type="text"
@@ -151,7 +151,7 @@ export default function RegisterPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t("auth.password")}</Label>
               <Input
                 id="password"
                 type="password"
@@ -185,7 +185,7 @@ export default function RegisterPage() {
               <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
               <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
             </svg>
-            Google
+            {t("auth.google")}
           </Button>
 
           <p className="text-center text-sm text-muted-foreground mt-4">

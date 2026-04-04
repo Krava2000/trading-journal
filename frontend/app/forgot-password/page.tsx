@@ -6,12 +6,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/lib/useT";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const t = useT();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,7 +24,7 @@ export default function ForgotPasswordPage() {
       setSent(true);
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : "Something went wrong");
+      setError(typeof detail === "string" ? detail : t("auth.somethingWrong"));
     } finally {
       setLoading(false);
     }
@@ -38,36 +40,36 @@ export default function ForgotPasswordPage() {
           </Link>
           {sent ? (
             <>
-              <CardTitle className="text-2xl">Check your email</CardTitle>
-              <CardDescription>If an account exists for {email}, we sent a password reset link.</CardDescription>
+              <CardTitle className="text-2xl">{t("auth.checkEmail")}</CardTitle>
+              <CardDescription>{t("auth.resetPasswordSent")}</CardDescription>
             </>
           ) : (
             <>
-              <CardTitle className="text-2xl">Reset password</CardTitle>
-              <CardDescription>Enter your email and we&apos;ll send you a reset link.</CardDescription>
+              <CardTitle className="text-2xl">{t("auth.resetPassword")}</CardTitle>
+              <CardDescription>{t("auth.resetPasswordSub")}</CardDescription>
             </>
           )}
         </CardHeader>
         <CardContent>
           {sent ? (
             <Link href="/login">
-              <Button variant="outline" className="w-full">Back to Login</Button>
+              <Button variant="outline" className="w-full">{t("auth.backToLogin")}</Button>
             </Link>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
+                <Label htmlFor="email">{t("auth.email")}</Label>
                 <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
               <Button type="submit" disabled={loading} className="w-full">
-                {loading ? "Sending..." : "Send reset link"}
+                {loading ? t("auth.sending") : t("auth.sendResetLink")}
               </Button>
             </form>
           )}
           {!sent && (
             <p className="text-center text-sm text-muted-foreground mt-4">
-              <Link href="/login" className="text-primary hover:underline">Back to Login</Link>
+              <Link href="/login" className="text-primary hover:underline">{t("auth.backToLogin")}</Link>
             </p>
           )}
         </CardContent>

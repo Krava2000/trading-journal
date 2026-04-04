@@ -1,66 +1,76 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X } from "lucide-react";
-
-const NAV = [
-  { href: "#features", label: "Features" },
-  { href: "#pricing", label: "Pricing" },
-  { href: "#faq", label: "FAQ" },
-];
-
-const FEATURES = [
-  { icon: TrendingUp, title: "Auto-Sync MT5", desc: "Connect your MetaTrader 5 accounts — trades sync automatically in real time." },
-  { icon: BarChart3, title: "Deep Analytics", desc: "Equity curve, win rate, profit factor, P&L heatmap, Monte Carlo simulation, and more." },
-  { icon: Calendar, title: "Trade Calendar", desc: "Visual calendar with daily P&L, weekly stats, and click-to-view trades." },
-  { icon: BookOpen, title: "Trading Journal", desc: "Rich text notes with screenshots, mood tracking, and side-by-side day comparison." },
-  { icon: Shield, title: "Rule Checklist", desc: "Define your trading rules. Mark compliance per trade. Track discipline stats." },
-  { icon: Target, title: "Goals & Progress", desc: "Set monthly or weekly targets — profit, win rate, trade count. Track progress visually." },
-  { icon: Zap, title: "Position Calculator", desc: "Risk-based lot sizing. Enter risk %, SL — get exact position size instantly." },
-  { icon: Globe, title: "Multi-Language", desc: "Full English and Russian interface. Switch with one click." },
-];
-
-const PRICING = [
-  {
-    name: "Free",
-    price: "$0",
-    period: "forever",
-    desc: "Get started with the essentials",
-    features: ["1 MT5 account", "Basic analytics", "Trade calendar", "Journal", "Position calculator"],
-    cta: "Get Started",
-    highlighted: false,
-  },
-  {
-    name: "Gold",
-    price: "$19",
-    period: "/month",
-    desc: "For active traders who want more",
-    features: ["3 MT5 accounts", "Full analytics & heatmap", "Monte Carlo simulation", "Export & import", "Rule checklist", "Goals tracking"],
-    cta: "Start Free Trial",
-    highlighted: true,
-  },
-  {
-    name: "Max",
-    price: "$39",
-    period: "/month",
-    desc: "Everything, no limits",
-    features: ["Unlimited accounts", "Everything in Gold", "Priority support", "API access", "Early access to new features", "Custom integrations"],
-    cta: "Start Free Trial",
-    highlighted: false,
-  },
-];
-
-const FAQ = [
-  { q: "Is my trading data secure?", a: "Yes. All data is encrypted, passwords stored with bcrypt, and connections secured with httpOnly cookies. We never share your data." },
-  { q: "Does it work with Bybit?", a: "Yes — both Bybit Exchange (crypto) and any broker running MetaTrader 5." },
-  { q: "Can I export my data?", a: "Absolutely. Full backup export as ZIP — all trades, journal entries, images, and settings. Import on any device." },
-  { q: "What if I cancel?", a: "Your data stays. You can export everything anytime. Downgrading to Free keeps your history." },
-  { q: "Is there a mobile app?", a: "The web app works great on mobile browsers. PWA support is coming soon." },
-];
+import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon } from "lucide-react";
+import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 
 export default function LandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [dark, setDark] = useState(true);
+  const t = useT();
+  const { lang, setLang } = useLangStore();
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.classList.toggle("light", !dark);
+  }, [dark]);
+
+  const NAV = [
+    { href: "#features", label: t("landing.navFeatures") },
+    { href: "#pricing", label: t("landing.navPricing") },
+    { href: "#faq", label: t("landing.navFaq") },
+  ];
+
+  const FEATURES = [
+    { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
+    { icon: BarChart3, title: t("landing.featAnalytics"), desc: t("landing.featAnalyticsDesc") },
+    { icon: Calendar, title: t("landing.featCalendar"), desc: t("landing.featCalendarDesc") },
+    { icon: BookOpen, title: t("landing.featJournal"), desc: t("landing.featJournalDesc") },
+    { icon: Shield, title: t("landing.featRules"), desc: t("landing.featRulesDesc") },
+    { icon: Target, title: t("landing.featGoals"), desc: t("landing.featGoalsDesc") },
+    { icon: Zap, title: t("landing.featCalculator"), desc: t("landing.featCalculatorDesc") },
+    { icon: Globe, title: t("landing.featMultiLang"), desc: t("landing.featMultiLangDesc") },
+  ];
+
+  const PRICING = [
+    {
+      name: t("landing.planFree"),
+      price: t("landing.priceFree"),
+      period: t("landing.periodForever"),
+      desc: t("landing.descFree"),
+      features: [t("landing.feat1mt5"), t("landing.featBasicAnalytics"), t("landing.featTradeCalendar"), t("landing.featJournalShort"), t("landing.featPositionCalc")],
+      cta: t("landing.ctaGetStarted"),
+      highlighted: false,
+    },
+    {
+      name: t("landing.planGold"),
+      price: t("landing.priceGold"),
+      period: t("landing.periodMonth"),
+      desc: t("landing.descGold"),
+      features: [t("landing.feat3mt5"), t("landing.featFullAnalytics"), t("landing.featMonteCarlo"), t("landing.featExportImport"), t("landing.featRuleChecklist"), t("landing.featGoalsTracking")],
+      cta: t("landing.ctaFreeTrial"),
+      highlighted: true,
+    },
+    {
+      name: t("landing.planMax"),
+      price: t("landing.priceMax"),
+      period: t("landing.periodMonth"),
+      desc: t("landing.descMax"),
+      features: [t("landing.featUnlimited"), t("landing.featEverythingGold"), t("landing.featPriority"), t("landing.featApi"), t("landing.featEarlyAccess"), t("landing.featCustom")],
+      cta: t("landing.ctaFreeTrial"),
+      highlighted: false,
+    },
+  ];
+
+  const FAQ = [
+    { q: t("landing.faqQ1"), a: t("landing.faqA1") },
+    { q: t("landing.faqQ2"), a: t("landing.faqA2") },
+    { q: t("landing.faqQ3"), a: t("landing.faqA3") },
+    { q: t("landing.faqQ4"), a: t("landing.faqA4") },
+    { q: t("landing.faqQ5"), a: t("landing.faqA5") },
+  ];
 
   const demoLogin = async () => {
     try {
@@ -74,10 +84,24 @@ export default function LandingPage() {
     } catch { /* ignore */ }
   };
 
+  const bg = dark ? "bg-[#0a0a0f] text-gray-100" : "bg-gray-50 text-gray-900";
+  const navBg = dark ? "bg-[#0a0a0f]/80" : "bg-white/80";
+  const navBorder = dark ? "border-white/5" : "border-gray-200";
+  const navLink = dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900";
+  const cardBg = dark ? "bg-white/[0.02] border-white/5 hover:border-white/10" : "bg-white border-gray-200 hover:border-gray-300 shadow-sm";
+  const cardIcon = dark ? "bg-blue-500/10" : "bg-blue-50";
+  const mutedText = dark ? "text-gray-400" : "text-gray-600";
+  const dimText = dark ? "text-gray-500" : "text-gray-400";
+  const sectionBg = dark ? "bg-white/[0.01]" : "bg-gray-100/50";
+  const borderColor = dark ? "border-white/5" : "border-gray-200";
+  const faqBorder = dark ? "border-white/5" : "border-gray-200";
+  const faqHover = dark ? "hover:bg-white/[0.02]" : "hover:bg-gray-50";
+  const featureText = dark ? "text-gray-300" : "text-gray-600";
+
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-gray-100">
+    <div className={`min-h-screen ${bg}`}>
       {/* ── Nav ─────────────────────────────────────────────────────────────── */}
-      <nav className="fixed top-0 w-full z-50 bg-[#0a0a0f]/80 backdrop-blur-xl border-b border-white/5">
+      <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold text-lg">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
@@ -85,12 +109,12 @@ export default function LandingPage() {
           </Link>
           <div className="hidden md:flex items-center gap-8">
             {NAV.map((n) => (
-              <a key={n.href} href={n.href} className="text-sm text-gray-400 hover:text-white transition-colors">{n.label}</a>
+              <a key={n.href} href={n.href} className={`text-sm ${navLink} transition-colors`}>{n.label}</a>
             ))}
-            <button onClick={demoLogin} className="text-sm text-gray-400 hover:text-white transition-colors">Demo</button>
-            <Link href="/login" className="text-sm text-gray-400 hover:text-white transition-colors">Log in</Link>
-            <Link href="/register" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium transition-colors">
-              Get Started Free
+            <button onClick={demoLogin} className={`text-sm ${navLink} transition-colors`}>{t("landing.demo")}</button>
+            <Link href="/login" className={`text-sm ${navLink} transition-colors`}>{t("landing.logIn")}</Link>
+            <Link href="/register" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium text-white transition-colors">
+              {t("landing.getStartedFree")}
             </Link>
           </div>
           <button className="md:hidden" onClick={() => setMobileMenu(!mobileMenu)}>
@@ -100,11 +124,11 @@ export default function LandingPage() {
         {mobileMenu && (
           <div className="md:hidden px-6 pb-4 space-y-3">
             {NAV.map((n) => (
-              <a key={n.href} href={n.href} onClick={() => setMobileMenu(false)} className="block text-sm text-gray-400">{n.label}</a>
+              <a key={n.href} href={n.href} onClick={() => setMobileMenu(false)} className={`block text-sm ${mutedText}`}>{n.label}</a>
             ))}
-            <button onClick={() => { setMobileMenu(false); demoLogin(); }} className="block text-sm text-gray-400 text-left">Demo</button>
-            <Link href="/login" className="block text-sm text-gray-400">Log in</Link>
-            <Link href="/register" className="block px-4 py-2 bg-blue-600 rounded-lg text-sm font-medium text-center">Get Started Free</Link>
+            <button onClick={() => { setMobileMenu(false); demoLogin(); }} className={`block text-sm ${mutedText} text-left`}>{t("landing.demo")}</button>
+            <Link href="/login" className={`block text-sm ${mutedText}`}>{t("landing.logIn")}</Link>
+            <Link href="/register" className="block px-4 py-2 bg-blue-600 rounded-lg text-sm font-medium text-center text-white">{t("landing.getStartedFree")}</Link>
           </div>
         )}
       </nav>
@@ -113,45 +137,45 @@ export default function LandingPage() {
       <section className="pt-32 pb-20 px-6">
         <div className="max-w-4xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-medium mb-8">
-            <Zap size={12} /> Built for MT5 traders
+            <Zap size={12} /> {t("landing.badge")}
           </div>
           <h1 className="text-4xl md:text-6xl font-bold leading-tight mb-6">
-            Your trades deserve
+            {t("landing.heroTitle1")}
             <br />
             <span className="bg-gradient-to-r from-blue-400 via-violet-400 to-purple-400 bg-clip-text text-transparent">
-              better analysis
+              {t("landing.heroTitle2")}
             </span>
           </h1>
-          <p className="text-lg md:text-xl text-gray-400 max-w-2xl mx-auto mb-10">
-            Auto-sync your MetaTrader 5 trades. Get deep analytics, visual journals, and insights that help you become a consistently profitable trader.
+          <p className={`text-lg md:text-xl ${mutedText} max-w-2xl mx-auto mb-10`}>
+            {t("landing.heroSub")}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/register" className="px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold transition-colors flex items-center gap-2">
-              Start Free <ChevronRight size={18} />
+            <Link href="/register" className="px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
+              {t("landing.startFree")} <ChevronRight size={18} />
             </Link>
             <button
               onClick={demoLogin}
-              className="px-8 py-3 border border-white/10 hover:border-white/20 rounded-xl text-base text-gray-300 transition-colors"
+              className={`px-8 py-3 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
             >
-              Try Demo
+              {t("landing.tryDemo")}
             </button>
           </div>
-          <p className="text-xs text-gray-500 mt-4">No credit card required · Free plan available forever</p>
+          <p className={`text-xs ${dimText} mt-4`}>{t("landing.noCreditCard")}</p>
         </div>
       </section>
 
       {/* ── Stats bar ──────────────────────────────────────────────────────── */}
-      <section className="border-y border-white/5 py-12 px-6">
+      <section className={`border-y ${borderColor} py-12 px-6`}>
         <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
           {[
-            { value: "10K+", label: "Trades analyzed" },
-            { value: "50+", label: "Analytics metrics" },
-            { value: "2 sec", label: "MT5 sync time" },
-            { value: "100%", label: "Free to start" },
+            { value: "10K+", label: t("landing.statsAnalyzed") },
+            { value: "50+", label: t("landing.statsMetrics") },
+            { value: "2 sec", label: t("landing.statsSyncTime") },
+            { value: "100%", label: t("landing.statsFree") },
           ].map((s) => (
             <div key={s.label}>
-              <p className="text-2xl md:text-3xl font-bold text-white">{s.value}</p>
-              <p className="text-sm text-gray-500 mt-1">{s.label}</p>
+              <p className="text-2xl md:text-3xl font-bold">{s.value}</p>
+              <p className={`text-sm ${dimText} mt-1`}>{s.label}</p>
             </div>
           ))}
         </div>
@@ -161,17 +185,17 @@ export default function LandingPage() {
       <section id="features" className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Everything you need to improve</h2>
-            <p className="text-gray-400 max-w-xl mx-auto">Stop guessing. Start tracking every aspect of your trading with tools built specifically for MT5 traders.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
+            <p className={`${mutedText} max-w-xl mx-auto`}>{t("landing.featuresSub")}</p>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
             {FEATURES.map((f) => (
-              <div key={f.title} className="p-6 rounded-2xl bg-white/[0.02] border border-white/5 hover:border-white/10 transition-colors">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center mb-4">
+              <div key={f.title} className={`p-6 rounded-2xl border ${cardBg} transition-colors`}>
+                <div className={`w-10 h-10 rounded-xl ${cardIcon} flex items-center justify-center mb-4`}>
                   <f.icon size={20} className="text-blue-400" />
                 </div>
                 <h3 className="font-semibold mb-2">{f.title}</h3>
-                <p className="text-sm text-gray-400 leading-relaxed">{f.desc}</p>
+                <p className={`text-sm ${mutedText} leading-relaxed`}>{f.desc}</p>
               </div>
             ))}
           </div>
@@ -179,11 +203,11 @@ export default function LandingPage() {
       </section>
 
       {/* ── Pricing ────────────────────────────────────────────────────────── */}
-      <section id="pricing" className="py-20 px-6 bg-white/[0.01]">
+      <section id="pricing" className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">Simple, transparent pricing</h2>
-            <p className="text-gray-400">Start free. Upgrade when you need more.</p>
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
+            <p className={mutedText}>{t("landing.pricingSub")}</p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
             {PRICING.map((p) => (
@@ -192,26 +216,26 @@ export default function LandingPage() {
                 className={`rounded-2xl p-8 border ${
                   p.highlighted
                     ? "bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative"
-                    : "bg-white/[0.02] border-white/5"
+                    : `${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`
                 }`}
               >
                 {p.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium">
-                    Most Popular
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
+                    {t("landing.mostPopular")}
                   </div>
                 )}
                 <h3 className="text-lg font-semibold mb-1">{p.name}</h3>
-                <p className="text-sm text-gray-400 mb-4">{p.desc}</p>
+                <p className={`text-sm ${mutedText} mb-4`}>{p.desc}</p>
                 <div className="flex items-baseline gap-1 mb-6">
                   <span className="text-4xl font-bold">{p.price}</span>
-                  <span className="text-gray-500 text-sm">{p.period}</span>
+                  <span className={`${dimText} text-sm`}>{p.period}</span>
                 </div>
                 <Link
                   href="/register"
                   className={`block w-full py-3 rounded-xl text-center text-sm font-semibold transition-colors mb-8 ${
                     p.highlighted
                       ? "bg-blue-600 hover:bg-blue-700 text-white"
-                      : "bg-white/5 hover:bg-white/10 text-gray-300"
+                      : `${dark ? "bg-white/5 hover:bg-white/10 text-gray-300" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`
                   }`}
                 >
                   {p.cta}
@@ -220,7 +244,7 @@ export default function LandingPage() {
                   {p.features.map((f) => (
                     <li key={f} className="flex items-start gap-3 text-sm">
                       <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
-                      <span className="text-gray-300">{f}</span>
+                      <span className={featureText}>{f}</span>
                     </li>
                   ))}
                 </ul>
@@ -233,19 +257,19 @@ export default function LandingPage() {
       {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
       <section id="faq" className="py-20 px-6">
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">Frequently asked questions</h2>
+          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
           <div className="space-y-3">
             {FAQ.map((f, i) => (
-              <div key={i} className="border border-white/5 rounded-xl overflow-hidden">
+              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
                 <button
                   onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  className="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-white/[0.02] transition-colors"
+                  className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
                 >
                   <span className="font-medium text-sm">{f.q}</span>
-                  <ChevronRight size={16} className={`text-gray-500 transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
+                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
                 </button>
                 {openFaq === i && (
-                  <div className="px-6 pb-4 text-sm text-gray-400 leading-relaxed">{f.a}</div>
+                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
                 )}
               </div>
             ))}
@@ -256,28 +280,46 @@ export default function LandingPage() {
       {/* ── CTA ─────────────────────────────────────────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-3xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">Ready to level up your trading?</h2>
-          <p className="text-gray-400 mb-8">Join traders who track, analyze, and improve every single trade.</p>
-          <Link href="/register" className="inline-flex items-center gap-2 px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold transition-colors">
-            Get Started Free <ChevronRight size={18} />
+          <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.ctaTitle")}</h2>
+          <p className={`${mutedText} mb-8`}>{t("landing.ctaSub")}</p>
+          <Link href="/register" className="inline-flex items-center gap-2 px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors">
+            {t("landing.getStartedFree")} <ChevronRight size={18} />
           </Link>
         </div>
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────────────────── */}
-      <footer className="border-t border-white/5 py-12 px-6">
+      {/* ── Footer (static, bottom of page) ──────────────────────────────── */}
+      <footer className={`border-t ${borderColor} py-12 px-6`}>
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-sm text-gray-500">
+          <div className={`flex items-center gap-2 text-sm ${dimText}`}>
             <div className="w-6 h-6 rounded-md bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-[10px] font-bold">T</div>
             TradeLens · {new Date().getFullYear()}
           </div>
-          <div className="flex items-center gap-6 text-sm text-gray-500">
-            <Link href="/privacy" className="hover:text-gray-300 transition-colors">Privacy</Link>
-            <Link href="/terms" className="hover:text-gray-300 transition-colors">Terms</Link>
-            <a href="mailto:support@tradelens.app" className="hover:text-gray-300 transition-colors">Contact</a>
+          <div className={`flex items-center gap-6 text-sm ${dimText}`}>
+            <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>
+            <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
+            <a href="mailto:support@tradelens.app" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerContact")}</a>
           </div>
         </div>
       </footer>
+
+      {/* ── Fixed bottom-left controls (lang + theme) ─────────────────────── */}
+      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-1.5">
+        <button
+          onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+          className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
+        >
+          {lang === "ru" ? "EN" : "RU"}
+        </button>
+        <button
+          onClick={() => setDark(!dark)}
+          className={`p-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
+          title={dark ? t("landing.lightMode") : t("landing.darkMode")}
+        >
+          {dark ? <Sun size={14} /> : <Moon size={14} />}
+        </button>
+      </div>
     </div>
   );
 }
