@@ -7,8 +7,13 @@ Tests for MT5 sync functionality:
 - Per-account error tracking
 - force_sync_account targeting
 """
+import sys
 import pytest
 from unittest.mock import patch, MagicMock
+
+# Mock MetaTrader5 module for CI environments where it's not installed
+if "MetaTrader5" not in sys.modules:
+    sys.modules["MetaTrader5"] = MagicMock()
 
 
 # ── Account creation (no MT5 check) ─────────────────────────────────────────
