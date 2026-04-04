@@ -839,23 +839,21 @@ export default function AnalyticsPage() {
             <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
             <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
           </TabsList>
-          {tab === "overview" && (
-            <div className="flex items-center gap-2">
-              <SymbolMultiSelect
-                allSymbols={allSymbols}
-                selected={symbolFilter}
-                onChange={setSymbolFilter}
-              />
-              <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
-              <span className="text-muted-foreground">—</span>
-              <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
-              {(fromDate || toDate || symbolFilter.size > 0) && (
-                <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
-                  <X size={14} />
-                </Button>
-              )}
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <SymbolMultiSelect
+              allSymbols={allSymbols}
+              selected={symbolFilter}
+              onChange={setSymbolFilter}
+            />
+            <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
+            <span className="text-muted-foreground">—</span>
+            <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
+            {(fromDate || toDate || symbolFilter.size > 0) && (
+              <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
+                <X size={14} />
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* ── OVERVIEW ─────────────────────────────────────────────────────────── */}
