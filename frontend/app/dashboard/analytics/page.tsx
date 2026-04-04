@@ -370,19 +370,21 @@ function TradesListModal({
 /* ── Generic inline trade list (used in day card and confluence combo) ────── */
 function InlineTradesList({
   accountId,
+  symbol,
   filterFn,
   accounts,
   onEditTrade,
   showStats = true,
 }: {
   accountId?: string;
+  symbol?: string;
   filterFn: (t: Trade) => boolean;
   accounts: Account[];
   onEditTrade: (t: Trade) => void;
   showStats?: boolean;
 }) {
   const t = useT();
-  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = useMemo(() => {
     const items = data?.items ?? [];
     return items.filter(filterFn);
@@ -557,8 +559,8 @@ function SymbolMultiSelect({
 }
 
 /* ── Monte Carlo Equity Simulation ────────────────────────────────────────── */
-function MonteCarloChart({ accountId, t, dragProps }: { accountId?: string; t: (key: string) => string; dragProps?: DragProps }) {
-  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: string; symbol?: string; t: (key: string) => string; dragProps?: DragProps }) {
+  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = data?.items ?? [];
 
   const simulation = useMemo(() => {
@@ -620,9 +622,9 @@ function MonteCarloChart({ accountId, t, dragProps }: { accountId?: string; t: (
 }
 
 /* ── P&L Heatmap (day x hour) ────────────────────────────────────────────── */
-function PnlHeatmap({ accountId }: { accountId?: string }) {
+function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string }) {
   const t = useT();
-  const { data } = useTrades(accountId, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = data?.items ?? [];
 
   const dayNames = t("calendar.weekdaysSun").split(",");
@@ -1075,6 +1077,7 @@ export default function AnalyticsPage() {
                 </div>
                 <InlineTradesList
                   accountId={accountId || undefined}
+                  symbol={symbolFilterStr}
                   filterFn={confFilterFn}
                   accounts={accounts}
                   onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
@@ -1181,7 +1184,7 @@ export default function AnalyticsPage() {
                     );
                   }
                   if (key === "mc") return (
-                    <MonteCarloChart key="mc" accountId={accountId || undefined} t={t} dragProps={makeDragProps("mc", setStreaksOrder)} />
+                    <MonteCarloChart key="mc" accountId={accountId || undefined} symbol={symbolFilterStr} t={t} dragProps={makeDragProps("mc", setStreaksOrder)} />
                   );
                   return null;
                 })}
@@ -1256,6 +1259,7 @@ export default function AnalyticsPage() {
                       </div>
                       <InlineTradesList
                         accountId={accountId || undefined}
+                        symbol={symbolFilterStr}
                         filterFn={dayFilterFn}
                         accounts={accounts}
                         showStats={false}
@@ -1328,7 +1332,7 @@ export default function AnalyticsPage() {
                 })()}
 
                 {/* P&L Heatmap */}
-                <PnlHeatmap accountId={accountId || undefined} />
+                <PnlHeatmap accountId={accountId || undefined} symbol={symbolFilterStr} />
               </>
             )}
           </div>
