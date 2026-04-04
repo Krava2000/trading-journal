@@ -256,6 +256,16 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     db.commit()
     return {"ok": True, "message": "Password updated successfully"}
 
+@router.post("/feature-request")
+def feature_request(data: dict, current_user: User = Depends(get_current_user)):
+    title = (data.get("title") or "").strip()
+    description = (data.get("description") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Title is required")
+    from ..email_service import send_feature_request
+    send_feature_request(current_user.username, current_user.email, title, description)
+    return {"ok": True}
+
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user

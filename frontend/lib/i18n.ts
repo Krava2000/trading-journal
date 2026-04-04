@@ -550,7 +550,11 @@ export const translations: Record<Lang, Record<string, string>> = {
     "feature.descLabel": "Описание",
     "feature.descPlaceholder": "Подробно опишите что вы хотите и зачем это нужно...",
     "feature.send": "Отправить",
-    "feature.sent": "Отправлено!",
+    "feature.sending": "Отправка...",
+    "feature.error": "Не удалось отправить. Попробуйте позже.",
+    "feature.successTitle": "Запрос отправлен!",
+    "feature.successDesc": "Спасибо за ваше предложение. Мы обязательно его рассмотрим.",
+    "feature.another": "Отправить ещё",
 
     // Auth extras (forgot/reset password, verify email)
     "auth.forgotPassword": "Забыли пароль?",
@@ -1337,7 +1341,11 @@ export const translations: Record<Lang, Record<string, string>> = {
     "feature.descLabel": "Description",
     "feature.descPlaceholder": "Describe in detail what you want and why it's needed...",
     "feature.send": "Send",
-    "feature.sent": "Sent!",
+    "feature.sending": "Sending...",
+    "feature.error": "Failed to send. Please try again later.",
+    "feature.successTitle": "Request sent!",
+    "feature.successDesc": "Thank you for your suggestion. We will review it.",
+    "feature.another": "Send another",
 
     // Auth extras (forgot/reset password, verify email)
     "auth.forgotPassword": "Forgot password?",

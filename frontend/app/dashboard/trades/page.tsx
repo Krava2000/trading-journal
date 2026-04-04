@@ -943,7 +943,7 @@ export default function TradesPage() {
                   return (
                     <TableHead
                       key={header.id}
-                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                      onClick={canSort ? header.column.getToggleSortingHandler() : () => {}}
                       className={`px-4 py-3 ${canSort ? "cursor-pointer hover:text-foreground" : ""} select-none transition-colors text-xs uppercase text-muted-foreground ${
                         align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
                       } ${sortKey === colId ? "text-foreground" : ""}`}

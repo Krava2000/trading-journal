@@ -240,9 +240,21 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     from .models import Account as AccountModel
 
     from .encryption import decrypt
-    ok = mt5.login(account.mt5_login, password=decrypt(account.mt5_password), server=account.mt5_server or "")
+    password = decrypt(account.mt5_password)
+    server = account.mt5_server or ""
+
+    # Try login, if fails — reinitialize MT5 and retry (handles terminal busy with another account)
+    ok = mt5.login(account.mt5_login, password=password, server=server)
     if not ok:
-        raise RuntimeError(f"Login failed: {mt5.last_error()}")
+        import time
+        logger.warning(f"[{account.name}] First login attempt failed: {mt5.last_error()}, reinitializing...")
+        mt5.shutdown()
+        time.sleep(1)
+        if not mt5.initialize():
+            raise RuntimeError(f"MT5 reinitialize failed: {mt5.last_error()}")
+        ok = mt5.login(account.mt5_login, password=password, server=server)
+        if not ok:
+            raise RuntimeError(f"Login failed after retry: {mt5.last_error()}")
 
     info = mt5.account_info()
     if not info:
