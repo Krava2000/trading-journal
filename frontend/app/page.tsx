@@ -62,6 +62,18 @@ export default function LandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
+  const demoLogin = async () => {
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/auth/demo`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (res.ok) {
+        window.location.href = "/dashboard";
+      }
+    } catch { /* ignore */ }
+  };
+
   return (
     <div className="min-h-screen bg-[#0a0a0f] text-gray-100">
       {/* ── Nav ─────────────────────────────────────────────────────────────── */}
@@ -75,6 +87,7 @@ export default function LandingPage() {
             {NAV.map((n) => (
               <a key={n.href} href={n.href} className="text-sm text-gray-400 hover:text-white transition-colors">{n.label}</a>
             ))}
+            <button onClick={demoLogin} className="text-sm text-gray-400 hover:text-white transition-colors">Demo</button>
             <Link href="/login" className="text-sm text-gray-400 hover:text-white transition-colors">Log in</Link>
             <Link href="/register" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium transition-colors">
               Get Started Free
@@ -89,6 +102,7 @@ export default function LandingPage() {
             {NAV.map((n) => (
               <a key={n.href} href={n.href} onClick={() => setMobileMenu(false)} className="block text-sm text-gray-400">{n.label}</a>
             ))}
+            <button onClick={() => { setMobileMenu(false); demoLogin(); }} className="block text-sm text-gray-400 text-left">Demo</button>
             <Link href="/login" className="block text-sm text-gray-400">Log in</Link>
             <Link href="/register" className="block px-4 py-2 bg-blue-600 rounded-lg text-sm font-medium text-center">Get Started Free</Link>
           </div>
@@ -115,9 +129,12 @@ export default function LandingPage() {
             <Link href="/register" className="px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold transition-colors flex items-center gap-2">
               Start Free <ChevronRight size={18} />
             </Link>
-            <a href="#features" className="px-8 py-3 border border-white/10 hover:border-white/20 rounded-xl text-base text-gray-300 transition-colors">
-              See Features
-            </a>
+            <button
+              onClick={demoLogin}
+              className="px-8 py-3 border border-white/10 hover:border-white/20 rounded-xl text-base text-gray-300 transition-colors"
+            >
+              Try Demo
+            </button>
           </div>
           <p className="text-xs text-gray-500 mt-4">No credit card required · Free plan available forever</p>
         </div>

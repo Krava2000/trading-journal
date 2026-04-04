@@ -129,6 +129,15 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
     _set_token_cookie(response, jwt_token)
     return {"access_token": jwt_token, "token_type": "bearer"}
 
+@router.post("/demo")
+def demo_login(response: Response, db: Session = Depends(get_db)):
+    """Login as demo user with pre-seeded data."""
+    from ..demo_seed import seed_demo_user
+    user = seed_demo_user(db)
+    token = create_access_token({"sub": user.username})
+    _set_token_cookie(response, token)
+    return {"access_token": token, "token_type": "bearer"}
+
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
