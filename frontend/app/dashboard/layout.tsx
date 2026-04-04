@@ -108,7 +108,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Sidebar */}
         <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen ${user?.username === "demo" ? "pt-10" : ""}`}>
           <div className="p-5 border-b border-sidebar-border">
-            <h1 className="font-bold text-lg text-sidebar-foreground">Trading Journal</h1>
+            <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold shrink-0">T</div>
+              TradeLens
+            </h1>
             {user && <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>}
           </div>
 
