@@ -307,10 +307,10 @@ export default function LandingPage() {
       {/* ── Fixed bottom-left controls (lang + theme) ─────────────────────── */}
       <div className="fixed bottom-4 left-4 z-50 flex items-center gap-1.5">
         <button
-          onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+          onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "uk" : "ru")}
           className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
         >
-          {lang === "ru" ? "EN" : "RU"}
+          {lang === "ru" ? "EN" : lang === "en" ? "UK" : "RU"}
         </button>
         <button
           onClick={() => setDark(!dark)}

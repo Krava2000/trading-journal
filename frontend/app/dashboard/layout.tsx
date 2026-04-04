@@ -192,10 +192,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Button
               variant="ghost"
               className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
-              onClick={() => setLang(lang === "ru" ? "en" : "ru")}
+              onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "uk" : "ru")}
             >
               <Languages size={16} />
-              {lang === "ru" ? "English" : "Русский"}
+              {lang === "ru" ? "English" : lang === "en" ? "Українська" : "Русский"}
             </Button>
             <Button
               variant="ghost"
