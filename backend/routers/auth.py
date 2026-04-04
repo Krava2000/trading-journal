@@ -78,6 +78,57 @@ def logout(response: Response):
     response.delete_cookie(key=COOKIE_NAME, path="/")
     return {"ok": True}
 
+@router.post("/google")
+def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
+    """Login or register via Google OAuth ID token."""
+    from google.oauth2 import id_token
+    from google.auth.transport import requests as google_requests
+
+    token = data.get("credential")
+    if not token:
+        raise HTTPException(status_code=400, detail="Missing credential")
+
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="Google OAuth not configured")
+
+    try:
+        idinfo = id_token.verify_oauth2_token(token, google_requests.Request(), settings.GOOGLE_CLIENT_ID)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid Google token")
+
+    email = idinfo.get("email")
+    name = idinfo.get("name", "")
+
+    if not email:
+        raise HTTPException(status_code=400, detail="Email not provided by Google")
+
+    # Find existing user by email
+    user = db.query(User).filter(User.email == email).first()
+
+    if not user:
+        # Auto-register
+        import secrets
+        username = email.split("@")[0]
+        # Ensure unique username
+        base = username
+        counter = 1
+        while db.query(User).filter(User.username == username).first():
+            username = f"{base}{counter}"
+            counter += 1
+
+        user = User(
+            email=email,
+            username=username,
+            hashed_password=hash_password(secrets.token_hex(32)),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    jwt_token = create_access_token({"sub": user.username})
+    _set_token_cookie(response, jwt_token)
+    return {"access_token": jwt_token, "token_type": "bearer"}
+
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user

@@ -37,6 +37,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "auth.hasAccount": "Уже есть аккаунт?",
     "auth.loginError": "Неверный логин или пароль",
     "auth.registerError": "Ошибка регистрации",
+    "auth.or": "или",
+    "auth.googleFailed": "Ошибка входа через Google",
 
     // Dashboard overview
     "overview.title": "Обзор",
@@ -535,6 +537,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "auth.hasAccount": "Already have an account?",
     "auth.loginError": "Invalid username or password",
     "auth.registerError": "Registration error",
+    "auth.or": "or",
+    "auth.googleFailed": "Google login failed",
 
     // Dashboard overview
     "overview.title": "Overview",

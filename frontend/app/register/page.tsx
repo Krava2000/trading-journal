@@ -1,12 +1,27 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import api from "@/lib/api";
+import { useAuthStore } from "@/store/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { useT } from "@/lib/useT";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (config: { client_id: string; callback: (response: { credential: string }) => void }) => void;
+          renderButton: (element: HTMLElement | null, config: Record<string, unknown>) => void;
+        };
+      };
+    };
+  }
+}
 
 export default function RegisterPage() {
   const [form, setForm] = useState({ email: "", username: "", password: "" });
@@ -14,6 +29,41 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const t = useT();
+
+  async function handleGoogleResponse(response: { credential: string }) {
+    setLoading(true);
+    setError("");
+    try {
+      await api.post("/auth/google", { credential: response.credential });
+      await useAuthStore.getState().fetchMe();
+      router.push("/dashboard");
+    } catch {
+      setError(t("auth.googleFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    if (!clientId) return;
+
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      window.google?.accounts.id.initialize({
+        client_id: clientId,
+        callback: handleGoogleResponse,
+      });
+      window.google?.accounts.id.renderButton(
+        document.getElementById("google-signin-btn"),
+        { theme: "outline", size: "large", width: "100%" }
+      );
+    };
+    document.body.appendChild(script);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -79,6 +129,12 @@ export default function RegisterPage() {
               {loading ? t("auth.registering") : t("auth.registerBtn")}
             </Button>
           </form>
+
+          <div className="relative my-4">
+            <div className="absolute inset-0 flex items-center"><Separator /></div>
+            <div className="relative flex justify-center text-xs"><span className="bg-card px-2 text-muted-foreground">{t("auth.or")}</span></div>
+          </div>
+          <div id="google-signin-btn" className="flex justify-center" />
 
           <p className="text-center text-sm text-muted-foreground mt-4">
             {t("auth.hasAccount")}{" "}

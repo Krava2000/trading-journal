@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str = ""
     MAX_UPLOAD_SIZE_MB: int = 10
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://yourdomain.com"
+    GOOGLE_CLIENT_ID: str = ""
 
     model_config = {"env_file": str(ENV_FILE)}
 
