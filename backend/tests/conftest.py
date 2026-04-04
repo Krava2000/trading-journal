@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -27,6 +28,15 @@ def reset_db():
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture(autouse=True)
+def mock_emails():
+    """Prevent real emails from being sent during tests."""
+    with patch("backend.email_service.send_verification_email", return_value=True), \
+         patch("backend.email_service.send_reset_email", return_value=True), \
+         patch("backend.email_service.send_feature_request", return_value=True):
+        yield
 
 
 @pytest.fixture
