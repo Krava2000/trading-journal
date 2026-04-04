@@ -33,7 +33,8 @@ def reset_db():
 @pytest.fixture(autouse=True)
 def mock_emails():
     """Prevent real emails from being sent during tests."""
-    with patch("backend.email_service.send_verification_email", return_value=True), \
+    with patch("backend.routers.auth.send_verification_email", return_value=True), \
+         patch("backend.email_service.send_verification_email", return_value=True), \
          patch("backend.email_service.send_reset_email", return_value=True), \
          patch("backend.email_service.send_feature_request", return_value=True):
         yield
