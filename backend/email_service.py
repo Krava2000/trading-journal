@@ -57,3 +57,56 @@ def send_verification_email(to_email: str, token: str):
     except Exception as e:
         logger.error(f"Failed to send email to {to_email}: {e}")
         return False
+
+
+def send_reset_email(to_email: str, token: str):
+    """Send password reset email with link."""
+    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
+        logger.warning("SMTP not configured, skipping reset email")
+        return False
+
+    reset_url = f"{settings.APP_URL}/reset-password?token={token}"
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = "Reset your TradeLens password"
+    msg["From"] = f"TradeLens <{settings.SMTP_EMAIL}>"
+    msg["To"] = to_email
+
+    html = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
+        <div style="text-align: center; margin-bottom: 30px;">
+            <div style="display: inline-block; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; font-weight: bold; font-size: 20px; line-height: 40px;">T</div>
+            <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">TradeLens</h1>
+        </div>
+        <h2 style="color: #111; font-size: 20px; margin-bottom: 10px;">Reset your password</h2>
+        <p style="color: #555; font-size: 15px; line-height: 1.6;">
+            Click the button below to set a new password for your account.
+        </p>
+        <div style="text-align: center; margin: 30px 0;">
+            <a href="{reset_url}" style="display: inline-block; padding: 12px 32px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px;">
+                Reset Password
+            </a>
+        </div>
+        <p style="color: #999; font-size: 12px;">
+            If the button doesn't work, copy this link:<br>
+            <a href="{reset_url}" style="color: #3b82f6;">{reset_url}</a>
+        </p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+        <p style="color: #999; font-size: 11px; text-align: center;">
+            This link expires in 1 hour. If you didn't request a password reset, ignore this email.
+        </p>
+    </div>
+    """
+
+    msg.attach(MIMEText(html, "html"))
+
+    try:
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+            server.starttls()
+            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
+            server.send_message(msg)
+        logger.info(f"Reset email sent to {to_email}")
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send reset email to {to_email}: {e}")
+        return False

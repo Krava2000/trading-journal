@@ -30,6 +30,26 @@ class RateLimiter:
 
 login_limiter = RateLimiter(max_attempts=5, window_seconds=300)
 
+
+class EmailRateLimiter:
+    def __init__(self, cooldown_seconds: int = 300):
+        self.cooldown = cooldown_seconds
+        self._last_sent: dict[str, float] = {}
+
+    def can_send(self, email: str) -> bool:
+        last = self._last_sent.get(email, 0)
+        return time.time() - last >= self.cooldown
+
+    def record(self, email: str):
+        self._last_sent[email] = time.time()
+
+    def remaining(self, email: str) -> int:
+        last = self._last_sent.get(email, 0)
+        remaining = self.cooldown - (time.time() - last)
+        return max(0, int(remaining))
+
+email_limiter = EmailRateLimiter(cooldown_seconds=300)
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 def _set_token_cookie(response: Response, token: str):
@@ -59,9 +79,11 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    # Send verification email in background
-    verify_token = create_access_token({"sub": user.username, "type": "verify"}, timedelta(hours=24))
-    threading.Thread(target=send_verification_email, args=(user.email, verify_token), daemon=True).start()
+    # Send verification email in background (with rate limit)
+    if email_limiter.can_send(user.email):
+        verify_token = create_access_token({"sub": user.username, "type": "verify"}, timedelta(hours=24))
+        threading.Thread(target=send_verification_email, args=(user.email, verify_token), daemon=True).start()
+        email_limiter.record(user.email)
 
     return user
 
@@ -175,9 +197,64 @@ def resend_verification(db: Session = Depends(get_db), current_user: User = Depe
     if current_user.is_verified:
         return {"ok": True, "message": "Already verified"}
 
+    if not email_limiter.can_send(current_user.email):
+        remaining = email_limiter.remaining(current_user.email)
+        raise HTTPException(status_code=429, detail=f"Please wait {remaining} seconds before requesting again")
+
     verify_token = create_access_token({"sub": current_user.username, "type": "verify"}, timedelta(hours=24))
     threading.Thread(target=send_verification_email, args=(current_user.email, verify_token), daemon=True).start()
+    email_limiter.record(current_user.email)
     return {"ok": True, "message": "Verification email sent"}
+
+@router.post("/forgot-password")
+def forgot_password(data: dict, db: Session = Depends(get_db)):
+    email = data.get("email", "")
+    if not email:
+        raise HTTPException(status_code=400, detail="Email required")
+
+    if not email_limiter.can_send(email):
+        remaining = email_limiter.remaining(email)
+        raise HTTPException(status_code=429, detail=f"Please wait {remaining} seconds before requesting again")
+
+    user = db.query(User).filter(User.email == email).first()
+    # Always return success (don't reveal if email exists)
+    if not user:
+        return {"ok": True, "message": "If the email is registered, a reset link has been sent"}
+
+    reset_token = create_access_token({"sub": user.username, "type": "reset"}, timedelta(hours=1))
+
+    from ..email_service import send_reset_email
+    threading.Thread(target=send_reset_email, args=(email, reset_token), daemon=True).start()
+    email_limiter.record(email)
+
+    return {"ok": True, "message": "If the email is registered, a reset link has been sent"}
+
+@router.post("/reset-password")
+def reset_password(data: dict, db: Session = Depends(get_db)):
+    token = data.get("token", "")
+    new_password = data.get("password", "")
+
+    if len(new_password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
+    try:
+        from jose import jwt as _jwt
+        payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
+        if payload.get("type") != "reset":
+            raise HTTPException(status_code=400, detail="Invalid token type")
+        username = payload.get("sub")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.hashed_password = hash_password(new_password)
+    db.commit()
+    return {"ok": True, "message": "Password updated successfully"}
 
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
