@@ -31,7 +31,9 @@ def reset_db():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    c = TestClient(app)
+    c.cookies.clear()
+    return c
 
 
 @pytest.fixture

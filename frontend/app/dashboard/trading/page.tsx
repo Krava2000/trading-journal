@@ -93,7 +93,7 @@ function priceToMode(tick: Tick, entry: number, priceAbs: number, isBuy: boolean
 }
 
 const fmt = (v: number | null | undefined, digits = 5) => v != null ? v.toFixed(digits) : "—";
-const modeBtn = (current: string, val: string, label: string, set: (v: any) => void) => (
+const modeBtn = (current: string, val: string, label: string, set: (v: string) => void) => (
   <Button variant={current === val ? "default" : "ghost"} size="xs" onClick={() => set(val)} className={current === val ? "" : "text-muted-foreground"}>{label}</Button>
 );
 
@@ -245,7 +245,7 @@ export default function TradingPage() {
     if (!acct || !tick) return;
     setPlacing(true); setError(null); setSuccess(null);
     try {
-      const body: any = {
+      const body: Record<string, unknown> = {
         account_id: acct.id,
         symbol,
         order_type: orderType,
@@ -261,20 +261,20 @@ export default function TradingPage() {
       setSuccess(t("trading.orderPlaced", { ticket: String(r.data.ticket) }));
       setTimeout(() => setSuccess(null), 4000);
       refreshPositions();
-    } catch (e: any) {
-      setError(e?.response?.data?.detail || t("trading.error"));
+    } catch (e: unknown) {
+      setError((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error"));
     } finally { setPlacing(false); }
   }
 
   async function closePosition(ticket: number) {
     if (!acct || !confirm(t("trading.confirmClose", { ticket: String(ticket) }))) return;
     try { await api.delete(`/trading/position/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: any) { alert(e?.response?.data?.detail || t("trading.error")); }
+    catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
   }
   async function cancelOrder(ticket: number) {
     if (!acct || !confirm(t("trading.confirmCancel", { ticket: String(ticket) }))) return;
     try { await api.delete(`/trading/order/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: any) { alert(e?.response?.data?.detail || t("trading.error")); }
+    catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
   }
 
   const filteredSymbols = (allSymbols.length > 0 ? allSymbols : POPULAR_SYMBOLS)
