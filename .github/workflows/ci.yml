@@ -20,6 +20,10 @@ jobs:
         run: pip install -r backend/requirements.txt pytest
 
       - name: Run tests
+        env:
+          DATABASE_URL: sqlite:///./test.db
+          SECRET_KEY: test-secret-key-for-ci
+          ENCRYPTION_KEY: yWJR6c3D3aUibJYcsC81fh-mZ9t6FqIGx20vSImCoWQ=
         run: python -m pytest backend/tests/ -v --tb=short
 
   frontend-lint:
