@@ -25,6 +25,7 @@ ORDER_TYPE_NAMES = {
 
 _stop_event        = threading.Event()
 _force_sync_event  = threading.Event()   # немедленный запуск цикла
+_sync_account_id: int | None = None      # if set, sync only this account
 _main_loop: asyncio.AbstractEventLoop | None = None
 _thread: threading.Thread | None = None
 _status_lock       = threading.Lock()
@@ -35,6 +36,7 @@ sync_status: dict = {
     "accounts_done": 0,
     "accounts_total": 0,
     "error": None,
+    "account_errors": {},     # {account_id: "error message"}
 }
 
 
@@ -235,6 +237,7 @@ def _notify(user_id: int, resource: str = "all"):
 
 # ── Sync one account ───────────────────────────────────────────────────────────
 
+
 def _sync_one(mt5, db, account, last_synced: dict) -> int:
     """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
     from .models import Account as AccountModel
@@ -243,18 +246,9 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     password = decrypt(account.mt5_password)
     server = account.mt5_server or ""
 
-    # Try login, if fails — reinitialize MT5 and retry (handles terminal busy with another account)
     ok = mt5.login(account.mt5_login, password=password, server=server)
     if not ok:
-        import time
-        logger.warning(f"[{account.name}] First login attempt failed: {mt5.last_error()}, reinitializing...")
-        mt5.shutdown()
-        time.sleep(1)
-        if not mt5.initialize():
-            raise RuntimeError(f"MT5 reinitialize failed: {mt5.last_error()}")
-        ok = mt5.login(account.mt5_login, password=password, server=server)
-        if not ok:
-            raise RuntimeError(f"Login failed after retry: {mt5.last_error()}")
+        raise RuntimeError(f"Login failed: {mt5.last_error()}")
 
     info = mt5.account_info()
     if not info:
@@ -273,20 +267,20 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     date_to = now + timedelta(hours=4)
 
     logger.info(f"[{account.name}] date_from={date_from.isoformat()} is_first={is_first}")
-    print(f"[mt5_sync] [{account.name}] date_from={date_from.isoformat()} is_first={is_first}", flush=True)
+    logger.info(f"[mt5_sync] [{account.name}] date_from={date_from.isoformat()} is_first={is_first}")
 
     deals = mt5.history_deals_get(date_from, date_to)
     deal_list = list(deals) if deals else []
     logger.info(f"[{account.name}] deals fetched: {len(deal_list)}")
-    print(f"[mt5_sync] [{account.name}] deals fetched: {len(deal_list)}", flush=True)
+    logger.info(f"[mt5_sync] [{account.name}] deals fetched: {len(deal_list)}")
 
     trades, close_updates = _group_deals(deal_list)
     logger.info(f"[{account.name}] new_trades={len(trades)} close_updates={len(close_updates)}")
-    print(f"[mt5_sync] [{account.name}] grouped: new_trades={len(trades)} close_updates={len(close_updates)}", flush=True)
+    logger.info(f"[mt5_sync] [{account.name}] grouped: new_trades={len(trades)} close_updates={len(close_updates)}")
 
     new_trades = _upload_trades(db, account.id, trades)
     new_trades += _apply_close_updates(db, close_updates)
-    print(f"[mt5_sync] [{account.name}] inserted/updated: {new_trades}", flush=True)
+    logger.info(f"[mt5_sync] [{account.name}] inserted/updated: {new_trades}")
 
     cancelled = _get_cancelled_orders(mt5, date_from)
     new_cancelled = _upload_cancelled(db, account.id, cancelled)
@@ -315,29 +309,65 @@ def _sync_loop():
     from .models import Account
 
     last_synced: dict = {}   # account.id -> datetime последнего синка
+    initialized = False
 
     while not _stop_event.is_set():
-        # Пробуем инициализировать MT5 каждый цикл — если терминал не запущен, ждём и повторяем
-        if not mt5.initialize():
-            err = str(mt5.last_error())
-            _update_status(state="error", error=f"MT5 недоступен: {err}", current_account=None)
-            logger.warning(f"MT5 initialize failed: {err}, retry in {CYCLE_INTERVAL}s")
-            _force_sync_event.wait(timeout=CYCLE_INTERVAL)
-            _force_sync_event.clear()
-            continue
+        # Initialize MT5 once, then keep connection open
+        if not initialized:
+            # Try bare initialize first
+            if mt5.initialize():
+                initialized = True
+                logger.info("MT5 initialized successfully")
+            else:
+                # Bare init failed — try with each known account's login
+                logger.warning(f"MT5 bare initialize failed: {mt5.last_error()}, trying with account logins...")
+                from .encryption import decrypt
+                db2 = SessionLocal()
+                try:
+                    all_accs = db2.query(Account).filter(
+                        Account.mt5_login.isnot(None),
+                        Account.mt5_password.isnot(None),
+                        Account.is_active == True,
+                    ).all()
+                finally:
+                    db2.close()
+
+                for acc in all_accs:
+                    try:
+                        pwd = decrypt(acc.mt5_password)
+                        if mt5.initialize(login=acc.mt5_login, password=pwd, server=acc.mt5_server or ""):
+                            initialized = True
+                            logger.info(f"MT5 initialized with account #{acc.mt5_login}")
+                            break
+                    except Exception:
+                        pass
+
+                if not initialized:
+                    _update_status(state="error", error="MT5 unavailable", current_account=None)
+                    logger.warning("MT5 initialize failed with all accounts, retry in 30s")
+                    _force_sync_event.wait(timeout=30)
+                    _force_sync_event.clear()
+                    continue
+
+        global _sync_account_id
+        target_id = _sync_account_id
+        _sync_account_id = None
 
         db = SessionLocal()
         try:
-            accounts = db.query(Account).filter(
+            q = db.query(Account).filter(
                 Account.mt5_login.isnot(None),
                 Account.mt5_password.isnot(None),
                 Account.is_active == True,
-            ).order_by(Account.id.asc()).all()
+            )
+            if target_id:
+                q = q.filter(Account.id == target_id)
+            accounts = q.order_by(Account.id.asc()).all()
         finally:
             db.close()
 
         total = len(accounts)
-        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None)
+        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None, account_errors={})
 
         for i, account in enumerate(accounts):
             if _stop_event.is_set():
@@ -350,11 +380,12 @@ def _sync_loop():
             try:
                 new = _sync_one(mt5, db, account, last_synced)
                 logger.info(f"[{account.name}] +{new} новых записей")
-                print(f"[mt5_sync] [{account.name}] new={new}", flush=True)
+                logger.info(f"[mt5_sync] [{account.name}] new={new}")
                 _notify(account.user_id, "all")
             except Exception as e:
                 logger.error(f"[{account.name}] Ошибка синка: {e}")
-                print(f"[mt5_sync] [{account.name}] ERROR: {e}", flush=True)
+                with _status_lock:
+                    sync_status["account_errors"][account.id] = str(e)
                 _update_status(error=f"{account.name}: {e}")
                 _notify(account.user_id, "accounts")
             finally:
@@ -385,7 +416,16 @@ def start(loop: asyncio.AbstractEventLoop):
 
 
 def force_sync():
-    """Немедленно запускает следующий цикл синка (не ждёт 5 минут)."""
+    """Немедленно запускает следующий цикл синка всех аккаунтов."""
+    global _sync_account_id
+    _sync_account_id = None
+    _force_sync_event.set()
+
+
+def force_sync_account(account_id: int):
+    """Немедленно запускает синк одного конкретного аккаунта."""
+    global _sync_account_id
+    _sync_account_id = account_id
     _force_sync_event.set()
 
 

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X } from "lucide-react";
 import { useT } from "@/lib/useT";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -48,7 +48,7 @@ export default function AccountsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api.post("/accounts/", {
+      const res = await api.post("/accounts/", {
         name: form.name,
         broker: form.broker || null,
         account_type: form.account_type,
@@ -67,6 +67,16 @@ export default function AccountsPage() {
       setForm(emptyForm);
       setShowForm(false);
       load();
+      const newAcc = res.data;
+      const hasMt5 = form.mt5_login && form.mt5_password;
+      setToast({
+        message: t("accounts.created"),
+        action: hasMt5 ? {
+          label: t("accounts.syncNow"),
+          onClick: () => { connectMt5(newAcc.id); setToast(null); },
+        } : undefined,
+      });
+      setTimeout(() => setToast(null), 8000);
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.errorCreate"));
     }
@@ -79,37 +89,59 @@ export default function AccountsPage() {
   }
 
   const [syncing, setSyncing] = useState<number | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [syncCooldown, setSyncCooldown] = useState(0);
+  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
+  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null);
+  const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("sync_cooldown_until");
+      const saved = localStorage.getItem("sync_cooldowns");
       if (saved) {
-        const remaining = Math.ceil((Number(saved) - Date.now()) / 1000);
-        if (remaining > 0) setSyncCooldown(remaining);
+        const map: Record<string, number> = JSON.parse(saved);
+        const now = Date.now();
+        const restored: Record<string, number> = {};
+        for (const [key, until] of Object.entries(map)) {
+          const remaining = Math.ceil((until - now) / 1000);
+          if (remaining > 0) restored[key] = remaining;
+        }
+        if (Object.keys(restored).length > 0) setCooldowns(restored);
       }
     } catch { /* ignore */ }
   }, []);
 
   useEffect(() => {
-    if (syncCooldown <= 0) return;
-    const timer = setInterval(() => setSyncCooldown((v) => v - 1), 1000);
+    const hasAny = Object.values(cooldowns).some((v) => v > 0);
+    if (!hasAny) return;
+    const timer = setInterval(() => {
+      setCooldowns((prev) => {
+        const next: Record<string, number> = {};
+        for (const [key, val] of Object.entries(prev)) {
+          if (val > 1) next[key] = val - 1;
+        }
+        return next;
+      });
+    }, 1000);
     return () => clearInterval(timer);
-  }, [syncCooldown > 0]);
+  }, [Object.keys(cooldowns).length]);
 
-  function startCooldown() {
-    setSyncCooldown(60);
-    localStorage.setItem("sync_cooldown_until", String(Date.now() + 60000));
+  function startCooldown(key: string) {
+    setCooldowns((prev) => ({ ...prev, [key]: 60 }));
+    try {
+      const saved = JSON.parse(localStorage.getItem("sync_cooldowns") || "{}");
+      saved[key] = Date.now() + 60000;
+      localStorage.setItem("sync_cooldowns", JSON.stringify(saved));
+    } catch { /* ignore */ }
   }
 
+  function getCooldown(key: string) { return cooldowns[key] || 0; }
+
   async function syncAll() {
-    if (syncCooldown > 0) return;
+    if (getCooldown("all") > 0) return;
     setSyncing(-1);
-    setSyncError(null);
+    setSyncErrors({});
     try {
       await api.post("/accounts/sync-all");
-      startCooldown();
+      startCooldown("all");
       pollSyncStatus(-1);
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.syncError"));
@@ -118,36 +150,28 @@ export default function AccountsPage() {
   }
 
   function pollSyncStatus(id: number) {
-    const interval = setInterval(async () => {
+    // Wait 3s for sync to start, then check once
+    setTimeout(async () => {
       try {
         const { data } = await api.get("/accounts/sync-status");
-        await load();
-        if (data.state === "error") {
-          setSyncError(data.error);
-          setSyncing(null);
-          clearInterval(interval);
-        } else if (data.state === "idle" && data.accounts_done === data.accounts_total && data.accounts_total > 0) {
-          setSyncing(null);
-          clearInterval(interval);
-          // Invalidate trades/analytics so other tabs show fresh data
-          queryClient.invalidateQueries({ queryKey: ["trades"] });
-          queryClient.invalidateQueries({ queryKey: ["analytics"] });
+        if (data.account_errors && Object.keys(data.account_errors).length > 0) {
+          setSyncErrors(data.account_errors);
         }
-      } catch {
-        setSyncing(null);
-        clearInterval(interval);
-      }
-    }, 2000);
-    setTimeout(() => { clearInterval(interval); setSyncing(null); }, 120000);
+      } catch { /* ignore */ }
+      setSyncing(null);
+      load();
+      queryClient.invalidateQueries({ queryKey: ["trades"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    }, 5000);
   }
 
   async function connectMt5(id: number) {
-    if (syncCooldown > 0) return;
+    if (getCooldown(String(id)) > 0) return;
     setSyncing(id);
-    setSyncError(null);
+    setSyncErrors({});
     try {
       await api.post(`/accounts/${id}/connect-mt5`);
-      startCooldown();
+      startCooldown(String(id));
       pollSyncStatus(id);
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.connectError"));
@@ -170,9 +194,9 @@ export default function AccountsPage() {
           <p className="text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={syncAll} disabled={!!syncing || syncCooldown > 0}>
+          <Button variant="outline" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
-            {syncCooldown > 0 ? `${syncCooldown}s` : t("accounts.syncAll")}
+            {getCooldown("all") > 0 ? `${getCooldown("all")}s` : t("accounts.syncAll")}
           </Button>
           <Button onClick={() => setShowForm(true)}>
             <Plus size={16} /> {t("accounts.addAccount")}
@@ -239,14 +263,14 @@ export default function AccountsPage() {
                           variant="ghost"
                           size="xs"
                           onClick={() => connectMt5(acc.id)}
-                          disabled={syncing === acc.id || syncCooldown > 0}
+                          disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0}
                           className="text-blue-400 hover:text-blue-300"
                         >
                           <RefreshCw size={11} className={syncing === acc.id ? "animate-spin" : ""} />
-                          {syncing === acc.id ? t("accounts.syncing") : syncCooldown > 0 ? `${syncCooldown}s` : t("accounts.sync")}
+                          {syncing === acc.id ? t("accounts.syncing") : getCooldown(String(acc.id)) > 0 ? `${getCooldown(String(acc.id))}s` : t("accounts.sync")}
                         </Button>
-                        {syncError && syncing !== acc.id && (
-                          <span className="text-xs text-destructive">{syncError}</span>
+                        {syncErrors[String(acc.id)] && (
+                          <span className="text-xs text-destructive">{syncErrors[String(acc.id)]}</span>
                         )}
                       </div>
                     )}
@@ -385,6 +409,25 @@ export default function AccountsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Toast notification */}
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-xl bg-green-600 text-white shadow-2xl animate-in slide-in-from-bottom-4">
+          <CheckCircle2 size={18} />
+          <span className="text-sm font-medium">{toast.message}</span>
+          {toast.action && (
+            <button
+              onClick={toast.action.onClick}
+              className="ml-2 px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition-colors"
+            >
+              {toast.action.label}
+            </button>
+          )}
+          <button onClick={() => setToast(null)} className="ml-1 opacity-60 hover:opacity-100">
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -47,21 +47,6 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_current
 
 @router.post("/", response_model=AccountOut, status_code=201)
 def create_account(data: AccountCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    # Если указаны MT5-кредсы — проверяем что они реально работают
-    if data.mt5_login and data.mt5_password and data.mt5_server:
-        try:
-            import MetaTrader5 as mt5
-            if not mt5.initialize():
-                raise HTTPException(status_code=400, detail="MT5 терминал не запущен или недоступен")
-            ok = mt5.login(int(data.mt5_login), password=data.mt5_password, server=data.mt5_server)
-            if not ok:
-                err = mt5.last_error()
-                raise HTTPException(status_code=400, detail="Не удалось подключиться к MT5")
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(status_code=400, detail="Ошибка MT5: не удалось подключиться")
-
     dump = _encrypt_sensitive(data.model_dump())
     account = Account(**dump, user_id=user.id)
     db.add(account)
@@ -85,6 +70,7 @@ def get_sync_status(user: User = Depends(get_current_user)):
         "accounts_done": mt5["accounts_done"] + bybit["accounts_done"],
         "accounts_total": mt5["accounts_total"] + bybit["accounts_total"],
         "error": mt5.get("error") or bybit.get("error"),
+        "account_errors": mt5.get("account_errors", {}),
     }
 
 
@@ -149,7 +135,6 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
     if not account.mt5_login and not account.bybit_api_key:
         raise HTTPException(status_code=400, detail="Нет MT5 или Bybit credentials")
 
-    from .. import mt5_sync, bybit_sync
-    mt5_sync.force_sync()
-    bybit_sync.force_sync()
+    from .. import mt5_sync
+    mt5_sync.force_sync_account(account_id)
     return {"ok": True, "message": "Синк запущен"}
