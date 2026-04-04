@@ -239,6 +239,8 @@ function DayEditor({
 function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
   const [dragging, setDragging] = useState(false);
   const startX = useRef(0);
+  const onResizeRef = useRef(onResize);
+  onResizeRef.current = onResize;
 
   const onMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -251,7 +253,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
     const onMove = (e: MouseEvent) => {
       const delta = e.clientX - startX.current;
       startX.current = e.clientX;
-      onResize(delta);
+      onResizeRef.current(delta);
     };
     const onUp = () => setDragging(false);
     window.addEventListener("mousemove", onMove);
@@ -260,7 +262,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
-  }, [dragging, onResize]);
+  }, [dragging]);
 
   return (
     <div
@@ -284,6 +286,12 @@ export default function JournalPage() {
   const [secondDate, setSecondDate] = useState<string | null>(null);
   const [splitRatio, setSplitRatio] = useState(50);
   const containerRef = useRef<HTMLDivElement>(null);
+  const handleSplitResize = useCallback((delta: number) => {
+    if (!containerRef.current) return;
+    const totalW = containerRef.current.offsetWidth;
+    const pctDelta = (delta / totalW) * 100;
+    setSplitRatio((r) => Math.max(20, Math.min(80, r + pctDelta)));
+  }, []);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [showTradeModal, setShowTradeModal] = useState(false);
   const { data: accounts = [] } = useAccounts();
@@ -438,12 +446,7 @@ export default function JournalPage() {
         {secondDate && (
           <>
             <div className="flex-shrink-0 flex items-center px-1">
-              <ResizeDivider onResize={(delta) => {
-                if (!containerRef.current) return;
-                const totalW = containerRef.current.offsetWidth;
-                const pctDelta = (delta / totalW) * 100;
-                setSplitRatio((r) => Math.max(20, Math.min(80, r + pctDelta)));
-              }} />
+              <ResizeDivider onResize={handleSplitResize} />
             </div>
             <div style={{ width: `${100 - splitRatio}%` }} className="flex min-w-0">
               <DayEditor
