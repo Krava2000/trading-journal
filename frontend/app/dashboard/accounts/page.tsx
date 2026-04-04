@@ -80,12 +80,36 @@ export default function AccountsPage() {
 
   const [syncing, setSyncing] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncCooldown, setSyncCooldown] = useState(0);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("sync_cooldown_until");
+      if (saved) {
+        const remaining = Math.ceil((Number(saved) - Date.now()) / 1000);
+        if (remaining > 0) setSyncCooldown(remaining);
+      }
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    if (syncCooldown <= 0) return;
+    const timer = setInterval(() => setSyncCooldown((v) => v - 1), 1000);
+    return () => clearInterval(timer);
+  }, [syncCooldown > 0]);
+
+  function startCooldown() {
+    setSyncCooldown(60);
+    localStorage.setItem("sync_cooldown_until", String(Date.now() + 60000));
+  }
 
   async function syncAll() {
+    if (syncCooldown > 0) return;
     setSyncing(-1);
     setSyncError(null);
     try {
       await api.post("/accounts/sync-all");
+      startCooldown();
       pollSyncStatus(-1);
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.syncError"));
@@ -118,10 +142,12 @@ export default function AccountsPage() {
   }
 
   async function connectMt5(id: number) {
+    if (syncCooldown > 0) return;
     setSyncing(id);
     setSyncError(null);
     try {
       await api.post(`/accounts/${id}/connect-mt5`);
+      startCooldown();
       pollSyncStatus(id);
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.connectError"));
@@ -144,9 +170,9 @@ export default function AccountsPage() {
           <p className="text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={syncAll} disabled={!!syncing}>
+          <Button variant="outline" onClick={syncAll} disabled={!!syncing || syncCooldown > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
-            {t("accounts.syncAll")}
+            {syncCooldown > 0 ? `${syncCooldown}s` : t("accounts.syncAll")}
           </Button>
           <Button onClick={() => setShowForm(true)}>
             <Plus size={16} /> {t("accounts.addAccount")}
@@ -213,11 +239,11 @@ export default function AccountsPage() {
                           variant="ghost"
                           size="xs"
                           onClick={() => connectMt5(acc.id)}
-                          disabled={syncing === acc.id}
+                          disabled={syncing === acc.id || syncCooldown > 0}
                           className="text-blue-400 hover:text-blue-300"
                         >
                           <RefreshCw size={11} className={syncing === acc.id ? "animate-spin" : ""} />
-                          {syncing === acc.id ? t("accounts.syncing") : t("accounts.sync")}
+                          {syncing === acc.id ? t("accounts.syncing") : syncCooldown > 0 ? `${syncCooldown}s` : t("accounts.sync")}
                         </Button>
                         {syncError && syncing !== acc.id && (
                           <span className="text-xs text-destructive">{syncError}</span>
