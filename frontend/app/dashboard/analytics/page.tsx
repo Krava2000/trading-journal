@@ -937,7 +937,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} />
+                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} />
                         <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -1171,7 +1171,7 @@ export default function AnalyticsPage() {
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                             <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                             <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} />
+                            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} />
                             <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                               {chartData.map((entry, i) => (
                                 <Cell key={i} fill={i < 3 ? "#ef4444" : "#22c55e"} />
