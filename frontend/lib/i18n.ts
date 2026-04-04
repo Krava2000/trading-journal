@@ -22,7 +22,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Login/Register
     "auth.login": "Войти",
     "auth.register": "Зарегистрироваться",
-    "auth.loginTitle": "Trading Journal",
+    "auth.loginTitle": "TradeLens",
     "auth.loginSub": "Войдите в аккаунт",
     "auth.registerTitle": "Регистрация",
     "auth.registerSub": "Создайте аккаунт",
@@ -522,7 +522,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Login/Register
     "auth.login": "Sign in",
     "auth.register": "Sign up",
-    "auth.loginTitle": "Trading Journal",
+    "auth.loginTitle": "TradeLens",
     "auth.loginSub": "Sign in to your account",
     "auth.registerTitle": "Register",
     "auth.registerSub": "Create an account",
