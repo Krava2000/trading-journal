@@ -367,14 +367,31 @@ async def import_backup(
                 trade_map[old_id] = trade.id
             summary["trades"] += 1
 
+        db.flush()  # Ensure all trades are visible for association queries
+
+        # Build sets of existing associations for fast lookup
+        existing_tt = set(
+            (r.trade_id, r.tag_id)
+            for r in db.query(TradeTag).filter(TradeTag.trade_id.in_(list(trade_map.values()))).all()
+        ) if trade_map else set()
+        existing_tc = set(
+            (r.trade_id, r.confluence_id)
+            for r in db.query(TradeConfluence).filter(TradeConfluence.trade_id.in_(list(trade_map.values()))).all()
+        ) if trade_map else set()
+        existing_trc = set(
+            (r.trade_id, r.rule_id)
+            for r in db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(list(trade_map.values()))).all()
+        ) if trade_map else set()
+
         # 6. TradeTag associations (skip duplicates)
         for tt_data in data.get("trade_tags", []):
             new_trade_id = trade_map.get(tt_data["trade_id"])
             new_tag_id = tag_map.get(tt_data["tag_id"])
             if new_trade_id and new_tag_id:
-                exists = db.query(TradeTag).filter(TradeTag.trade_id == new_trade_id, TradeTag.tag_id == new_tag_id).first()
-                if not exists:
+                key = (new_trade_id, new_tag_id)
+                if key not in existing_tt:
                     db.add(TradeTag(trade_id=new_trade_id, tag_id=new_tag_id))
+                    existing_tt.add(key)
                     summary["trade_tags"] += 1
 
         # 7. TradeConfluence associations (skip duplicates)
@@ -382,9 +399,10 @@ async def import_backup(
             new_trade_id = trade_map.get(tc_data["trade_id"])
             new_conf_id = confluence_map.get(tc_data["confluence_id"])
             if new_trade_id and new_conf_id:
-                exists = db.query(TradeConfluence).filter(TradeConfluence.trade_id == new_trade_id, TradeConfluence.confluence_id == new_conf_id).first()
-                if not exists:
+                key = (new_trade_id, new_conf_id)
+                if key not in existing_tc:
                     db.add(TradeConfluence(trade_id=new_trade_id, confluence_id=new_conf_id))
+                    existing_tc.add(key)
                     summary["trade_confluences"] += 1
 
         # 8. TradeRuleCheck associations (skip duplicates)
@@ -392,9 +410,10 @@ async def import_backup(
             new_trade_id = trade_map.get(trc_data["trade_id"])
             new_rule_id = rule_map.get(trc_data["rule_id"])
             if new_trade_id and new_rule_id:
-                exists = db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == new_trade_id, TradeRuleCheck.rule_id == new_rule_id).first()
-                if not exists:
+                key = (new_trade_id, new_rule_id)
+                if key not in existing_trc:
                     db.add(TradeRuleCheck(trade_id=new_trade_id, rule_id=new_rule_id, followed=trc_data.get("followed", True)))
+                    existing_trc.add(key)
                     summary["trade_rule_checks"] += 1
 
         # 9. Goals (skip duplicates by title + period)
