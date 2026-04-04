@@ -80,16 +80,26 @@ chmod +x start-mac.sh && ./start-mac.sh
 
 This auto-creates a venv, installs deps, builds frontend, and starts both servers. Uses SQLite (no PostgreSQL needed). Auto-rebuilds frontend when source files change.
 
-### Docker (Recommended)
+### Docker — Development
 
 ```bash
 cp .env.example .env   # edit with your passwords/keys
 docker compose up --build
 ```
 
-Three containers: PostgreSQL 16 + Backend (Python 3.13) + Frontend (Node 22). Open http://localhost:3000.
+Three containers: PostgreSQL 16 + Backend + Frontend. Open http://localhost:3000.
 
-No Python, Node.js, or PostgreSQL installation needed — Docker handles everything.
+### Docker — Production (with Nginx + SSL)
+
+```bash
+cp .env.example .env   # set DOMAIN, strong keys
+# Get SSL certificate:
+DOMAIN=yourdomain.com EMAIL=you@email.com ./ssl/init-ssl.sh
+# Start everything:
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Four containers: PostgreSQL + Backend + Frontend + Nginx (HTTP→HTTPS redirect, SSL termination, WebSocket proxy). Certbot auto-renews certificates.
 
 ## Project Structure
 
