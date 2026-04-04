@@ -351,46 +351,53 @@ async def import_backup(
                 trade_map[old_id] = trade.id
             summary["trades"] += 1
 
-        # 6. TradeTag associations
+        # 6. TradeTag associations (skip duplicates)
         for tt_data in data.get("trade_tags", []):
             new_trade_id = trade_map.get(tt_data["trade_id"])
             new_tag_id = tag_map.get(tt_data["tag_id"])
             if new_trade_id and new_tag_id:
-                tt = TradeTag(trade_id=new_trade_id, tag_id=new_tag_id)
-                db.add(tt)
-                summary["trade_tags"] += 1
+                exists = db.query(TradeTag).filter(TradeTag.trade_id == new_trade_id, TradeTag.tag_id == new_tag_id).first()
+                if not exists:
+                    db.add(TradeTag(trade_id=new_trade_id, tag_id=new_tag_id))
+                    summary["trade_tags"] += 1
 
-        # 7. TradeConfluence associations
+        # 7. TradeConfluence associations (skip duplicates)
         for tc_data in data.get("trade_confluences", []):
             new_trade_id = trade_map.get(tc_data["trade_id"])
             new_conf_id = confluence_map.get(tc_data["confluence_id"])
             if new_trade_id and new_conf_id:
-                tc = TradeConfluence(trade_id=new_trade_id, confluence_id=new_conf_id)
-                db.add(tc)
-                summary["trade_confluences"] += 1
+                exists = db.query(TradeConfluence).filter(TradeConfluence.trade_id == new_trade_id, TradeConfluence.confluence_id == new_conf_id).first()
+                if not exists:
+                    db.add(TradeConfluence(trade_id=new_trade_id, confluence_id=new_conf_id))
+                    summary["trade_confluences"] += 1
 
-        # 8. TradeRuleCheck associations
+        # 8. TradeRuleCheck associations (skip duplicates)
         for trc_data in data.get("trade_rule_checks", []):
             new_trade_id = trade_map.get(trc_data["trade_id"])
             new_rule_id = rule_map.get(trc_data["rule_id"])
             if new_trade_id and new_rule_id:
-                trc = TradeRuleCheck(
-                    trade_id=new_trade_id,
-                    rule_id=new_rule_id,
-                    followed=trc_data.get("followed", True),
-                )
-                db.add(trc)
-                summary["trade_rule_checks"] += 1
+                exists = db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == new_trade_id, TradeRuleCheck.rule_id == new_rule_id).first()
+                if not exists:
+                    db.add(TradeRuleCheck(trade_id=new_trade_id, rule_id=new_rule_id, followed=trc_data.get("followed", True)))
+                    summary["trade_rule_checks"] += 1
 
-        # 9. Goals
+        # 9. Goals (skip duplicates by title + period)
+        existing_goals = {
+            (g.title, g.period)
+            for g in db.query(Goal).filter(Goal.user_id == user_id).all()
+        }
         for goal_data in data.get("goals", []):
             goal_data.pop("id", None)
             goal_data.pop("user_id", None)
             goal_data.pop("created_at", None)
             old_account_id = goal_data.pop("account_id", None)
+            key = (goal_data.get("title"), goal_data.get("period"))
+            if key in existing_goals:
+                continue
             new_account_id = account_map.get(old_account_id) if old_account_id else None
             goal = Goal(user_id=user_id, account_id=new_account_id, **goal_data)
             db.add(goal)
+            existing_goals.add(key)
             summary["goals"] += 1
 
         # 10. DailyNotes (skip duplicates by date)
