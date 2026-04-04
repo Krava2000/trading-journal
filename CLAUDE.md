@@ -80,5 +80,13 @@ taskkill //F //IM node.exe //T
 - `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
+### Docker
+- `docker-compose.yml` — PostgreSQL 16 + backend + frontend, healthchecks
+- `backend/Dockerfile` — Python 3.13 slim
+- `frontend/Dockerfile` — multi-stage build with `output: "standalone"`
+- `.env.example` — template for DB_PASSWORD, SECRET_KEY, ENCRYPTION_KEY
+- Run: `cp .env.example .env && docker compose up --build`
+- WSL2 memory limit: `~/.wslconfig` set to 2GB
+
 ### CORS
 `main.py` allows `http://localhost:3000` and `https://yourdomain.com`. Add the production domain here when deploying.
