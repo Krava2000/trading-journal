@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: "Trading Journal",
-  description: "Track and analyze your trades",
+  title: "TradeLens — Trading Journal & Analytics",
+  description: "Auto-sync MT5 trades, deep analytics, visual journal. Built for traders.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
