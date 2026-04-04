@@ -58,6 +58,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { user, fetchMe, logout } = useAuthStore();
   const { theme, accent, toggleTheme, setAccent } = useThemeStore();
   const [showAccent, setShowAccent] = useState(false);
+  const [showLang, setShowLang] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const t = useT();
@@ -189,14 +190,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <AccentPicker current={accent} onSelect={(a) => { setAccent(a); setShowAccent(false); }} onClose={() => setShowAccent(false)} />
               )}
             </div>
-            <Button
-              variant="ghost"
-              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
-              onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "uk" : "ru")}
-            >
-              <Languages size={16} />
-              {lang === "ru" ? "English" : lang === "en" ? "Українська" : "Русский"}
-            </Button>
+            <div className="relative">
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+                onClick={() => setShowLang((v) => !v)}
+              >
+                <Languages size={16} />
+                {lang === "ru" ? "Русский" : lang === "en" ? "English" : "Українська"}
+              </Button>
+              {showLang && (
+                <div className="absolute bottom-full left-0 mb-1 w-full rounded-xl border border-border bg-popover p-1 shadow-xl z-50">
+                  {([["ru", "Русский"], ["en", "English"], ["uk", "Українська"]] as const).map(([code, label]) => (
+                    <button
+                      key={code}
+                      onClick={() => { setLang(code); setShowLang(false); }}
+                      className={`flex items-center gap-2 w-full px-3 py-1.5 rounded-lg text-sm transition-colors ${lang === code ? "bg-sidebar-primary text-sidebar-primary-foreground" : "hover:bg-accent"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <Button
               variant="ghost"
               className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"

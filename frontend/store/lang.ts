@@ -10,7 +10,7 @@ interface LangStore {
 export const useLangStore = create<LangStore>()(
   persist(
     (set) => ({
-      lang: "ru",
+      lang: "en",
       setLang: (l) => set({ lang: l }),
     }),
     { name: "lang" }

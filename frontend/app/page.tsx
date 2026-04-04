@@ -8,6 +8,7 @@ import { useLangStore } from "@/store/lang";
 export default function LandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [showLangPicker, setShowLangPicker] = useState(false);
   const [dark, setDark] = useState(true);
   const t = useT();
   const { lang, setLang } = useLangStore();
@@ -306,12 +307,27 @@ export default function LandingPage() {
 
       {/* ── Fixed bottom-left controls (lang + theme) ─────────────────────── */}
       <div className="fixed bottom-4 left-4 z-50 flex items-center gap-1.5">
-        <button
-          onClick={() => setLang(lang === "ru" ? "en" : lang === "en" ? "uk" : "ru")}
-          className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
-        >
-          {lang === "ru" ? "EN" : lang === "en" ? "UK" : "RU"}
-        </button>
+        <div className="relative">
+          <button
+            onClick={() => setShowLangPicker((v) => !v)}
+            className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
+          >
+            {lang === "ru" ? "RU" : lang === "en" ? "EN" : "UK"}
+          </button>
+          {showLangPicker && (
+            <div className={`absolute bottom-full left-0 mb-1 rounded-lg border backdrop-blur-md shadow-xl p-1 ${dark ? "border-white/10 bg-black/80" : "border-gray-300 bg-white/95"}`}>
+              {([["en", "English"], ["uk", "Українська"], ["ru", "Русский"]] as const).map(([code, label]) => (
+                <button
+                  key={code}
+                  onClick={() => { setLang(code); setShowLangPicker(false); }}
+                  className={`block w-full text-left px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors ${lang === code ? "text-blue-400 font-semibold" : dark ? "text-gray-300 hover:bg-white/10" : "text-gray-600 hover:bg-gray-100"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button
           onClick={() => setDark(!dark)}
           className={`p-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}

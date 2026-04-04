@@ -368,7 +368,13 @@ export default function TradesPage() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [visibleCols, setVisibleCols] = useState<Set<string>>(loadVisibleColumns);
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(new Set(DEFAULT_VISIBLE));
+  const [colsLoaded, setColsLoaded] = useState(false);
+
+  useEffect(() => {
+    setVisibleCols(loadVisibleColumns());
+    setColsLoaded(true);
+  }, []);
   const [showColPicker, setShowColPicker] = useState(false);
   const colPickerRef = useRef<HTMLDivElement>(null);
 
@@ -635,21 +641,21 @@ export default function TradesPage() {
     },
     {
       accessorKey: "stop_loss",
-      header: "SL",
+      header: t("trades.colSl"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground">{row.original.stop_loss ?? "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "take_profit",
-      header: "TP",
+      header: t("trades.colTp"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground">{row.original.take_profit ?? "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "profit_loss_pips",
-      header: "P&L (pips)",
+      header: t("trades.colPips"),
       enableSorting: false,
       cell: ({ row }) => {
         const v = row.original.profit_loss_pips;
@@ -659,21 +665,21 @@ export default function TradesPage() {
     },
     {
       accessorKey: "commission",
-      header: "Commission",
+      header: t("trades.colCommission"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `$${row.original.commission}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "swap",
-      header: "Swap",
+      header: t("trades.colSwap"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `$${row.original.swap}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "close_time",
-      header: "Close",
+      header: t("trades.colClose"),
       enableSorting: false,
       cell: ({ row }) => (
         <span className="text-muted-foreground text-xs">
@@ -684,14 +690,14 @@ export default function TradesPage() {
     },
     {
       accessorKey: "timeframe",
-      header: "TF",
+      header: t("trades.colTimeframe"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.timeframe ?? "\u2014"}</span>,
       meta: { align: "center" },
     },
     {
       accessorKey: "entry_quality",
-      header: "Entry Q",
+      header: t("trades.colEntryQuality"),
       enableSorting: false,
       cell: ({ row }) => {
         const q = row.original.entry_quality;
@@ -703,35 +709,35 @@ export default function TradesPage() {
     },
     {
       accessorKey: "exit_reason",
-      header: "Exit",
+      header: t("trades.colExitReason"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.exit_reason?.replace(/_/g, " ") ?? "\u2014"}</span>,
       meta: { align: "left" },
     },
     {
       accessorKey: "market_context",
-      header: "Market",
+      header: t("trades.colMarketContext"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.market_context ?? "\u2014"}</span>,
       meta: { align: "left" },
     },
     {
       accessorKey: "emotion",
-      header: "Emotion",
+      header: t("trades.colEmotion"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.emotion ?? "\u2014"}</span>,
       meta: { align: "left" },
     },
     {
       accessorKey: "setup",
-      header: "Setup",
+      header: t("trades.colSetup"),
       enableSorting: true,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.setup ?? "\u2014"}</span>,
       meta: { align: "left" },
     },
     {
       accessorKey: "source",
-      header: "Source",
+      header: t("trades.colSource"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.source ?? "\u2014"}</span>,
       meta: { align: "center" },
@@ -739,7 +745,7 @@ export default function TradesPage() {
     {
       id: "notes",
       accessorKey: "notes",
-      header: "Notes",
+      header: t("trades.colNotes"),
       enableSorting: false,
       cell: ({ row }) => {
         const n = row.original.notes;
@@ -750,7 +756,7 @@ export default function TradesPage() {
     },
     {
       accessorKey: "mt5_ticket",
-      header: "MT5 #",
+      header: t("trades.colMt5Ticket"),
       enableSorting: false,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.mt5_ticket ?? "\u2014"}</span>,
       meta: { align: "center" },
@@ -943,7 +949,8 @@ export default function TradesPage() {
                   return (
                     <TableHead
                       key={header.id}
-                      onClick={canSort ? header.column.getToggleSortingHandler() : () => {}}
+                      suppressHydrationWarning
+                      onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                       className={`px-4 py-3 ${canSort ? "cursor-pointer hover:text-foreground" : ""} select-none transition-colors text-xs uppercase text-muted-foreground ${
                         align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
                       } ${sortKey === colId ? "text-foreground" : ""}`}
