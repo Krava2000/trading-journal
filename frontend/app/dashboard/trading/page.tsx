@@ -16,7 +16,7 @@ interface MT5Account { id: number; name: string; mt5_login: number; currency: st
 interface Tick { symbol: string; bid: number; ask: number; spread: number; digits: number; point: number; tick_size: number; tick_value: number; min_lot: number; max_lot: number; lot_step: number; }
 interface Position { ticket: number; symbol: string; type: "buy"|"sell"; volume: number; open_price: number; current_price: number; sl: number; tp: number; profit: number; swap: number; comment: string; }
 interface PendingOrder { ticket: number; symbol: string; type: string; volume: number; price: number; sl: number; tp: number; comment: string; }
-interface Defaults { slMode: "price"|"pips"|"usd"; tpMode: "price"|"pips"|"usd"; slValue: string; tpValue: string; volMode: "manual"|"auto"; volume: string; riskUsd: string; }
+interface Defaults { slMode: string; tpMode: string; slValue: string; tpValue: string; volMode: string; volume: string; riskUsd: string; }
 
 const DEFAULT_DEFAULTS: Defaults = { slMode: "pips", tpMode: "pips", slValue: "50", tpValue: "100", volMode: "manual", volume: "0.01", riskUsd: "50" };
 

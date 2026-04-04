@@ -144,8 +144,8 @@ class TestRuleIsolation:
         _create_rule(client, auth_headers, name="User1 Rule")
 
         # Register and login user2
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass123"})
+        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
         rules = client.get("/rules/", headers=headers2).json()
@@ -154,8 +154,8 @@ class TestRuleIsolation:
     def test_user2_cannot_update_user1_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers, name="User1 Rule").json()["id"]
 
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass123"})
+        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
         resp = client.patch(f"/rules/{rule_id}", json={"name": "Hacked", "color": "#000", "order_index": 0}, headers=headers2)
@@ -164,8 +164,8 @@ class TestRuleIsolation:
     def test_user2_cannot_delete_user1_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers, name="User1 Rule").json()["id"]
 
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass123"})
+        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
         resp = client.delete(f"/rules/{rule_id}", headers=headers2)

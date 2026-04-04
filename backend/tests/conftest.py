@@ -38,17 +38,19 @@ def client():
 
 @pytest.fixture
 def registered_user(client):
-    client.post("/auth/register", json={
+    resp = client.post("/auth/register", json={
         "email": "trader@test.com",
         "username": "trader",
         "password": "secret123",
     })
+    assert resp.status_code == 201, f"Registration failed: {resp.status_code} {resp.text}"
     return {"username": "trader", "password": "secret123"}
 
 
 @pytest.fixture
 def auth_headers(client, registered_user):
     resp = client.post("/auth/login", json=registered_user)
+    assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
     token = resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 

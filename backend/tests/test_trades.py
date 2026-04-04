@@ -68,8 +68,8 @@ def test_delete_trade(client, auth_headers, trade):
 
 def test_trade_not_accessible_by_other_user(client, account, trade):
     # Register second user
-    client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass"})
-    resp2 = client.post("/auth/login", json={"username": "other", "password": "pass"})
+    client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+    resp2 = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
     headers2 = {"Authorization": f"Bearer {resp2.json()['access_token']}"}
 
     resp = client.get(f"/trades/{trade['id']}", headers=headers2)

@@ -49,8 +49,8 @@ def test_delete_confluence(client, auth_headers, confluence):
 
 def test_confluences_isolated_per_user(client, auth_headers, confluence):
     # Second user shouldn't see first user's confluences
-    client.post("/auth/register", json={"email": "u2@test.com", "username": "user2", "password": "pass"})
-    r = client.post("/auth/login", json={"username": "user2", "password": "pass"})
+    client.post("/auth/register", json={"email": "u2@test.com", "username": "user2", "password": "pass1234"})
+    r = client.post("/auth/login", json={"username": "user2", "password": "pass1234"})
     h2 = {"Authorization": f"Bearer {r.json()['access_token']}"}
 
     resp = client.get("/confluences/", headers=h2)

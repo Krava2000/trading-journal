@@ -2,7 +2,7 @@ def test_register_success(client):
     resp = client.post("/auth/register", json={
         "email": "new@test.com",
         "username": "newuser",
-        "password": "pass123",
+        "password": "pass1234",
     })
     assert resp.status_code == 201
     data = resp.json()
@@ -12,14 +12,14 @@ def test_register_success(client):
 
 
 def test_register_duplicate_username(client):
-    payload = {"email": "a@test.com", "username": "dup", "password": "pass123"}
+    payload = {"email": "a@test.com", "username": "dup", "password": "pass1234"}
     client.post("/auth/register", json=payload)
     resp = client.post("/auth/register", json={**payload, "email": "b@test.com"})
     assert resp.status_code == 400
 
 
 def test_register_duplicate_email(client):
-    payload = {"email": "dup@test.com", "username": "user1", "password": "pass123"}
+    payload = {"email": "dup@test.com", "username": "user1", "password": "pass1234"}
     client.post("/auth/register", json=payload)
     resp = client.post("/auth/register", json={**payload, "username": "user2"})
     assert resp.status_code == 400

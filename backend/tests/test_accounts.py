@@ -100,11 +100,11 @@ def test_account_isolation_between_users(client, registered_user):
     client.post("/auth/register", json={
         "email": "other@test.com",
         "username": "other",
-        "password": "pass123",
+        "password": "pass1234",
     })
     resp = client.post("/auth/login", json={
         "username": "other",
-        "password": "pass123",
+        "password": "pass1234",
     })
     headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 

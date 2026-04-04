@@ -121,8 +121,8 @@ class TestJournalIsolation:
         from fastapi.testclient import TestClient
         from backend.main import app
         client2 = TestClient(app)
-        client2.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass123"})
-        resp = client2.post("/auth/login", json={"username": "other", "password": "pass123"})
+        client2.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client2.post("/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
         return client2, headers2
 
