@@ -576,8 +576,8 @@ export default function TradesPage() {
         if (!confluences || confluences.length === 0) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
         return (
           <div className="flex flex-wrap gap-1">
-            {confluences.map((c) => (
-              <Badge key={c.id} className="bg-blue-900/50 text-blue-300 border-blue-800/50">
+            {confluences.map((c, i) => (
+              <Badge key={`${c.id}-${i}`} className="bg-blue-900/50 text-blue-300 border-blue-800/50">
                 {c.name}
               </Badge>
             ))}
