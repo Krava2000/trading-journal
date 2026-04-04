@@ -97,8 +97,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <TooltipProvider>
       <div className="flex h-screen overflow-hidden">
+        {/* Demo banner */}
+        {user?.username === "demo" && (
+          <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-2 text-sm font-medium flex items-center justify-center gap-4">
+            <span>You are viewing a demo with sample data</span>
+            <a href="/" className="px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs transition-colors">← Back to home</a>
+            <a href="/register" className="px-3 py-0.5 bg-white text-blue-700 rounded-full text-xs font-semibold hover:bg-white/90 transition-colors">Sign up free</a>
+          </div>
+        )}
         {/* Sidebar */}
-        <aside className="w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen">
+        <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen ${user?.username === "demo" ? "pt-10" : ""}`}>
           <div className="p-5 border-b border-sidebar-border">
             <h1 className="font-bold text-lg text-sidebar-foreground">Trading Journal</h1>
             {user && <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>}
@@ -167,7 +175,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </aside>
 
         {/* Main content */}
-        <main className="flex-1 overflow-auto">
+        <main className={`flex-1 overflow-auto ${user?.username === "demo" ? "pt-10" : ""}`}>
           {children}
         </main>
       </div>
