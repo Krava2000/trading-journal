@@ -219,17 +219,26 @@ async def import_backup(
     trade_map = {}
 
     try:
-        # 1. Accounts
+        # 1. Accounts (skip duplicates by name)
+        existing_accounts = {
+            a.name: a.id
+            for a in db.query(Account).filter(Account.user_id == user_id).all()
+        }
         for acc_data in data.get("accounts", []):
             old_id = acc_data.pop("id", None)
             acc_data.pop("user_id", None)
-            # Remove timestamps - let DB set them
             acc_data.pop("created_at", None)
+            name = acc_data.get("name", "")
+            if name in existing_accounts:
+                if old_id is not None:
+                    account_map[old_id] = existing_accounts[name]
+                continue
             account = Account(user_id=user_id, **acc_data)
             db.add(account)
             db.flush()
             if old_id is not None:
                 account_map[old_id] = account.id
+            existing_accounts[name] = account.id
             summary["accounts"] += 1
 
         # 2. Tags (skip duplicates by name)
@@ -303,19 +312,37 @@ async def import_backup(
             for dt_field in ("open_time", "close_time"):
                 trade_data[dt_field] = _parse_dt(trade_data.get(dt_field))
 
-            # Remove mt5_ticket and bybit_order_id uniqueness conflicts
-            # by setting to None if they would conflict
+            # Skip trades that already exist (by mt5_ticket or bybit_order_id)
             mt5_ticket = trade_data.get("mt5_ticket")
             if mt5_ticket is not None:
                 existing = db.query(Trade).filter(Trade.mt5_ticket == mt5_ticket).first()
                 if existing:
-                    trade_data["mt5_ticket"] = None
+                    if old_id is not None:
+                        trade_map[old_id] = existing.id
+                    continue
 
             bybit_order_id = trade_data.get("bybit_order_id")
             if bybit_order_id is not None:
                 existing = db.query(Trade).filter(Trade.bybit_order_id == bybit_order_id).first()
                 if existing:
-                    trade_data["bybit_order_id"] = None
+                    if old_id is not None:
+                        trade_map[old_id] = existing.id
+                    continue
+
+            # Skip trades that match by symbol + open_time + entry_price + lots (manual duplicates)
+            open_time = trade_data.get("open_time")
+            if open_time:
+                dup = db.query(Trade).filter(
+                    Trade.account_id == new_account_id,
+                    Trade.symbol == trade_data.get("symbol"),
+                    Trade.open_time == open_time,
+                    Trade.entry_price == trade_data.get("entry_price"),
+                    Trade.lots == trade_data.get("lots"),
+                ).first()
+                if dup:
+                    if old_id is not None:
+                        trade_map[old_id] = dup.id
+                    continue
 
             trade = Trade(account_id=new_account_id, **trade_data)
             db.add(trade)
