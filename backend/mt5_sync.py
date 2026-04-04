@@ -415,6 +415,62 @@ def start(loop: asyncio.AbstractEventLoop):
     logger.info("MT5 синк запущен")
 
 
+def sync_accounts_now(account_ids: list[int]):
+    """Sync specific accounts immediately in current thread. Used for on-login sync."""
+    try:
+        import MetaTrader5 as mt5
+    except ImportError:
+        logger.warning("MetaTrader5 not installed, skipping sync")
+        return
+
+    from .database import SessionLocal
+    from .models import Account
+
+    if not mt5.initialize():
+        # Try with known accounts
+        from .encryption import decrypt
+        db = SessionLocal()
+        try:
+            all_accs = db.query(Account).filter(
+                Account.mt5_login.isnot(None),
+                Account.mt5_password.isnot(None),
+                Account.is_active == True,
+            ).all()
+        finally:
+            db.close()
+
+        for acc in all_accs:
+            try:
+                pwd = decrypt(acc.mt5_password)
+                if mt5.initialize(login=acc.mt5_login, password=pwd, server=acc.mt5_server or ""):
+                    break
+            except Exception:
+                pass
+        else:
+            logger.warning("MT5 initialize failed, skipping sync")
+            return
+
+    last_synced: dict = {}
+
+    for aid in account_ids:
+        db = SessionLocal()
+        try:
+            account = db.query(Account).filter(Account.id == aid).first()
+            if not account:
+                continue
+            _update_status(state="syncing", current_account=account.name, accounts_done=0, accounts_total=len(account_ids), account_errors={})
+            new = _sync_one(mt5, db, account, last_synced)
+            logger.info(f"[on-login sync] [{account.name}] +{new}")
+        except Exception as e:
+            logger.error(f"[on-login sync] [{account.name}] {e}")
+            with _status_lock:
+                sync_status["account_errors"][aid] = str(e)
+        finally:
+            db.close()
+
+    _update_status(state="idle", current_account=None)
+
+
 def force_sync():
     """Немедленно запускает следующий цикл синка всех аккаунтов."""
     global _sync_account_id

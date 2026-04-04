@@ -118,23 +118,32 @@ def delete_account(account_id: int, db: Session = Depends(get_db), user: User = 
 
 
 @router.post("/sync-all", status_code=200)
-def sync_all(user: User = Depends(get_current_user)):
-    """Немедленно запускает синк всех аккаунтов (MT5 + Bybit)."""
-    from .. import mt5_sync, bybit_sync
-    mt5_sync.force_sync()
-    bybit_sync.force_sync()
-    return {"ok": True, "message": "Синк всех аккаунтов запущен"}
+def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Синк всех MT5 аккаунтов текущего юзера."""
+    import threading
+    from .. import mt5_sync
+    accounts = db.query(Account).filter(
+        Account.user_id == user.id,
+        Account.mt5_login.isnot(None),
+        Account.mt5_password.isnot(None),
+        Account.is_active == True,
+    ).all()
+    if not accounts:
+        return {"ok": True, "message": "No MT5 accounts to sync"}
+    ids = [a.id for a in accounts]
+    threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), daemon=True).start()
+    return {"ok": True, "message": "Синк запущен"}
 
 
 @router.post("/{account_id}/connect-mt5", status_code=200)
 def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Немедленно запускает синк для конкретного аккаунта."""
+    """Синк конкретного аккаунта."""
+    import threading
+    from .. import mt5_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    if not account.mt5_login and not account.bybit_api_key:
-        raise HTTPException(status_code=400, detail="Нет MT5 или Bybit credentials")
-
-    from .. import mt5_sync
-    mt5_sync.force_sync_account(account_id)
+    if not account.mt5_login:
+        raise HTTPException(status_code=400, detail="No MT5 credentials")
+    threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
     return {"ok": True, "message": "Синк запущен"}

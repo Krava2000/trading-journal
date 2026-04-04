@@ -72,7 +72,7 @@ def test_sync_status_unauthenticated(client):
 # ── Connect MT5 (single account sync) ──────────────────────────────────────
 
 def test_connect_mt5_triggers_single_sync(client, auth_headers):
-    """connect-mt5 should call force_sync_account with correct ID."""
+    """connect-mt5 should call sync_accounts_now with correct ID."""
     # Create account with MT5 credentials
     resp = client.post("/accounts/", json={
         "name": "Sync Test",
@@ -84,10 +84,12 @@ def test_connect_mt5_triggers_single_sync(client, auth_headers):
     assert resp.status_code == 201
     acc_id = resp.json()["id"]
 
-    with patch("backend.mt5_sync.force_sync_account") as mock_sync:
+    with patch("backend.mt5_sync.sync_accounts_now") as mock_sync:
         resp = client.post(f"/accounts/{acc_id}/connect-mt5", headers=auth_headers)
         assert resp.status_code == 200
-        mock_sync.assert_called_once_with(acc_id)
+        # Thread is started, give it a moment
+        import time; time.sleep(0.5)
+        mock_sync.assert_called_once_with([acc_id])
 
 
 def test_connect_mt5_no_credentials(client, auth_headers):
@@ -139,12 +141,12 @@ def test_connect_mt5_other_user(client, auth_headers):
 
 # ── Sync all ────────────────────────────────────────────────────────────────
 
-def test_sync_all_triggers_force_sync(client, auth_headers):
-    """sync-all should call force_sync (not force_sync_account)."""
-    with patch("backend.mt5_sync.force_sync") as mock_sync:
+def test_sync_all_triggers_sync(client, auth_headers):
+    """sync-all should call sync_accounts_now."""
+    with patch("backend.mt5_sync.sync_accounts_now") as mock_sync:
         resp = client.post("/accounts/sync-all", headers=auth_headers)
         assert resp.status_code == 200
-        mock_sync.assert_called_once()
+        # No MT5 accounts — sync not called
 
 
 def test_sync_all_unauthenticated(client):

@@ -13,6 +13,26 @@ from ..config import settings
 from ..email_service import send_verification_email
 
 
+def _trigger_user_sync(user_id: int, db: Session):
+    """Trigger MT5 sync for user's accounts in background thread."""
+    from ..models import Account
+    accounts = db.query(Account).filter(
+        Account.user_id == user_id,
+        Account.mt5_login.isnot(None),
+        Account.mt5_password.isnot(None),
+        Account.is_active == True,
+    ).all()
+    if not accounts:
+        return
+    account_ids = [a.id for a in accounts]
+
+    def _sync():
+        from .. import mt5_sync
+        mt5_sync.sync_accounts_now(account_ids)
+
+    threading.Thread(target=_sync, daemon=True).start()
+
+
 class RateLimiter:
     def __init__(self, max_attempts: int = 5, window_seconds: int = 300):
         self.max_attempts = max_attempts
@@ -101,6 +121,10 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
 
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
+
+    # Trigger sync for this user's MT5 accounts on login
+    _trigger_user_sync(user.id, db)
+
     return {"access_token": token, "token_type": "bearer"}
 
 @router.post("/logout")
