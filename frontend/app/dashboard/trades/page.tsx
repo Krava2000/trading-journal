@@ -1,7 +1,7 @@
 "use client";
 import { useState, useMemo, memo, useRef, useEffect } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
@@ -23,6 +23,34 @@ const PAGE_SIZES = [10, 15, 25, 50] as const;
 
 type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time" | "setup";
 type SortDir = "asc" | "desc";
+
+// Column IDs that can be toggled (actions column is always visible)
+const ALL_COLUMN_IDS = [
+  "symbol", "direction", "entry_price", "exit_price", "stop_loss", "take_profit",
+  "lots", "profit_loss", "profit_loss_pips", "commission", "swap",
+  "open_time", "close_time", "r_mfe",
+  "execution_score", "classification", "session", "confluences",
+  "timeframe", "entry_quality", "exit_reason", "market_context",
+  "emotion", "setup", "source", "notes", "mt5_ticket",
+] as const;
+
+const DEFAULT_VISIBLE = new Set<string>([
+  "symbol", "direction", "entry_price", "exit_price", "lots",
+  "profit_loss", "open_time", "r_mfe", "execution_score",
+  "classification", "session", "confluences",
+]);
+
+function loadVisibleColumns(): Set<string> {
+  try {
+    const saved = localStorage.getItem("trades_columns");
+    if (saved) return new Set(JSON.parse(saved));
+  } catch { /* ignore */ }
+  return new Set(DEFAULT_VISIBLE);
+}
+
+function saveVisibleColumns(cols: Set<string>) {
+  localStorage.setItem("trades_columns", JSON.stringify([...cols]));
+}
 
 const SortIcon = memo(function SortIcon({ col, sortKey, sortDir }: { col: SortKey; sortKey: SortKey; sortDir: SortDir }) {
   if (col !== sortKey) return <ArrowUpDown size={12} className="ml-1 opacity-30" />;
@@ -340,6 +368,25 @@ export default function TradesPage() {
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [visibleCols, setVisibleCols] = useState<Set<string>>(loadVisibleColumns);
+  const [showColPicker, setShowColPicker] = useState(false);
+  const colPickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showColPicker) return;
+    function handler(e: MouseEvent) { if (colPickerRef.current && !colPickerRef.current.contains(e.target as Node)) setShowColPicker(false); }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showColPicker]);
+
+  function toggleCol(id: string) {
+    setVisibleCols((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      saveVisibleColumns(next);
+      return next;
+    });
+  }
   const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
   const qc = useQueryClient();
   const { data, refetch } = useTrades(
@@ -587,6 +634,128 @@ export default function TradesPage() {
       meta: { align: "left" },
     },
     {
+      accessorKey: "stop_loss",
+      header: "SL",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground">{row.original.stop_loss ?? "\u2014"}</span>,
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "take_profit",
+      header: "TP",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground">{row.original.take_profit ?? "\u2014"}</span>,
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "profit_loss_pips",
+      header: "P&L (pips)",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const v = row.original.profit_loss_pips;
+        return <span className={v != null ? (v >= 0 ? "text-green-400" : "text-red-400") : "text-muted-foreground"}>{v != null ? v.toFixed(1) : "\u2014"}</span>;
+      },
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "commission",
+      header: "Commission",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `$${row.original.commission}` : "\u2014"}</span>,
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "swap",
+      header: "Swap",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `$${row.original.swap}` : "\u2014"}</span>,
+      meta: { align: "right" },
+    },
+    {
+      accessorKey: "close_time",
+      header: "Close",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <span className="text-muted-foreground text-xs">
+          {row.original.close_time ? format(new Date(row.original.close_time), "dd.MM.yy HH:mm") : "\u2014"}
+        </span>
+      ),
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "timeframe",
+      header: "TF",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.timeframe ?? "\u2014"}</span>,
+      meta: { align: "center" },
+    },
+    {
+      accessorKey: "entry_quality",
+      header: "Entry Q",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const q = row.original.entry_quality;
+        if (!q) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        const colors: Record<string, string> = { exact: "text-green-400", ok: "text-blue-400", early: "text-yellow-400", late: "text-red-400" };
+        return <span className={`text-xs font-medium ${colors[q] ?? "text-muted-foreground"}`}>{q}</span>;
+      },
+      meta: { align: "center" },
+    },
+    {
+      accessorKey: "exit_reason",
+      header: "Exit",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.exit_reason?.replace(/_/g, " ") ?? "\u2014"}</span>,
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "market_context",
+      header: "Market",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.market_context ?? "\u2014"}</span>,
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "emotion",
+      header: "Emotion",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.emotion ?? "\u2014"}</span>,
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "setup",
+      header: "Setup",
+      enableSorting: true,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.setup ?? "\u2014"}</span>,
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "source",
+      header: "Source",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.source ?? "\u2014"}</span>,
+      meta: { align: "center" },
+    },
+    {
+      id: "notes",
+      accessorKey: "notes",
+      header: "Notes",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const n = row.original.notes;
+        if (!n) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
+        return <span className="text-muted-foreground text-xs max-w-[150px] truncate block">{n}</span>;
+      },
+      meta: { align: "left" },
+    },
+    {
+      accessorKey: "mt5_ticket",
+      header: "MT5 #",
+      enableSorting: false,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.mt5_ticket ?? "\u2014"}</span>,
+      meta: { align: "center" },
+    },
+    {
       id: "actions",
       header: "",
       enableSorting: false,
@@ -605,9 +774,49 @@ export default function TradesPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [t]);
 
+  const filteredColumns = useMemo(
+    () => columns.filter((col) => {
+      const id = (col as { accessorKey?: string }).accessorKey || (col as { id?: string }).id;
+      if (id === "actions") return true; // always show
+      return !id || visibleCols.has(id);
+    }),
+    [columns, visibleCols]
+  );
+
+  // Column labels for picker
+  const colLabels: Record<string, string> = useMemo(() => ({
+    symbol: t("trades.symbol"),
+    direction: t("trades.direction"),
+    entry_price: t("trades.entry"),
+    exit_price: t("trades.exit"),
+    stop_loss: t("trades.colSl"),
+    take_profit: t("trades.colTp"),
+    lots: t("trades.lots"),
+    profit_loss: t("trades.pnl"),
+    profit_loss_pips: t("trades.colPips"),
+    commission: t("trades.colCommission"),
+    swap: t("trades.colSwap"),
+    open_time: t("trades.date"),
+    close_time: t("trades.colClose"),
+    r_mfe: t("trades.rMfe"),
+    execution_score: t("trades.rating"),
+    classification: t("trades.class"),
+    session: t("trades.session"),
+    confluences: t("trades.confluences"),
+    timeframe: t("trades.colTimeframe"),
+    entry_quality: t("trades.colEntryQuality"),
+    exit_reason: t("trades.colExitReason"),
+    market_context: t("trades.colMarketContext"),
+    emotion: t("trades.colEmotion"),
+    setup: t("trades.colSetup"),
+    source: t("trades.colSource"),
+    notes: t("trades.colNotes"),
+    mt5_ticket: t("trades.colMt5Ticket"),
+  }), [t]);
+
   const table = useReactTable({
     data: trades,
-    columns,
+    columns: filteredColumns,
     state: {
       sorting,
       pagination: {
@@ -696,6 +905,28 @@ export default function TradesPage() {
             {t("common.reset")}
           </Button>
         )}
+        {/* Column picker */}
+        <div className="relative ml-auto" ref={colPickerRef}>
+          <Button variant="outline" size="sm" onClick={() => setShowColPicker((v) => !v)} className="gap-1.5">
+            <Columns3 size={14} />
+          </Button>
+          {showColPicker && (
+            <div className="absolute top-full right-0 mt-1 z-50 w-48 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover shadow-xl p-1">
+              {ALL_COLUMN_IDS.map((id) => (
+                <button
+                  key={id}
+                  onClick={() => toggleCol(id)}
+                  className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm hover:bg-accent transition-colors text-left"
+                >
+                  <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${visibleCols.has(id) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
+                    {visibleCols.has(id) && <Check size={12} className="text-primary-foreground" />}
+                  </span>
+                  {colLabels[id] || id}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Table */}

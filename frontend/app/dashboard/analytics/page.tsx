@@ -937,7 +937,7 @@ export default function AnalyticsPage() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} />
+                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Equity"]} />
                         <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
