@@ -66,7 +66,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
     { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
-    { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays, infoKey: "navInfo.calendar" },
+    // { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays, infoKey: "navInfo.calendar" },
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics" },
     { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen, infoKey: "navInfo.journal" },
     // { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
