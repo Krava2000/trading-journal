@@ -19,6 +19,11 @@ Personal trading journal for tracking, analyzing, and improving your trading per
 - **Confluence Management** — Create and manage trade confluences/setups
 - **Live Trading** — MT5 order placement interface
 - **Cancelled Orders** — Separate view for cancelled/expired orders
+- **Full Backup** — Export/import all data + images as ZIP (works across SQLite ↔ PostgreSQL)
+- **Multilanguage** — RU/EN switcher (340+ translation keys)
+- **P&L Heatmap** — Day × hour grid with color-coded P&L
+- **Monte Carlo Simulation** — 500 equity projections with percentile bands
+- **CI/CD** — GitHub Actions: backend tests + frontend typecheck on every push
 
 ## Tech Stack
 

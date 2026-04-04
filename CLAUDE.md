@@ -58,8 +58,13 @@ taskkill //F //IM node.exe //T
 - `routers/trades.py` — Server-side pagination via `GET /?page=&page_size=&sort_by=&sort_dir=`. Uses ID-first pagination to avoid SQLAlchemy `joinedload` + `LIMIT` bug. `GET /analytics` accepts `account_id`, `symbol` (comma-separated for multi-select), `from_date`, `to_date` — all filters apply to every sub-query (stats, equity curve, by_symbol, confluences, streaks, time_stats). Trades list also supports comma-separated `symbol` param
 - `routers/trading.py` — MT5 order placement endpoints
 - `ws_manager.py` — Per-user WebSocket connection registry
+- `routers/backup.py` — Full data export (ZIP with JSON + images) and import with duplicate detection
+- `backup_scheduler.py` — Optional daily backup thread (not enabled by default)
 
 ### Frontend structure (`frontend/`)
+- `lib/i18n.ts` — 340+ translation keys for RU/EN
+- `lib/useT.ts` — `useT()` hook for translations with param interpolation
+- `store/lang.ts` — Zustand persisted language store (RU/EN switcher)
 - `lib/api.ts` — Axios instance, base URL from `NEXT_PUBLIC_API_URL`, auto-attaches JWT, redirects to `/login` on 401
 - `lib/queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`). `useTrades` returns `PaginatedTrades {items, total, page, pages}` — not a raw array. `useAnalytics(accountId?, symbol?, fromDate?, toDate?)` returns full analytics object
 - `lib/types.ts` — TypeScript interfaces matching backend Pydantic schemas
@@ -79,6 +84,16 @@ taskkill //F //IM node.exe //T
 ### Environment files
 - `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
+
+### Security
+- **Auth**: httpOnly cookie (not localStorage), sliding session (60min + auto-refresh)
+- **Rate limiting**: 5 login attempts per 5 min per IP (in-memory)
+- **Validation**: password min 8 chars, username min 3, entry_price/lots > 0
+- **CORS**: explicit method list, `allow_credentials=True`
+- **Tags scoped to user**: `user_id` column + migration
+
+### CI/CD
+- `.github/workflows/ci.yml` — GitHub Actions: backend pytest + frontend tsc + eslint on push/PR to master
 
 ### Docker
 - `docker-compose.yml` — PostgreSQL 16 + backend + frontend, healthchecks
