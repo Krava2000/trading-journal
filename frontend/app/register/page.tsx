@@ -80,7 +80,8 @@ export default function RegisterPage() {
       await api.post("/auth/register", form);
       setRegistered(true);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const msg = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d: { msg?: string }) => d.msg).join(", ") : null;
       setError(msg || t("auth.registerError"));
     } finally {
       setLoading(false);
