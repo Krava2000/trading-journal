@@ -290,7 +290,9 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    from datetime import datetime, timezone
     user.hashed_password = hash_password(new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
     return {"ok": True, "message": "Password updated successfully"}
 

@@ -193,7 +193,11 @@ async def import_backup(
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are accepted")
 
-    contents = await file.read()
+    # Limit upload size to 100MB to prevent OOM / zip bombs
+    MAX_BACKUP_SIZE = 100 * 1024 * 1024
+    contents = await file.read(MAX_BACKUP_SIZE + 1)
+    if len(contents) > MAX_BACKUP_SIZE:
+        raise HTTPException(status_code=400, detail="Backup file too large (max 100MB)")
     try:
         zf = zipfile.ZipFile(io.BytesIO(contents))
     except zipfile.BadZipFile:
@@ -488,14 +492,19 @@ async def import_backup(
                 continue
 
             # Try to extract the file from the ZIP
+            safe_name = Path(old_file_path).name  # strip directory components to prevent path traversal
             zip_path = "uploads/" + old_file_path.lstrip("/")
             file_restored = False
             if zip_path in zf.namelist():
-                dest = UPLOADS_DIR / old_file_path.lstrip("/")
+                dest = UPLOADS_DIR / safe_name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(zip_path) as src, open(str(dest), "wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                file_restored = True
+                # Verify resolved path stays within UPLOADS_DIR
+                if dest.resolve().is_relative_to(UPLOADS_DIR.resolve()):
+                    with zf.open(zip_path) as src, open(str(dest), "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    file_restored = True
+                else:
+                    logger.warning("Path traversal attempt blocked: %s", old_file_path)
 
             trade_image = TradeImage(
                 trade_id=new_trade_id,

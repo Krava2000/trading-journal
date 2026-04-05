@@ -101,6 +101,11 @@ def list_goals(db: Session = Depends(get_db), user: User = Depends(get_current_u
 @router.post("/", response_model=GoalOut, status_code=201)
 def create_goal(data: GoalIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
+    # Validate account_id belongs to this user
+    if data.account_id is not None:
+        owns = db.query(Account).filter(Account.id == data.account_id, Account.user_id == user.id).first()
+        if not owns:
+            raise HTTPException(403, "Account does not belong to you")
     goal = Goal(**data.model_dump(), user_id=user.id)
     db.add(goal)
     db.commit()

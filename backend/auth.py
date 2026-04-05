@@ -21,10 +21,12 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    now = datetime.now(timezone.utc)
+    expire = now + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     to_encode["exp"] = expire
+    to_encode["iat"] = now
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
 
 def _decode_token(token: str) -> Optional[str]:
@@ -32,6 +34,13 @@ def _decode_token(token: str) -> Optional[str]:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
         return payload.get("sub")
+    except JWTError:
+        return None
+
+def _decode_token_full(token: str) -> Optional[dict]:
+    """Decode JWT and return full payload, or None."""
+    try:
+        return jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
     except JWTError:
         return None
 
@@ -70,13 +79,20 @@ def get_current_user(
     if not jwt_token:
         raise credentials_exception
 
-    username = _decode_token(jwt_token)
-    if not username:
+    payload = _decode_token_full(jwt_token)
+    if not payload or not payload.get("sub"):
         raise credentials_exception
 
-    user = db.query(User).filter(User.username == username).first()
+    user = db.query(User).filter(User.username == payload["sub"]).first()
     if user is None:
         raise credentials_exception
+
+    # Reject tokens issued before password was changed
+    if user.password_changed_at and payload.get("iat"):
+        token_iat = datetime.fromtimestamp(payload["iat"], tz=timezone.utc)
+        if token_iat < user.password_changed_at:
+            raise credentials_exception
+
     return user
 
 

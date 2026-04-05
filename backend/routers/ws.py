@@ -34,7 +34,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = ""):
             if data == "ping":
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
-        manager.disconnect(user.id, websocket)
+        await manager.disconnect(user.id, websocket)
 
 
 @router.post("/internal/notify")

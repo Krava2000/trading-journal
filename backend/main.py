@@ -2,9 +2,8 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from .database import engine
 from . import models
@@ -144,6 +143,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration support_tickets.category failed: %s", e)
+    # users.password_changed_at
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.password_changed_at failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
@@ -255,7 +263,35 @@ app.include_router(subscription.router)
 app.include_router(tickets.router)
 app.include_router(stripe_billing.router)
 
-app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+# Serve uploaded files through an authenticated endpoint (not StaticFiles)
+# to prevent unauthenticated access to user images.
+from fastapi.responses import FileResponse
+from .auth import get_current_user as _get_user
+from .database import get_db as _get_db
+
+@app.get("/uploads/{file_path:path}")
+def serve_upload(
+    file_path: str,
+    request: Request,
+    db = Depends(_get_db),
+):
+    # Authenticate: require valid session cookie / bearer token
+    from .auth import oauth2_scheme, _decode_token, COOKIE_NAME
+    jwt_token = request.cookies.get(COOKIE_NAME)
+    if not jwt_token:
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            jwt_token = auth_header[7:]
+    if not jwt_token or not _decode_token(jwt_token):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    # Prevent path traversal
+    safe_path = (UPLOADS_DIR / file_path).resolve()
+    if not safe_path.is_relative_to(UPLOADS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="Invalid path")
+    if not safe_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(safe_path)
 
 @app.get("/")
 def root():

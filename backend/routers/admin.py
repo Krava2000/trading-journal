@@ -5,7 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Account, Trade, FeatureRequest, Subscription, SupportTicket, TicketMessage
+from ..models import User, Account, Trade, FeatureRequest, Subscription, SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal
 from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate
 from ..auth import require_admin
 
@@ -134,6 +134,13 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # Delete all user-owned data that doesn't cascade from Account
+    db.query(Tag).filter(Tag.user_id == user.id).delete()
+    db.query(Confluence).filter(Confluence.user_id == user.id).delete()
+    db.query(Rule).filter(Rule.user_id == user.id).delete()
+    db.query(DailyNote).filter(DailyNote.user_id == user.id).delete()
+    db.query(Goal).filter(Goal.user_id == user.id).delete()
+    # Accounts cascade to trades, trade_tags, trade_confluences, trade_rule_checks, trade_images
     accounts = db.query(Account).filter(Account.user_id == user.id).all()
     for acc in accounts:
         db.delete(acc)

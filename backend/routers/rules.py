@@ -113,6 +113,13 @@ def save_trade_checks(
 ):
     check_not_demo(user)
     _verify_trade(trade_id, user, db)
+    # Validate all rule_ids belong to this user
+    rule_ids = [c.rule_id for c in checks]
+    if rule_ids:
+        from ..models import Rule
+        owned_count = db.query(Rule).filter(Rule.id.in_(rule_ids), Rule.user_id == user.id).count()
+        if owned_count != len(set(rule_ids)):
+            raise HTTPException(status_code=403, detail="One or more rules do not belong to you")
     db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == trade_id).delete()
     saved = []
     for c in checks:
