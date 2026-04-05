@@ -269,7 +269,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Main content */}
         <main className={`flex-1 overflow-auto ${user?.username === "demo" ? "pt-10" : ""}`}>
-          {overLimit && !dismissBanner && (
+          {overLimit && (
             <div className="bg-yellow-500/10 border-b border-yellow-500/20 px-6 py-3 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Lock size={16} className="text-yellow-400 shrink-0" />
@@ -277,12 +277,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   {t("plan.accountOverLimit", { count: String(accounts.length), limit: String(accountLimit) })}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <a href="/dashboard/accounts" className="text-xs text-primary hover:underline">{t("plan.upgrade")}</a>
-                <button onClick={() => setDismissBanner(true)} className="text-muted-foreground hover:text-foreground">
-                  <X size={14} />
-                </button>
-              </div>
+              <a href="/dashboard/accounts" className="text-xs text-primary hover:underline shrink-0">{t("plan.upgrade")}</a>
             </div>
           )}
           {children}

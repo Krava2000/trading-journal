@@ -63,6 +63,17 @@ def auth_headers(client, registered_user):
     resp = client.post("/auth/login", json=registered_user)
     assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
     token = resp.json()["access_token"]
+    # Give test user max plan so account limits don't interfere with tests
+    db = TestSession()
+    from backend.models import User, Subscription
+    user = db.query(User).filter(User.username == "trader").first()
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    if sub:
+        sub.plan = "max"
+    else:
+        db.add(Subscription(user_id=user.id, plan="max", status="active"))
+    db.commit()
+    db.close()
     return {"Authorization": f"Bearer {token}"}
 
 

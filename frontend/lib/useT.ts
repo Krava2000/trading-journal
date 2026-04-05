@@ -7,7 +7,7 @@ export function useT() {
     let str = translations[lang][key] ?? key;
     if (params) {
       Object.entries(params).forEach(([k, v]) => {
-        str = str.replace(`{${k}}`, String(v));
+        str = str.replaceAll(`{${k}}`, String(v));
       });
     }
     return str;

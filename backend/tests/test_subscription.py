@@ -6,9 +6,18 @@ if "MetaTrader5" not in sys.modules:
     sys.modules["MetaTrader5"] = MagicMock()
 
 
-def test_get_subscription_auto_creates_free(client, auth_headers):
-    """Getting subscription should auto-create free plan."""
-    resp = client.get("/subscription/", headers=auth_headers)
+def test_get_subscription_auto_creates_free(client):
+    """Getting subscription should auto-create free plan for new user."""
+    client.post("/auth/register", json={
+        "email": "freesub@test.com",
+        "username": "freesubuser",
+        "password": "pass1234",
+    })
+    resp = client.post("/auth/login", json={"username": "freesubuser", "password": "pass1234"})
+    token = resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    resp = client.get("/subscription/", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["plan"] == "free"
