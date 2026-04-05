@@ -118,12 +118,28 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s11title")}</h2>
-            <p>{t("terms.s11text")}</p>
+            <ul className="list-disc pl-6 space-y-2">
+              <li>{t("terms.s11p1")}</li>
+              <li>{t("terms.s11p2")}</li>
+              <li>{t("terms.s11p3")}</li>
+              <li>{t("terms.s11p4")}</li>
+              <li>{t("terms.s11p5")}</li>
+            </ul>
           </section>
 
           <section>
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s12title")}</h2>
-            <p>{t("terms.s12text")} <a href="mailto:support@tradelens.app" className="text-blue-400 hover:underline">support@tradelens.app</a>.</p>
+            <p>{t("terms.s12text")}</p>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s13title")}</h2>
+            <p>{t("terms.s13text")}</p>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s14title")}</h2>
+            <p>{t("terms.s14text")}</p>
           </section>
         </div>
       </main>
