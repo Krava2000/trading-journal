@@ -73,17 +73,41 @@ def _group_deals(deals) -> tuple:
         elif deal.entry == mt5.DEAL_ENTRY_OUT:
             positions[pid]["close"] = deal
 
+    # Build order map for SL/TP (deals don't have sl/tp, orders do)
+    order_map = {}  # order_ticket -> (sl, tp)
+    for deal in deals:
+        if hasattr(deal, 'order') and deal.order:
+            # We'll populate this from history_orders later
+            pass
+
     new_trades = []
     close_updates = []
     for pid, pos in positions.items():
         if pos["open"]:
             o, c = pos["open"], pos["close"]
+            # Try to get SL/TP from the deal's order
+            sl = None
+            tp = None
+            # Check if deal has sl/tp attributes (some brokers include them)
+            if hasattr(o, 'sl') and o.sl:
+                sl = o.sl
+            if hasattr(o, 'tp') and o.tp:
+                tp = o.tp
+            # If close deal has sl/tp, prefer those (more recent)
+            if c:
+                if hasattr(c, 'sl') and c.sl:
+                    sl = c.sl
+                if hasattr(c, 'tp') and c.tp:
+                    tp = c.tp
+
             new_trades.append({
                 "symbol": o.symbol,
                 "direction": "buy" if o.type == mt5.DEAL_TYPE_BUY else "sell",
                 "status": "closed" if c else "open",
                 "entry_price": o.price,
                 "exit_price": c.price if c else None,
+                "stop_loss": sl,
+                "take_profit": tp,
                 "lots": o.volume,
                 "profit_loss": c.profit if c else None,
                 "commission": (o.commission or 0) + (c.commission if c else 0),
@@ -120,6 +144,8 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "status": TradeStatus(t["status"]),
             "entry_price": t["entry_price"],
             "exit_price": t["exit_price"],
+            "stop_loss": t.get("stop_loss"),
+            "take_profit": t.get("take_profit"),
             "lots": t["lots"],
             "profit_loss": t["profit_loss"],
             "commission": t["commission"],
@@ -134,7 +160,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         return 0
     tickets = [r["mt5_ticket"] for r in rows]
     existing = count_existing(db, Trade, Trade.mt5_ticket, tickets)
-    upsert(db, Trade, rows, "mt5_ticket", ["status", "exit_price", "close_time", "profit_loss", "commission", "swap"])
+    upsert(db, Trade, rows, "mt5_ticket", ["status", "exit_price", "close_time", "profit_loss", "commission", "swap", "stop_loss", "take_profit"])
     db.commit()
     return len(rows) - existing
 
@@ -275,6 +301,26 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     logger.info(f"[mt5_sync] [{account.name}] deals fetched: {len(deal_list)}")
 
     trades, close_updates = _group_deals(deal_list)
+
+    # Enrich trades with SL/TP from history orders (deals don't have sl/tp)
+    orders = mt5.history_orders_get(date_from, date_to)
+    if orders:
+        order_map = {}  # position_id -> (sl, tp)
+        for o in orders:
+            pid = o.position_id
+            if pid and (o.sl or o.tp):
+                # Keep the latest order's SL/TP for each position
+                order_map[pid] = (o.sl if o.sl else order_map.get(pid, (None, None))[0],
+                                  o.tp if o.tp else order_map.get(pid, (None, None))[1])
+        for t in trades:
+            ticket = t["mt5_ticket"]
+            if ticket in order_map:
+                sl, tp = order_map[ticket]
+                if sl and not t.get("stop_loss"):
+                    t["stop_loss"] = sl
+                if tp and not t.get("take_profit"):
+                    t["take_profit"] = tp
+
     logger.info(f"[{account.name}] new_trades={len(trades)} close_updates={len(close_updates)}")
     logger.info(f"[mt5_sync] [{account.name}] grouped: new_trades={len(trades)} close_updates={len(close_updates)}")
 
