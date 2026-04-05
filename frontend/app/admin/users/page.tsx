@@ -2,12 +2,104 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useAdminUsers } from "@/lib/queries";
+import { useQueryClient } from "@tanstack/react-query";
+import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import { format } from "date-fns";
+
+const PLAN_STYLES: Record<string, string> = {
+  free: "bg-muted text-muted-foreground",
+  gold: "bg-yellow-900/50 text-yellow-400",
+  max: "bg-violet-900/50 text-violet-400",
+};
+
+function PlanCell({ userId, plan }: { userId: number; plan: string }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const qc = useQueryClient();
+
+  async function changePlan(newPlan: string) {
+    setLoading(true);
+    try {
+      await api.patch(`/admin/subscriptions/${userId}`, { plan: newPlan });
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      qc.invalidateQueries({ queryKey: ["admin", "stats"] });
+    } finally {
+      setLoading(false);
+      setOpen(false);
+    }
+  }
+
+  return (
+    <td className="p-3 text-center">
+      <div className="relative inline-block">
+        <button onClick={() => setOpen(!open)} disabled={loading}>
+          <Badge className={`border-transparent text-xs cursor-pointer hover:opacity-80 ${PLAN_STYLES[plan] || PLAN_STYLES.free}`}>
+            {plan.toUpperCase()}
+          </Badge>
+        </button>
+        {open && (
+          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 z-50 rounded-lg border border-border bg-popover shadow-xl p-1 w-28">
+            {["free", "gold", "max"].map((p) => (
+              <button
+                key={p}
+                onClick={() => changePlan(p)}
+                className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs transition-colors ${plan === p ? "bg-accent font-semibold" : "hover:bg-accent"}`}
+              >
+                <span className={p === "gold" ? "text-yellow-400" : p === "max" ? "text-violet-400" : ""}>{p.toUpperCase()}</span>
+                {plan === p && <Check size={12} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </td>
+  );
+}
+
+function DateCell({ userId, value, field }: { userId: number; value: string | null; field: "current_period_end" }) {
+  const [editing, setEditing] = useState(false);
+  const [dateValue, setDateValue] = useState(value ? value.split("T")[0] : "");
+  const [loading, setLoading] = useState(false);
+  const qc = useQueryClient();
+
+  async function save() {
+    setLoading(true);
+    try {
+      await api.patch(`/admin/subscriptions/${userId}`, {
+        [field]: dateValue ? `${dateValue}T23:59:59` : null,
+      });
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+    } finally {
+      setLoading(false);
+      setEditing(false);
+    }
+  }
+
+  if (editing) {
+    return (
+      <td className="p-3 text-center">
+        <span className="flex items-center justify-center gap-1">
+          <input type="date" value={dateValue} onChange={(e) => setDateValue(e.target.value)}
+            className="bg-transparent border border-border rounded px-1 py-0.5 text-xs w-32" />
+          <button onClick={save} disabled={loading} className="text-green-400 hover:text-green-300"><Check size={12} /></button>
+        </span>
+      </td>
+    );
+  }
+
+  return (
+    <td className="p-3 text-center">
+      <button onClick={() => setEditing(true)} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
+        {value ? format(new Date(value), "dd.MM.yyyy") : "—"}
+      </button>
+    </td>
+  );
+}
 
 export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
@@ -44,6 +136,8 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Verified</th>
                 <th className="text-center p-3">Admin</th>
                 <th className="text-center p-3">Plan</th>
+                <th className="text-center p-3">Plan Start</th>
+                <th className="text-center p-3">Plan End</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
@@ -51,9 +145,9 @@ export default function AdminUsersPage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={8} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
               ) : data?.items.length === 0 ? (
-                <tr><td colSpan={8} className="text-center p-8 text-muted-foreground">No users found</td></tr>
+                <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No users found</td></tr>
               ) : data?.items.map((u) => (
                 <tr key={u.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
                   <td className="p-3">
@@ -66,11 +160,11 @@ export default function AdminUsersPage() {
                   <td className="p-3 text-center">
                     {u.is_admin ? <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge> : <span className="text-muted-foreground">—</span>}
                   </td>
-                  <td className="p-3 text-center">
-                    <Badge className={`border-transparent text-xs ${(u as any).plan === "max" ? "bg-violet-900/50 text-violet-400" : (u as any).plan === "gold" ? "bg-yellow-900/50 text-yellow-400" : "bg-muted text-muted-foreground"}`}>
-                      {((u as any).plan || "free").toUpperCase()}
-                    </Badge>
+                  <PlanCell userId={u.id} plan={(u as any).plan || "free"} />
+                  <td className="p-3 text-center text-xs text-muted-foreground">
+                    {(u as any).plan_start ? format(new Date((u as any).plan_start), "dd.MM.yyyy") : "—"}
                   </td>
+                  <DateCell userId={u.id} value={(u as any).plan_end} field="current_period_end" />
                   <td className="p-3 text-right">{u.account_count}</td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>

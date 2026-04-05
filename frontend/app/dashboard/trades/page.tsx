@@ -27,7 +27,7 @@ type SortDir = "asc" | "desc";
 // Column IDs that can be toggled (actions column is always visible)
 const ALL_COLUMN_IDS = [
   "symbol", "direction", "entry_price", "exit_price", "stop_loss", "take_profit",
-  "lots", "profit_loss", "profit_loss_pips", "commission", "swap",
+  "lots", "profit_loss", "commission", "swap",
   "open_time", "close_time", "r_mfe",
   "execution_score", "classification", "session", "confluences",
   "timeframe", "entry_quality", "exit_reason", "market_context",
@@ -654,16 +654,6 @@ export default function TradesPage() {
       meta: { align: "right" },
     },
     {
-      accessorKey: "profit_loss_pips",
-      header: t("trades.colPips"),
-      enableSorting: false,
-      cell: ({ row }) => {
-        const v = row.original.profit_loss_pips;
-        return <span className={v != null ? (v >= 0 ? "text-green-400" : "text-red-400") : "text-muted-foreground"}>{v != null ? v.toFixed(1) : "\u2014"}</span>;
-      },
-      meta: { align: "right" },
-    },
-    {
       accessorKey: "commission",
       header: t("trades.colCommission"),
       enableSorting: false,
@@ -799,7 +789,6 @@ export default function TradesPage() {
     take_profit: t("trades.colTp"),
     lots: t("trades.lots"),
     profit_loss: t("trades.pnl"),
-    profit_loss_pips: t("trades.colPips"),
     commission: t("trades.colCommission"),
     swap: t("trades.colSwap"),
     open_time: t("trades.date"),

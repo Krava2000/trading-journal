@@ -35,7 +35,7 @@ def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db
         "active_last_7d": active_7d,
         "active_last_30d": active_30d,
         "users_by_plan": {
-            "free": db.query(Subscription).filter(Subscription.plan == "free").count(),
+            "free": total_users - db.query(Subscription).filter(Subscription.plan.in_(["gold", "max"])).count(),
             "gold": db.query(Subscription).filter(Subscription.plan == "gold").count(),
             "max": db.query(Subscription).filter(Subscription.plan == "max").count(),
         },
@@ -73,6 +73,8 @@ def list_users(
         d["account_count"] = acc_count
         d["trade_count"] = trade_count
         d["plan"] = sub.plan if sub else "free"
+        d["plan_start"] = sub.current_period_start.isoformat() if sub and sub.current_period_start else None
+        d["plan_end"] = sub.current_period_end.isoformat() if sub and sub.current_period_end else None
         items.append(d)
 
     return {
