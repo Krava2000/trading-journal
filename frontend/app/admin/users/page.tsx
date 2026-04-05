@@ -43,6 +43,7 @@ export default function AdminUsersPage() {
                 <th className="text-left p-3">Email</th>
                 <th className="text-center p-3">Verified</th>
                 <th className="text-center p-3">Admin</th>
+                <th className="text-center p-3">Plan</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
@@ -50,9 +51,9 @@ export default function AdminUsersPage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={7} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={8} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
               ) : data?.items.length === 0 ? (
-                <tr><td colSpan={7} className="text-center p-8 text-muted-foreground">No users found</td></tr>
+                <tr><td colSpan={8} className="text-center p-8 text-muted-foreground">No users found</td></tr>
               ) : data?.items.map((u) => (
                 <tr key={u.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
                   <td className="p-3">
@@ -64,6 +65,11 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="p-3 text-center">
                     {u.is_admin ? <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge> : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td className="p-3 text-center">
+                    <Badge className={`border-transparent text-xs ${(u as any).plan === "max" ? "bg-violet-900/50 text-violet-400" : (u as any).plan === "gold" ? "bg-yellow-900/50 text-yellow-400" : "bg-muted text-muted-foreground"}`}>
+                      {((u as any).plan || "free").toUpperCase()}
+                    </Badge>
                   </td>
                   <td className="p-3 text-right">{u.account_count}</td>
                   <td className="p-3 text-right">{u.trade_count}</td>

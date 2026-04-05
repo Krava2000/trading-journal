@@ -68,13 +68,15 @@ def list_users(
     for u in users:
         acc_count = db.query(Account).filter(Account.user_id == u.id).count()
         trade_count = db.query(Trade).join(Account).filter(Account.user_id == u.id).count()
-        item = UserAdminOut.model_validate(u)
-        item.account_count = acc_count
-        item.trade_count = trade_count
-        items.append(item)
+        sub = db.query(Subscription).filter(Subscription.user_id == u.id).first()
+        d = UserAdminOut.model_validate(u).model_dump()
+        d["account_count"] = acc_count
+        d["trade_count"] = trade_count
+        d["plan"] = sub.plan if sub else "free"
+        items.append(d)
 
     return {
-        "items": [i.model_dump() for i in items],
+        "items": items,
         "total": total,
         "page": page,
         "pages": (total + page_size - 1) // page_size,
