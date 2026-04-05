@@ -16,6 +16,7 @@ class UserOut(BaseModel):
     email: str
     username: str
     is_verified: bool = False
+    is_admin: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

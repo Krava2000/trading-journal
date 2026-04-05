@@ -9,7 +9,7 @@ from sqlalchemy import text
 from .database import engine
 from . import models
 from .config import settings
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.is_verified failed: %s", e)
+    # Users: add is_admin column
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN DEFAULT FALSE"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.is_admin failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
@@ -205,6 +214,7 @@ app.include_router(journal.router)
 app.include_router(rules.router)
 app.include_router(goals.router)
 app.include_router(backup.router)
+app.include_router(admin.router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 

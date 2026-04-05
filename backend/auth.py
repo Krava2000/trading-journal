@@ -78,3 +78,17 @@ def get_current_user(
     if user is None:
         raise credentials_exception
     return user
+
+
+def require_admin(
+    request: Request,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    user = get_current_user(request, token, db)
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user

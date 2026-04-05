@@ -67,6 +67,30 @@ def auth_headers(client, registered_user):
 
 
 @pytest.fixture
+def admin_headers(client):
+    resp = client.post("/auth/register", json={
+        "email": "admin@test.com",
+        "username": "admin",
+        "password": "admin1234",
+    })
+    assert resp.status_code == 201, f"Admin registration failed: {resp.status_code} {resp.text}"
+    resp = client.post("/auth/login", json={
+        "username": "admin",
+        "password": "admin1234",
+    })
+    assert resp.status_code == 200, f"Admin login failed: {resp.status_code} {resp.text}"
+    token = resp.json()["access_token"]
+    # Set is_admin=True directly in DB
+    db = TestSession()
+    from backend.models import User
+    user = db.query(User).filter(User.username == "admin").first()
+    user.is_admin = True
+    db.commit()
+    db.close()
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
 def account(client, auth_headers):
     resp = client.post("/accounts/", json={
         "name": "Test Account",
