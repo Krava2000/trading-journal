@@ -37,7 +37,7 @@ class AccountCreate(BaseModel):
     broker: Optional[str] = None
     account_type: AccountType = AccountType.real
     currency: str = "USD"
-    initial_balance: float
+    initial_balance: float = 0
     prop_firm: Optional[str] = None
     max_drawdown: Optional[float] = None
     profit_target: Optional[float] = None

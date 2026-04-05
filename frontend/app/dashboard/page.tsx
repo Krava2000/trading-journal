@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import TradeModal from "@/components/TradeModal";
 import TradeCalendar from "@/components/TradeCalendar";
+import PlanGate from "@/components/PlanGate";
 import ChartModal from "@/components/ChartModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts } from "@/lib/queries";
@@ -387,8 +388,10 @@ export default function DashboardPage() {
 
       {/* ── Row 2: Net daily P&L | Recent trades | Account balance ──────── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
-          renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
+        <PlanGate requiredPlan="gold">
+          <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
+            renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
+        </PlanGate>
 
         {/* Recent trades */}
         <Card>
@@ -436,25 +439,35 @@ export default function DashboardPage() {
         </div>
 
         <div className="hidden xl:flex flex-col gap-4 w-[360px] shrink-0">
-          <ChartCard id="drawdown" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
-            renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
+          <PlanGate requiredPlan="gold">
+            <ChartCard id="drawdown" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
+              renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
+          </PlanGate>
 
-          <ChartCard id="timeperf" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
-            renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
+          <PlanGate requiredPlan="gold">
+            <ChartCard id="timeperf" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
+              renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
+          </PlanGate>
         </div>
       </div>
 
       {/* ── Row 4: Trade duration performance (full width) ────────────────── */}
-      <ChartCard id="duration" title={t("overview.tradeDuration")} hasData={durationPerf.length > 0}
-        className="xl:max-w-[calc(100%-360px-1rem)]"
-        renderChart={(h) => renderDurationPerf(h)} renderExpanded={() => renderDurationPerf(400)} />
+      <PlanGate requiredPlan="gold">
+        <ChartCard id="duration" title={t("overview.tradeDuration")} hasData={durationPerf.length > 0}
+          className="xl:max-w-[calc(100%-360px-1rem)]"
+          renderChart={(h) => renderDurationPerf(h)} renderExpanded={() => renderDurationPerf(400)} />
+      </PlanGate>
 
       {/* ── Drawdown / Time perf for smaller screens ──────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 xl:hidden">
-        <ChartCard id="drawdown-sm" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
-          renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
-        <ChartCard id="timeperf-sm" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
-          renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
+        <PlanGate requiredPlan="gold">
+          <ChartCard id="drawdown-sm" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
+            renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
+        </PlanGate>
+        <PlanGate requiredPlan="gold">
+          <ChartCard id="timeperf-sm" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
+            renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
+        </PlanGate>
       </div>
 
       {/* ── Single account mode ────────────────────────────────────────────── */}

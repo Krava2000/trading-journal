@@ -706,7 +706,9 @@ function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string
   );
 }
 
-export default function AnalyticsPage() {
+import PlanGate from "@/components/PlanGate";
+
+function AnalyticsPageContent() {
   const t = useT();
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
@@ -1373,5 +1375,13 @@ export default function AnalyticsPage() {
       />
     )}
     </>
+  );
+}
+
+export default function AnalyticsPage() {
+  return (
+    <PlanGate requiredPlan="gold">
+      <AnalyticsPageContent />
+    </PlanGate>
   );
 }

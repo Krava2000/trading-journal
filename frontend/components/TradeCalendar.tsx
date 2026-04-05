@@ -5,8 +5,9 @@ import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths,
 } from "date-fns";
-import { ru, enUS } from "date-fns/locale";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ru, enUS, uk } from "date-fns/locale";
+import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
+import { useMySubscription } from "@/lib/queries";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -38,7 +39,9 @@ interface Props {
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
-  const dateLocale = lang === "ru" ? ru : enUS;
+  const dateLocale = lang === "ru" ? ru : lang === "uk" ? uk : enUS;
+  const { data: sub } = useMySubscription();
+  const canClick = (sub?.plan || "free") !== "free";
   const weekdays = t("calendar.weekdaysSun").split(",");
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
@@ -167,11 +170,19 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                 return (
                   <div
                     key={idx}
-                    onClick={() => hasTrades && inMonth && setSelectedDay(stats)}
-                    className={`min-h-[90px] p-2 border-b border-r ${borderColor} ${bg} ${
+                    onClick={() => canClick && hasTrades && inMonth && setSelectedDay(stats)}
+                    className={`min-h-[90px] p-2 border-b border-r ${borderColor} ${bg} relative ${
                       !inMonth ? "opacity-30" : ""
-                    } ${hasTrades && inMonth ? "cursor-pointer hover:brightness-95 dark:hover:brightness-110 transition-all" : ""}`}
+                    } ${hasTrades && inMonth && canClick ? "cursor-pointer hover:brightness-95 dark:hover:brightness-110 transition-all" : ""}`}
                   >
+                    {!canClick && hasTrades && inMonth && (
+                      <div className="absolute top-1 right-1 group">
+                        <Lock size={10} className="text-muted-foreground/50" />
+                        <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
+                          {t("plan.required", { plan: "GOLD" })}
+                        </div>
+                      </div>
+                    )}
                     <div className={`text-xs mb-1 font-medium ${isToday ? "text-blue-500" : "text-muted-foreground"}`}>
                       {format(day, "d")}
                     </div>
@@ -203,11 +214,19 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
               return (
                 <div
                   key={i}
-                  onClick={() => weekTrades.length > 0 && setSelectedWeek({ idx: i + 1, ...week, trades: weekTrades })}
-                  className={`flex-1 flex flex-col items-center justify-center p-2 border-b border-border transition-colors ${
-                    weekTrades.length > 0 ? "cursor-pointer hover:bg-muted/50" : ""
+                  onClick={() => canClick && weekTrades.length > 0 && setSelectedWeek({ idx: i + 1, ...week, trades: weekTrades })}
+                  className={`flex-1 flex flex-col items-center justify-center p-2 border-b border-border transition-colors relative ${
+                    weekTrades.length > 0 && canClick ? "cursor-pointer hover:bg-muted/50" : ""
                   }`}
                 >
+                  {!canClick && weekTrades.length > 0 && (
+                    <div className="absolute top-1 right-1 group">
+                      <Lock size={10} className="text-muted-foreground/50" />
+                      <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
+                        {t("plan.required", { plan: "GOLD" })}
+                      </div>
+                    </div>
+                  )}
                   <div className="text-xs text-muted-foreground mb-1">{t("calendar.week")} {i + 1}</div>
                   <div className={`text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
                     {formatPnl(week.pnl)}

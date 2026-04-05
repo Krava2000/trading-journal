@@ -215,7 +215,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Calendar
     "calendar.title": "Календарь",
-    "calendar.monthlyStats": "Monthly stats",
+    "calendar.monthlyStats": "Месячная статистика:",
     "calendar.week": "Нед.",
     "calendar.days": "дн.",
     "calendar.thisMonth": "Этот месяц",
@@ -324,7 +324,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.currency": "Валюта",
     "accounts.broker": "Брокер",
     "accounts.brokerPlaceholder": "ICMarkets, Pepperstone...",
-    "accounts.initialBalance": "Начальный баланс *",
+    "accounts.initialBalance": "Начальный баланс",
+    "accounts.initialBalanceAuto": "Авто при синке",
     "accounts.propFirm": "Проп фирма",
     "accounts.propFirmPlaceholder": "FTMO, Funded Next...",
     "accounts.maxDrawdown": "Max Drawdown %",
@@ -793,6 +794,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "common.noData": "Нет данных",
     "common.loading": "Загрузка...",
     "common.language": "Язык",
+    "plan.required": "Требуется план {plan}",
+    "plan.upgrade": "Улучшить",
+    "plan.accountOverLimit": "У вас {count} аккаунтов, но план позволяет только {limit}. Синк работает только для первых {limit}. Обновите план или удалите лишние.",
   },
   en: {
     // Nav
@@ -1118,7 +1122,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.currency": "Currency",
     "accounts.broker": "Broker",
     "accounts.brokerPlaceholder": "ICMarkets, Pepperstone...",
-    "accounts.initialBalance": "Initial balance *",
+    "accounts.initialBalance": "Initial balance",
+    "accounts.initialBalanceAuto": "Auto on sync",
     "accounts.propFirm": "Prop firm",
     "accounts.propFirmPlaceholder": "FTMO, Funded Next...",
     "accounts.maxDrawdown": "Max Drawdown %",
@@ -1586,6 +1591,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "common.noData": "No data",
     "common.loading": "Loading...",
     "common.language": "Language",
+    "plan.required": "{plan} plan required",
+    "plan.upgrade": "Upgrade",
+    "plan.accountOverLimit": "You have {count} accounts but your plan allows only {limit}. Sync works only for the first {limit}. Upgrade your plan or remove extra accounts.",
   },
   uk: {
     // Nav
@@ -1910,7 +1918,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.currency": "Валюта",
     "accounts.broker": "Брокер",
     "accounts.brokerPlaceholder": "ICMarkets, Pepperstone...",
-    "accounts.initialBalance": "Початковий баланс *",
+    "accounts.initialBalance": "Початковий баланс",
+    "accounts.initialBalanceAuto": "Авто при синку",
     "accounts.propFirm": "Проп фірма",
     "accounts.propFirmPlaceholder": "FTMO, Funded Next...",
     "accounts.maxDrawdown": "Max Drawdown %",
@@ -2379,5 +2388,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "common.noData": "Немає даних",
     "common.loading": "Завантаження...",
     "common.language": "Мова",
+    "plan.required": "Потрібен план {plan}",
+    "plan.upgrade": "Покращити",
+    "plan.accountOverLimit": "У вас {count} акаунтів, але план дозволяє лише {limit}. Синк працює тільки для перших {limit}. Оновіть план або видаліть зайві.",
   },
 };

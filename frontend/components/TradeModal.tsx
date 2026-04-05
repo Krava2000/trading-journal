@@ -3,7 +3,8 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
 import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks } from "@/lib/queries";
+import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription } from "@/lib/queries";
+import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -156,6 +157,8 @@ function Lightbox({
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function TradeModal({ trade, accounts, onClose, onSaved }: Props) {
   const t = useT();
+  const { data: _sub } = useMySubscription();
+  const readOnly = trade != null && (_sub?.plan || "free") === "free";
   const [form, setForm] = useState(trade ? toFormValues(trade) : emptyForm);
   const [selectedConfluences, setSelectedConfluences] = useState<number[]>(
     trade?.confluences?.map((c) => c.id) ?? []
@@ -332,6 +335,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <fieldset disabled={readOnly} className="contents">
           <div className="space-y-3 overflow-y-auto flex-1 pr-1">
             {/* ── Compact top block ──────────────────────────────────────────── */}
             <div className="grid grid-cols-4 gap-2">
@@ -811,16 +815,24 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             <Separator className="my-4 shrink-0" />
 
             <div className="flex items-center justify-between shrink-0">
-              {error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
+              {readOnly ? (
+                <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                  <Lock size={14} />
+                  {t("plan.required", { plan: "GOLD" })}
+                </div>
+              ) : error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
                 <Button type="button" variant="ghost" onClick={onClose}>
-                  {t("modal.cancel")}
+                  {readOnly ? t("modal.cancel") : t("modal.cancel")}
                 </Button>
-                <Button type="submit" disabled={loading}>
-                  {loading ? t("modal.saving") : t("modal.save")}
-                </Button>
+                {!readOnly && (
+                  <Button type="submit" disabled={loading}>
+                    {loading ? t("modal.saving") : t("modal.save")}
+                  </Button>
+                )}
               </div>
             </div>
+            </fieldset>
           </form>
         </DialogContent>
       </Dialog>

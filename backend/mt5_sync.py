@@ -331,11 +331,14 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     cancelled = _get_cancelled_orders(mt5, date_from)
     new_cancelled = _upload_cancelled(db, account.id, cancelled)
 
-    # Обновляем баланс
+    # Обновляем баланс + initial_balance при первом синке
     acc_obj = db.query(AccountModel).filter_by(id=account.id).first()
     if acc_obj:
         acc_obj.current_balance = info.balance
         acc_obj.current_equity = info.equity
+        if not acc_obj.initial_balance or acc_obj.initial_balance == 0:
+            acc_obj.initial_balance = info.balance
+            logger.info(f"[{account.name}] Set initial_balance = {info.balance}")
         db.commit()
 
     last_synced[account.id] = now

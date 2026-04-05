@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useMySubscription } from "@/lib/queries";
+import { useMySubscription, useAccounts } from "@/lib/queries";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -65,12 +65,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const t = useT();
   const { lang, setLang } = useLangStore();
   const { data: sub } = useMySubscription();
+  const { data: accounts = [] } = useAccounts();
+  const plan = sub?.plan || "free";
+  const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
+  const overLimit = accounts.length > accountLimit;
+  const [dismissBanner, setDismissBanner] = useState(false);
 
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
     { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
     // { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays, infoKey: "navInfo.calendar" },
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics" },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "gold" as const },
     { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen, infoKey: "navInfo.journal" },
     // { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
     { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck, infoKey: "navInfo.rules" },
@@ -122,8 +127,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {user && (
               <div className="flex items-center gap-2 mt-1">
                 <p className="text-xs text-muted-foreground">@{user.username}</p>
-                {sub && sub.plan !== "free" && (
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : "bg-violet-500/20 text-violet-400"}`}>
+                {sub && (
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
                     {sub.plan.toUpperCase()}
                   </span>
                 )}
@@ -132,10 +137,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-            {navItems.map(({ href, label, icon: Icon, infoKey }) => {
+            {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan }) => {
               const active = pathname === href;
+              const plan = sub?.plan || "free";
+              const planOrder: Record<string, number> = { free: 0, gold: 1, max: 2 };
+              const locked = requiredPlan && planOrder[plan] < planOrder[requiredPlan];
               return (
                 <div key={href} className="relative group">
+                  {locked ? (
+                    <div className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-sidebar-foreground/30">
+                      <Icon size={16} />
+                      <span className="flex-1 truncate">{label}</span>
+                      {infoKey && (
+                        <button
+                          onClick={() => setOpenInfo(openInfo === href ? null : href)}
+                          className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded-full hover:bg-white/10 shrink-0 cursor-pointer text-sidebar-foreground/60"
+                        >
+                          <Info size={12} />
+                        </button>
+                      )}
+                      <Lock size={12} className="shrink-0" />
+                    </div>
+                  ) : (
                   <Link
                     href={href}
                     className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
@@ -155,6 +178,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       </button>
                     )}
                   </Link>
+                  )}
                   {openInfo === href && infoKey && (
                     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setOpenInfo(null)}>
                       <div className="w-96 max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -245,6 +269,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Main content */}
         <main className={`flex-1 overflow-auto ${user?.username === "demo" ? "pt-10" : ""}`}>
+          {overLimit && !dismissBanner && (
+            <div className="bg-yellow-500/10 border-b border-yellow-500/20 px-6 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Lock size={16} className="text-yellow-400 shrink-0" />
+                <p className="text-sm text-yellow-300">
+                  {t("plan.accountOverLimit", { count: String(accounts.length), limit: String(accountLimit) })}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a href="/dashboard/accounts" className="text-xs text-primary hover:underline">{t("plan.upgrade")}</a>
+                <button onClick={() => setDismissBanner(true)} className="text-muted-foreground hover:text-foreground">
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
           {children}
         </main>
       </div>

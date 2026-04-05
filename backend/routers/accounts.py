@@ -47,6 +47,15 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_current
 
 @router.post("/", response_model=AccountOut, status_code=201)
 def create_account(data: AccountCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    # Check account limit by plan
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limits = {"free": 1, "gold": 3, "max": 999}
+    current_count = db.query(Account).filter(Account.user_id == user.id).count()
+    if current_count >= limits.get(plan, 1):
+        raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limits[plan]} max)")
+
     dump = _encrypt_sensitive(data.model_dump())
     account = Account(**dump, user_id=user.id)
     db.add(account)
@@ -130,7 +139,12 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     ).all()
     if not accounts:
         return {"ok": True, "message": "No MT5 accounts to sync"}
-    ids = [a.id for a in accounts]
+    # Limit by plan
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    ids = [a.id for a in accounts[:limit]]
     threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), daemon=True).start()
     return {"ok": True, "message": "Синк запущен"}
 
@@ -145,5 +159,13 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
         raise HTTPException(status_code=404, detail="Account not found")
     if not account.mt5_login:
         raise HTTPException(status_code=400, detail="No MT5 credentials")
+    # Check if account is within plan limit
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
+    if account_id not in allowed_ids:
+        raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
     threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
     return {"ok": True, "message": "Синк запущен"}

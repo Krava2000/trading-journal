@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock } from "lucide-react";
+import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -31,6 +32,7 @@ const emptyForm = {
 
 export default function AccountsPage() {
   const t = useT();
+  const { data: sub } = useMySubscription();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -43,6 +45,10 @@ export default function AccountsPage() {
 
   useEffect(() => { load(); }, []);
 
+  const plan = sub?.plan || "free";
+  const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
+  const accountLimitReached = accounts.length >= accountLimit;
+
   function set(k: string, v: string) { setForm((f) => ({ ...f, [k]: v })); }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -53,7 +59,7 @@ export default function AccountsPage() {
         broker: form.broker || null,
         account_type: form.account_type,
         currency: form.currency,
-        initial_balance: Number(form.initial_balance),
+        initial_balance: form.initial_balance ? Number(form.initial_balance) : 0,
         prop_firm: form.prop_firm || null,
         max_drawdown: form.max_drawdown ? Number(form.max_drawdown) : null,
         profit_target: form.profit_target ? Number(form.profit_target) : null,
@@ -198,15 +204,18 @@ export default function AccountsPage() {
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
             {getCooldown("all") > 0 ? `${getCooldown("all")}s` : t("accounts.syncAll")}
           </Button>
-          <Button onClick={() => setShowForm(true)}>
+          <Button onClick={() => setShowForm(true)} disabled={accountLimitReached}>
             <Plus size={16} /> {t("accounts.addAccount")}
+            {accountLimitReached && <Lock size={12} className="ml-1" />}
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {accounts.map((acc) => (
-          <Card key={acc.id} className="relative overflow-hidden">
+        {accounts.map((acc, idx) => {
+          const isOverLimit = idx >= accountLimit;
+          return (
+          <Card key={acc.id} className={`relative overflow-hidden ${isOverLimit ? "opacity-50" : ""}`}>
             {/* Прогресс-бар синхронизации (анимированный пока идёт синк) */}
             {(syncing === acc.id || syncing === -1) && (
               <div className="absolute top-0 left-0 right-0 h-0.5 overflow-hidden bg-muted">
@@ -262,12 +271,12 @@ export default function AccountsPage() {
                         <Button
                           variant="ghost"
                           size="xs"
-                          onClick={() => connectMt5(acc.id)}
-                          disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0}
+                          onClick={() => !isOverLimit && connectMt5(acc.id)}
+                          disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0 || isOverLimit}
                           className="text-blue-400 hover:text-blue-300"
                         >
                           <RefreshCw size={11} className={syncing === acc.id ? "animate-spin" : ""} />
-                          {syncing === acc.id ? t("accounts.syncing") : getCooldown(String(acc.id)) > 0 ? `${getCooldown(String(acc.id))}s` : t("accounts.sync")}
+                          {isOverLimit ? <Lock size={11} /> : syncing === acc.id ? t("accounts.syncing") : getCooldown(String(acc.id)) > 0 ? `${getCooldown(String(acc.id))}s` : t("accounts.sync")}
                         </Button>
                         {syncErrors[String(acc.id)] && (
                           <span className="text-xs text-destructive">{syncErrors[String(acc.id)]}</span>
@@ -279,7 +288,8 @@ export default function AccountsPage() {
               )}
             </CardContent>
           </Card>
-        ))}
+          );
+        })}
       </div>
 
       {/* Форма добавления */}
@@ -338,8 +348,7 @@ export default function AccountsPage() {
               <div>
                 <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
                 <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
-                  placeholder="10000"
-                  required
+                  placeholder={t("accounts.initialBalanceAuto")}
                 />
               </div>
 
