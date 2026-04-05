@@ -5,12 +5,16 @@ const api = axios.create({
   withCredentials: true, // Send httpOnly cookies with every request
 });
 
-// If token expired — redirect to login
+// Global response error handler
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401 && typeof window !== "undefined") {
-      window.location.href = "/login";
+    if (typeof window !== "undefined") {
+      if (err.response?.status === 401) {
+        window.location.href = "/login";
+      } else if (err.response?.status === 403 && err.response?.data?.detail === "Demo account is read-only") {
+        alert("Demo account is read-only. Register to use all features.");
+      }
     }
     return Promise.reject(err);
   }
