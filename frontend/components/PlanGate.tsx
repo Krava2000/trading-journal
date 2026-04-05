@@ -30,7 +30,7 @@ export default function PlanGate({ requiredPlan, children }: Props) {
         <p className="text-sm font-medium text-muted-foreground">
           {t("plan.required", { plan: requiredPlan.toUpperCase() })}
         </p>
-        <Link href="/dashboard/support" className="text-xs text-primary hover:underline">
+        <Link href="/dashboard/billing" className="text-xs text-primary hover:underline">
           {t("plan.upgrade")}
         </Link>
       </div>

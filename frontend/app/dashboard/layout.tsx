@@ -290,7 +290,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   {t("plan.accountOverLimit", { count: String(accounts.length), limit: String(accountLimit) })}
                 </p>
               </div>
-              <a href="/dashboard/accounts" className="text-xs text-primary hover:underline shrink-0">{t("plan.upgrade")}</a>
+              <a href="/dashboard/billing" className="text-xs text-primary hover:underline shrink-0">{t("plan.upgrade")}</a>
             </div>
           )}
           {children}
