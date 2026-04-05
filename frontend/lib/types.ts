@@ -158,3 +158,45 @@ export interface Analytics {
   streaks: StreakData | null;
   time_stats: { by_hour: HourStat[]; by_day: DayStat[] } | null;
 }
+
+export interface AdminStats {
+  total_users: number;
+  verified_users: number;
+  active_last_7d: number;
+  active_last_30d: number;
+  users_by_plan: { free: number; gold: number; max: number };
+  total_accounts: number;
+  total_trades: number;
+  new_users_today: number;
+  new_users_this_week: number;
+  new_users_this_month: number;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  username: string;
+  is_verified: boolean;
+  is_active: boolean;
+  is_admin: boolean;
+  created_at: string;
+  account_count: number;
+  trade_count: number;
+}
+
+export interface PaginatedAdminUsers {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export interface AdminFeatureRequest {
+  id: number;
+  user_id: number;
+  username: string | null;
+  title: string;
+  description: string | null;
+  status: string;
+  created_at: string | null;
+}

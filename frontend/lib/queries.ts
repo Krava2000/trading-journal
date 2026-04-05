@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
-import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal } from "./types";
+import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest } from "./types";
 
 export interface PaginatedTrades {
   items: Trade[];
@@ -231,5 +231,36 @@ export function useSaveTrade() {
       qc.invalidateQueries({ queryKey: ["trades"] });
       qc.invalidateQueries({ queryKey: ["analytics"] });
     },
+  });
+}
+
+// ── Admin ────────────────────────────────────────────────────────────────────
+export function useAdminStats() {
+  return useQuery({
+    queryKey: ["admin", "stats"],
+    queryFn: () => api.get<AdminStats>("/admin/stats").then((r) => r.data),
+    staleTime: 1000 * 60,
+  });
+}
+
+export function useAdminUsers(page = 1, search = "", pageSize = 20) {
+  return useQuery({
+    queryKey: ["admin", "users", page, search, pageSize],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      params.set("page_size", String(pageSize));
+      if (search) params.set("search", search);
+      return api.get<PaginatedAdminUsers>(`/admin/users?${params}`).then((r) => r.data);
+    },
+    staleTime: 1000 * 30,
+  });
+}
+
+export function useAdminFeatureRequests() {
+  return useQuery({
+    queryKey: ["admin", "feature-requests"],
+    queryFn: () => api.get<AdminFeatureRequest[]>("/admin/feature-requests").then((r) => r.data),
+    staleTime: 1000 * 60,
   });
 }
