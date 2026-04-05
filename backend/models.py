@@ -273,6 +273,23 @@ class Goal(Base):
     account = relationship("Account")
 
 
+# ─── Подписки ────────────────────────────────────────────────────────────────
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    plan = Column(String, default="free")  # "free" | "gold" | "max"
+    status = Column(String, default="active")  # "active" | "cancelled" | "past_due"
+    current_period_start = Column(DateTime(timezone=True), nullable=True)
+    current_period_end = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    user = relationship("User")
+
+
 # ─── Feature Requests ────────────────────────────────────────────────────────
 
 class FeatureRequest(Base):

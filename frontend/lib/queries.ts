@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
-import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest } from "./types";
+import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut } from "./types";
 
 export interface PaginatedTrades {
   items: Trade[];
@@ -254,6 +254,14 @@ export function useAdminUsers(page = 1, search = "", pageSize = 20) {
       return api.get<PaginatedAdminUsers>(`/admin/users?${params}`).then((r) => r.data);
     },
     staleTime: 1000 * 30,
+  });
+}
+
+export function useMySubscription() {
+  return useQuery({
+    queryKey: ["subscription"],
+    queryFn: () => api.get<SubscriptionOut>("/subscription/").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
   });
 }
 

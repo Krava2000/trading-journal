@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .models import (
     User, Account, AccountType, Trade, TradeDirection, TradeStatus,
     Confluence, TradeConfluence, Rule, TradeRuleCheck, Goal,
-    DailyNote, TradeImage,
+    DailyNote, TradeImage, Subscription,
 )
 from .auth import hash_password
 
@@ -100,6 +100,11 @@ def seed_demo_user(db: Session):
         hashed_password=hash_password(DEMO_PASSWORD),
     )
     db.add(user)
+    db.flush()
+
+    # ── Subscription ─────────────────────────────────────────────
+    sub = Subscription(user_id=user.id, plan="free", status="active")
+    db.add(sub)
     db.flush()
 
     # ── Account ───────────────────────────────────────────────────

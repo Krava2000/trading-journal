@@ -191,6 +191,16 @@ export interface PaginatedAdminUsers {
   pages: number;
 }
 
+export interface SubscriptionOut {
+  id: number;
+  user_id: number;
+  plan: string;
+  status: string;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  created_at: string | null;
+}
+
 export interface AdminFeatureRequest {
   id: number;
   user_id: number;

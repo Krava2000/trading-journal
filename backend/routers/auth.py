@@ -99,6 +99,12 @@ def register(data: UserCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
+    # Create free subscription
+    from ..models import Subscription
+    sub = Subscription(user_id=user.id, plan="free", status="active")
+    db.add(sub)
+    db.commit()
+
     # Send verification email in background (with rate limit)
     if email_limiter.can_send(user.email):
         verify_token = create_access_token({"sub": user.username, "type": "verify"}, timedelta(hours=24))
@@ -179,6 +185,12 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
         db.add(user)
         db.commit()
         db.refresh(user)
+
+        # Create free subscription for Google user
+        from ..models import Subscription
+        sub = Subscription(user_id=user.id, plan="free", status="active")
+        db.add(sub)
+        db.commit()
 
     jwt_token = create_access_token({"sub": user.username})
     _set_token_cookie(response, jwt_token)

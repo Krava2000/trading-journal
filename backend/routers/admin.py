@@ -5,8 +5,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Account, Trade, FeatureRequest
-from ..schemas import UserAdminOut, UserAdminUpdate
+from ..models import User, Account, Trade, FeatureRequest, Subscription
+from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate
 from ..auth import require_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -34,7 +34,11 @@ def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db
         "verified_users": verified_users,
         "active_last_7d": active_7d,
         "active_last_30d": active_30d,
-        "users_by_plan": {"free": total_users, "gold": 0, "max": 0},
+        "users_by_plan": {
+            "free": db.query(Subscription).filter(Subscription.plan == "free").count(),
+            "gold": db.query(Subscription).filter(Subscription.plan == "gold").count(),
+            "max": db.query(Subscription).filter(Subscription.plan == "max").count(),
+        },
         "total_accounts": total_accounts,
         "total_trades": total_trades,
         "new_users_today": new_today,
@@ -90,9 +94,12 @@ def get_user(user_id: int, admin: User = Depends(require_admin), db: Session = D
     result.trade_count = trade_count
     result.account_count = len(accounts)
 
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+
     return {
         **result.model_dump(),
         "accounts": [{"id": a.id, "name": a.name, "account_type": a.account_type, "initial_balance": a.initial_balance, "current_balance": a.current_balance, "trade_count": len(a.trades)} for a in accounts],
+        "subscription": {"plan": sub.plan, "status": sub.status} if sub else {"plan": "free", "status": "active"},
     }
 
 
@@ -158,3 +165,43 @@ def delete_feature_request(fr_id: int, admin: User = Depends(require_admin), db:
         raise HTTPException(status_code=404, detail="Not found")
     db.delete(fr)
     db.commit()
+
+
+@router.get("/subscriptions")
+def list_subscriptions(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    subs = db.query(Subscription).all()
+    return [{
+        "id": s.id,
+        "user_id": s.user_id,
+        "username": s.user.username if s.user else None,
+        "email": s.user.email if s.user else None,
+        "plan": s.plan,
+        "status": s.status,
+        "current_period_end": s.current_period_end.isoformat() if s.current_period_end else None,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+    } for s in subs]
+
+
+@router.patch("/subscriptions/{user_id}")
+def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
+    if not sub:
+        # Create subscription if missing
+        user = db.query(User).filter(User.id == user_id).first()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        sub = Subscription(user_id=user_id, plan="free", status="active")
+        db.add(sub)
+        db.commit()
+        db.refresh(sub)
+
+    for field, value in data.model_dump(exclude_none=True).items():
+        setattr(sub, field, value)
+    db.commit()
+    db.refresh(sub)
+    return {
+        "id": sub.id,
+        "user_id": sub.user_id,
+        "plan": sub.plan,
+        "status": sub.status,
+    }

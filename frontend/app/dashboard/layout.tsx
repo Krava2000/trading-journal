@@ -12,6 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
+import { useMySubscription } from "@/lib/queries";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -63,6 +64,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const t = useT();
   const { lang, setLang } = useLangStore();
+  const { data: sub } = useMySubscription();
 
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
@@ -117,7 +119,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold shrink-0">T</div>
               TradeLens
             </h1>
-            {user && <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>}
+            {user && (
+              <div className="flex items-center gap-2 mt-1">
+                <p className="text-xs text-muted-foreground">@{user.username}</p>
+                {sub && sub.plan !== "free" && (
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : "bg-violet-500/20 text-violet-400"}`}>
+                    {sub.plan.toUpperCase()}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <nav className="flex-1 overflow-y-auto p-3 space-y-1">

@@ -9,7 +9,7 @@ from sqlalchemy import text
 from .database import engine
 from . import models
 from .config import settings
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +215,7 @@ app.include_router(rules.router)
 app.include_router(goals.router)
 app.include_router(backup.router)
 app.include_router(admin.router)
+app.include_router(subscription.router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 

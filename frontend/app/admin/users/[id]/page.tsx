@@ -20,6 +20,18 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
     queryFn: () => api.get(`/admin/users/${id}`).then((r) => r.data),
   });
 
+  async function changePlan(plan: string) {
+    setLoading("plan");
+    try {
+      await api.patch(`/admin/subscriptions/${id}`, { plan });
+      qc.invalidateQueries({ queryKey: ["admin", "user", id] });
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      qc.invalidateQueries({ queryKey: ["admin", "stats"] });
+    } finally {
+      setLoading("");
+    }
+  }
+
   async function action(act: string) {
     setLoading(act);
     try {
@@ -119,6 +131,32 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
             <Button variant="destructive" size="sm" onClick={() => action("delete")} disabled={!!loading}>
               <Trash2 size={14} className="mr-1.5" /> Delete User
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+      {/* Subscription */}
+      <Card>
+        <CardContent className="p-5">
+          <p className="text-sm font-semibold text-muted-foreground mb-3">Subscription</p>
+          <div className="flex items-center gap-4">
+            <span className="text-sm text-muted-foreground">Current plan:</span>
+            <span className={`font-bold ${user.subscription?.plan === "max" ? "text-violet-400" : user.subscription?.plan === "gold" ? "text-yellow-400" : ""}`}>
+              {(user.subscription?.plan || "free").toUpperCase()}
+            </span>
+          </div>
+          <div className="flex gap-2 mt-3">
+            {["free", "gold", "max"].map((p) => (
+              <Button
+                key={p}
+                variant={user.subscription?.plan === p ? "default" : "outline"}
+                size="sm"
+                onClick={() => changePlan(p)}
+                disabled={!!loading || user.subscription?.plan === p}
+                className={p === "gold" ? "border-yellow-500/50" : p === "max" ? "border-violet-500/50" : ""}
+              >
+                {p.toUpperCase()}
+              </Button>
+            ))}
           </div>
         </CardContent>
       </Card>

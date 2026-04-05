@@ -313,3 +313,22 @@ class UserAdminUpdate(BaseModel):
     is_verified: Optional[bool] = None
     is_active: Optional[bool] = None
     is_admin: Optional[bool] = None
+
+
+# ─── Subscription ────────────────────────────────────────────────────────────
+
+class SubscriptionOut(BaseModel):
+    id: int
+    user_id: int
+    plan: str
+    status: str
+    current_period_start: Optional[datetime] = None
+    current_period_end: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+class SubscriptionUpdate(BaseModel):
+    plan: Optional[str] = None
+    status: Optional[str] = None
+    current_period_end: Optional[datetime] = None
