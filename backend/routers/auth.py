@@ -72,12 +72,14 @@ email_limiter = EmailRateLimiter(cooldown_seconds=300)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+_IS_HTTPS = settings.APP_URL.startswith("https")
+
 def _set_token_cookie(response: Response, token: str):
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
         httponly=True,
-        secure=False,  # Set True in production with HTTPS
+        secure=_IS_HTTPS,
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",

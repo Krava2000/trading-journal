@@ -157,15 +157,12 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     payload = await request.body()
     sig = request.headers.get("stripe-signature", "")
 
-    if settings.STRIPE_WEBHOOK_SECRET:
-        try:
-            event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
-        except (stripe.error.SignatureVerificationError, ValueError):
-            raise HTTPException(status_code=400, detail="Invalid signature")
-    else:
-        # No webhook secret configured — parse event directly (dev mode)
-        import json
-        event = stripe.Event.construct_from(json.loads(payload), stripe.api_key)
+    if not settings.STRIPE_WEBHOOK_SECRET:
+        raise HTTPException(status_code=500, detail="Webhook secret not configured")
+    try:
+        event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
+    except (stripe.error.SignatureVerificationError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid signature")
 
     event_type = event.type
     data = event.data.object

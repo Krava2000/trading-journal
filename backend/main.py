@@ -230,7 +230,7 @@ class SlidingSessionMiddleware(BaseHTTPMiddleware):
                     new_token = create_access_token({"sub": payload["sub"]})
                     response.set_cookie(
                         key=COOKIE_NAME, value=new_token,
-                        httponly=True, secure=False, samesite="lax",
+                        httponly=True, secure=settings.APP_URL.startswith("https"), samesite="lax",
                         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, path="/",
                     )
             except Exception:

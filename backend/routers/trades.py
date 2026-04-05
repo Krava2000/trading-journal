@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
 from typing import List, Optional
 from ..database import get_db
-from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User
+from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary
 from ..auth import get_current_user, check_not_demo
 
@@ -122,9 +122,13 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     db.flush()
 
     for tag_id in tag_ids:
-        db.add(TradeTag(trade_id=trade.id, tag_id=tag_id))
+        tag = db.query(Tag).filter(Tag.id == tag_id, Tag.user_id == user.id).first()
+        if tag:
+            db.add(TradeTag(trade_id=trade.id, tag_id=tag_id))
     for conf_id in confluence_ids:
-        db.add(TradeConfluence(trade_id=trade.id, confluence_id=conf_id))
+        conf = db.query(Confluence).filter(Confluence.id == conf_id, Confluence.user_id == user.id).first()
+        if conf:
+            db.add(TradeConfluence(trade_id=trade.id, confluence_id=conf_id))
 
     db.commit()
     db.refresh(trade)
@@ -464,13 +468,16 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     if tag_ids is not None:
         db.query(TradeTag).filter(TradeTag.trade_id == trade.id).delete()
         for tag_id in tag_ids:
-            db.add(TradeTag(trade_id=trade.id, tag_id=tag_id))
-
+            tag = db.query(Tag).filter(Tag.id == tag_id, Tag.user_id == user.id).first()
+            if tag:
+                db.add(TradeTag(trade_id=trade.id, tag_id=tag_id))
 
     if confluence_ids is not None:
         db.query(TradeConfluence).filter(TradeConfluence.trade_id == trade.id).delete()
         for conf_id in confluence_ids:
-            db.add(TradeConfluence(trade_id=trade.id, confluence_id=conf_id))
+            conf = db.query(Confluence).filter(Confluence.id == conf_id, Confluence.user_id == user.id).first()
+            if conf:
+                db.add(TradeConfluence(trade_id=trade.id, confluence_id=conf_id))
 
     db.commit()
     db.refresh(trade)
