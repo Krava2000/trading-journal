@@ -11,9 +11,10 @@ from ..auth import get_current_user
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
+MAX_OPEN_PER_CATEGORY = 3
+
 
 def _is_unread(ticket: SupportTicket) -> bool:
-    """Ticket is unread if it's not closed AND has admin messages after user_read_at."""
     if ticket.status in ("resolved", "closed"):
         return False
     msgs = ticket.messages
@@ -32,13 +33,11 @@ def _is_unread(ticket: SupportTicket) -> bool:
 
 
 @router.get("/", response_model=List[TicketListItem])
-def list_my_tickets(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    tickets = (
-        db.query(SupportTicket)
-        .filter(SupportTicket.user_id == user.id)
-        .order_by(SupportTicket.created_at.desc())
-        .all()
-    )
+def list_my_tickets(category: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    query = db.query(SupportTicket).filter(SupportTicket.user_id == user.id)
+    if category:
+        query = query.filter(SupportTicket.category == category)
+    tickets = query.order_by(SupportTicket.created_at.desc()).all()
     result = []
     for t in tickets:
         msgs = t.messages
@@ -46,6 +45,7 @@ def list_my_tickets(db: Session = Depends(get_db), user: User = Depends(get_curr
             id=t.id,
             user_id=t.user_id,
             subject=t.subject,
+            category=t.category or "support",
             status=t.status,
             created_at=t.created_at,
             updated_at=t.updated_at,
@@ -57,15 +57,28 @@ def list_my_tickets(db: Session = Depends(get_db), user: User = Depends(get_curr
 
 
 @router.get("/unread-count")
-def unread_count(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    tickets = db.query(SupportTicket).filter(SupportTicket.user_id == user.id).all()
+def unread_count(category: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    query = db.query(SupportTicket).filter(SupportTicket.user_id == user.id)
+    if category:
+        query = query.filter(SupportTicket.category == category)
+    tickets = query.all()
     count = sum(1 for t in tickets if _is_unread(t))
     return {"count": count}
 
 
 @router.post("/", response_model=TicketOut, status_code=201)
 def create_ticket(data: TicketCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ticket = SupportTicket(user_id=user.id, subject=data.subject)
+    cat = data.category or "support"
+    # Check open ticket limit per category
+    open_count = db.query(SupportTicket).filter(
+        SupportTicket.user_id == user.id,
+        SupportTicket.category == cat,
+        SupportTicket.status.in_(["open", "in_progress"]),
+    ).count()
+    if open_count >= MAX_OPEN_PER_CATEGORY:
+        raise HTTPException(status_code=400, detail=f"Maximum {MAX_OPEN_PER_CATEGORY} open tickets allowed")
+
+    ticket = SupportTicket(user_id=user.id, subject=data.subject, category=cat)
     db.add(ticket)
     db.flush()
 
@@ -89,7 +102,6 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db), user: User = Depen
     ).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    # Mark as read
     ticket.user_read_at = datetime.now(timezone.utc)
     db.commit()
     return ticket
@@ -103,7 +115,7 @@ def add_message(ticket_id: int, data: TicketMessageCreate, db: Session = Depends
     ).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    if ticket.status in ("resolved", "closed"):
+    if ticket.status == "closed":
         raise HTTPException(status_code=400, detail="Ticket is closed")
 
     msg = TicketMessage(
@@ -119,3 +131,15 @@ def add_message(ticket_id: int, data: TicketMessageCreate, db: Session = Depends
     db.commit()
     db.refresh(ticket)
     return ticket
+
+
+@router.delete("/{ticket_id}", status_code=204)
+def delete_ticket(ticket_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ticket = db.query(SupportTicket).filter(
+        SupportTicket.id == ticket_id,
+        SupportTicket.user_id == user.id,
+    ).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    db.delete(ticket)
+    db.commit()

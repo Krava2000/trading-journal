@@ -1,72 +1,146 @@
 "use client";
-import { useAdminFeatureRequests } from "@/lib/queries";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { MessageCircle, Clock, Send, ArrowLeft, User, Shield, ChevronDown } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Trash2 } from "lucide-react";
-import { format } from "date-fns";
-import api from "@/lib/api";
+import { useAdminTickets, useAdminTicketDetail, useAdminReplyTicket, useAdminUpdateTicketStatus } from "@/lib/queries";
 
 const STATUS_COLORS: Record<string, string> = {
-  new: "bg-blue-900/50 text-blue-400",
-  reviewed: "bg-yellow-900/50 text-yellow-400",
-  planned: "bg-violet-900/50 text-violet-400",
-  done: "bg-green-900/50 text-green-400",
+  open: "bg-blue-500/20 text-blue-400",
+  in_progress: "bg-yellow-500/20 text-yellow-400",
+  resolved: "bg-green-500/20 text-green-400",
+  closed: "bg-muted text-muted-foreground",
 };
 
-export default function AdminFeatureRequestsPage() {
-  const { data: requests, isLoading } = useAdminFeatureRequests();
-  const qc = useQueryClient();
+const STATUSES = ["open", "in_progress", "resolved", "closed"] as const;
 
-  async function updateStatus(id: number, status: string) {
-    await api.patch(`/admin/feature-requests/${id}`, { status });
-    qc.invalidateQueries({ queryKey: ["admin", "feature-requests"] });
-  }
+function DetailView({ ticketId, onBack }: { ticketId: number; onBack: () => void }) {
+  const [reply, setReply] = useState("");
+  const { data: detail, isLoading } = useAdminTicketDetail(ticketId);
+  const replyMut = useAdminReplyTicket();
+  const statusMut = useAdminUpdateTicketStatus();
 
-  async function deleteRequest(id: number) {
-    if (!confirm("Delete this feature request?")) return;
-    await api.delete(`/admin/feature-requests/${id}`);
-    qc.invalidateQueries({ queryKey: ["admin", "feature-requests"] });
-  }
+  const handleReply = async () => {
+    if (!reply.trim()) return;
+    await replyMut.mutateAsync({ ticketId, body: reply.trim() });
+    setReply("");
+  };
+
+  if (isLoading || !detail) return <div className="p-6 text-center text-muted-foreground">Loading...</div>;
 
   return (
-    <div className="p-6 space-y-4">
-      <div>
-        <h2 className="text-xl font-bold">Feature Requests</h2>
-        <p className="text-sm text-muted-foreground">{requests?.length ?? 0} total</p>
+    <div className="p-6 max-w-4xl mx-auto space-y-4">
+      <div className="flex items-start gap-3">
+        <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0 mt-0.5">
+          <ArrowLeft size={16} />
+        </Button>
+        <div className="flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-lg font-bold">{detail.subject}</h2>
+            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${STATUS_COLORS[detail.status] || STATUS_COLORS.open}`}>
+              {detail.status.replace("_", " ").toUpperCase()}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            #{detail.id} &middot; @{detail.username} &middot; {detail.created_at ? new Date(detail.created_at).toLocaleString() : ""}
+          </p>
+        </div>
+        <div className="relative">
+          <select
+            value={detail.status}
+            onChange={(e) => statusMut.mutateAsync({ ticketId: detail.id, status: e.target.value })}
+            className="appearance-none bg-background border border-border rounded-lg px-3 py-1.5 pr-8 text-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>{s.replace("_", " ").toUpperCase()}</option>
+            ))}
+          </select>
+          <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none text-muted-foreground" />
+        </div>
       </div>
+
+      <div className="space-y-3">
+        {detail.messages.map((msg) => {
+          const isUser = msg.sender === "user";
+          return (
+            <div key={msg.id} className={`flex ${isUser ? "justify-start" : "justify-end"}`}>
+              <div className="max-w-[80%]">
+                <div className={`rounded-xl px-4 py-3 text-sm ${isUser ? "bg-muted" : "bg-primary text-primary-foreground"}`}>
+                  <p className="whitespace-pre-wrap">{msg.body}</p>
+                </div>
+                <div className={`flex items-center gap-1.5 mt-1 text-[10px] text-muted-foreground ${isUser ? "" : "justify-end"}`}>
+                  {isUser ? <User size={10} /> : <Shield size={10} />}
+                  <span>{msg.sender_name || (isUser ? "User" : "Admin")}</span>
+                  {msg.created_at && (<><span>&middot;</span><span>{new Date(msg.created_at).toLocaleString()}</span></>)}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex gap-2 items-end">
+        <textarea
+          value={reply}
+          onChange={(e) => setReply(e.target.value)}
+          placeholder="Reply to user..."
+          rows={2}
+          className="flex-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleReply(); } }}
+        />
+        <Button onClick={handleReply} disabled={replyMut.isPending || !reply.trim()} size="sm" className="shrink-0 h-10">
+          <Send size={16} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export default function AdminFeatureRequestsPage() {
+  const [filterStatus, setFilterStatus] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const { data: tickets = [], isLoading } = useAdminTickets(filterStatus, "feature");
+
+  if (selectedId) return <DetailView ticketId={selectedId} onBack={() => setSelectedId(null)} />;
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold">Feature Requests</h2>
+          <p className="text-sm text-muted-foreground mt-1">{tickets.length} requests</p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant={filterStatus === "" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("")}>All</Button>
+          <Button variant={filterStatus === "open" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("open")}>Open</Button>
+          <Button variant={filterStatus === "in_progress" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("in_progress")}>In Progress</Button>
+          <Button variant={filterStatus === "resolved" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("resolved")}>Resolved</Button>
+          <Button variant={filterStatus === "closed" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("closed")}>Closed</Button>
+        </div>
+      </div>
+
       {isLoading ? (
-        <p className="text-muted-foreground">Loading...</p>
-      ) : requests?.length === 0 ? (
-        <Card><CardContent className="p-8 text-center text-muted-foreground">No feature requests yet</CardContent></Card>
+        <div className="text-center py-12 text-muted-foreground">Loading...</div>
+      ) : tickets.length === 0 ? (
+        <Card><CardContent className="p-12 text-center text-muted-foreground">No feature requests</CardContent></Card>
       ) : (
-        <div className="space-y-3">
-          {requests?.map((fr) => (
-            <Card key={fr.id}>
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="font-semibold">{fr.title}</p>
-                      <Badge className={`${STATUS_COLORS[fr.status] ?? "bg-muted"} border-transparent text-xs`}>{fr.status}</Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground mb-2">
-                      by {fr.username ?? "unknown"} · {fr.created_at ? format(new Date(fr.created_at), "dd.MM.yyyy HH:mm") : "---"}
-                    </p>
-                    {fr.description && <p className="text-sm text-muted-foreground">{fr.description}</p>}
+        <div className="space-y-2">
+          {tickets.map((ticket) => (
+            <Card key={ticket.id} className="cursor-pointer hover:border-primary/30 transition-colors" onClick={() => setSelectedId(ticket.id)}>
+              <CardContent className="p-4 flex items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-medium text-sm truncate">{ticket.subject}</span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${STATUS_COLORS[ticket.status] || STATUS_COLORS.open}`}>
+                      {ticket.status.replace("_", " ").toUpperCase()}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1 ml-4 shrink-0">
-                    {["new", "reviewed", "planned", "done"].map((s) => (
-                      <Button key={s} variant={fr.status === s ? "default" : "ghost"} size="xs"
-                        onClick={() => updateStatus(fr.id, s)} className="text-xs">
-                        {s}
-                      </Button>
-                    ))}
-                    <Button variant="ghost" size="xs" onClick={() => deleteRequest(fr.id)} className="text-destructive">
-                      <Trash2 size={12} />
-                    </Button>
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <span>@{ticket.username}</span>
+                    <span className="flex items-center gap-1"><MessageCircle size={12} /> {ticket.message_count}</span>
+                    {ticket.created_at && (<span className="flex items-center gap-1"><Clock size={12} /> {new Date(ticket.created_at).toLocaleString()}</span>)}
                   </div>
+                  {ticket.last_message && <p className="text-xs text-muted-foreground mt-1 truncate">{ticket.last_message}</p>}
                 </div>
               </CardContent>
             </Card>

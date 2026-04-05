@@ -332,6 +332,7 @@ class SubscriptionUpdate(BaseModel):
     plan: Optional[str] = None
     status: Optional[str] = None
     current_period_end: Optional[datetime] = None
+    manual_override: Optional[bool] = None
 
 
 # ─── Support Tickets ─────────────────────────────────────────────────────────
@@ -339,6 +340,7 @@ class SubscriptionUpdate(BaseModel):
 class TicketCreate(BaseModel):
     subject: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    category: Optional[str] = "support"  # support | feature
 
 class TicketMessageCreate(BaseModel):
     body: str = Field(min_length=1)
@@ -357,6 +359,7 @@ class TicketOut(BaseModel):
     id: int
     user_id: int
     subject: str
+    category: str = "support"
     status: str
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -368,6 +371,7 @@ class TicketListItem(BaseModel):
     id: int
     user_id: int
     subject: str
+    category: str = "support"
     status: str
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -382,6 +386,7 @@ class AdminTicketListItem(BaseModel):
     user_id: int
     username: Optional[str] = None
     subject: str
+    category: str = "support"
     status: str
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

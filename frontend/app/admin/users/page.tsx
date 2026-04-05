@@ -101,6 +101,29 @@ function DateCell({ userId, value, field }: { userId: number; value: string | nu
   );
 }
 
+function ManualCell({ userId, value }: { userId: number; value: boolean }) {
+  const [loading, setLoading] = useState(false);
+  const qc = useQueryClient();
+
+  async function toggle() {
+    setLoading(true);
+    try {
+      await api.patch(`/admin/subscriptions/${userId}`, { manual_override: !value });
+      qc.invalidateQueries({ queryKey: ["admin", "users"] });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <td className="p-3 text-center">
+      <button onClick={toggle} disabled={loading} className="text-xs" title="Skip Stripe sync">
+        {value ? <Check size={14} className="text-green-400 mx-auto" /> : <span className="text-muted-foreground">—</span>}
+      </button>
+    </td>
+  );
+}
+
 export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
@@ -138,6 +161,7 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Plan</th>
                 <th className="text-center p-3">Plan Start</th>
                 <th className="text-center p-3">Plan End</th>
+                <th className="text-center p-3">Manual</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
@@ -145,9 +169,9 @@ export default function AdminUsersPage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={11} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
               ) : data?.items.length === 0 ? (
-                <tr><td colSpan={10} className="text-center p-8 text-muted-foreground">No users found</td></tr>
+                <tr><td colSpan={11} className="text-center p-8 text-muted-foreground">No users found</td></tr>
               ) : data?.items.map((u) => (
                 <tr key={u.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
                   <td className="p-3">
@@ -160,11 +184,12 @@ export default function AdminUsersPage() {
                   <td className="p-3 text-center">
                     {u.is_admin ? <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge> : <span className="text-muted-foreground">—</span>}
                   </td>
-                  <PlanCell userId={u.id} plan={(u as any).plan || "free"} />
+                  <PlanCell userId={u.id} plan={u.plan || "free"} />
                   <td className="p-3 text-center text-xs text-muted-foreground">
-                    {(u as any).plan_start ? format(new Date((u as any).plan_start), "dd.MM.yyyy") : "—"}
+                    {u.plan_start ? format(new Date(u.plan_start), "dd.MM.yyyy") : "—"}
                   </td>
-                  <DateCell userId={u.id} value={(u as any).plan_end} field="current_period_end" />
+                  <DateCell userId={u.id} value={u.plan_end} field="current_period_end" />
+                  <ManualCell userId={u.id} value={u.manual_override} />
                   <td className="p-3 text-right">{u.account_count}</td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>

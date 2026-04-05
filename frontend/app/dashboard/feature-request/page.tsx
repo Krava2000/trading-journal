@@ -1,96 +1,243 @@
 "use client";
 import { useState } from "react";
-import { Lightbulb, Send, CheckCircle } from "lucide-react";
+import { HelpCircle, Plus, Clock, MessageCircle, ChevronRight, ArrowLeft, Send, User, Shield, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/useT";
-import api from "@/lib/api";
+import { useMyTickets, useCreateTicket, useTicket, useSendTicketMessage, useDeleteTicketUser } from "@/lib/queries";
+
+const STATUS_COLORS: Record<string, string> = {
+  open: "bg-blue-500/20 text-blue-400",
+  in_progress: "bg-yellow-500/20 text-yellow-400",
+  resolved: "bg-green-500/20 text-green-400",
+  closed: "bg-muted text-muted-foreground",
+};
 
 export default function FeatureRequestPage() {
   const t = useT();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [sent, setSent] = useState(false);
+  const { data: tickets = [], isLoading } = useMyTickets("feature");
+  const createTicket = useCreateTicket();
+  const [showForm, setShowForm] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [error, setError] = useState("");
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
+  const openCount = tickets.filter((t) => t.status === "open" || t.status === "in_progress").length;
+  const canCreate = openCount < 3;
+
+  const handleSubmit = async () => {
+    if (!subject.trim() || !message.trim()) return;
     setError("");
     try {
-      await api.post("/auth/feature-request", { title, description });
-      setSent(true);
-      setTitle("");
-      setDescription("");
+      const ticket = await createTicket.mutateAsync({ subject: subject.trim(), message: message.trim(), category: "feature" });
+      setShowForm(false);
+      setSubject("");
+      setMessage("");
+      setSelectedId(ticket.id);
     } catch {
-      setError(t("feature.error"));
-    } finally {
-      setLoading(false);
+      setError(t("ticket.limitReached"));
     }
+  };
+
+  if (selectedId) {
+    return <TicketDetail ticketId={selectedId} onBack={() => setSelectedId(null)} />;
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-xl font-bold">{t("nav.featureRequest")}</h2>
-        <p className="text-sm text-muted-foreground mt-1">{t("feature.subtitle")}</p>
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold">{t("nav.featureRequest")}</h2>
+          <p className="text-sm text-muted-foreground mt-1">{t("feature.subtitle")}</p>
+        </div>
+        {!showForm && (
+          <Button onClick={() => setShowForm(true)} disabled={!canCreate} className="gap-2" title={!canCreate ? t("ticket.limitReached") : ""}>
+            <Plus size={16} /> {t("feature.send")}
+          </Button>
+        )}
       </div>
 
-      {sent ? (
+      {showForm && (
         <Card>
-          <CardContent className="p-8 text-center">
-            <CheckCircle size={48} className="text-green-400 mx-auto mb-4" />
-            <h3 className="font-semibold text-lg mb-2">{t("feature.successTitle")}</h3>
-            <p className="text-sm text-muted-foreground mb-6">{t("feature.successDesc")}</p>
-            <Button variant="outline" onClick={() => setSent(false)}>
-              {t("feature.another")}
-            </Button>
+          <CardContent className="p-6 space-y-4">
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">{t("feature.titleLabel")}</label>
+              <input
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder={t("feature.titlePlaceholder")}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                maxLength={200}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-1.5 block">{t("feature.descLabel")}</label>
+              <textarea
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder={t("feature.descPlaceholder")}
+                rows={5}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+              />
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={() => { setShowForm(false); setSubject(""); setMessage(""); setError(""); }}>
+                {t("ticket.cancel")}
+              </Button>
+              <Button onClick={handleSubmit} disabled={createTicket.isPending || !subject.trim() || !message.trim()}>
+                {createTicket.isPending ? t("feature.sending") : t("feature.send")}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {isLoading ? (
+        <div className="text-center py-12 text-muted-foreground">Loading...</div>
+      ) : tickets.length === 0 && !showForm ? (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <HelpCircle size={40} className="mx-auto mb-3 text-muted-foreground/40" />
+            <p className="font-medium">{t("feature.noRequests")}</p>
+            <p className="text-sm text-muted-foreground mt-1">{t("feature.noRequestsDesc")}</p>
           </CardContent>
         </Card>
       ) : (
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-2.5 rounded-lg bg-yellow-500/10">
-                <Lightbulb size={20} className="text-yellow-400" />
-              </div>
-              <p className="text-sm text-muted-foreground">{t("feature.hint")}</p>
-            </div>
+        <div className="space-y-2">
+          {tickets.map((ticket) => (
+            <Card
+              key={ticket.id}
+              className="cursor-pointer hover:border-primary/30 transition-colors"
+              onClick={() => setSelectedId(ticket.id)}
+            >
+              <CardContent className="p-4 flex items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-medium text-sm truncate">{ticket.subject}</span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${STATUS_COLORS[ticket.status] || STATUS_COLORS.open}`}>
+                      {t(`ticket.status.${ticket.status}`)}
+                    </span>
+                    {ticket.unread && (
+                      <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                    )}
+                  </div>
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <MessageCircle size={12} /> {ticket.message_count} {t("ticket.messages")}
+                    </span>
+                    {ticket.created_at && (
+                      <span className="flex items-center gap-1">
+                        <Clock size={12} /> {new Date(ticket.created_at).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                  {ticket.last_message && (
+                    <p className="text-xs text-muted-foreground mt-1 truncate">{ticket.last_message}</p>
+                  )}
+                </div>
+                <ChevronRight size={16} className="text-muted-foreground shrink-0" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="title">{t("feature.titleLabel")}</Label>
-                <Input
-                  id="title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={t("feature.titlePlaceholder")}
-                  required
-                />
+function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => void }) {
+  const t = useT();
+  const { data: ticket, isLoading } = useTicket(ticketId);
+  const sendMessage = useSendTicketMessage();
+  const deleteTicket = useDeleteTicketUser();
+  const [reply, setReply] = useState("");
+
+  const handleSend = async () => {
+    if (!reply.trim()) return;
+    await sendMessage.mutateAsync({ ticketId, body: reply.trim() });
+    setReply("");
+  };
+
+  if (isLoading) return <div className="p-6 text-center text-muted-foreground">Loading...</div>;
+  if (!ticket) return <div className="p-6 text-center text-muted-foreground">Not found</div>;
+
+  const isClosed = ticket.status === "closed";
+
+  return (
+    <div className="p-6 max-w-3xl mx-auto space-y-4">
+      <div className="flex items-start gap-3">
+        <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0 mt-0.5">
+          <ArrowLeft size={16} />
+        </Button>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-lg font-bold">{ticket.subject}</h2>
+            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${STATUS_COLORS[ticket.status] || STATUS_COLORS.open}`}>
+              {t(`ticket.status.${ticket.status}`)}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            #{ticket.id} &middot; {ticket.created_at ? new Date(ticket.created_at).toLocaleString() : ""}
+          </p>
+        </div>
+        <Button variant="ghost" size="sm" className="shrink-0 text-destructive hover:text-destructive" onClick={async () => {
+          if (!confirm(t("ticket.deleteConfirm"))) return;
+          await deleteTicket.mutateAsync(ticketId);
+          onBack();
+        }}>
+          <Trash2 size={16} />
+        </Button>
+      </div>
+
+      <div className="space-y-3">
+        {ticket.messages.map((msg) => {
+          const isUser = msg.sender === "user";
+          return (
+            <div key={msg.id} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+              <div className="max-w-[80%]">
+                <div className={`rounded-xl px-4 py-3 text-sm ${isUser ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+                  <p className="whitespace-pre-wrap">{msg.body}</p>
+                </div>
+                <div className={`flex items-center gap-1.5 mt-1 text-[10px] text-muted-foreground ${isUser ? "justify-end" : ""}`}>
+                  {isUser ? <User size={10} /> : <Shield size={10} />}
+                  <span>{isUser ? t("ticket.you") : (msg.sender_name || t("ticket.admin"))}</span>
+                  {msg.created_at && (
+                    <>
+                      <span>&middot;</span>
+                      <span>{new Date(msg.created_at).toLocaleString()}</span>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="desc">{t("feature.descLabel")}</Label>
-                <textarea
-                  id="desc"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder={t("feature.descPlaceholder")}
-                  required
-                  rows={5}
-                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                />
-              </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" disabled={!title.trim() || loading} className="gap-2">
-                <Send size={14} />
-                {loading ? t("feature.sending") : t("feature.send")}
-              </Button>
-            </form>
+            </div>
+          );
+        })}
+      </div>
+
+      {isClosed ? (
+        <Card>
+          <CardContent className="p-4 text-center text-sm text-muted-foreground">
+            {t("ticket.closed")}
           </CardContent>
         </Card>
+      ) : (
+        <div className="flex gap-2 items-end">
+          <textarea
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            placeholder={t("ticket.replyPlaceholder")}
+            rows={2}
+            className="flex-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
+            }}
+          />
+          <Button onClick={handleSend} disabled={sendMessage.isPending || !reply.trim()} size="sm" className="shrink-0 h-10">
+            <Send size={16} />
+          </Button>
+        </div>
       )}
     </div>
   );

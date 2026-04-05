@@ -305,9 +305,6 @@ def feature_request(data: dict, current_user: User = Depends(get_current_user), 
     db.add(fr)
     db.commit()
 
-    # Also send email
-    from ..email_service import send_feature_request
-    send_feature_request(current_user.username, current_user.email, title, description)
     return {"ok": True}
 
 @router.get("/me", response_model=UserOut)

@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
-import { HelpCircle, Plus, Clock, MessageCircle, ChevronRight, ArrowLeft, Send, User, Shield } from "lucide-react";
+import { HelpCircle, Plus, Clock, MessageCircle, ChevronRight, ArrowLeft, Send, User, Shield, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
-import { useMyTickets, useCreateTicket, useTicket, useSendTicketMessage } from "@/lib/queries";
+import { useMyTickets, useCreateTicket, useTicket, useSendTicketMessage, useDeleteTicketUser } from "@/lib/queries";
 
 const STATUS_COLORS: Record<string, string> = {
   open: "bg-blue-500/20 text-blue-400",
@@ -15,23 +15,28 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function SupportPage() {
   const t = useT();
-  const { data: tickets = [], isLoading } = useMyTickets();
+  const { data: tickets = [], isLoading } = useMyTickets("support");
   const createTicket = useCreateTicket();
   const [showForm, setShowForm] = useState(false);
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+
+  const openCount = tickets.filter((t) => t.status === "open" || t.status === "in_progress").length;
+  const canCreate = openCount < 3;
 
   const handleSubmit = async () => {
     if (!subject.trim() || !message.trim()) return;
+    setError("");
     try {
-      const ticket = await createTicket.mutateAsync({ subject: subject.trim(), message: message.trim() });
+      const ticket = await createTicket.mutateAsync({ subject: subject.trim(), message: message.trim(), category: "support" });
       setShowForm(false);
       setSubject("");
       setMessage("");
       setSelectedId(ticket.id);
     } catch {
-      // error handled by query
+      setError(t("ticket.limitReached"));
     }
   };
 
@@ -48,7 +53,7 @@ export default function SupportPage() {
           <p className="text-sm text-muted-foreground mt-1">{t("ticket.subtitle")}</p>
         </div>
         {!showForm && (
-          <Button onClick={() => setShowForm(true)} className="gap-2">
+          <Button onClick={() => setShowForm(true)} disabled={!canCreate} className="gap-2" title={!canCreate ? t("ticket.limitReached") : ""}>
             <Plus size={16} /> {t("ticket.new")}
           </Button>
         )}
@@ -78,8 +83,9 @@ export default function SupportPage() {
                 className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
               />
             </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="flex gap-2 justify-end">
-              <Button variant="ghost" onClick={() => { setShowForm(false); setSubject(""); setMessage(""); }}>
+              <Button variant="ghost" onClick={() => { setShowForm(false); setSubject(""); setMessage(""); setError(""); }}>
                 {t("ticket.cancel")}
               </Button>
               <Button onClick={handleSubmit} disabled={createTicket.isPending || !subject.trim() || !message.trim()}>
@@ -145,6 +151,7 @@ function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => vo
   const t = useT();
   const { data: ticket, isLoading } = useTicket(ticketId);
   const sendMessage = useSendTicketMessage();
+  const deleteTicket = useDeleteTicketUser();
   const [reply, setReply] = useState("");
 
   const handleSend = async () => {
@@ -161,7 +168,7 @@ function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => vo
     return <div className="p-6 text-center text-muted-foreground">Ticket not found</div>;
   }
 
-  const isClosed = ticket.status === "resolved" || ticket.status === "closed";
+  const isClosed = ticket.status === "closed";
 
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-4">
@@ -181,6 +188,13 @@ function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => vo
             #{ticket.id} &middot; {ticket.created_at ? new Date(ticket.created_at).toLocaleString() : ""}
           </p>
         </div>
+        <Button variant="ghost" size="sm" className="shrink-0 text-destructive hover:text-destructive" onClick={async () => {
+          if (!confirm(t("ticket.deleteConfirm"))) return;
+          await deleteTicket.mutateAsync(ticketId);
+          onBack();
+        }}>
+          <Trash2 size={16} />
+        </Button>
       </div>
 
       {/* Messages */}

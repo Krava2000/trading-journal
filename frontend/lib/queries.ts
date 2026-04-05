@@ -273,19 +273,57 @@ export function useAdminFeatureRequests() {
   });
 }
 
-// ── Tickets ──────────────────────────────────────────────────────────────────
-export function useMyTickets() {
+// ── Billing ──────────────────────────────────────────────────────────────────
+export interface Invoice {
+  id: string;
+  number: string | null;
+  status: string;
+  amount: number;
+  currency: string;
+  created: string;
+  period_start: string | null;
+  period_end: string | null;
+  pdf_url: string | null;
+  hosted_url: string | null;
+}
+
+export function useInvoices() {
   return useQuery({
-    queryKey: ["tickets"],
-    queryFn: () => api.get<TicketListItem[]>("/tickets/").then((r) => r.data),
+    queryKey: ["billing", "invoices"],
+    queryFn: () => api.get<Invoice[]>("/billing/invoices").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useCreateCheckout() {
+  return useMutation({
+    mutationFn: (plan: string) =>
+      api.post<{ url: string }>("/billing/checkout", { plan }).then((r) => r.data),
+  });
+}
+
+export function useCreatePortal() {
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ url: string }>("/billing/portal").then((r) => r.data),
+  });
+}
+
+// ── Tickets ──────────────────────────────────────────────────────────────────
+export function useMyTickets(category = "") {
+  const params = category ? `?category=${category}` : "";
+  return useQuery({
+    queryKey: ["tickets", category],
+    queryFn: () => api.get<TicketListItem[]>(`/tickets/${params}`).then((r) => r.data),
     staleTime: 1000 * 30,
   });
 }
 
-export function useUnreadTicketCount() {
+export function useUnreadTicketCount(category = "") {
+  const params = category ? `?category=${category}` : "";
   return useQuery({
-    queryKey: ["tickets", "unread-count"],
-    queryFn: () => api.get<{ count: number }>("/tickets/unread-count").then((r) => r.data.count),
+    queryKey: ["tickets", "unread-count", category],
+    queryFn: () => api.get<{ count: number }>(`/tickets/unread-count${params}`).then((r) => r.data.count),
     staleTime: 1000 * 60,
   });
 }
@@ -308,7 +346,7 @@ export function useTicket(id: number) {
 export function useCreateTicket() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { subject: string; message: string }) =>
+    mutationFn: (data: { subject: string; message: string; category?: string }) =>
       api.post<Ticket>("/tickets/", data).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tickets"] }),
   });
@@ -327,12 +365,26 @@ export function useSendTicketMessage() {
   });
 }
 
+export function useDeleteTicketUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ticketId: number) => api.delete(`/tickets/${ticketId}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tickets"] });
+      qc.invalidateQueries({ queryKey: ["tickets", "unread-count"] });
+    },
+  });
+}
+
 // ── Admin Tickets ────────────────────────────────────────────────────────────
-export function useAdminTickets(status = "") {
-  const params = status ? `?status=${status}` : "";
+export function useAdminTickets(status = "", category = "") {
+  const p = new URLSearchParams();
+  if (status) p.set("status", status);
+  if (category) p.set("category", category);
+  const qs = p.toString();
   return useQuery({
-    queryKey: ["admin", "tickets", status],
-    queryFn: () => api.get<AdminTicketListItem[]>(`/admin/tickets${params}`).then((r) => r.data),
+    queryKey: ["admin", "tickets", status, category],
+    queryFn: () => api.get<AdminTicketListItem[]>(`/admin/tickets${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 30,
   });
 }

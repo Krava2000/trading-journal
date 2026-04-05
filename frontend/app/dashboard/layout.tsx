@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -66,7 +66,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { lang, setLang } = useLangStore();
   const { data: sub } = useMySubscription();
   const { data: accounts = [] } = useAccounts();
-  const { data: unreadTickets = 0 } = useUnreadTicketCount();
+  const { data: unreadSupport = 0 } = useUnreadTicketCount("support");
+  const { data: unreadFeature = 0 } = useUnreadTicketCount("feature");
   const plan = sub?.plan || "free";
   const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
   const overLimit = accounts.length > accountLimit;
@@ -84,6 +85,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
     { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
     // { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
+    { href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" },
     { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
     { href: "/dashboard/feature-request", label: t("nav.featureRequest"), icon: Lightbulb, infoKey: "navInfo.featureRequest" },
   ];
@@ -170,9 +172,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   >
                     <Icon size={16} />
                     <span className="flex-1 truncate">{label}</span>
-                    {href === "/dashboard/support" && unreadTickets > 0 && (
+                    {href === "/dashboard/support" && unreadSupport > 0 && (
                       <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
-                        {unreadTickets}
+                        {unreadSupport}
+                      </span>
+                    )}
+                    {href === "/dashboard/feature-request" && unreadFeature > 0 && (
+                      <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
+                        {unreadFeature}
                       </span>
                     )}
                     {infoKey && (

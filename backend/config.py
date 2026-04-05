@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     APP_URL: str = "http://localhost:3000"
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_PRICE_GOLD: str = ""
+    STRIPE_PRICE_MAX: str = ""
 
     model_config = {"env_file": str(ENV_FILE)}
 

@@ -117,7 +117,7 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
 export default function AdminTicketsPage() {
   const [filterStatus, setFilterStatus] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const { data: tickets = [], isLoading } = useAdminTickets(filterStatus);
+  const { data: tickets = [], isLoading } = useAdminTickets(filterStatus, "support");
 
   if (selectedId) {
     return <TicketDetailView ticketId={selectedId} onBack={() => setSelectedId(null)} />;
@@ -131,11 +131,11 @@ export default function AdminTicketsPage() {
           <p className="text-sm text-muted-foreground mt-1">{tickets.length} tickets</p>
         </div>
         <div className="flex gap-2">
-          <Button variant={filterStatus === "" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("")}>All</Button>
-          <Button variant={filterStatus === "open" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("open")}>Open</Button>
-          <Button variant={filterStatus === "in_progress" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("in_progress")}>In Progress</Button>
-          <Button variant={filterStatus === "resolved" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("resolved")}>Resolved</Button>
-          <Button variant={filterStatus === "closed" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("closed")}>Closed</Button>
+            <Button variant={filterStatus === "" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("")}>All</Button>
+            <Button variant={filterStatus === "open" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("open")}>Open</Button>
+            <Button variant={filterStatus === "in_progress" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("in_progress")}>In Progress</Button>
+            <Button variant={filterStatus === "resolved" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("resolved")}>Resolved</Button>
+            <Button variant={filterStatus === "closed" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("closed")}>Closed</Button>
         </div>
       </div>
 

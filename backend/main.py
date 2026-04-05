@@ -9,7 +9,7 @@ from sqlalchemy import text
 from .database import engine
 from . import models
 from .config import settings
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +117,33 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration support_tickets.user_read_at failed: %s", e)
+    # subscriptions.manual_override
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS manual_override BOOLEAN DEFAULT FALSE"))
+        else:
+            conn.execute(text("ALTER TABLE subscriptions ADD COLUMN manual_override BOOLEAN DEFAULT FALSE"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration subscriptions.manual_override failed: %s", e)
+    # users.stripe_customer_id
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id VARCHAR UNIQUE"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN stripe_customer_id VARCHAR UNIQUE"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.stripe_customer_id failed: %s", e)
+    # support_tickets.category
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS category VARCHAR DEFAULT 'support'"))
+        else:
+            conn.execute(text("ALTER TABLE support_tickets ADD COLUMN category VARCHAR DEFAULT 'support'"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration support_tickets.category failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
@@ -226,6 +253,7 @@ app.include_router(backup.router)
 app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(tickets.router)
+app.include_router(stripe_billing.router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 

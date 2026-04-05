@@ -79,6 +79,7 @@ def list_users(
         d["plan"] = sub.plan if sub else "free"
         d["plan_start"] = sub.current_period_start.isoformat() if sub and sub.current_period_start else None
         d["plan_end"] = sub.current_period_end.isoformat() if sub and sub.current_period_end else None
+        d["manual_override"] = sub.manual_override if sub else False
         items.append(d)
 
     return {
@@ -220,12 +221,15 @@ def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = De
 @router.get("/tickets")
 def list_tickets(
     status: str = "",
+    category: str = "",
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     query = db.query(SupportTicket).order_by(SupportTicket.created_at.desc())
     if status:
         query = query.filter(SupportTicket.status == status)
+    if category:
+        query = query.filter(SupportTicket.category == category)
     tickets = query.all()
     result = []
     for t in tickets:
@@ -235,6 +239,7 @@ def list_tickets(
             "user_id": t.user_id,
             "username": t.user.username if t.user else None,
             "subject": t.subject,
+            "category": t.category or "support",
             "status": t.status,
             "created_at": t.created_at.isoformat() if t.created_at else None,
             "updated_at": t.updated_at.isoformat() if t.updated_at else None,
@@ -254,6 +259,7 @@ def get_ticket_detail(ticket_id: int, admin: User = Depends(require_admin), db: 
         "user_id": ticket.user_id,
         "username": ticket.user.username if ticket.user else None,
         "subject": ticket.subject,
+        "category": ticket.category or "support",
         "status": ticket.status,
         "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
         "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,

@@ -313,6 +313,7 @@ export default function DashboardPage() {
           <h2 className="text-xl font-bold">{t("overview.title")}</h2>
           <p className="text-muted-foreground text-sm">{t("overview.subtitle")}</p>
         </div>
+        {/* Export/Import temporarily disabled
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={async () => {
             try {
@@ -351,6 +352,7 @@ export default function DashboardPage() {
             {t("overview.importBackup")}
           </Button>
         </div>
+        */}
       </div>
 
       {/* ── Row 1: Key Stats (TradeZilla-style top cards) ──────────────────── */}

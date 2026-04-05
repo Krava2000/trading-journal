@@ -184,6 +184,10 @@ export interface AdminUser {
   created_at: string;
   account_count: number;
   trade_count: number;
+  plan: string;
+  plan_start: string | null;
+  plan_end: string | null;
+  manual_override: boolean;
 }
 
 export interface PaginatedAdminUsers {
@@ -226,6 +230,7 @@ export interface Ticket {
   id: number;
   user_id: number;
   subject: string;
+  category: "support" | "feature";
   status: "open" | "in_progress" | "resolved" | "closed";
   created_at: string | null;
   updated_at: string | null;
@@ -236,6 +241,7 @@ export interface TicketListItem {
   id: number;
   user_id: number;
   subject: string;
+  category: "support" | "feature";
   status: "open" | "in_progress" | "resolved" | "closed";
   created_at: string | null;
   updated_at: string | null;
@@ -253,6 +259,7 @@ export interface AdminTicketDetail {
   user_id: number;
   username: string | null;
   subject: string;
+  category: string;
   status: string;
   created_at: string | null;
   updated_at: string | null;
