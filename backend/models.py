@@ -271,3 +271,18 @@ class Goal(Base):
 
     user = relationship("User")
     account = relationship("Account")
+
+
+# ─── Feature Requests ────────────────────────────────────────────────────────
+
+class FeatureRequest(Base):
+    __tablename__ = "feature_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    status = Column(String, default="new")  # new | reviewed | planned | done
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")

@@ -281,11 +281,19 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     return {"ok": True, "message": "Password updated successfully"}
 
 @router.post("/feature-request")
-def feature_request(data: dict, current_user: User = Depends(get_current_user)):
+def feature_request(data: dict, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     title = (data.get("title") or "").strip()
     description = (data.get("description") or "").strip()
     if not title:
         raise HTTPException(status_code=400, detail="Title is required")
+
+    # Save to DB
+    from ..models import FeatureRequest as FRModel
+    fr = FRModel(user_id=current_user.id, title=title, description=description)
+    db.add(fr)
+    db.commit()
+
+    # Also send email
     from ..email_service import send_feature_request
     send_feature_request(current_user.username, current_user.email, title, description)
     return {"ok": True}

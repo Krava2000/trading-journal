@@ -42,3 +42,97 @@ def test_admin_stats_structure(client, admin_headers):
 def test_admin_stats_unauthenticated(client):
     resp = client.get("/admin/stats")
     assert resp.status_code in (401, 403)
+
+
+def test_admin_list_users(client, admin_headers, auth_headers):
+    client.cookies.clear()
+    resp = client.get("/admin/users", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "items" in data
+    assert "total" in data
+    assert data["total"] >= 2
+
+
+def test_admin_list_users_search(client, admin_headers, auth_headers):
+    client.cookies.clear()
+    resp = client.get("/admin/users?search=trader", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 1
+    assert data["items"][0]["username"] == "trader"
+
+
+def test_admin_get_user_detail(client, admin_headers, auth_headers):
+    client.cookies.clear()
+    resp = client.get("/admin/users?search=trader", headers=admin_headers)
+    user_id = resp.json()["items"][0]["id"]
+    resp = client.get(f"/admin/users/{user_id}", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["username"] == "trader"
+    assert "accounts" in data
+    assert "trade_count" in data
+
+
+def test_admin_update_user(client, admin_headers, auth_headers):
+    client.cookies.clear()
+    resp = client.get("/admin/users?search=trader", headers=admin_headers)
+    user_id = resp.json()["items"][0]["id"]
+    resp = client.patch(f"/admin/users/{user_id}", json={"is_verified": True}, headers=admin_headers)
+    assert resp.status_code == 200
+    assert resp.json()["is_verified"] is True
+
+
+def test_admin_delete_user(client, admin_headers):
+    client.post("/auth/register", json={"email": "delete@test.com", "username": "deleteme", "password": "pass1234"})
+    resp = client.get("/admin/users?search=deleteme", headers=admin_headers)
+    user_id = resp.json()["items"][0]["id"]
+    resp = client.delete(f"/admin/users/{user_id}", headers=admin_headers)
+    assert resp.status_code == 204
+    resp = client.get(f"/admin/users/{user_id}", headers=admin_headers)
+    assert resp.status_code == 404
+
+
+def test_admin_cannot_delete_self(client, admin_headers):
+    resp = client.get("/auth/me", headers=admin_headers)
+    admin_id = resp.json()["id"]
+    resp = client.delete(f"/admin/users/{admin_id}", headers=admin_headers)
+    assert resp.status_code == 400
+
+
+def test_non_admin_cannot_list_users(client, auth_headers):
+    resp = client.get("/admin/users", headers=auth_headers)
+    assert resp.status_code == 403
+
+
+def test_feature_request_saved_to_db(client, auth_headers, admin_headers):
+    from unittest.mock import patch
+    with patch("backend.email_service.send_feature_request", return_value=True):
+        client.post("/auth/feature-request", json={
+            "title": "Dark mode",
+            "description": "Please add dark mode",
+        }, headers=auth_headers)
+
+    resp = client.get("/admin/feature-requests", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) >= 1
+    assert data[0]["title"] == "Dark mode"
+    assert data[0]["status"] == "new"
+
+
+def test_admin_update_feature_request_status(client, auth_headers, admin_headers):
+    from unittest.mock import patch
+    with patch("backend.email_service.send_feature_request", return_value=True):
+        client.post("/auth/feature-request", json={
+            "title": "Test feature",
+            "description": "Test",
+        }, headers=auth_headers)
+
+    resp = client.get("/admin/feature-requests", headers=admin_headers)
+    fr_id = resp.json()[0]["id"]
+
+    resp = client.patch(f"/admin/feature-requests/{fr_id}", json={"status": "planned"}, headers=admin_headers)
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "planned"

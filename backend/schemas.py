@@ -291,3 +291,25 @@ class AnalyticsSummary(BaseModel):
     confluence_stats: Optional[List[dict]] = None
     streaks: Optional[dict] = None
     time_stats: Optional[dict] = None
+
+
+# ─── Admin ──────────────────────────────────────────────────────────────────
+
+class UserAdminOut(BaseModel):
+    id: int
+    email: str
+    username: str
+    is_verified: bool
+    is_active: bool
+    is_admin: bool
+    created_at: datetime
+    account_count: int = 0
+    trade_count: int = 0
+
+    model_config = {"from_attributes": True}
+
+
+class UserAdminUpdate(BaseModel):
+    is_verified: Optional[bool] = None
+    is_active: Optional[bool] = None
+    is_admin: Optional[bool] = None
