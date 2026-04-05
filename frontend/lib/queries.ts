@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
-import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut } from "./types";
+import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
 
 export interface PaginatedTrades {
   items: Trade[];
@@ -270,5 +270,102 @@ export function useAdminFeatureRequests() {
     queryKey: ["admin", "feature-requests"],
     queryFn: () => api.get<AdminFeatureRequest[]>("/admin/feature-requests").then((r) => r.data),
     staleTime: 1000 * 60,
+  });
+}
+
+// ── Tickets ──────────────────────────────────────────────────────────────────
+export function useMyTickets() {
+  return useQuery({
+    queryKey: ["tickets"],
+    queryFn: () => api.get<TicketListItem[]>("/tickets/").then((r) => r.data),
+    staleTime: 1000 * 30,
+  });
+}
+
+export function useUnreadTicketCount() {
+  return useQuery({
+    queryKey: ["tickets", "unread-count"],
+    queryFn: () => api.get<{ count: number }>("/tickets/unread-count").then((r) => r.data.count),
+    staleTime: 1000 * 60,
+  });
+}
+
+export function useTicket(id: number) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ["tickets", id],
+    queryFn: () => api.get<Ticket>(`/tickets/${id}`).then((r) => {
+      // Opening ticket marks it as read on backend, refresh unread count
+      qc.invalidateQueries({ queryKey: ["tickets", "unread-count"] });
+      qc.invalidateQueries({ queryKey: ["tickets"] });
+      return r.data;
+    }),
+    enabled: id > 0,
+    staleTime: 1000 * 15,
+  });
+}
+
+export function useCreateTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { subject: string; message: string }) =>
+      api.post<Ticket>("/tickets/", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tickets"] }),
+  });
+}
+
+export function useSendTicketMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, body }: { ticketId: number; body: string }) =>
+      api.post<Ticket>(`/tickets/${ticketId}/messages`, { body }).then((r) => r.data),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["tickets", vars.ticketId] });
+      qc.invalidateQueries({ queryKey: ["tickets"] });
+      qc.invalidateQueries({ queryKey: ["tickets", "unread-count"] });
+    },
+  });
+}
+
+// ── Admin Tickets ────────────────────────────────────────────────────────────
+export function useAdminTickets(status = "") {
+  const params = status ? `?status=${status}` : "";
+  return useQuery({
+    queryKey: ["admin", "tickets", status],
+    queryFn: () => api.get<AdminTicketListItem[]>(`/admin/tickets${params}`).then((r) => r.data),
+    staleTime: 1000 * 30,
+  });
+}
+
+export function useAdminTicketDetail(id: number) {
+  return useQuery({
+    queryKey: ["admin", "tickets", id],
+    queryFn: () => api.get<AdminTicketDetail>(`/admin/tickets/${id}`).then((r) => r.data),
+    enabled: id > 0,
+    staleTime: 1000 * 15,
+  });
+}
+
+export function useAdminReplyTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, body }: { ticketId: number; body: string }) =>
+      api.post(`/admin/tickets/${ticketId}/reply`, { body }).then((r) => r.data),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["admin", "tickets", vars.ticketId] });
+      qc.invalidateQueries({ queryKey: ["admin", "tickets"] });
+    },
+  });
+}
+
+export function useAdminUpdateTicketStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, status }: { ticketId: number; status: string }) =>
+      api.patch(`/admin/tickets/${ticketId}/status`, { status }).then((r) => r.data),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["admin", "tickets", vars.ticketId] });
+      qc.invalidateQueries({ queryKey: ["admin", "tickets"] });
+    },
   });
 }

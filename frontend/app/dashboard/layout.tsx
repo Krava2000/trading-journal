@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useMySubscription, useAccounts } from "@/lib/queries";
+import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -66,6 +66,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { lang, setLang } = useLangStore();
   const { data: sub } = useMySubscription();
   const { data: accounts = [] } = useAccounts();
+  const { data: unreadTickets = 0 } = useUnreadTicketCount();
   const plan = sub?.plan || "free";
   const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
   const overLimit = accounts.length > accountLimit;
@@ -169,6 +170,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   >
                     <Icon size={16} />
                     <span className="flex-1 truncate">{label}</span>
+                    {href === "/dashboard/support" && unreadTickets > 0 && (
+                      <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
+                        {unreadTickets}
+                      </span>
+                    )}
                     {infoKey && (
                       <button
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpenInfo(openInfo === href ? null : href); }}

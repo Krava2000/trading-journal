@@ -170,6 +170,8 @@ export interface AdminStats {
   new_users_today: number;
   new_users_this_week: number;
   new_users_this_month: number;
+  open_tickets: number;
+  total_tickets: number;
 }
 
 export interface AdminUser {
@@ -209,4 +211,50 @@ export interface AdminFeatureRequest {
   description: string | null;
   status: string;
   created_at: string | null;
+}
+
+export interface TicketMessage {
+  id: number;
+  ticket_id: number;
+  sender: "user" | "admin";
+  sender_name: string | null;
+  body: string;
+  created_at: string | null;
+}
+
+export interface Ticket {
+  id: number;
+  user_id: number;
+  subject: string;
+  status: "open" | "in_progress" | "resolved" | "closed";
+  created_at: string | null;
+  updated_at: string | null;
+  messages: TicketMessage[];
+}
+
+export interface TicketListItem {
+  id: number;
+  user_id: number;
+  subject: string;
+  status: "open" | "in_progress" | "resolved" | "closed";
+  created_at: string | null;
+  updated_at: string | null;
+  message_count: number;
+  last_message: string | null;
+  unread: boolean;
+}
+
+export interface AdminTicketListItem extends TicketListItem {
+  username: string | null;
+}
+
+export interface AdminTicketDetail {
+  id: number;
+  user_id: number;
+  username: string | null;
+  subject: string;
+  status: string;
+  created_at: string | null;
+  updated_at: string | null;
+  messages: TicketMessage[];
 }

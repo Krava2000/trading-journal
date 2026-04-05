@@ -5,8 +5,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Account, Trade, FeatureRequest, Subscription
-from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate
+from ..models import User, Account, Trade, FeatureRequest, Subscription, SupportTicket, TicketMessage
+from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate
 from ..auth import require_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -25,6 +25,8 @@ def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db
     active_30d = db.query(User).filter(User.created_at >= month_ago).count()
     total_accounts = db.query(Account).count()
     total_trades = db.query(Trade).count()
+    open_tickets = db.query(SupportTicket).filter(SupportTicket.status.in_(["open", "in_progress"])).count()
+    total_tickets = db.query(SupportTicket).count()
     new_today = db.query(User).filter(User.created_at >= today_start).count()
     new_week = db.query(User).filter(User.created_at >= week_ago).count()
     new_month = db.query(User).filter(User.created_at >= month_ago).count()
@@ -44,6 +46,8 @@ def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db
         "new_users_today": new_today,
         "new_users_this_week": new_week,
         "new_users_this_month": new_month,
+        "open_tickets": open_tickets,
+        "total_tickets": total_tickets,
     }
 
 
@@ -209,3 +213,102 @@ def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = De
         "plan": sub.plan,
         "status": sub.status,
     }
+
+
+# ─── Support Tickets (Admin) ────────────────────────────────────────────────
+
+@router.get("/tickets")
+def list_tickets(
+    status: str = "",
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    query = db.query(SupportTicket).order_by(SupportTicket.created_at.desc())
+    if status:
+        query = query.filter(SupportTicket.status == status)
+    tickets = query.all()
+    result = []
+    for t in tickets:
+        msgs = t.messages
+        result.append({
+            "id": t.id,
+            "user_id": t.user_id,
+            "username": t.user.username if t.user else None,
+            "subject": t.subject,
+            "status": t.status,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+            "message_count": len(msgs),
+            "last_message": msgs[-1].body[:100] if msgs else None,
+        })
+    return result
+
+
+@router.get("/tickets/{ticket_id}")
+def get_ticket_detail(ticket_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return {
+        "id": ticket.id,
+        "user_id": ticket.user_id,
+        "username": ticket.user.username if ticket.user else None,
+        "subject": ticket.subject,
+        "status": ticket.status,
+        "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
+        "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
+        "messages": [{
+            "id": m.id,
+            "ticket_id": m.ticket_id,
+            "sender": m.sender,
+            "sender_name": m.sender_name,
+            "body": m.body,
+            "created_at": m.created_at.isoformat() if m.created_at else None,
+        } for m in ticket.messages],
+    }
+
+
+@router.post("/tickets/{ticket_id}/reply")
+def admin_reply(ticket_id: int, data: TicketMessageCreate, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    msg = TicketMessage(
+        ticket_id=ticket.id,
+        sender="admin",
+        sender_name=admin.username,
+        body=data.body,
+    )
+    db.add(msg)
+    if ticket.status == "open":
+        ticket.status = "in_progress"
+    db.commit()
+    db.refresh(ticket)
+    return {
+        "id": ticket.id,
+        "status": ticket.status,
+        "message_id": msg.id,
+    }
+
+
+@router.patch("/tickets/{ticket_id}/status")
+def update_ticket_status(ticket_id: int, data: dict, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    new_status = data.get("status")
+    if new_status not in ("open", "in_progress", "resolved", "closed"):
+        raise HTTPException(status_code=400, detail="Invalid status")
+    ticket.status = new_status
+    db.commit()
+    return {"id": ticket.id, "status": ticket.status}
+
+
+@router.delete("/tickets/{ticket_id}", status_code=204)
+def delete_ticket(ticket_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    db.delete(ticket)
+    db.commit()

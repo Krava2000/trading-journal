@@ -292,6 +292,38 @@ class Subscription(Base):
 
 # ─── Feature Requests ────────────────────────────────────────────────────────
 
+# ─── Support Tickets ────────────────────────────────────────────────────────
+
+class SupportTicket(Base):
+    __tablename__ = "support_tickets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    subject = Column(String, nullable=False)
+    status = Column(String, default="open")  # open | in_progress | resolved | closed
+    user_read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    user = relationship("User")
+    messages = relationship("TicketMessage", back_populates="ticket", cascade="all, delete-orphan", order_by="TicketMessage.created_at")
+
+
+class TicketMessage(Base):
+    __tablename__ = "ticket_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(Integer, ForeignKey("support_tickets.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender = Column(String, nullable=False)  # "user" | "admin"
+    sender_name = Column(String, nullable=True)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    ticket = relationship("SupportTicket", back_populates="messages")
+
+
+# ─── Feature Requests ────────────────────────────────────────────────────────
+
 class FeatureRequest(Base):
     __tablename__ = "feature_requests"
 

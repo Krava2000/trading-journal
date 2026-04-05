@@ -4,12 +4,13 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, Users, Lightbulb, ArrowLeft } from "lucide-react";
+import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/tickets", label: "Tickets", icon: MessageCircle },
   { href: "/admin/feature-requests", label: "Feature Requests", icon: Lightbulb },
 ];
 

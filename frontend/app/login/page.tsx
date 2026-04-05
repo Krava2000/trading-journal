@@ -79,8 +79,9 @@ export default function LoginPage() {
     try {
       await login(username, password);
       router.push("/dashboard");
-    } catch {
-      setError(t("auth.loginError"));
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setError(status === 429 ? t("auth.tooManyAttempts") : t("auth.loginError"));
     } finally {
       setLoading(false);
     }

@@ -332,3 +332,58 @@ class SubscriptionUpdate(BaseModel):
     plan: Optional[str] = None
     status: Optional[str] = None
     current_period_end: Optional[datetime] = None
+
+
+# ─── Support Tickets ─────────────────────────────────────────────────────────
+
+class TicketCreate(BaseModel):
+    subject: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+
+class TicketMessageCreate(BaseModel):
+    body: str = Field(min_length=1)
+
+class TicketMessageOut(BaseModel):
+    id: int
+    ticket_id: int
+    sender: str
+    sender_name: Optional[str] = None
+    body: str
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+class TicketOut(BaseModel):
+    id: int
+    user_id: int
+    subject: str
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    messages: List[TicketMessageOut] = []
+
+    model_config = {"from_attributes": True}
+
+class TicketListItem(BaseModel):
+    id: int
+    user_id: int
+    subject: str
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    message_count: int = 0
+    last_message: Optional[str] = None
+    unread: bool = False
+
+    model_config = {"from_attributes": True}
+
+class AdminTicketListItem(BaseModel):
+    id: int
+    user_id: int
+    username: Optional[str] = None
+    subject: str
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    message_count: int = 0
+    last_message: Optional[str] = None
