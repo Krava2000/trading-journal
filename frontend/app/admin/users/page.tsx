@@ -18,7 +18,6 @@ const PLAN_STYLES: Record<string, string> = {
 };
 
 function PlanCell({ userId, plan }: { userId: number; plan: string }) {
-  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const qc = useQueryClient();
 
@@ -30,32 +29,26 @@ function PlanCell({ userId, plan }: { userId: number; plan: string }) {
       qc.invalidateQueries({ queryKey: ["admin", "stats"] });
     } finally {
       setLoading(false);
-      setOpen(false);
     }
   }
 
   return (
     <td className="p-3 text-center">
-      <div className="relative inline-block">
-        <button onClick={() => setOpen(!open)} disabled={loading}>
-          <Badge className={`border-transparent text-xs cursor-pointer hover:opacity-80 ${PLAN_STYLES[plan] || PLAN_STYLES.free}`}>
-            {plan.toUpperCase()}
-          </Badge>
-        </button>
-        {open && (
-          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 z-50 rounded-lg border border-border bg-popover shadow-xl p-1 w-28">
-            {["free", "gold", "max"].map((p) => (
-              <button
-                key={p}
-                onClick={() => changePlan(p)}
-                className={`flex items-center justify-between w-full px-2 py-1.5 rounded-md text-xs transition-colors ${plan === p ? "bg-accent font-semibold" : "hover:bg-accent"}`}
-              >
-                <span className={p === "gold" ? "text-yellow-400" : p === "max" ? "text-violet-400" : ""}>{p.toUpperCase()}</span>
-                {plan === p && <Check size={12} />}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="flex items-center justify-center gap-1">
+        {["free", "gold", "max"].map((p) => (
+          <button
+            key={p}
+            onClick={() => changePlan(p)}
+            disabled={loading}
+            className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
+              plan === p
+                ? PLAN_STYLES[p] || PLAN_STYLES.free
+                : "bg-muted/30 text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            {p.toUpperCase()}
+          </button>
+        ))}
       </div>
     </td>
   );
