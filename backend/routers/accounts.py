@@ -4,7 +4,7 @@ from typing import List
 from ..database import get_db
 from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 from ..encryption import encrypt, decrypt
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -47,6 +47,7 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_current
 
 @router.post("/", response_model=AccountOut, status_code=201)
 def create_account(data: AccountCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     # Check account limit by plan
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
@@ -94,6 +95,7 @@ def get_account(account_id: int, db: Session = Depends(get_db), user: User = Dep
 
 @router.patch("/{account_id}", response_model=AccountOut)
 def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
@@ -108,6 +110,7 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
 
 @router.delete("/{account_id}", status_code=204)
 def delete_account(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     import traceback, logging
     from sqlalchemy import text as sql_text
     try:
@@ -129,6 +132,7 @@ def delete_account(account_id: int, db: Session = Depends(get_db), user: User = 
 @router.post("/sync-all", status_code=200)
 def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Синк всех MT5 аккаунтов текущего юзера."""
+    check_not_demo(user)
     import threading
     from .. import mt5_sync
     accounts = db.query(Account).filter(
@@ -152,6 +156,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
 @router.post("/{account_id}/connect-mt5", status_code=200)
 def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Синк конкретного аккаунта."""
+    check_not_demo(user)
     import threading
     from .. import mt5_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()

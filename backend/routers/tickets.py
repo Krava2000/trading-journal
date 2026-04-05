@@ -7,7 +7,7 @@ from typing import List
 from ..database import get_db
 from ..models import SupportTicket, TicketMessage, User
 from ..schemas import TicketCreate, TicketMessageCreate, TicketOut, TicketListItem
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -68,6 +68,7 @@ def unread_count(category: str = "", db: Session = Depends(get_db), user: User =
 
 @router.post("/", response_model=TicketOut, status_code=201)
 def create_ticket(data: TicketCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     cat = data.category or "support"
     # Check open ticket limit per category
     open_count = db.query(SupportTicket).filter(
@@ -109,6 +110,7 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db), user: User = Depen
 
 @router.post("/{ticket_id}/messages", response_model=TicketOut)
 def add_message(ticket_id: int, data: TicketMessageCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     ticket = db.query(SupportTicket).filter(
         SupportTicket.id == ticket_id,
         SupportTicket.user_id == user.id,
@@ -135,6 +137,7 @@ def add_message(ticket_id: int, data: TicketMessageCreate, db: Session = Depends
 
 @router.delete("/{ticket_id}", status_code=204)
 def delete_ticket(ticket_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     ticket = db.query(SupportTicket).filter(
         SupportTicket.id == ticket_id,
         SupportTicket.user_id == user.id,

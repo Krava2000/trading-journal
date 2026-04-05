@@ -12,7 +12,7 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
@@ -111,6 +111,7 @@ def get_trades(
 
 @router.post("/", response_model=TradeOut, status_code=201)
 def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     _check_account(data.account_id, user, db)
 
     tag_ids = data.tag_ids or []
@@ -448,6 +449,7 @@ def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends
 
 @router.patch("/{trade_id}", response_model=TradeOut)
 def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
+    check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
         raise HTTPException(status_code=404, detail="Trade not found")
@@ -476,6 +478,7 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
 
 @router.delete("/{trade_id}", status_code=204)
 def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
+    check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
         raise HTTPException(status_code=404, detail="Trade not found")
@@ -901,6 +904,7 @@ async def import_csv(
     user: User = Depends(get_current_user),
 ):
     """Импорт сделок из MT5 — xlsx отчёт, HTML или XML."""
+    check_not_demo(user)
     _check_account(account_id, user, db)
 
     content = await file.read()
@@ -1011,6 +1015,7 @@ async def upload_trade_images(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    check_not_demo(user)
     _get_trade_for_user(trade_id, user, db)
 
     from ..config import settings
@@ -1047,6 +1052,7 @@ def delete_trade_image(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    check_not_demo(user)
     _get_trade_for_user(trade_id, user, db)
     img = db.query(TradeImage).filter(TradeImage.id == image_id, TradeImage.trade_id == trade_id).first()
     if not img:

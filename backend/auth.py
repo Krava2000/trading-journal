@@ -80,6 +80,18 @@ def get_current_user(
     return user
 
 
+DEMO_USERNAME = "demo"
+
+
+def check_not_demo(user: User):
+    """Raise 403 if user is the demo account."""
+    if user.username == DEMO_USERNAME:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo account is read-only",
+        )
+
+
 def require_admin(
     request: Request,
     token: Optional[str] = Depends(oauth2_scheme),

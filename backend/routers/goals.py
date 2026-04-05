@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from datetime import datetime
 from ..database import get_db
 from ..models import Goal, Trade, Account, User
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -100,6 +100,7 @@ def list_goals(db: Session = Depends(get_db), user: User = Depends(get_current_u
 
 @router.post("/", response_model=GoalOut, status_code=201)
 def create_goal(data: GoalIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     goal = Goal(**data.model_dump(), user_id=user.id)
     db.add(goal)
     db.commit()
@@ -113,6 +114,7 @@ def create_goal(data: GoalIn, db: Session = Depends(get_db), user: User = Depend
 
 @router.delete("/{goal_id}", status_code=204)
 def delete_goal(goal_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user.id).first()
     if not goal:
         raise HTTPException(404, "Goal not found")

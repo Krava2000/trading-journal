@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from datetime import datetime
 from ..database import get_db
 from ..models import Rule, TradeRuleCheck, Trade, Account, User
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 
 router = APIRouter(prefix="/rules", tags=["rules"])
 
@@ -54,6 +54,7 @@ def list_rules(db: Session = Depends(get_db), user: User = Depends(get_current_u
 
 @router.post("/", response_model=RuleOut, status_code=201)
 def create_rule(data: RuleIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     rule = Rule(**data.model_dump(), user_id=user.id)
     db.add(rule)
     db.commit()
@@ -63,6 +64,7 @@ def create_rule(data: RuleIn, db: Session = Depends(get_db), user: User = Depend
 
 @router.patch("/{rule_id}", response_model=RuleOut)
 def update_rule(rule_id: int, data: RuleIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     rule = db.query(Rule).filter(Rule.id == rule_id, Rule.user_id == user.id).first()
     if not rule:
         raise HTTPException(404, "Rule not found")
@@ -75,6 +77,7 @@ def update_rule(rule_id: int, data: RuleIn, db: Session = Depends(get_db), user:
 
 @router.delete("/{rule_id}", status_code=204)
 def delete_rule(rule_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     rule = db.query(Rule).filter(Rule.id == rule_id, Rule.user_id == user.id).first()
     if not rule:
         raise HTTPException(404, "Rule not found")
@@ -108,6 +111,7 @@ def save_trade_checks(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    check_not_demo(user)
     _verify_trade(trade_id, user, db)
     db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == trade_id).delete()
     saved = []

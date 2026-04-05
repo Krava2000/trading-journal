@@ -8,7 +8,7 @@ from pathlib import Path
 import uuid
 from ..database import get_db
 from ..models import DailyNote, User
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -54,6 +54,7 @@ def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_
 
 @router.put("/{date}", response_model=DailyNoteOut)
 def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if note:
         note.content = data.content
@@ -68,6 +69,7 @@ def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), use
 
 @router.delete("/{date}", status_code=204)
 def delete_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if note:
         db.delete(note)
@@ -79,6 +81,7 @@ async def upload_journal_image(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
 ):
+    check_not_demo(user)
     from ..config import settings
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
