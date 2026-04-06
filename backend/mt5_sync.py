@@ -266,19 +266,33 @@ def _notify(user_id: int, resource: str = "all"):
 
 def _sync_one(mt5, db, account, last_synced: dict) -> int:
     """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
+    import time
     from .models import Account as AccountModel
-
     from .encryption import decrypt
+
+    t0 = time.monotonic()
+    name = account.name
+    login = account.mt5_login
+
+    logger.info(f"[{name}] Starting sync for MT5 #{login}")
+
     password = decrypt(account.mt5_password)
     server = account.mt5_server or ""
 
-    ok = mt5.login(account.mt5_login, password=password, server=server)
+    logger.debug(f"[{name}] Attempting mt5.login(login={login}, server={server})")
+    ok = mt5.login(login, password=password, server=server)
     if not ok:
-        raise RuntimeError(f"Login failed: {mt5.last_error()}")
+        err = mt5.last_error()
+        logger.error(f"[{name}] Login FAILED: {err} (login={login}, server={server})")
+        raise RuntimeError(f"Login failed: {err}")
+    logger.info(f"[{name}] Login OK in {time.monotonic()-t0:.1f}s")
 
     info = mt5.account_info()
     if not info:
-        raise RuntimeError(f"No account info: {mt5.last_error()}")
+        err = mt5.last_error()
+        logger.error(f"[{name}] account_info() FAILED: {err}")
+        raise RuntimeError(f"No account info: {err}")
+    logger.info(f"[{name}] Account: balance={info.balance}, equity={info.equity}, server={info.server}")
 
     is_first = account.id not in last_synced
     date_from = (
@@ -287,31 +301,26 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
         else last_synced[account.id] - timedelta(seconds=30)
     )
     now = datetime.now(timezone.utc)
-    # Some brokers (e.g. FTMO) use UTC+2/+3 server time but store timestamps as if
-    # they were UTC, making recent deals appear "in the future" to our system clock.
-    # Add a 4-hour buffer to date_to so we never miss deals from offset brokers.
     date_to = now + timedelta(hours=4)
 
-    logger.info(f"[{account.name}] date_from={date_from.isoformat()} is_first={is_first}")
-    logger.info(f"[mt5_sync] [{account.name}] date_from={date_from.isoformat()} is_first={is_first}")
+    logger.info(f"[{name}] Fetching deals: from={date_from.isoformat()} to={date_to.isoformat()} first_sync={is_first}")
 
     deals = mt5.history_deals_get(date_from, date_to)
     deal_list = list(deals) if deals else []
-    logger.info(f"[{account.name}] deals fetched: {len(deal_list)}")
-    logger.info(f"[mt5_sync] [{account.name}] deals fetched: {len(deal_list)}")
+    logger.info(f"[{name}] Deals fetched: {len(deal_list)}")
 
     trades, close_updates = _group_deals(deal_list)
 
-    # Enrich trades with SL/TP from history orders (deals don't have sl/tp)
+    # Enrich trades with SL/TP from history orders
     orders = mt5.history_orders_get(date_from, date_to)
     if orders:
-        order_map = {}  # position_id -> (sl, tp)
+        order_map = {}
         for o in orders:
             pid = o.position_id
             if pid and (o.sl or o.tp):
-                # Keep the latest order's SL/TP for each position
                 order_map[pid] = (o.sl if o.sl else order_map.get(pid, (None, None))[0],
                                   o.tp if o.tp else order_map.get(pid, (None, None))[1])
+        enriched = 0
         for t in trades:
             ticket = t["mt5_ticket"]
             if ticket in order_map:
@@ -320,13 +329,14 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
                     t["stop_loss"] = sl
                 if tp and not t.get("take_profit"):
                     t["take_profit"] = tp
+                enriched += 1
+        if enriched:
+            logger.debug(f"[{name}] Enriched {enriched} trades with SL/TP from orders")
 
-    logger.info(f"[{account.name}] new_trades={len(trades)} close_updates={len(close_updates)}")
-    logger.info(f"[mt5_sync] [{account.name}] grouped: new_trades={len(trades)} close_updates={len(close_updates)}")
+    logger.info(f"[{name}] Grouped: new_trades={len(trades)}, close_updates={len(close_updates)}")
 
     new_trades = _upload_trades(db, account.id, trades)
     new_trades += _apply_close_updates(db, close_updates)
-    logger.info(f"[mt5_sync] [{account.name}] inserted/updated: {new_trades}")
 
     cancelled = _get_cancelled_orders(mt5, date_from)
     new_cancelled = _upload_cancelled(db, account.id, cancelled)
@@ -338,11 +348,14 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
         acc_obj.current_equity = info.equity
         if not acc_obj.initial_balance or acc_obj.initial_balance == 0:
             acc_obj.initial_balance = info.balance
-            logger.info(f"[{account.name}] Set initial_balance = {info.balance}")
+            logger.info(f"[{name}] Set initial_balance = {info.balance}")
         db.commit()
 
     last_synced[account.id] = now
-    return new_trades + new_cancelled
+    elapsed = time.monotonic() - t0
+    total = new_trades + new_cancelled
+    logger.info(f"[{name}] Sync complete: +{new_trades} trades, +{new_cancelled} cancelled in {elapsed:.1f}s")
+    return total
 
 
 # ── Main sync loop ─────────────────────────────────────────────────────────────
@@ -423,16 +436,14 @@ def _sync_loop():
                 break
 
             _update_status(current_account=account.name)
-            logger.info(f"Синк [{i+1}/{total}]: {account.name} #{account.mt5_login}")
+            logger.info(f"Sync [{i+1}/{total}]: {account.name} (MT5 #{account.mt5_login}, user_id={account.user_id})")
 
             db = SessionLocal()
             try:
                 new = _sync_one(mt5, db, account, last_synced)
-                logger.info(f"[{account.name}] +{new} новых записей")
-                logger.info(f"[mt5_sync] [{account.name}] new={new}")
                 _notify(account.user_id, "all")
             except Exception as e:
-                logger.error(f"[{account.name}] Ошибка синка: {e}")
+                logger.error(f"[{account.name}] Sync FAILED: {e}", exc_info=True)
                 with _status_lock:
                     sync_status["account_errors"][account.id] = str(e)
                 _update_status(error=f"{account.name}: {e}")
@@ -501,22 +512,24 @@ def sync_accounts_now(account_ids: list[int]):
 
     last_synced: dict = {}
 
+    logger.info(f"[on-login sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
     for aid in account_ids:
         db = SessionLocal()
         try:
             account = db.query(Account).filter(Account.id == aid).first()
             if not account:
+                logger.warning(f"[on-login sync] Account id={aid} not found, skipping")
                 continue
             _update_status(state="syncing", current_account=account.name, accounts_done=0, accounts_total=len(account_ids), account_errors={})
             new = _sync_one(mt5, db, account, last_synced)
-            logger.info(f"[on-login sync] [{account.name}] +{new}")
         except Exception as e:
-            logger.error(f"[on-login sync] [{account.name}] {e}")
+            logger.error(f"[on-login sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
             with _status_lock:
                 sync_status["account_errors"][aid] = str(e)
         finally:
             db.close()
 
+    logger.info(f"[on-login sync] Finished")
     _update_status(state="idle", current_account=None)
 
 

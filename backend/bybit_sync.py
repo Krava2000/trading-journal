@@ -140,12 +140,19 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
 
 
 def _sync_one(db, account, last_synced: dict) -> int:
+    import time
+    t0 = time.monotonic()
+    name = account.name
+
     try:
         from pybit.unified_trading import HTTP
     except ImportError:
+        logger.error(f"[Bybit][{name}] pybit not installed")
         raise RuntimeError("pybit не установлен. Выполни: pip install pybit")
 
     from .encryption import decrypt
+    logger.info(f"[Bybit][{name}] Starting sync (account_id={account.id})")
+
     session = HTTP(
         testnet=account.bybit_testnet or False,
         api_key=decrypt(account.bybit_api_key),
@@ -160,13 +167,12 @@ def _sync_one(db, account, last_synced: dict) -> int:
     )
     now = datetime.now(timezone.utc)
 
-    logger.info(f"[Bybit][{account.name}] date_from={date_from.isoformat()} is_first={is_first}")
+    logger.info(f"[Bybit][{name}] Fetching trades: from={date_from.isoformat()} first_sync={is_first}")
 
     trades = _fetch_closed_trades(session, account, date_from)
-    logger.info(f"[Bybit][{account.name}] fetched: {len(trades)} сделок")
+    logger.info(f"[Bybit][{name}] Fetched {len(trades)} trades")
 
     new_count = _upload_bybit_trades(db, account.id, trades)
-    logger.info(f"[Bybit][{account.name}] +{new_count} новых")
 
     # Обновляем баланс
     try:
@@ -181,10 +187,13 @@ def _sync_one(db, account, last_synced: dict) -> int:
                     acc_obj.current_balance = float(usdt.get("walletBalance", 0))
                     acc_obj.current_equity = float(usdt.get("equity", 0))
                     db.commit()
-    except Exception:
-        pass
+                    logger.info(f"[Bybit][{name}] Balance updated: {usdt.get('walletBalance', 0)}")
+    except Exception as e:
+        logger.warning(f"[Bybit][{name}] Failed to update balance: {e}")
 
     last_synced[account.id] = now
+    elapsed = time.monotonic() - t0
+    logger.info(f"[Bybit][{name}] Sync complete: +{new_count} trades in {elapsed:.1f}s")
     return new_count
 
 
@@ -216,10 +225,9 @@ def _sync_loop():
             db = SessionLocal()
             try:
                 new = _sync_one(db, account, last_synced)
-                logger.info(f"[Bybit][{account.name}] new={new}")
                 _notify(account.user_id, "all")
             except Exception as e:
-                logger.error(f"[Bybit][{account.name}] Ошибка: {e}")
+                logger.error(f"[Bybit][{account.name}] Sync FAILED: {e}", exc_info=True)
                 _update_status(error=f"{account.name}: {e}")
                 _notify(account.user_id, "accounts")
             finally:

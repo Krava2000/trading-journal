@@ -8,8 +8,10 @@ from sqlalchemy import text
 from .database import engine
 from . import models
 from .config import settings
+from .logging_config import setup_logging
 from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing
 
+setup_logging()
 logger = logging.getLogger(__name__)
 
 UPLOADS_DIR = Path(__file__).parent / "uploads"
@@ -246,6 +248,14 @@ class SlidingSessionMiddleware(BaseHTTPMiddleware):
         return response
 
 app.add_middleware(SlidingSessionMiddleware)
+
+# Global exception handler — log unhandled errors
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.error(f"Unhandled error: {request.method} {request.url.path} — {exc}", exc_info=True)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 app.include_router(auth.router)
 app.include_router(accounts.router)
