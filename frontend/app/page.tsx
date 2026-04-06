@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon } from "lucide-react";
 import { useT } from "@/lib/useT";
+import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
 
 export default function LandingPage() {
@@ -107,7 +108,7 @@ export default function LandingPage() {
       <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold text-lg">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
+            <Logo size={32} />
             TradeLens
           </Link>
           <div className="hidden md:flex items-center gap-8">
@@ -295,7 +296,7 @@ export default function LandingPage() {
       <footer className={`border-t ${borderColor} py-12 px-6`}>
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className={`flex items-center gap-2 text-sm ${dimText}`}>
-            <div className="w-6 h-6 rounded-md bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-[10px] font-bold">T</div>
+            <Logo size={24} />
             TradeLens · {new Date().getFullYear()}
           </div>
           <div className={`flex items-center gap-6 text-sm ${dimText}`}>

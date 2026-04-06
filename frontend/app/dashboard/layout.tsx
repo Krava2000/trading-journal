@@ -13,6 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
+import Logo from "@/components/Logo";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -124,7 +125,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen ${user?.username === "demo" ? "pt-10" : ""}`}>
           <div className="p-5 border-b border-sidebar-border">
             <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold shrink-0">T</div>
+              <Logo size={28} />
               TradeLens
             </h1>
             {user && (

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
+import Logo from "@/components/Logo";
 
 function ResetForm() {
   const searchParams = useSearchParams();
@@ -80,7 +81,7 @@ export default function ResetPasswordPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <Link href="/" className="flex items-center justify-center gap-2 mb-4">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-sm font-bold">T</div>
+            <Logo size={32} />
             <span className="font-bold text-lg">TradeLens</span>
           </Link>
           <CardTitle className="text-2xl">{t("auth.setNewPassword")}</CardTitle>

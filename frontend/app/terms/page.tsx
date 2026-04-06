@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useT } from "@/lib/useT";
+import Logo from "@/components/Logo";
 
 export default function TermsPage() {
   const t = useT();
@@ -10,7 +11,7 @@ export default function TermsPage() {
       <nav className="border-b border-border py-4 px-6">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold">T</div>
+            <Logo size={28} />
             TradeLens
           </Link>
           <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">{t("terms.back")}</Link>
