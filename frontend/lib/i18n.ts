@@ -16,6 +16,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.trading": "Менеджмент",
     "nav.support": "Поддержка",
     "nav.featureRequest": "Запрос функции",
+    "nav.settings": "Настройки",
+    "settings.appearance": "Внешний вид",
+    "settings.theme": "Тема",
+    "settings.themeDesc": "Переключение между светлой и тёмной темой.",
+    "settings.language": "Язык",
+    "settings.dangerZone": "Опасная зона",
+    "settings.deleteDesc": "Безвозвратно удалить аккаунт и все данные. Это действие нельзя отменить.",
 
     // Nav info tooltips
     "navInfo.overview": "Главная панель управления — ваш центр контроля торговли.\n\nЗдесь собрана вся ключевая информация в одном месте. Вверху — 8 карточек с основными метриками: общий P&L, винрейт, профит-фактор, процент прибыльных дней, средняя прибыль/убыток, результат за сегодня, за неделю и текущая серия побед или поражений.\n\nНиже расположены три блока:\n• Net daily P&L — столбчатый график дневного P&L. Зелёные столбцы — прибыльные дни, красные — убыточные. Позволяет быстро оценить стабильность торговли.\n• Последние сделки — таблица с датой, символом и P&L. Клик на любую сделку открывает полное редактирование.\n• Account balance — кривая эквити аккаунта, показывающая рост или падение баланса со временем.\n\nДалее идёт полноценный торговый календарь с цветовой подсветкой дней и недельной статистикой. Справа — графики просадки и анализ торговли по времени дня.\n\nВ самом низу — новый график Trade Duration Performance. Это scatter-чарт, где каждая точка — сделка. По оси X — длительность удержания позиции, по оси Y — P&L. Зелёные точки — прибыльные, красные — убыточные. Помогает ответить на вопрос: «Какая длительность сделок приносит мне больше всего прибыли?»\n\nТакже на странице есть карточки всех ваших аккаунтов с текущим балансом, P&L от начального депозита и прогресс-бар просадки для проп-аккаунтов.",
@@ -876,6 +883,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.trading": "Trading",
     "nav.support": "Support",
     "nav.featureRequest": "Feature Request",
+    "nav.settings": "Settings",
+    "settings.appearance": "Appearance",
+    "settings.theme": "Theme",
+    "settings.themeDesc": "Switch between light and dark mode.",
+    "settings.language": "Language",
+    "settings.dangerZone": "Danger zone",
+    "settings.deleteDesc": "Permanently delete your account and all data. This action cannot be undone.",
 
     // Nav info tooltips
     "navInfo.overview": "Main control panel — your trading command center.\n\nAll key information in one place. At the top — 8 cards with core metrics: total P&L, win rate, profit factor, day win %, average win/loss, today's result, this week's result, and current win/loss streak.\n\nBelow are three blocks:\n• Net daily P&L — bar chart of daily P&L. Green bars are profitable days, red are losing days. Quickly assess your trading consistency.\n• Recent trades — table with date, symbol, and P&L. Click any trade to open full editing.\n• Account balance — equity curve showing your account growth or decline over time.\n\nNext is a full trading calendar with color-coded days and weekly stats. To the right — drawdown chart and time-of-day performance analysis.\n\nAt the bottom — the Trade Duration Performance chart. This is a scatter plot where each dot is a trade. X-axis is hold time, Y-axis is P&L. Green dots are winners, red are losers. Answers the question: 'What holding duration is most profitable for me?'\n\nAlso on the page — cards for all your accounts with current balance, P&L from initial deposit, and drawdown progress bar for prop accounts.",
@@ -1736,6 +1750,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.trading": "Менеджмент",
     "nav.support": "Підтримка",
     "nav.featureRequest": "Запит функції",
+    "nav.settings": "Налаштування",
+    "settings.appearance": "Зовнішній вигляд",
+    "settings.theme": "Тема",
+    "settings.themeDesc": "Перемикання між світлою та темною темою.",
+    "settings.language": "Мова",
+    "settings.dangerZone": "Небезпечна зона",
+    "settings.deleteDesc": "Безповоротно видалити акаунт та всі дані. Цю дію неможливо скасувати.",
 
     // Nav info tooltips
     "navInfo.overview": "Головна панель керування — ваш центр контролю торгівлі.\n\nТут зібрана вся ключова інформація в одному місці. Вгорі — 8 карток з основними метриками: загальний P&L, вінрейт, профіт-фактор, відсоток прибуткових днів, середній прибуток/збиток, результат за сьогодні, за тиждень і поточна серія перемог або поразок.\n\nНижче розташовані три блоки:\n• Net daily P&L — стовпчастий графік денного P&L. Зелені стовпці — прибуткові дні, червоні — збиткові. Дозволяє швидко оцінити стабільність торгівлі.\n• Останні угоди — таблиця з датою, символом і P&L. Клік на будь-яку угоду відкриває повне редагування.\n• Account balance — крива еквіті рахунку, що показує зростання або падіння балансу з часом.\n\nДалі йде повноцінний торговий календар з кольоровим підсвічуванням днів і тижневою статистикою. Праворуч — графіки просідання та аналіз торгівлі за часом доби.\n\nВ самому низу — новий графік Trade Duration Performance. Це scatter-чарт, де кожна точка — угода. По осі X — тривалість утримання позиції, по осі Y — P&L. Зелені точки — прибуткові, червоні — збиткові. Допомагає відповісти на питання: «Яка тривалість угод приносить мені найбільше прибутку?»\n\nТакож на сторінці є картки всіх ваших рахунків з поточним балансом, P&L від початкового депозиту та прогрес-бар просідання для проп-рахунків.",

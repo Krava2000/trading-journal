@@ -8,7 +8,6 @@ import ChartModal from "@/components/ChartModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts } from "@/lib/queries";
 import { Trade } from "@/lib/types";
-import { useActiveAccount } from "@/lib/useActiveAccount";
 import {
   AreaChart, Area, BarChart, Bar, Cell, LineChart, Line,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid,
@@ -16,7 +15,7 @@ import {
 } from "recharts";
 import { format, isToday, startOfWeek, isAfter, differenceInMinutes } from "date-fns";
 import {
-  Wallet, UserCheck, TrendingUp, TrendingDown, BarChart3,
+  Wallet, TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
   Download, Upload, Maximize2, Info,
 } from "lucide-react";
@@ -24,9 +23,6 @@ import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useT } from "@/lib/useT";
 
 const tt = {
@@ -40,7 +36,6 @@ export default function DashboardPage() {
   const { data: accounts = [] } = useAccounts();
   const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false);
   const { data: allData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", false);
-  const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
@@ -471,44 +466,6 @@ export default function DashboardPage() {
             renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
         </PlanGate>
       </div>
-
-      {/* ── Single account mode ────────────────────────────────────────────── */}
-      <Card>
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <UserCheck size={20} className={enabled ? "text-primary" : "text-muted-foreground"} />
-              <div>
-                <p className="font-medium text-sm">{t("overview.singleAccount")}</p>
-                <p className="text-xs text-muted-foreground">{t("overview.singleAccountDesc")}</p>
-              </div>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
-          </div>
-          {enabled && (
-            <div className="mt-4 pt-4 border-t border-border">
-              <Label className="mb-1">{t("overview.activeAccount")}</Label>
-              {accounts.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  <Link href="/dashboard/accounts" className="text-primary hover:underline">{t("overview.addAccount")}</Link>
-                </p>
-              ) : (
-                <Select value={accountId ? String(accountId) : null} onValueChange={(v) => setAccountId(v === "none" ? null : Number(v))}>
-                  <SelectTrigger className="w-full max-w-xs">
-                    <SelectValue placeholder={t("overview.selectAccount")}>{(value: string) => { const acc = accounts.find(x => String(x.id) === value); return acc ? acc.name : t("overview.selectAccount"); }}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none" label={t("overview.selectAccount")}>{t("overview.selectAccount")}</SelectItem>
-                    {accounts.map((acc) => (
-                      <SelectItem key={acc.id} value={String(acc.id)} label={acc.name}>{acc.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {/* ── Accounts ───────────────────────────────────────────────────────── */}
       <div>

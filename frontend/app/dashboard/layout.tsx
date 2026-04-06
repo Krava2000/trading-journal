@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Trash2 } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -13,7 +13,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
-import api from "@/lib/api";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -216,52 +215,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             })}
           </nav>
 
+          <div className="p-3 pt-0">
+            <Link href="/dashboard/settings">
+              <Button variant="ghost" className={`w-full justify-start gap-3 ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
+                <Settings size={16} />
+                {t("nav.settings")}
+              </Button>
+            </Link>
+          </div>
+
           <Separator className="bg-sidebar-border" />
           <div className="p-3 space-y-1">
-            <Button
-              variant="ghost"
-              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
-              onClick={toggleTheme}
-            >
-              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-              {t(theme === "dark" ? "nav.lightTheme" : "nav.darkTheme")}
-            </Button>
-            <div className="relative">
-              <Button
-                variant="ghost"
-                className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
-                onClick={() => setShowAccent((v) => !v)}
-              >
-                <Palette size={16} />
-                {t("nav.themeColor")}
-              </Button>
-              {showAccent && (
-                <AccentPicker current={accent} onSelect={(a) => { setAccent(a); setShowAccent(false); }} onClose={() => setShowAccent(false)} />
-              )}
-            </div>
-            <div className="relative">
-              <Button
-                variant="ghost"
-                className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
-                onClick={() => setShowLang((v) => !v)}
-              >
-                <Languages size={16} />
-                {lang === "ru" ? "Русский" : lang === "en" ? "English" : "Українська"}
-              </Button>
-              {showLang && (
-                <div className="absolute bottom-full left-0 mb-1 w-full rounded-xl border border-border bg-popover p-1 shadow-xl z-50">
-                  {([["ru", "Русский"], ["en", "English"], ["uk", "Українська"]] as const).map(([code, label]) => (
-                    <button
-                      key={code}
-                      onClick={() => { setLang(code); setShowLang(false); }}
-                      className={`flex items-center gap-2 w-full px-3 py-1.5 rounded-lg text-sm transition-colors ${lang === code ? "bg-sidebar-primary text-sidebar-primary-foreground" : "hover:bg-accent"}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
             {user?.is_admin && (
               <Link href="/admin">
                 <Button variant="ghost" className="w-full justify-start gap-3 text-red-400/60 hover:text-red-400">
@@ -277,20 +241,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             >
               <LogOut size={16} />
               {t("nav.logout")}
-            </Button>
-            <Button
-              variant="ghost"
-              className="w-full justify-start gap-3 text-red-500/60 hover:text-red-500"
-              onClick={() => {
-                if (window.confirm(t("nav.deleteAccountConfirm"))) {
-                  api.delete("/auth/me").then(() => {
-                    logout();
-                  }).catch(() => alert("Failed to delete account"));
-                }
-              }}
-            >
-              <Trash2 size={16} />
-              {t("nav.deleteAccount")}
             </Button>
           </div>
         </aside>
