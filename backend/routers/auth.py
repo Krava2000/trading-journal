@@ -130,9 +130,6 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
 
-    # Trigger sync for this user's MT5 accounts on login
-    _trigger_user_sync(user.id, db)
-
     return {"access_token": token, "token_type": "bearer"}
 
 @router.post("/logout")
