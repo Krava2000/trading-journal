@@ -44,9 +44,23 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
   const canClick = (sub?.plan || "free") !== "free";
   const weekdays = t("calendar.weekdaysSun").split(",");
   const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [initedMonth, setInitedMonth] = useState(false);
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
+
+  // Jump to the month of the most recent trade once trades load
+  useEffect(() => {
+    if (!initedMonth && trades.length > 0) {
+      const latest = trades.reduce((a, b) => {
+        const da = new Date(a.close_time || a.open_time).getTime();
+        const db = new Date(b.close_time || b.open_time).getTime();
+        return db > da ? b : a;
+      });
+      setCurrentMonth(new Date(latest.close_time || latest.open_time));
+      setInitedMonth(true);
+    }
+  }, [trades, initedMonth]);
 
   // Группируем трейды по дням
   const dayMap = useMemo(() => {

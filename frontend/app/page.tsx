@@ -85,18 +85,18 @@ export default function LandingPage() {
     } catch { /* ignore */ }
   };
 
-  const bg = dark ? "bg-[#0a0a0f] text-gray-100" : "bg-gray-50 text-gray-900";
-  const navBg = dark ? "bg-[#0a0a0f]/80" : "bg-white/80";
-  const navBorder = dark ? "border-white/5" : "border-gray-200";
+  const bg = dark ? "bg-[#0a0a0f] text-gray-100" : "bg-[#f0f0f3] text-gray-900";
+  const navBg = dark ? "bg-[#0a0a0f]/80" : "bg-[#e8e8ec]/80";
+  const navBorder = dark ? "border-white/5" : "border-gray-300/50";
   const navLink = dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900";
-  const cardBg = dark ? "bg-white/[0.02] border-white/5 hover:border-white/10" : "bg-white border-gray-200 hover:border-gray-300 shadow-sm";
-  const cardIcon = dark ? "bg-blue-500/10" : "bg-blue-50";
+  const cardBg = dark ? "bg-white/[0.02] border-white/5 hover:border-white/10" : "bg-[#e6e6ea] border-gray-300/50 hover:border-gray-400/50";
+  const cardIcon = dark ? "bg-blue-500/10" : "bg-blue-100/60";
   const mutedText = dark ? "text-gray-400" : "text-gray-600";
-  const dimText = dark ? "text-gray-500" : "text-gray-400";
-  const sectionBg = dark ? "bg-white/[0.01]" : "bg-gray-100/50";
-  const borderColor = dark ? "border-white/5" : "border-gray-200";
-  const faqBorder = dark ? "border-white/5" : "border-gray-200";
-  const faqHover = dark ? "hover:bg-white/[0.02]" : "hover:bg-gray-50";
+  const dimText = dark ? "text-gray-500" : "text-gray-500";
+  const sectionBg = dark ? "bg-white/[0.01]" : "bg-[#e8e8ec]/50";
+  const borderColor = dark ? "border-white/5" : "border-gray-300/50";
+  const faqBorder = dark ? "border-white/5" : "border-gray-300/50";
+  const faqHover = dark ? "hover:bg-white/[0.02]" : "hover:bg-[#e4e4e8]";
   const featureText = dark ? "text-gray-300" : "text-gray-600";
 
   return (
@@ -171,7 +171,7 @@ export default function LandingPage() {
           {[
             { value: "10K+", label: t("landing.statsAnalyzed") },
             { value: "50+", label: t("landing.statsMetrics") },
-            { value: "2 sec", label: t("landing.statsSyncTime") },
+            { value: "24/7", label: t("landing.statsSyncTime") },
             { value: "100%", label: t("landing.statsFree") },
           ].map((s) => (
             <div key={s.label}>
