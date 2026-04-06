@@ -97,7 +97,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("privacy.s9title")}</h2>
-            <p>{t("privacy.s9text")} <a href="mailto:support@tradelens.app" className="text-blue-400 hover:underline">support@tradelens.app</a>.</p>
+            <p>{t("privacy.s9text")}</p>
           </section>
         </div>
       </main>
