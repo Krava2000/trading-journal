@@ -314,3 +314,22 @@ def feature_request(data: dict, current_user: User = Depends(get_current_user), 
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+@router.delete("/me", status_code=204)
+def delete_my_account(response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Self-service account deletion. Removes all user data permanently."""
+    from ..auth import check_not_demo
+    check_not_demo(current_user)
+    from ..models import Account, Tag, Confluence, Rule, DailyNote, Goal
+    # Delete all user-owned data
+    db.query(Tag).filter(Tag.user_id == current_user.id).delete()
+    db.query(Confluence).filter(Confluence.user_id == current_user.id).delete()
+    db.query(Rule).filter(Rule.user_id == current_user.id).delete()
+    db.query(DailyNote).filter(DailyNote.user_id == current_user.id).delete()
+    db.query(Goal).filter(Goal.user_id == current_user.id).delete()
+    accounts = db.query(Account).filter(Account.user_id == current_user.id).all()
+    for acc in accounts:
+        db.delete(acc)
+    db.delete(current_user)
+    db.commit()
+    response.delete_cookie(key=COOKIE_NAME, path="/")

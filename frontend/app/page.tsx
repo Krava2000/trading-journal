@@ -71,6 +71,8 @@ export default function LandingPage() {
     { q: t("landing.faqQ3"), a: t("landing.faqA3") },
     { q: t("landing.faqQ4"), a: t("landing.faqA4") },
     { q: t("landing.faqQ5"), a: t("landing.faqA5") },
+    { q: t("landing.faqQ6"), a: t("landing.faqA6") },
+    { q: t("landing.faqQ7"), a: t("landing.faqA7") },
   ];
 
   const demoLogin = async () => {
@@ -290,9 +292,8 @@ export default function LandingPage() {
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────────────────── */}
-      {/* ── Footer (static, bottom of page) ──────────────────────────────── */}
       <footer className={`border-t ${borderColor} py-12 px-6`}>
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className={`flex items-center gap-2 text-sm ${dimText}`}>
             <div className="w-6 h-6 rounded-md bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center text-white text-[10px] font-bold">T</div>
             TradeLens · {new Date().getFullYear()}
@@ -300,8 +301,8 @@ export default function LandingPage() {
           <div className={`flex items-center gap-6 text-sm ${dimText}`}>
             <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>
             <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
-            <a href="mailto:support@tradelens.app" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerContact")}</a>
           </div>
+          <p className={`text-xs ${dimText}`}>{t("landing.footerSecurity")}</p>
         </div>
       </footer>
 

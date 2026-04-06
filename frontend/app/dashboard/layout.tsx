@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Trash2 } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -13,6 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
+import api from "@/lib/api";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -276,6 +277,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             >
               <LogOut size={16} />
               {t("nav.logout")}
+            </Button>
+            <Button
+              variant="ghost"
+              className="w-full justify-start gap-3 text-red-500/60 hover:text-red-500"
+              onClick={() => {
+                if (window.confirm(t("nav.deleteAccountConfirm"))) {
+                  api.delete("/auth/me").then(() => {
+                    logout();
+                  }).catch(() => alert("Failed to delete account"));
+                }
+              }}
+            >
+              <Trash2 size={16} />
+              {t("nav.deleteAccount")}
             </Button>
           </div>
         </aside>

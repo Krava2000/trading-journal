@@ -34,6 +34,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.darkTheme": "Тёмная тема",
     "nav.themeColor": "Цвет темы",
     "nav.logout": "Выйти",
+    "nav.deleteAccount": "Удалить аккаунт",
+    "nav.deleteAccountConfirm": "Вы уверены, что хотите безвозвратно удалить аккаунт? Все данные (сделки, дневник, настройки) будут потеряны навсегда. Это действие нельзя отменить.",
 
     // Login/Register
     "auth.login": "Войти",
@@ -725,11 +727,16 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.faqA4": "Ваши данные останутся. Вы можете экспортировать всё в любое время. При понижении до Free вся история сохраняется.",
     "landing.faqQ5": "Есть мобильное приложение?",
     "landing.faqA5": "Веб-приложение отлично работает в мобильных браузерах. Поддержка PWA скоро появится.",
+    "landing.faqQ6": "Нужно ли делиться паролем MT5?",
+    "landing.faqA6": "Нет. Вы можете использовать read-only (инвесторский) пароль MT5 для синхронизации. Он позволяет только читать историю сделок — торговля и вывод средств невозможны. Также можно вообще не подключать MT5 и импортировать сделки через CSV.",
+    "landing.faqQ7": "Можно ли использовать TradeLens без MT5?",
+    "landing.faqA7": "Да. Вы можете добавлять сделки вручную или импортировать их из CSV-файла. Синхронизация MT5 — опциональна, она просто экономит время.",
     "landing.ctaTitle": "Готовы сделать дисциплину привычкой?",
     "landing.ctaSub": "Присоединяйтесь к трейдерам, которые превратили отслеживание в привычку — и увидели, как результаты последовали за ней.",
     "landing.footerPrivacy": "Конфиденциальность",
     "landing.footerTerms": "Условия",
     "landing.footerContact": "Контакты",
+    "landing.footerSecurity": "Ваши данные зашифрованы и защищены. Для синхронизации достаточно read-only пароля MT5.",
     "landing.lightMode": "Светлая тема",
     "landing.darkMode": "Тёмная тема",
 
@@ -887,6 +894,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.darkTheme": "Dark theme",
     "nav.themeColor": "Theme color",
     "nav.logout": "Log out",
+    "nav.deleteAccount": "Delete account",
+    "nav.deleteAccountConfirm": "Are you sure you want to permanently delete your account? All your data (trades, journal, settings) will be lost forever. This cannot be undone.",
 
     // Login/Register
     "auth.login": "Sign in",
@@ -1578,11 +1587,16 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.faqA4": "Your data stays. You can export everything anytime. Downgrading to Free keeps your history.",
     "landing.faqQ5": "Is there a mobile app?",
     "landing.faqA5": "The web app works great on mobile browsers. PWA support is coming soon.",
+    "landing.faqQ6": "Do I need to share my MT5 password?",
+    "landing.faqA6": "No. You can use your MT5 read-only (investor) password for sync. It only allows reading trade history — no trading or withdrawals are possible. Alternatively, you can skip sync entirely and import trades via CSV file.",
+    "landing.faqQ7": "Can I use TradeLens without connecting MT5?",
+    "landing.faqA7": "Yes. You can add trades manually or import them from a CSV file. MT5 sync is optional — it just saves you time.",
     "landing.ctaTitle": "Ready to make discipline effortless?",
     "landing.ctaSub": "Join traders who turned tracking into a habit and saw their results follow.",
     "landing.footerPrivacy": "Privacy",
     "landing.footerTerms": "Terms",
     "landing.footerContact": "Contact",
+    "landing.footerSecurity": "Your data is encrypted and secured. We never store your full MT5 password — read-only access is sufficient.",
     "landing.lightMode": "Light mode",
     "landing.darkMode": "Dark mode",
 
@@ -1740,6 +1754,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.darkTheme": "Темна тема",
     "nav.themeColor": "Колір теми",
     "nav.logout": "Вийти",
+    "nav.deleteAccount": "Видалити акаунт",
+    "nav.deleteAccountConfirm": "Ви впевнені, що хочете безповоротно видалити акаунт? Усі дані (угоди, щоденник, налаштування) будуть втрачені назавжди. Цю дію неможливо скасувати.",
 
     // Login/Register
     "auth.login": "Увійти",
@@ -2431,11 +2447,16 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.faqA4": "Ваші дані залишаться. Ви можете експортувати все в будь-який час. При зниженні до Free вся історія зберігається.",
     "landing.faqQ5": "Є мобільний додаток?",
     "landing.faqA5": "Веб-додаток чудово працює в мобільних браузерах. Підтримка PWA з'явиться найближчим часом.",
+    "landing.faqQ6": "Чи потрібно ділитися паролем MT5?",
+    "landing.faqA6": "Ні. Ви можете використовувати read-only (інвесторський) пароль MT5 для синхронізації. Він дозволяє лише читати історію угод — торгівля та виведення коштів неможливі. Також можна взагалі не підключати MT5 і імпортувати угоди через CSV.",
+    "landing.faqQ7": "Чи можна використовувати TradeLens без MT5?",
+    "landing.faqA7": "Так. Ви можете додавати угоди вручну або імпортувати їх із CSV-файлу. Синхронізація MT5 — опціональна, вона просто економить час.",
     "landing.ctaTitle": "Готові зробити дисципліну звичкою?",
     "landing.ctaSub": "Приєднуйтесь до трейдерів, які перетворили відстеження на звичку — і побачили, як результати пішли за нею.",
     "landing.footerPrivacy": "Конфіденційність",
     "landing.footerTerms": "Умови",
     "landing.footerContact": "Контакти",
+    "landing.footerSecurity": "Ваші дані зашифровані та захищені. Для синхронізації достатньо read-only паролю MT5.",
     "landing.lightMode": "Світла тема",
     "landing.darkMode": "Темна тема",
 

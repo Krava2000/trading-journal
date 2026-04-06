@@ -19,7 +19,7 @@ export default function PrivacyPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-16">
         <h1 className="text-3xl font-bold mb-2">{t("privacy.title")}</h1>
-        <p className="text-sm text-muted-foreground mb-10">{t("privacy.lastUpdated")} {new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</p>
+        <p className="text-sm text-muted-foreground mb-10">{t("privacy.lastUpdated")} March 15, 2026</p>
 
         <div className="space-y-8 text-sm text-muted-foreground leading-relaxed">
           <section>
