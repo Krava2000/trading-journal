@@ -109,7 +109,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold text-lg">
             <Logo size={32} />
-            TradeLens
+            DnevnikTrade
           </Link>
           <div className="hidden md:flex items-center gap-8">
             {NAV.map((n) => (
@@ -297,7 +297,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
           <div className={`flex items-center gap-2 text-sm ${dimText}`}>
             <Logo size={24} />
-            TradeLens · {new Date().getFullYear()}
+            DnevnikTrade · {new Date().getFullYear()}
           </div>
           <div className={`flex items-center gap-6 text-sm ${dimText}`}>
             <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>

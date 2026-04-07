@@ -3,14 +3,20 @@ export default function Logo({ size = 28, className = "" }: { size?: number; cla
     <svg width={size} height={size} viewBox="0 0 80 80" fill="none" className={className}>
       <defs>
         <linearGradient id="logo-grad" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#3b82f6"/>
-          <stop offset="1" stopColor="#8b5cf6"/>
+          <stop stopColor="#2563eb"/>
+          <stop offset="1" stopColor="#06b6d4"/>
         </linearGradient>
       </defs>
       <rect width="80" height="80" rx="18" fill="url(#logo-grad)"/>
-      <line x1="22" y1="24" x2="44" y2="24" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
-      <line x1="33" y1="24" x2="33" y2="56" stroke="white" strokeWidth="3.5" strokeLinecap="round"/>
-      <polyline points="42,56 42,35 52,42 58,32" stroke="white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+      <rect x="16" y="12" width="48" height="56" rx="6" stroke="white" strokeWidth="3" fill="none"/>
+      <line x1="28" y1="12" x2="28" y2="68" stroke="white" strokeWidth="2.5" opacity="0.9"/>
+      {/* Chart line inside notebook */}
+      <polyline points="34,52 40,42 46,46 52,32 58,36" stroke="white" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9"/>
+      {/* Small candles */}
+      <line x1="37" y1="48" x2="37" y2="38" stroke="white" strokeWidth="2" strokeLinecap="round" opacity="0.5"/>
+      <line x1="43" y1="50" x2="43" y2="40" stroke="white" strokeWidth="2" strokeLinecap="round" opacity="0.5"/>
+      <line x1="49" y1="44" x2="49" y2="30" stroke="white" strokeWidth="2" strokeLinecap="round" opacity="0.5"/>
+      <line x1="55" y1="42" x2="55" y2="34" stroke="white" strokeWidth="2" strokeLinecap="round" opacity="0.5"/>
     </svg>
   );
 }

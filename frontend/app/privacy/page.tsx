@@ -12,7 +12,7 @@ export default function PrivacyPage() {
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold">
             <Logo size={28} />
-            TradeLens
+            DnevnikTrade
           </Link>
           <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">{t("privacy.back")}</Link>
         </div>

@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 80 80" fill="none">
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="80" y2="80" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#8b5cf6"/>
+      <stop stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#06b6d4"/>
     </linearGradient>
   </defs>
   <rect width="80" height="80" rx="18" fill="url(#g)"/>
-  <line x1="22" y1="24" x2="44" y2="24" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
-  <line x1="33" y1="24" x2="33" y2="56" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
-  <polyline points="42,56 42,35 52,42 58,32" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="16" y="12" width="48" height="56" rx="6" stroke="white" stroke-width="3" fill="none"/>
+  <line x1="28" y1="12" x2="28" y2="68" stroke="white" stroke-width="2.5" opacity="0.9"/>
+  <!-- Chart line -->
+  <polyline points="34,52 40,42 46,46 52,32 58,36" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+  <!-- Small candles -->
+  <line x1="37" y1="48" x2="37" y2="38" stroke="white" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <line x1="43" y1="50" x2="43" y2="40" stroke="white" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <line x1="49" y1="44" x2="49" y2="30" stroke="white" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <line x1="55" y1="42" x2="55" y2="34" stroke="white" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
 </svg>

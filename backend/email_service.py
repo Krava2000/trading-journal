@@ -15,15 +15,15 @@ def send_verification_email(to_email: str, token: str):
     verify_url = f"{settings.APP_URL}/verify-email?token={token}"
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "Verify your TradeLens account"
-    msg["From"] = f"TradeLens <{settings.SMTP_EMAIL}>"
+    msg["Subject"] = "Verify your DnevnikTrade account"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
     msg["To"] = to_email
 
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
             <div style="display: inline-block; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; font-weight: bold; font-size: 20px; line-height: 40px;">T</div>
-            <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">TradeLens</h1>
+            <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">DnevnikTrade</h1>
         </div>
         <h2 style="color: #111; font-size: 20px; margin-bottom: 10px;">Verify your email</h2>
         <p style="color: #555; font-size: 15px; line-height: 1.6;">
@@ -68,15 +68,15 @@ def send_reset_email(to_email: str, token: str):
     reset_url = f"{settings.APP_URL}/reset-password?token={token}"
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "Reset your TradeLens password"
-    msg["From"] = f"TradeLens <{settings.SMTP_EMAIL}>"
+    msg["Subject"] = "Reset your DnevnikTrade password"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
     msg["To"] = to_email
 
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
             <div style="display: inline-block; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; font-weight: bold; font-size: 20px; line-height: 40px;">T</div>
-            <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">TradeLens</h1>
+            <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">DnevnikTrade</h1>
         </div>
         <h2 style="color: #111; font-size: 20px; margin-bottom: 10px;">Reset your password</h2>
         <p style="color: #555; font-size: 15px; line-height: 1.6;">
@@ -120,7 +120,7 @@ def send_feature_request(from_user: str, from_email: str, title: str, descriptio
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = f"[Feature Request] {title}"
-    msg["From"] = f"TradeLens <{settings.SMTP_EMAIL}>"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
     msg["To"] = settings.SMTP_EMAIL
     msg["Reply-To"] = from_email
 

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: "TradeLens — Trading Journal & Analytics",
+  title: "DnevnikTrade — Trading Journal & Analytics",
   description: "Auto-sync MT5 trades, deep analytics, visual journal. Built for traders.",
 };
 

@@ -9,6 +9,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/dashboard/", "/admin/", "/api/"],
       },
     ],
-    sitemap: "https://tradelens.to/sitemap.xml",
+    sitemap: "https://dnevnik.trade/sitemap.xml",
   };
 }

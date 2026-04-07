@@ -94,7 +94,7 @@ export default function LoginPage() {
         <CardHeader className="text-center">
           <Link href="/" className="flex items-center justify-center gap-2 mb-4">
             <Logo size={32} />
-            <span className="font-bold text-lg">TradeLens</span>
+            <span className="font-bold text-lg">DnevnikTrade</span>
           </Link>
           <CardTitle className="text-2xl">{t("auth.loginTitle")}</CardTitle>
           <CardDescription>{t("auth.loginSub")}</CardDescription>

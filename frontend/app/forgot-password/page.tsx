@@ -37,7 +37,7 @@ export default function ForgotPasswordPage() {
         <CardHeader className="text-center">
           <Link href="/" className="flex items-center justify-center gap-2 mb-4">
             <Logo size={32} />
-            <span className="font-bold text-lg">TradeLens</span>
+            <span className="font-bold text-lg">DnevnikTrade</span>
           </Link>
           {sent ? (
             <>

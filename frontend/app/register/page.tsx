@@ -96,7 +96,7 @@ export default function RegisterPage() {
           <CardHeader className="text-center">
             <Link href="/" className="flex items-center justify-center gap-2 mb-4">
               <Logo size={32} />
-              <span className="font-bold text-lg">TradeLens</span>
+              <span className="font-bold text-lg">DnevnikTrade</span>
             </Link>
             <CardTitle className="text-2xl">{t("auth.checkEmail")}</CardTitle>
             <CardDescription>
@@ -122,7 +122,7 @@ export default function RegisterPage() {
         <CardHeader className="text-center">
           <Link href="/" className="flex items-center justify-center gap-2 mb-4">
             <Logo size={32} />
-            <span className="font-bold text-lg">TradeLens</span>
+            <span className="font-bold text-lg">DnevnikTrade</span>
           </Link>
           <CardTitle className="text-2xl">{t("auth.registerTitle")}</CardTitle>
           <CardDescription>{t("auth.registerSub")}</CardDescription>

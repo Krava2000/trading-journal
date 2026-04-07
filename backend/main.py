@@ -208,7 +208,7 @@ async def lifespan(app: FastAPI):
     # bybit_sync.stop()
 
 
-app = FastAPI(title="Trading Journal API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="DnevnikTrade API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -305,4 +305,4 @@ def serve_upload(
 
 @app.get("/")
 def root():
-    return {"message": "Trading Journal API is running"}
+    return {"message": "DnevnikTrade API is running"}

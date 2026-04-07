@@ -14,7 +14,7 @@ from .models import (
 from .auth import hash_password
 
 DEMO_USERNAME = "demo"
-DEMO_EMAIL = "demo@tradelens.app"
+DEMO_EMAIL = "demo@dnevnik.trade"
 DEMO_PASSWORD = "demo1234"
 
 

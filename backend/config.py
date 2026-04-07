@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
     MAX_UPLOAD_SIZE_MB: int = 5
-    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://yourdomain.com"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://dnevnik.trade"
     GOOGLE_CLIENT_ID: str = ""
     SMTP_EMAIL: str = ""
     SMTP_PASSWORD: str = ""

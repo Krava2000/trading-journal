@@ -126,7 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="p-5 border-b border-sidebar-border">
             <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
               <Logo size={28} />
-              TradeLens
+              DnevnikTrade
             </h1>
             {user && (
               <div className="flex items-center gap-2 mt-1">

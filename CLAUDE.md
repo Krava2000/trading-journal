@@ -104,4 +104,4 @@ taskkill //F //IM node.exe //T
 - WSL2 memory limit: `~/.wslconfig` set to 2GB
 
 ### CORS
-`main.py` allows `http://localhost:3000` and `https://yourdomain.com`. Add the production domain here when deploying.
+`main.py` allows `http://localhost:3000` and `https://dnevnik.trade`. Add the production domain here when deploying.
