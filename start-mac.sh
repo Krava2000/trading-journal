@@ -53,7 +53,7 @@ BACKEND_PID=$!
 
 echo "Запускаем фронтенд..."
 cd "$ROOT/frontend"
-npm start &
+npm run dev &
 FRONTEND_PID=$!
 
 echo ""

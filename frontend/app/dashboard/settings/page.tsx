@@ -30,7 +30,6 @@ const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
 const LANGUAGES = [
   { code: "en" as const, label: "English" },
   { code: "ru" as const, label: "Русский" },
-  { code: "uk" as const, label: "Українська" },
 ];
 
 export default function SettingsPage() {

@@ -314,11 +314,11 @@ export default function LandingPage() {
             onClick={() => setShowLangPicker((v) => !v)}
             className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
           >
-            {lang === "ru" ? "RU" : lang === "en" ? "EN" : "UK"}
+            {lang === "ru" ? "RU" : "EN"}
           </button>
           {showLangPicker && (
             <div className={`absolute bottom-full left-0 mb-1 rounded-lg border backdrop-blur-md shadow-xl p-1 ${dark ? "border-white/10 bg-black/80" : "border-gray-300 bg-white/95"}`}>
-              {([["en", "English"], ["uk", "Українська"], ["ru", "Русский"]] as const).map(([code, label]) => (
+              {([["en", "English"], ["ru", "Русский"]] as const).map(([code, label]) => (
                 <button
                   key={code}
                   onClick={() => { setLang(code); setShowLangPicker(false); }}

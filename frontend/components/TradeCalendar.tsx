@@ -5,7 +5,7 @@ import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths,
 } from "date-fns";
-import { ru, enUS, uk } from "date-fns/locale";
+import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import TradeModal from "@/components/TradeModal";
@@ -39,7 +39,7 @@ interface Props {
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
-  const dateLocale = lang === "ru" ? ru : lang === "uk" ? uk : enUS;
+  const dateLocale = lang === "ru" ? ru : enUS;
   const { data: sub } = useMySubscription();
   const canClick = (sub?.plan || "free") !== "free";
   const weekdays = t("calendar.weekdaysSun").split(",");
