@@ -27,6 +27,44 @@ def _notify(user_id: int, resource: str = "all"):
     )
 
 
+def _match_sl_tp(symbol: str, close_ts_ms: int, direction: str, orders: list):
+    """Match SL/TP orders to a trade by symbol, side, and time proximity.
+
+    Logic: SL/TP orders are on the closing side (SELL for longs, BUY for shorts).
+    We find the closest unmatched STOP_MARKET and TAKE_PROFIT_MARKET orders
+    that were created before or near the trade's close time.
+    """
+    if not orders:
+        return None, None
+
+    # For long: SL/TP orders close with SELL. For short: with BUY.
+    target_side = "SELL" if direction == "buy" else "BUY"
+
+    sl_price = None
+    tp_price = None
+
+    # Find closest unmatched orders created before close (+1 min tolerance)
+    candidates = [
+        o for o in orders
+        if not o["matched"]
+        and o["side"] == target_side
+        and o["time"] <= close_ts_ms + 60000
+    ]
+
+    # Walk from most recent backward — closest match first
+    for o in reversed(candidates):
+        if o["type"] == "STOP_MARKET" and sl_price is None:
+            sl_price = o["stopPrice"]
+            o["matched"] = True
+        elif o["type"] == "TAKE_PROFIT_MARKET" and tp_price is None:
+            tp_price = o["stopPrice"]
+            o["matched"] = True
+        if sl_price is not None and tp_price is not None:
+            break
+
+    return sl_price, tp_price
+
+
 def _fetch_futures_trades(client, date_from: datetime) -> list:
     """Fetch closed USDM futures trades from Binance using orders + income."""
     start_ms = int(date_from.timestamp() * 1000)
@@ -114,7 +152,45 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             except Exception as e:
                 logger.warning(f"[Futures] Failed to fetch userTrades for {symbol}: {e}")
 
-        # 5. Build final trades from pnl_groups enriched with trade_details
+        # 4.5. Fetch all orders per symbol to find SL/TP (STOP_MARKET / TAKE_PROFIT_MARKET)
+        #      API limits: max 90 days lookback, max 7 days per request (same as userTrades)
+        max_orders_lookback = 89 * 24 * 60 * 60 * 1000
+        orders_start_ms = max(start_ms, now_ms - max_orders_lookback)
+        sl_tp_orders: dict[str, list] = {}  # symbol -> [{type, stopPrice, side, time}]
+
+        for symbol in symbols:
+            try:
+                symbol_orders = []
+                chunk_start = orders_start_ms
+                while chunk_start < now_ms:
+                    chunk_end = min(chunk_start + chunk_7d, now_ms)
+                    orders = client.futures_get_all_orders(
+                        symbol=symbol,
+                        startTime=chunk_start,
+                        endTime=chunk_end,
+                        limit=500,
+                    )
+                    for o in orders:
+                        otype = o.get("origType") or o.get("type", "")
+                        if otype in ("STOP_MARKET", "TAKE_PROFIT_MARKET"):
+                            stop_price = float(o.get("stopPrice", 0))
+                            if stop_price > 0:
+                                symbol_orders.append({
+                                    "type": otype,
+                                    "stopPrice": stop_price,
+                                    "side": o["side"],
+                                    "time": int(o["time"]),
+                                    "matched": False,
+                                })
+                    chunk_start = chunk_end
+                if symbol_orders:
+                    symbol_orders.sort(key=lambda x: x["time"])
+                    sl_tp_orders[symbol] = symbol_orders
+                    logger.info(f"[Futures] {symbol}: {len(symbol_orders)} SL/TP orders found")
+            except Exception as e:
+                logger.warning(f"[Futures] Failed to fetch orders for {symbol}: {e}")
+
+        # 5. Build final trades from pnl_groups enriched with trade_details + SL/TP
         for key, g in pnl_groups.items():
             if abs(g["pnl"]) < 1.0:
                 continue
@@ -143,6 +219,11 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 lots = 0
                 direction = "buy" if g["pnl"] > 0 else "sell"
 
+            # Match SL/TP orders to this trade
+            stop_loss, take_profit = _match_sl_tp(
+                g["symbol"], g["ts"], direction, sl_tp_orders.get(g["symbol"], [])
+            )
+
             trades.append({
                 "symbol": g["symbol"],
                 "direction": direction,
@@ -153,6 +234,8 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 "profit_loss": round(g["pnl"], 2),
                 "commission": round(commission, 2),
                 "swap": 0.0,
+                "stop_loss": stop_loss,
+                "take_profit": take_profit,
                 "open_time": ts_dt,
                 "close_time": ts_dt,
                 "binance_trade_id": f"f_inc_{g['tran_id']}",
@@ -194,6 +277,8 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "profit_loss": t["profit_loss"],
             "commission": t["commission"],
             "swap": t["swap"],
+            "stop_loss": t.get("stop_loss"),
+            "take_profit": t.get("take_profit"),
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "binance_trade_id": trade_id,
@@ -204,7 +289,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
 
     trade_ids = [r["binance_trade_id"] for r in rows]
     existing = count_existing(db, Trade, Trade.binance_trade_id, trade_ids)
-    upsert(db, Trade, rows, "binance_trade_id", ["status", "exit_price", "close_time", "profit_loss", "commission"])
+    upsert(db, Trade, rows, "binance_trade_id", ["status", "exit_price", "close_time", "profit_loss", "commission", "stop_loss", "take_profit"])
     db.commit()
     return len(rows) - existing
 
@@ -236,7 +321,7 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     else:
         date_from = datetime.now(timezone.utc) - timedelta(days=DAYS_INITIAL)
 
-    logger.info(f"[Binance][{name}] Fetching trades: from={date_from.isoformat()} first_sync={is_first}")
+    logger.info(f"[Binance][{name}] Fetching trades: from={date_from.isoformat()}")
 
     trades = _fetch_closed_trades(client, date_from)
     logger.info(f"[Binance][{name}] Fetched {len(trades)} trades")
