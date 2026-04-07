@@ -19,6 +19,8 @@ export interface Account {
   mt5_server: string | null;
   bybit_api_key: string | null;
   bybit_testnet: boolean;
+  binance_api_key: string | null;
+  binance_testnet: boolean;
   created_at: string;
   trade_count: number;
 }

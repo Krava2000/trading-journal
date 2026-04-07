@@ -47,6 +47,9 @@ class AccountCreate(BaseModel):
     bybit_api_key: Optional[str] = None
     bybit_api_secret: Optional[str] = None
     bybit_testnet: bool = False
+    binance_api_key: Optional[str] = None
+    binance_api_secret: Optional[str] = None
+    binance_testnet: bool = False
 
 class AccountUpdate(BaseModel):
     name: Optional[str] = None
@@ -63,6 +66,9 @@ class AccountUpdate(BaseModel):
     bybit_api_key: Optional[str] = None
     bybit_api_secret: Optional[str] = None
     bybit_testnet: Optional[bool] = None
+    binance_api_key: Optional[str] = None
+    binance_api_secret: Optional[str] = None
+    binance_testnet: Optional[bool] = None
 
 class AccountOut(BaseModel):
     id: int
@@ -83,6 +89,9 @@ class AccountOut(BaseModel):
     bybit_api_key: Optional[str]
     bybit_testnet: bool = False
     # bybit_api_secret намеренно не возвращается
+    binance_api_key: Optional[str] = None
+    binance_testnet: bool = False
+    # binance_api_secret намеренно не возвращается
     created_at: datetime
     trade_count: int = 0
 

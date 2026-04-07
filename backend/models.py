@@ -78,6 +78,11 @@ class Account(Base):
     bybit_api_secret = Column(String, nullable=True)
     bybit_testnet = Column(Boolean, default=False)
 
+    # Binance API credentials
+    binance_api_key = Column(String, nullable=True)
+    binance_api_secret = Column(String, nullable=True)
+    binance_testnet = Column(Boolean, default=False)
+
     owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 
@@ -118,6 +123,9 @@ class Trade(Base):
 
     # Bybit данные
     bybit_order_id = Column(String, nullable=True, unique=True)  # ID позиции в Bybit
+
+    # Binance данные
+    binance_trade_id = Column(String, nullable=True, unique=True)  # ID сделки в Binance
 
     # Заметки и теги
     notes = Column(Text, nullable=True)

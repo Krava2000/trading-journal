@@ -28,13 +28,18 @@ const emptyForm = {
   initial_balance: "", prop_firm: "", max_drawdown: "", profit_target: "",
   mt5_login: "", mt5_password: "", mt5_server: "",
   bybit_api_key: "", bybit_api_secret: "", bybit_testnet: false,
+  binance_api_key: "", binance_api_secret: "", binance_testnet: false,
 };
 
 export default function AccountsPage() {
   const t = useT();
   const { data: sub } = useMySubscription();
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [showPicker, setShowPicker] = useState(false);
+  const [platform, setPlatform] = useState<"mt5" | "binance" | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for binance sync days picker
+  const [syncDays, setSyncDays] = useState("30");
   const [form, setForm] = useState(emptyForm);
   const queryClient = useQueryClient();
 
@@ -69,17 +74,25 @@ export default function AccountsPage() {
         bybit_api_key: form.bybit_api_key || null,
         bybit_api_secret: form.bybit_api_secret || null,
         bybit_testnet: form.bybit_testnet,
+        binance_api_key: form.binance_api_key || null,
+        binance_api_secret: form.binance_api_secret || null,
+        binance_testnet: form.binance_testnet,
       });
       setForm(emptyForm);
       setShowForm(false);
+      setPlatform(null);
       load();
       const newAcc = res.data;
       const hasMt5 = form.mt5_login && form.mt5_password;
+      const hasBinance = form.binance_api_key && form.binance_api_secret;
       setToast({
         message: t("accounts.created"),
         action: hasMt5 ? {
           label: t("accounts.syncNow"),
           onClick: () => { connectMt5(newAcc.id); setToast(null); },
+        } : hasBinance ? {
+          label: t("accounts.syncNow"),
+          onClick: () => { connectBinancePrompt(newAcc.id); setToast(null); },
         } : undefined,
       });
       setTimeout(() => setToast(null), 8000);
@@ -185,6 +198,25 @@ export default function AccountsPage() {
     }
   }
 
+  function connectBinancePrompt(id: number) {
+    if (getCooldown(String(id)) > 0) return;
+    setSyncDays("30");
+    setShowSyncDays(id);
+  }
+
+  async function connectBinance(id: number, days: number) {
+    setSyncing(id);
+    setSyncErrors({});
+    try {
+      await api.post(`/accounts/${id}/connect-binance?days=${days}`);
+      startCooldown(String(id));
+      pollSyncStatus(id);
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || t("accounts.connectError"));
+      setSyncing(null);
+    }
+  }
+
   const typeBadgeVariant: Record<string, { variant: "default" | "secondary" | "outline"; className: string }> = {
     real: { variant: "default", className: "bg-green-900 text-green-300 border-transparent" },
     funded: { variant: "default", className: "bg-blue-900 text-blue-300 border-transparent" },
@@ -204,7 +236,7 @@ export default function AccountsPage() {
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
             {getCooldown("all") > 0 ? `${getCooldown("all")}s` : t("accounts.syncAll")}
           </Button>
-          <Button onClick={() => setShowForm(true)} disabled={accountLimitReached}>
+          <Button onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
             <Plus size={16} /> {t("accounts.addAccount")}
             {accountLimitReached && <Lock size={12} className="ml-1" />}
           </Button>
@@ -253,7 +285,7 @@ export default function AccountsPage() {
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
-              {(acc.max_drawdown || acc.profit_target || acc.mt5_login) && (
+              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || (acc as any).binance_api_key) && (
                 <>
                   <Separator className="my-3" />
                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -265,13 +297,22 @@ export default function AccountsPage() {
                           <Plug size={11} /> MT5 #{acc.mt5_login}
                         </span>
                       )}
+                      {(acc as any).binance_api_key && (
+                        <span className="flex items-center gap-1 text-yellow-500">
+                          <Plug size={11} /> Binance
+                        </span>
+                      )}
                     </div>
-                    {acc.mt5_login && (
+                    {(acc.mt5_login || (acc as any).binance_api_key) && (
                       <div className="flex flex-col items-end gap-1">
                         <Button
                           variant="ghost"
                           size="xs"
-                          onClick={() => !isOverLimit && connectMt5(acc.id)}
+                          onClick={() => {
+                            if (isOverLimit) return;
+                            if (acc.mt5_login) connectMt5(acc.id);
+                            else if ((acc as any).binance_api_key) connectBinancePrompt(acc.id);
+                          }}
                           disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0 || isOverLimit}
                           className="text-blue-400 hover:text-blue-300"
                         >
@@ -292,6 +333,79 @@ export default function AccountsPage() {
         })}
       </div>
 
+      {/* Platform picker */}
+      <Dialog open={showPicker} onOpenChange={setShowPicker}>
+        <DialogContent className="sm:max-w-md" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>{t("accounts.choosePlatform")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-4 py-4">
+            <button
+              onClick={() => { setPlatform("mt5"); setShowPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
+            >
+              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                <rect width="48" height="48" rx="12" fill="#2563eb" fillOpacity="0.1"/>
+                <text x="24" y="30" textAnchor="middle" fill="#3b82f6" fontSize="16" fontWeight="700" fontFamily="system-ui">MT5</text>
+              </svg>
+              <span className="font-semibold text-sm">MetaTrader 5</span>
+              <span className="text-xs text-muted-foreground text-center">{t("accounts.mt5Desc")}</span>
+            </button>
+            <button
+              onClick={() => { setPlatform("binance"); setShowPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-yellow-500 hover:bg-muted/50 transition-all cursor-pointer"
+            >
+              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                <rect width="48" height="48" rx="12" fill="#f0b90b" fillOpacity="0.1"/>
+                <g transform="translate(12,12)">
+                  <polygon points="12,2 16,6 12,10 8,6" fill="#f0b90b"/>
+                  <polygon points="5,9 9,13 5,17 1,13" fill="#f0b90b"/>
+                  <polygon points="19,9 23,13 19,17 15,13" fill="#f0b90b"/>
+                  <polygon points="12,16 16,20 12,24 8,20" fill="#f0b90b"/>
+                </g>
+              </svg>
+              <span className="font-semibold text-sm">Binance</span>
+              <span className="text-xs text-muted-foreground text-center">{t("accounts.binanceDesc")}</span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Binance sync days picker */}
+      <Dialog open={showSyncDays !== null} onOpenChange={() => setShowSyncDays(null)}>
+        <DialogContent className="sm:max-w-sm" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>{t("accounts.syncHistory")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <Label className="text-xs text-muted-foreground mb-2 block">{t("accounts.syncDaysLabel")}</Label>
+              <Select value={syncDays} onValueChange={setSyncDays}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="7" label="7 days">7 {t("accounts.days")} (~5s)</SelectItem>
+                  <SelectItem value="30" label="30 days">30 {t("accounts.days")} (~15s)</SelectItem>
+                  <SelectItem value="90" label="90 days">90 {t("accounts.days")} (~30s)</SelectItem>
+                  <SelectItem value="180" label="6 months">180 {t("accounts.days")} (~1m)</SelectItem>
+                  <SelectItem value="365" label="1 year">365 {t("accounts.days")} (~2m)</SelectItem>
+                  <SelectItem value="730" label="2 years">730 {t("accounts.days")} (~4m)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("accounts.syncDaysWarning")}</p>
+            <Button className="w-full" onClick={() => {
+              const id = showSyncDays!;
+              setShowSyncDays(null);
+              connectBinance(id, Number(syncDays));
+            }}>
+              {t("accounts.startSync")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Форма добавления */}
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="sm:max-w-lg" showCloseButton>
@@ -309,103 +423,132 @@ export default function AccountsPage() {
                 />
               </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
-                <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="real" label="Real">Real</SelectItem>
-                    <SelectItem value="demo" label="Demo">Demo</SelectItem>
-                    <SelectItem value="challenge" label="Challenge">Challenge</SelectItem>
-                    <SelectItem value="funded" label="Funded">Funded</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {platform === "mt5" && (
+                <>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
+                    <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="real" label="Real">Real</SelectItem>
+                        <SelectItem value="demo" label="Demo">Demo</SelectItem>
+                        <SelectItem value="challenge" label="Challenge">Challenge</SelectItem>
+                        <SelectItem value="funded" label="Funded">Funded</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
-                <Select value={form.currency} onValueChange={(v) => set("currency", v ?? "USD")}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="USD" label="USD">USD</SelectItem>
-                    <SelectItem value="EUR" label="EUR">EUR</SelectItem>
-                    <SelectItem value="GBP" label="GBP">GBP</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
+                    <Select value={form.currency} onValueChange={(v) => set("currency", v ?? "USD")}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="USD" label="USD">USD</SelectItem>
+                        <SelectItem value="EUR" label="EUR">EUR</SelectItem>
+                        <SelectItem value="GBP" label="GBP">GBP</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.broker")}</Label>
-                <Input value={form.broker} onChange={(e) => set("broker", e.target.value)}
-                  placeholder={t("accounts.brokerPlaceholder")}
-                />
-              </div>
+              {platform === "mt5" && (
+                <>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.broker")}</Label>
+                    <Input value={form.broker} onChange={(e) => set("broker", e.target.value)}
+                      placeholder={t("accounts.brokerPlaceholder")}
+                    />
+                  </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
-                <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
-                  placeholder={t("accounts.initialBalanceAuto")}
-                />
-              </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
+                    <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
+                      placeholder={t("accounts.initialBalanceAuto")}
+                    />
+                  </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.propFirm")}</Label>
-                <Input value={form.prop_firm} onChange={(e) => set("prop_firm", e.target.value)}
-                  placeholder={t("accounts.propFirmPlaceholder")}
-                />
-              </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.propFirm")}</Label>
+                    <Input value={form.prop_firm} onChange={(e) => set("prop_firm", e.target.value)}
+                      placeholder={t("accounts.propFirmPlaceholder")}
+                    />
+                  </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.maxDrawdown")}</Label>
-                <Input type="number" step="0.1" value={form.max_drawdown}
-                  onChange={(e) => set("max_drawdown", e.target.value)}
-                  placeholder="10"
-                />
-              </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.maxDrawdown")}</Label>
+                    <Input type="number" step="0.1" value={form.max_drawdown}
+                      onChange={(e) => set("max_drawdown", e.target.value)}
+                      placeholder="10"
+                    />
+                  </div>
 
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.profitTarget")}</Label>
-                <Input type="number" step="0.1" value={form.profit_target}
-                  onChange={(e) => set("profit_target", e.target.value)}
-                  placeholder="10"
-                />
-              </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.profitTarget")}</Label>
+                    <Input type="number" step="0.1" value={form.profit_target}
+                      onChange={(e) => set("profit_target", e.target.value)}
+                      placeholder="10"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* MT5 секция */}
+            {/* Platform-specific credentials */}
             <Separator />
-            <div>
-              <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Login")}</Label>
-                  <Input type="number" value={form.mt5_login}
-                    onChange={(e) => set("mt5_login", e.target.value)}
-                    placeholder="12345678"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Server")}</Label>
-                  <Input value={form.mt5_server}
-                    onChange={(e) => set("mt5_server", e.target.value)}
-                    placeholder="ICMarkets-Live01"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Password")}</Label>
-                  <Input type="password" value={form.mt5_password}
-                    onChange={(e) => set("mt5_password", e.target.value)}
-                    placeholder={t("accounts.mt5PasswordPlaceholder")}
-                  />
+            {platform === "mt5" && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Login")}</Label>
+                    <Input type="number" value={form.mt5_login}
+                      onChange={(e) => set("mt5_login", e.target.value)}
+                      placeholder="12345678"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Server")}</Label>
+                    <Input value={form.mt5_server}
+                      onChange={(e) => set("mt5_server", e.target.value)}
+                      placeholder="ICMarkets-Live01"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Password")}</Label>
+                    <Input type="password" value={form.mt5_password}
+                      onChange={(e) => set("mt5_password", e.target.value)}
+                      placeholder={t("accounts.mt5PasswordPlaceholder")}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-
-            {/* Bybit секция скрыта */}
+            )}
+            {platform === "binance" && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-2">{t("accounts.binanceSection")}</p>
+                <div className="grid grid-cols-1 gap-3">
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.binanceApiKey")}</Label>
+                    <Input value={form.binance_api_key}
+                      onChange={(e) => set("binance_api_key", e.target.value)}
+                      placeholder="API Key"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.binanceApiSecret")}</Label>
+                    <Input type="password" value={form.binance_api_secret}
+                      onChange={(e) => set("binance_api_secret", e.target.value)}
+                      placeholder="API Secret"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>

@@ -41,9 +41,13 @@ _account_cols = [
     ("bybit_api_key", "VARCHAR"),
     ("bybit_api_secret", "VARCHAR"),
     ("bybit_testnet", "BOOLEAN DEFAULT FALSE"),
+    ("binance_api_key", "VARCHAR"),
+    ("binance_api_secret", "VARCHAR"),
+    ("binance_testnet", "BOOLEAN DEFAULT FALSE"),
 ]
 _trade_cols = [
     ("bybit_order_id", "VARCHAR"),
+    ("binance_trade_id", "VARCHAR"),
     ("execution_score", "INTEGER"),
     ("timeframe", "VARCHAR"),
     ("entry_quality", "VARCHAR"),
@@ -193,6 +197,12 @@ with engine.connect() as conn:
         except Exception as e:
             if "already exists" not in str(e).lower():
                 logger.warning("Index %s failed: %s", idx_name, e)
+    # Unique constraint for binance_trade_id
+    try:
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_trades_binance_trade_id ON trades(binance_trade_id)"))
+    except Exception as e:
+        if "already exists" not in str(e).lower():
+            logger.warning("Unique index binance_trade_id failed: %s", e)
     conn.commit()
 
 

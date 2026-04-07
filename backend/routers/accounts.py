@@ -12,19 +12,28 @@ router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 def _encrypt_sensitive(data: dict) -> dict:
     """Шифрует чувствительные поля перед сохранением в БД."""
-    for field in ("mt5_password", "bybit_api_key", "bybit_api_secret"):
+    for field in ("mt5_password", "bybit_api_key", "bybit_api_secret", "binance_api_key", "binance_api_secret"):
         if field in data and data[field] is not None:
             data[field] = encrypt(data[field])
     return data
 
 
+def _mask_key(encrypted_value: str | None) -> str | None:
+    """Маскирует API ключ для отображения (first 4 + last 4)."""
+    if not encrypted_value:
+        return None
+    raw = decrypt(encrypted_value)
+    if not raw or len(raw) <= 8:
+        return "****"
+    return raw[:4] + "****" + raw[-4:]
+
+
 def _decrypt_for_display(account: Account) -> Account:
-    """Маскирует bybit_api_key для отображения без изменения значения в ORM сессии."""
+    """Маскирует API ключи для отображения без изменения значения в ORM сессии."""
     if account.bybit_api_key:
-        raw = decrypt(account.bybit_api_key)
-        masked = (raw[:4] + "****" + raw[-4:]) if raw and len(raw) > 4 else "****"
-        # Use object.__setattr__ to bypass SQLAlchemy change tracking
-        object.__setattr__(account, "bybit_api_key", masked)
+        object.__setattr__(account, "bybit_api_key", _mask_key(account.bybit_api_key))
+    if account.binance_api_key:
+        object.__setattr__(account, "binance_api_key", _mask_key(account.binance_api_key))
     return account
 
 
@@ -174,3 +183,26 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
     threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
     return {"ok": True, "message": "Синк запущен"}
+
+
+@router.post("/{account_id}/connect-binance", status_code=200)
+def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Sync a specific Binance account. days=how many days of history to pull."""
+    check_not_demo(user)
+    import threading
+    from .. import binance_sync
+    account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if not account.binance_api_key or not account.binance_api_secret:
+        raise HTTPException(status_code=400, detail="No Binance credentials")
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
+    if account_id not in allowed_ids:
+        raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
+    days = min(max(days, 7), 730)  # clamp 7 days — 2 years
+    threading.Thread(target=binance_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
+    return {"ok": True, "message": f"Binance sync started ({days} days)"}
