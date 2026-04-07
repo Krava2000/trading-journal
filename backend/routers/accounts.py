@@ -159,6 +159,19 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     limit = 999 if plan == "max" else 3 if plan == "gold" else 1
     ids = [a.id for a in accounts[:limit]]
     threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), daemon=True).start()
+
+    # Also sync Binance accounts
+    from .. import binance_sync
+    binance_accs = db.query(Account).filter(
+        Account.user_id == user.id,
+        Account.binance_api_key.isnot(None),
+        Account.binance_api_secret.isnot(None),
+        Account.is_active == True,
+    ).all()
+    if binance_accs:
+        binance_ids = [a.id for a in binance_accs[:limit]]
+        threading.Thread(target=binance_sync.sync_accounts_now, args=(binance_ids, 30), daemon=True).start()
+
     return {"ok": True, "message": "Синк запущен"}
 
 
