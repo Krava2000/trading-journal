@@ -76,29 +76,29 @@ export default function DashboardPage() {
     return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
   }, [closedTrades]);
 
-  // Equity curve (cumulative)
+  // Cumulative PnL curve (starts from 0)
   const totalInitialBalance = useMemo(() =>
     accounts.reduce((s, acc) => s + acc.initial_balance, 0),
     [accounts]
   );
 
   const equityCurve = useMemo(() => {
-    let equity = totalInitialBalance;
+    let cumPnl = 0;
     return closedTrades.map((tr) => {
-      equity += tr.profit_loss!;
-      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), balance: parseFloat(equity.toFixed(2)) };
+      cumPnl += tr.profit_loss!;
+      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), balance: parseFloat(cumPnl.toFixed(2)) };
     });
-  }, [closedTrades, totalInitialBalance]);
+  }, [closedTrades]);
 
-  // Drawdown
+  // Drawdown (from cumulative PnL)
   const drawdownData = useMemo(() => {
-    let equity = totalInitialBalance, peak = totalInitialBalance;
+    let cumPnl = 0, peak = 0;
     return closedTrades.map((tr) => {
-      equity += tr.profit_loss!;
-      if (equity > peak) peak = equity;
-      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), drawdown: parseFloat((equity - peak).toFixed(2)) };
+      cumPnl += tr.profit_loss!;
+      if (cumPnl > peak) peak = cumPnl;
+      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), drawdown: parseFloat((cumPnl - peak).toFixed(2)) };
     });
-  }, [closedTrades, totalInitialBalance]);
+  }, [closedTrades]);
 
   // Time performance scatter
   const timePerf = useMemo(() => closedTrades.map((tr) => {
