@@ -7,6 +7,7 @@ MT5 Background Sync
 import asyncio
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("mt5_sync")
@@ -279,11 +280,42 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     password = decrypt(account.mt5_password)
     server = account.mt5_server or ""
 
-    logger.debug(f"[{name}] Attempting mt5.login(login={login}, server={server})")
-    ok = mt5.login(login, password=password, server=server)
+    LOGIN_TIMEOUT = 10  # seconds
+
+    def _try_login():
+        return mt5.login(login, password=password, server=server)
+
+    for attempt in range(2):
+        logger.debug(f"[{name}] Attempting mt5.login (attempt {attempt+1}/2, timeout={LOGIN_TIMEOUT}s)")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(_try_login)
+            try:
+                ok = future.result(timeout=LOGIN_TIMEOUT)
+            except FuturesTimeoutError:
+                logger.warning(f"[{name}] Login timed out after {LOGIN_TIMEOUT}s (attempt {attempt+1})")
+                ok = False
+            except Exception as e:
+                logger.error(f"[{name}] Login exception: {e}")
+                ok = False
+
+        if ok:
+            break
+
+        if attempt == 0:
+            # Retry: shutdown + re-initialize
+            logger.info(f"[{name}] Restarting MT5 terminal for retry...")
+            try:
+                mt5.shutdown()
+            except Exception:
+                pass
+            time.sleep(1)
+            if not mt5.initialize():
+                logger.error(f"[{name}] MT5 re-initialize failed: {mt5.last_error()}")
+                raise RuntimeError(f"Login timed out and MT5 re-initialize failed")
+
     if not ok:
         err = mt5.last_error()
-        logger.error(f"[{name}] Login FAILED: {err} (login={login}, server={server})")
+        logger.error(f"[{name}] Login FAILED after 2 attempts: {err} (login={login}, server={server})")
         raise RuntimeError(f"Login failed: {err}")
     logger.info(f"[{name}] Login OK in {time.monotonic()-t0:.1f}s")
 
