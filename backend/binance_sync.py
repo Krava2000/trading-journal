@@ -8,6 +8,7 @@ import asyncio
 import logging
 import time
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("binance_sync")
@@ -118,18 +119,32 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             if ts < pnl_groups[key]["ts"]:
                 pnl_groups[key]["ts"] = ts
 
-        # 4. Fetch userTrades (chunked by 7 days — API limit) to get prices & qty
-        #    Build a map: symbol+minute -> {price, qty, side} for closing fills
+        # 4. Fetch userTrades + orders per symbol (parallel, chunked by 7 days)
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
         chunk_7d = 7 * 24 * 60 * 60 * 1000 - 1000
         trade_details: dict[str, dict] = {}  # minute_key -> {price, qty, side}
+        sl_tp_orders: dict[str, list] = {}   # symbol -> [{type, stopPrice, side, time}]
 
-        for symbol in symbols:
-            try:
-                chunk_start = start_ms
-                count = 0
-                while chunk_start < now_ms:
-                    chunk_end = min(chunk_start + chunk_7d, now_ms)
+        # Collect trade timestamps per symbol for smart order chunk skipping
+        trade_minutes_by_symbol: dict[str, set] = {}
+        for item in income:
+            sym = item.get("symbol")
+            if sym:
+                trade_minutes_by_symbol.setdefault(sym, set()).add(int(item["time"]) // 60000)
+
+        max_orders_lookback = 89 * 24 * 60 * 60 * 1000
+        orders_start_ms = max(start_ms, now_ms - max_orders_lookback)
+
+        def _fetch_symbol_data(symbol: str):
+            """Fetch userTrades + SL/TP orders for one symbol."""
+            details = {}
+            count = 0
+
+            # 4a. userTrades (chunked by 7 days)
+            chunk_start = start_ms
+            while chunk_start < now_ms:
+                chunk_end = min(chunk_start + chunk_7d, now_ms)
+                try:
                     user_trades = client.futures_account_trades(
                         symbol=symbol,
                         startTime=chunk_start,
@@ -142,28 +157,31 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                             continue
                         ts = int(t["time"])
                         key = f"{symbol}_{ts // 60000}"
-                        if key not in trade_details:
-                            trade_details[key] = {"price": float(t["price"]), "qty": float(t["qty"]), "side": t["side"]}
+                        if key not in details:
+                            details[key] = {"price": float(t["price"]), "qty": float(t["qty"]), "side": t["side"]}
                         else:
-                            trade_details[key]["qty"] += float(t["qty"])
+                            details[key]["qty"] += float(t["qty"])
                         count += 1
+                except Exception as e:
+                    logger.warning(f"[Futures] Failed to fetch userTrades for {symbol} chunk: {e}")
+                chunk_start = chunk_end
+
+            logger.info(f"[Futures] {symbol}: {count} closing fills from userTrades")
+
+            # 4b. SL/TP orders (chunked by 7 days, skip chunks with no trades)
+            symbol_orders = []
+            trade_mins = trade_minutes_by_symbol.get(symbol, set())
+            chunk_start = orders_start_ms
+            while chunk_start < now_ms:
+                chunk_end = min(chunk_start + chunk_7d, now_ms)
+                # Skip chunks where no trades happened (no income in this 7-day window)
+                chunk_min_start = chunk_start // 60000
+                chunk_min_end = chunk_end // 60000
+                has_trades = any(chunk_min_start <= m <= chunk_min_end for m in trade_mins)
+                if not has_trades:
                     chunk_start = chunk_end
-                logger.info(f"[Futures] {symbol}: {count} closing fills from userTrades")
-            except Exception as e:
-                logger.warning(f"[Futures] Failed to fetch userTrades for {symbol}: {e}")
-
-        # 4.5. Fetch all orders per symbol to find SL/TP (STOP_MARKET / TAKE_PROFIT_MARKET)
-        #      API limits: max 90 days lookback, max 7 days per request (same as userTrades)
-        max_orders_lookback = 89 * 24 * 60 * 60 * 1000
-        orders_start_ms = max(start_ms, now_ms - max_orders_lookback)
-        sl_tp_orders: dict[str, list] = {}  # symbol -> [{type, stopPrice, side, time}]
-
-        for symbol in symbols:
-            try:
-                symbol_orders = []
-                chunk_start = orders_start_ms
-                while chunk_start < now_ms:
-                    chunk_end = min(chunk_start + chunk_7d, now_ms)
+                    continue
+                try:
                     orders = client.futures_get_all_orders(
                         symbol=symbol,
                         startTime=chunk_start,
@@ -182,13 +200,27 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                                     "time": int(o["time"]),
                                     "matched": False,
                                 })
-                    chunk_start = chunk_end
-                if symbol_orders:
-                    symbol_orders.sort(key=lambda x: x["time"])
-                    sl_tp_orders[symbol] = symbol_orders
-                    logger.info(f"[Futures] {symbol}: {len(symbol_orders)} SL/TP orders found")
-            except Exception as e:
-                logger.warning(f"[Futures] Failed to fetch orders for {symbol}: {e}")
+                except Exception as e:
+                    logger.warning(f"[Futures] Failed to fetch orders for {symbol} chunk: {e}")
+                chunk_start = chunk_end
+
+            if symbol_orders:
+                symbol_orders.sort(key=lambda x: x["time"])
+                logger.info(f"[Futures] {symbol}: {len(symbol_orders)} SL/TP orders found")
+
+            return symbol, details, symbol_orders
+
+        # Run symbols in parallel (max 3 to respect Binance rate limits)
+        with ThreadPoolExecutor(max_workers=min(3, len(symbols))) as pool:
+            futures = {pool.submit(_fetch_symbol_data, sym): sym for sym in symbols}
+            for future in as_completed(futures):
+                try:
+                    sym, details, sym_orders = future.result()
+                    trade_details.update(details)
+                    if sym_orders:
+                        sl_tp_orders[sym] = sym_orders
+                except Exception as e:
+                    logger.warning(f"[Futures] Symbol fetch failed: {e}")
 
         # 5. Build final trades from pnl_groups enriched with trade_details + SL/TP
         for key, g in pnl_groups.items():
