@@ -243,10 +243,28 @@ export default function AccountsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {accounts.map((acc, idx) => {
-          const isOverLimit = idx >= accountLimit;
-          return (
+      {(() => {
+        const mt5Accounts = accounts.filter(a => a.mt5_login);
+        const binanceAccounts = accounts.filter(a => (a as any).binance_api_key);
+        const otherAccounts = accounts.filter(a => !a.mt5_login && !(a as any).binance_api_key);
+        const sections = [
+          { key: "mt5", label: "MetaTrader 5", icon: "📊", accounts: mt5Accounts },
+          { key: "binance", label: "Binance", icon: "🔶", accounts: binanceAccounts },
+          { key: "other", label: t("accounts.manual"), accounts: otherAccounts },
+        ].filter(s => s.accounts.length > 0);
+
+        return sections.map(section => (
+          <div key={section.key} className="mb-6">
+            <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-2">
+              {section.icon && <span>{section.icon}</span>}
+              {section.label}
+              <span className="text-xs font-normal">({section.accounts.length})</span>
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {section.accounts.map((acc) => {
+                const idx = accounts.indexOf(acc);
+                const isOverLimit = idx >= accountLimit;
+                return (
           <Card key={acc.id} className={`relative overflow-hidden ${isOverLimit ? "opacity-50" : ""}`}>
             {/* Прогресс-бар синхронизации (анимированный пока идёт синк) */}
             {(syncing === acc.id || syncing === -1) && (
@@ -330,8 +348,11 @@ export default function AccountsPage() {
             </CardContent>
           </Card>
           );
-        })}
-      </div>
+              })}
+            </div>
+          </div>
+        ));
+      })()}
 
       {/* Platform picker */}
       <Dialog open={showPicker} onOpenChange={setShowPicker}>
@@ -380,7 +401,7 @@ export default function AccountsPage() {
           <div className="space-y-4 py-2">
             <div>
               <Label className="text-xs text-muted-foreground mb-2 block">{t("accounts.syncDaysLabel")}</Label>
-              <Select value={syncDays} onValueChange={setSyncDays}>
+              <Select value={syncDays} onValueChange={(v) => v && setSyncDays(v)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
