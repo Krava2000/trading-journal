@@ -13,8 +13,7 @@ import { format } from "date-fns";
 
 const PLAN_STYLES: Record<string, string> = {
   free: "bg-muted text-muted-foreground",
-  gold: "bg-yellow-900/50 text-yellow-400",
-  max: "bg-violet-900/50 text-violet-400",
+  pro: "bg-violet-900/50 text-violet-400",
 };
 
 function PlanCell({ userId, plan }: { userId: number; plan: string }) {
@@ -35,7 +34,7 @@ function PlanCell({ userId, plan }: { userId: number; plan: string }) {
   return (
     <td className="p-3 text-center">
       <div className="flex items-center justify-center gap-1">
-        {["free", "gold", "max"].map((p) => (
+        {["free", "pro"].map((p) => (
           <button
             key={p}
             onClick={() => changePlan(p)}

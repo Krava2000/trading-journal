@@ -44,8 +44,7 @@ export default function AdminDashboard() {
             <p className="text-sm font-semibold text-muted-foreground mb-3">Users by Plan</p>
             <div className="flex gap-6">
               <div><span className="text-2xl font-bold">{stats.users_by_plan.free}</span> <span className="text-sm text-muted-foreground">Free</span></div>
-              <div><span className="text-2xl font-bold text-yellow-400">{stats.users_by_plan.gold}</span> <span className="text-sm text-muted-foreground">Gold</span></div>
-              <div><span className="text-2xl font-bold text-violet-400">{stats.users_by_plan.max}</span> <span className="text-sm text-muted-foreground">Max</span></div>
+              <div><span className="text-2xl font-bold text-violet-400">{stats.users_by_plan.pro}</span> <span className="text-sm text-muted-foreground">Pro</span></div>
             </div>
           </CardContent>
         </Card>

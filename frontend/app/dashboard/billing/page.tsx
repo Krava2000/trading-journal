@@ -93,8 +93,8 @@ export default function BillingPage() {
           const Icon = p.icon;
           const features = t(p.featuresKey).split("|");
           return (
-            <Card key={p.id} className={isCurrent ? "border-primary" : ""}>
-              <CardContent className="p-6 space-y-4">
+            <Card key={p.id} className={`${isCurrent ? "border-primary" : ""} flex`}>
+              <CardContent className="p-6 flex flex-col flex-1">
                 <div className="flex items-center gap-2">
                   {Icon && <Icon size={18} className="text-violet-400" />}
                   <h3 className="font-bold text-lg">{p.id === "free" ? "Free" : "Pro"}</h3>
@@ -103,7 +103,7 @@ export default function BillingPage() {
                   {p.price || t("billing.free")}
                   {p.price && <span className="text-sm font-normal text-muted-foreground"> / {t("billing.month")}</span>}
                 </p>
-                <ul className="space-y-2">
+                <ul className="space-y-2 flex-1">
                   {features.map((f) => (
                     <li key={f} className="flex items-center gap-2 text-sm">
                       <Check size={14} className="text-green-400 shrink-0" /> {f}
@@ -111,9 +111,11 @@ export default function BillingPage() {
                   ))}
                 </ul>
                 {isCurrent ? (
-                  <Button disabled className="w-full">{t("billing.current")}</Button>
-                ) : p.id === "free" ? null : (
-                  <Button onClick={() => handleUpgrade(p.id)} disabled={checkout.isPending} className="w-full">
+                  <Button disabled className="w-full mt-4">{t("billing.current")}</Button>
+                ) : p.id === "free" ? (
+                  <Button variant="outline" disabled className="w-full mt-4">{t("billing.free")}</Button>
+                ) : (
+                  <Button onClick={() => handleUpgrade(p.id)} disabled={checkout.isPending} className="w-full mt-4">
                     {t("billing.upgrade")}
                   </Button>
                 )}

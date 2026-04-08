@@ -69,9 +69,9 @@ def auth_headers(client, registered_user):
     user = db.query(User).filter(User.username == "trader").first()
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if sub:
-        sub.plan = "max"
+        sub.plan = "pro"
     else:
-        db.add(Subscription(user_id=user.id, plan="max", status="active"))
+        db.add(Subscription(user_id=user.id, plan="pro", status="active"))
     db.commit()
     db.close()
     return {"Authorization": f"Bearer {token}"}

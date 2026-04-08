@@ -61,19 +61,19 @@ def test_admin_change_plan(client, admin_headers):
     assert resp.status_code == 200, f"Admin users search failed: {resp.json()}"
     user_id = resp.json()["items"][0]["id"]
 
-    # Change to gold
-    resp = client.patch(f"/admin/subscriptions/{user_id}", json={"plan": "gold"}, headers=admin_headers)
+    # Change to pro
+    resp = client.patch(f"/admin/subscriptions/{user_id}", json={"plan": "pro"}, headers=admin_headers)
     assert resp.status_code == 200
-    assert resp.json()["plan"] == "gold"
+    assert resp.json()["plan"] == "pro"
 
-    # Verify user sees gold (clear cookies again to use trader token)
+    # Verify user sees pro (clear cookies again to use trader token)
     client.cookies.clear()
     resp = client.get("/subscription/", headers=trader_headers)
-    assert resp.json()["plan"] == "gold"
+    assert resp.json()["plan"] == "pro"
 
 
-def test_admin_change_plan_to_max(client, admin_headers):
-    """Admin should be able to set max plan."""
+def test_admin_change_plan_back_to_free(client, admin_headers):
+    """Admin should be able to set plan back to free."""
     # Register a trader user
     client.post("/auth/register", json={
         "email": "trader3@test.com",
@@ -85,15 +85,17 @@ def test_admin_change_plan_to_max(client, admin_headers):
     resp = client.get("/admin/users?search=trader3", headers=admin_headers)
     user_id = resp.json()["items"][0]["id"]
 
-    resp = client.patch(f"/admin/subscriptions/{user_id}", json={"plan": "max"}, headers=admin_headers)
+    # Set to pro then back to free
+    client.patch(f"/admin/subscriptions/{user_id}", json={"plan": "pro"}, headers=admin_headers)
+    resp = client.patch(f"/admin/subscriptions/{user_id}", json={"plan": "free"}, headers=admin_headers)
     assert resp.status_code == 200
-    assert resp.json()["plan"] == "max"
+    assert resp.json()["plan"] == "free"
 
 
 def test_non_admin_cannot_change_plan(client, auth_headers):
     """Regular user should not be able to change plans."""
     client.cookies.clear()
-    resp = client.patch("/admin/subscriptions/1", json={"plan": "gold"}, headers=auth_headers)
+    resp = client.patch("/admin/subscriptions/1", json={"plan": "pro"}, headers=auth_headers)
     assert resp.status_code == 403
 
 
@@ -119,5 +121,4 @@ def test_admin_stats_shows_plan_counts(client, admin_headers):
     data = resp.json()
     assert "users_by_plan" in data
     assert "free" in data["users_by_plan"]
-    assert "gold" in data["users_by_plan"]
-    assert "max" in data["users_by_plan"]
+    assert "pro" in data["users_by_plan"]

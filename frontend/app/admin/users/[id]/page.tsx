@@ -140,23 +140,27 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
           <p className="text-sm font-semibold text-muted-foreground mb-3">Subscription</p>
           <div className="flex items-center gap-4">
             <span className="text-sm text-muted-foreground">Current plan:</span>
-            <span className={`font-bold ${user.subscription?.plan === "max" ? "text-violet-400" : user.subscription?.plan === "gold" ? "text-yellow-400" : ""}`}>
-              {(user.subscription?.plan || "free").toUpperCase()}
+            <span className={`font-bold ${["pro", "gold", "max"].includes(user.subscription?.plan || "") ? "text-violet-400" : ""}`}>
+              {["gold", "max"].includes(user.subscription?.plan || "") ? "PRO" : (user.subscription?.plan || "free").toUpperCase()}
             </span>
           </div>
           <div className="flex gap-2 mt-3">
-            {["free", "gold", "max"].map((p) => (
+            {["free", "pro"].map((p) => {
+              const currentPlan = user.subscription?.plan || "free";
+              const isCurrent = p === currentPlan || (p === "pro" && ["gold", "max"].includes(currentPlan));
+              return (
               <Button
                 key={p}
-                variant={user.subscription?.plan === p ? "default" : "outline"}
+                variant={isCurrent ? "default" : "outline"}
                 size="sm"
                 onClick={() => changePlan(p)}
-                disabled={!!loading || user.subscription?.plan === p}
-                className={p === "gold" ? "border-yellow-500/50" : p === "max" ? "border-violet-500/50" : ""}
+                disabled={!!loading || isCurrent}
+                className={p === "pro" ? "border-violet-500/50" : ""}
               >
                 {p.toUpperCase()}
               </Button>
-            ))}
+              );
+            })}
           </div>
         </CardContent>
       </Card>

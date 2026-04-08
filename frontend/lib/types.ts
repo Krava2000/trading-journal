@@ -176,7 +176,7 @@ export interface AdminStats {
   verified_users: number;
   active_last_7d: number;
   active_last_30d: number;
-  users_by_plan: { free: number; gold: number; max: number };
+  users_by_plan: { free: number; pro: number };
   total_accounts: number;
   total_trades: number;
   new_users_today: number;

@@ -53,7 +53,8 @@ export default function AccountsPage() {
   useEffect(() => { load(); }, []);
 
   const plan = sub?.plan || "free";
-  const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
+  const isPro = plan === "pro" || plan === "gold" || plan === "max";
+  const accountLimit = isPro ? 999 : 1;
   const accountLimitReached = accounts.length >= accountLimit;
 
   function set(k: string, v: string) { setForm((f) => ({ ...f, [k]: v })); }
@@ -311,7 +312,7 @@ export default function AccountsPage() {
               <p className="text-2xl font-bold mb-1">
                 ${(acc.current_balance ?? acc.initial_balance).toLocaleString()}
                 <span className="text-sm text-muted-foreground ml-1">
-                  {acc.binance_api_key || acc.bybit_api_key ? "USDⓈ-M" : acc.currency}
+                  {acc.binance_api_key ? "USDⓈ-M" : acc.currency}
                 </span>
               </p>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">

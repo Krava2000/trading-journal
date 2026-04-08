@@ -141,7 +141,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     <p className="text-xs text-muted-foreground">@{user.username}</p>
                     {sub && (
                       <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "pro" || sub.plan === "gold" || sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
-                        {sub.plan.toUpperCase()}
+                        {sub.plan === "gold" || sub.plan === "max" ? "PRO" : sub.plan.toUpperCase()}
                       </span>
                     )}
                   </div>
@@ -154,8 +154,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan }) => {
               const active = pathname === href;
               const plan = sub?.plan || "free";
-              const planOrder: Record<string, number> = { free: 0, pro: 1, gold: 1, max: 2 };
-              const locked = requiredPlan && planOrder[plan] < planOrder[requiredPlan];
+              const isPro = plan === "pro" || plan === "gold" || plan === "max";
+              const locked = requiredPlan && !isPro;
               return (
                 <div key={href} className="relative group">
                   {locked ? (

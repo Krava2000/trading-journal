@@ -156,7 +156,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
-    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    limit = 999 if plan in ("pro", "gold", "max") else 1
     ids = [a.id for a in accounts[:limit]]
     threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), daemon=True).start()
 
@@ -202,7 +202,7 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
-    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    limit = 999 if plan in ("pro", "gold", "max") else 1
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
@@ -224,7 +224,7 @@ def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_d
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
-    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    limit = 999 if plan in ("pro", "gold", "max") else 1
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
@@ -247,7 +247,7 @@ def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db)
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
-    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    limit = 999 if plan in ("pro", "gold", "max") else 1
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
