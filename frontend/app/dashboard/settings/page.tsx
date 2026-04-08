@@ -22,15 +22,15 @@ const CURRENCIES = [
   { code: "EUR", label: "EUR (€)" },
 ];
 
-const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
-  { value: "blue", label: "Blue", swatch: "#3b82f6" },
-  { value: "green", label: "Green", swatch: "#22c55e" },
-  { value: "neutral", label: "Neutral", swatch: "#737373" },
-  { value: "orange", label: "Orange", swatch: "#f97316" },
-  { value: "red", label: "Red", swatch: "#ef4444" },
-  { value: "rose", label: "Rose", swatch: "#f43f5e" },
-  { value: "violet", label: "Violet", swatch: "#8b5cf6" },
-  { value: "yellow", label: "Yellow", swatch: "#eab308" },
+const ACCENTS: { value: AccentColor; labelKey: string; swatch: string }[] = [
+  { value: "blue", labelKey: "color.blue", swatch: "#3b82f6" },
+  { value: "green", labelKey: "color.green", swatch: "#22c55e" },
+  { value: "neutral", labelKey: "color.neutral", swatch: "#737373" },
+  { value: "orange", labelKey: "color.orange", swatch: "#f97316" },
+  { value: "red", labelKey: "color.red", swatch: "#ef4444" },
+  { value: "rose", labelKey: "color.rose", swatch: "#f43f5e" },
+  { value: "violet", labelKey: "color.violet", swatch: "#8b5cf6" },
+  { value: "yellow", labelKey: "color.yellow", swatch: "#eab308" },
 ];
 
 const LANGUAGES = [
@@ -89,14 +89,14 @@ export default function SettingsPage() {
           <div>
             <p className="font-medium text-sm mb-2">{t("nav.themeColor")}</p>
             <div className="flex flex-wrap gap-2">
-              {ACCENTS.map(({ value, label, swatch }) => (
+              {ACCENTS.map(({ value, labelKey, swatch }) => (
                 <button
                   key={value}
                   onClick={() => setAccent(value)}
                   className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm border transition-colors ${accent === value ? "border-primary bg-primary/10" : "border-border hover:bg-accent"}`}
                 >
                   <span className="w-3 h-3 rounded-full shrink-0" style={{ background: swatch }} />
-                  {label}
+                  {t(labelKey)}
                   {accent === value && <Check size={12} className="text-primary" />}
                 </button>
               ))}

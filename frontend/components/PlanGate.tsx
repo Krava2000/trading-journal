@@ -5,7 +5,7 @@ import { useT } from "@/lib/useT";
 import Link from "next/link";
 
 interface Props {
-  requiredPlan: "gold" | "max";
+  requiredPlan: "pro" | "gold" | "max";
   children: React.ReactNode;
 }
 
@@ -13,8 +13,8 @@ export default function PlanGate({ requiredPlan, children }: Props) {
   const { data: sub } = useMySubscription();
   const t = useT();
   const plan = sub?.plan || "free";
-  const planOrder = { free: 0, gold: 1, max: 2 };
-  const hasAccess = (planOrder[plan as keyof typeof planOrder] ?? 0) >= planOrder[requiredPlan];
+  const planOrder: Record<string, number> = { free: 0, pro: 1, gold: 1, max: 2 };
+  const hasAccess = (planOrder[plan] ?? 0) >= (planOrder[requiredPlan] ?? 1);
 
   if (hasAccess) return <>{children}</>;
 
@@ -28,7 +28,7 @@ export default function PlanGate({ requiredPlan, children }: Props) {
           <Lock size={24} className="text-muted-foreground" />
         </div>
         <p className="text-sm font-medium text-muted-foreground">
-          {t("plan.required", { plan: requiredPlan.toUpperCase() })}
+          {t("plan.required", { plan: "Pro" })}
         </p>
         <Link href="/dashboard/billing" className="text-xs text-primary hover:underline">
           {t("plan.upgrade")}

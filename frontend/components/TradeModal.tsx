@@ -743,7 +743,24 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             <Separator />
 
-            {/* ── Фотографии ──────────────────────────────────────────────────── */}
+            {/* ── Фотографии (Pro only) ────────────────────────────────────── */}
+            {(_sub?.plan || "free") === "free" ? (
+            <div className="relative">
+              <div className="pointer-events-none select-none opacity-40">
+                <Label className="text-xs text-muted-foreground mb-2">{t("modal.photos")}</Label>
+                <div className="border-2 border-dashed rounded-lg px-4 py-5 text-center border-border">
+                  <Upload size={20} className="mx-auto mb-1.5 text-muted-foreground" />
+                  <p className="text-sm text-muted-foreground">{t("modal.dropPhotos")}</p>
+                </div>
+              </div>
+              <div className="absolute inset-0 flex items-center justify-center">
+                <a href="/dashboard/billing" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary font-medium hover:bg-primary/20 transition-colors">
+                  <Lock size={12} />
+                  {t("paywall.upgrade")}
+                </a>
+              </div>
+            </div>
+            ) : (
             <div>
               <Label className="text-xs text-muted-foreground mb-2">{t("modal.photos")}</Label>
 
@@ -829,6 +846,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 onChange={handleFileChange}
               />
             </div>
+            )}
 
           </div>
 

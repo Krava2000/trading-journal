@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon } from "lucide-react";
+import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown } from "lucide-react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -42,27 +42,18 @@ export default function LandingPage() {
       price: t("landing.priceFree"),
       period: t("landing.periodForever"),
       desc: t("landing.descFree"),
-      features: [t("landing.feat1mt5"), t("landing.featBasicAnalytics"), t("landing.featTradeCalendar"), t("landing.featJournalShort"), t("landing.featPositionCalc")],
+      features: [t("landing.feat1mt5"), t("landing.featJournal"), t("landing.featTradeReview"), t("landing.featBasicAnalytics"), t("landing.featPositionCalc")],
       cta: t("landing.ctaGetStarted"),
       highlighted: false,
     },
     {
-      name: t("landing.planGold"),
-      price: t("landing.priceGold"),
+      name: t("landing.planPro"),
+      price: t("landing.pricePro"),
       period: t("landing.periodMonth"),
-      desc: t("landing.descGold"),
-      features: [t("landing.feat3mt5"), t("landing.featFullAnalytics"), t("landing.featMonteCarlo"), t("landing.featExportImport"), t("landing.featRuleChecklist"), t("landing.featGoalsTracking")],
+      desc: t("landing.descPro"),
+      features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
       cta: t("landing.ctaFreeTrial"),
       highlighted: true,
-    },
-    {
-      name: t("landing.planMax"),
-      price: t("landing.priceMax"),
-      period: t("landing.periodMonth"),
-      desc: t("landing.descMax"),
-      features: [t("landing.featUnlimited"), t("landing.featEverythingGold"), t("landing.featPriority"), t("landing.featApi"), t("landing.featEarlyAccess"), t("landing.featCustom")],
-      cta: t("landing.ctaFreeTrial"),
-      highlighted: false,
     },
   ];
 
@@ -213,7 +204,7 @@ export default function LandingPage() {
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
             <p className={mutedText}>{t("landing.pricingSub")}</p>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
             {PRICING.map((p) => (
               <div
                 key={p.name}
@@ -228,7 +219,7 @@ export default function LandingPage() {
                     {t("landing.mostPopular")}
                   </div>
                 )}
-                <h3 className="text-lg font-semibold mb-1">{p.name}</h3>
+                <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">{p.highlighted && <Crown size={18} className="text-violet-400" />}{p.name}</h3>
                 <p className={`text-sm ${mutedText} mb-4`}>{p.desc}</p>
                 <div className="flex items-baseline gap-1 mb-6">
                   <span className="text-4xl font-bold">{p.price}</span>

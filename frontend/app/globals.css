@@ -179,7 +179,8 @@ select:not([multiple]) {
 }
 
 /* ─── Accent color themes ──────────────────────────────────────────────────── */
-/* Blue is the default — no override needed */
+.accent-blue { --primary: oklch(0.55 0.2 260); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.55 0.2 260); --sidebar-primary: oklch(0.55 0.2 260); }
+.accent-blue.dark, .dark.accent-blue { --primary: oklch(0.65 0.22 260); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.65 0.22 260); --sidebar-primary: oklch(0.65 0.22 260); }
 
 .accent-green { --primary: oklch(0.55 0.18 150); --primary-foreground: oklch(0.985 0 0); --ring: oklch(0.55 0.18 150); --sidebar-primary: oklch(0.55 0.18 150); }
 .accent-green.dark, .dark.accent-green { --primary: oklch(0.65 0.2 150); --primary-foreground: oklch(0.145 0 0); --ring: oklch(0.65 0.2 150); --sidebar-primary: oklch(0.65 0.2 150); }

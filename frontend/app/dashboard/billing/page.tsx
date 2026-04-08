@@ -13,19 +13,13 @@ const PLANS = [
   {
     id: "free",
     icon: null,
-    features: ["1 account", "Basic dashboard", "Manual trades"],
+    featuresKey: "billing.featFree",
   },
   {
-    id: "gold",
-    price: "€15",
+    id: "pro",
+    price: "€9",
     icon: Crown,
-    features: ["3 accounts", "Full analytics", "Trade editing", "Calendar details"],
-  },
-  {
-    id: "max",
-    price: "€30",
-    icon: Zap,
-    features: ["Unlimited accounts", "Everything in Gold", "Priority support", "Export/Import"],
+    featuresKey: "billing.featPro",
   },
 ];
 
@@ -75,7 +69,7 @@ export default function BillingPage() {
             <div>
               <p className="text-sm text-muted-foreground">{t("billing.currentPlan")}</p>
               <p className="text-2xl font-bold mt-1">
-                <span className={currentPlan === "gold" ? "text-yellow-400" : currentPlan === "max" ? "text-violet-400" : ""}>{currentPlan.toUpperCase()}</span>
+                <span className={currentPlan !== "free" ? "text-violet-400" : ""}>{currentPlan === "free" ? "FREE" : "PRO"}</span>
               </p>
               {sub?.current_period_end && currentPlan !== "free" && (
                 <p className="text-xs text-muted-foreground mt-1">
@@ -93,23 +87,24 @@ export default function BillingPage() {
       </Card>
 
       {/* Plans */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {PLANS.map((plan) => {
-          const isCurrent = currentPlan === plan.id;
-          const Icon = plan.icon;
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {PLANS.map((p) => {
+          const isCurrent = currentPlan === p.id || (p.id === "pro" && currentPlan !== "free");
+          const Icon = p.icon;
+          const features = t(p.featuresKey).split("|");
           return (
-            <Card key={plan.id} className={isCurrent ? "border-primary" : ""}>
+            <Card key={p.id} className={isCurrent ? "border-primary" : ""}>
               <CardContent className="p-6 space-y-4">
                 <div className="flex items-center gap-2">
-                  {Icon && <Icon size={18} className={plan.id === "gold" ? "text-yellow-400" : "text-violet-400"} />}
-                  <h3 className="font-bold text-lg">{plan.id.toUpperCase()}</h3>
+                  {Icon && <Icon size={18} className="text-violet-400" />}
+                  <h3 className="font-bold text-lg">{p.id === "free" ? "Free" : "Pro"}</h3>
                 </div>
                 <p className="text-2xl font-bold">
-                  {plan.price || t("billing.free")}
-                  {plan.price && <span className="text-sm font-normal text-muted-foreground"> / {t("billing.month")}</span>}
+                  {p.price || t("billing.free")}
+                  {p.price && <span className="text-sm font-normal text-muted-foreground"> / {t("billing.month")}</span>}
                 </p>
                 <ul className="space-y-2">
-                  {plan.features.map((f) => (
+                  {features.map((f) => (
                     <li key={f} className="flex items-center gap-2 text-sm">
                       <Check size={14} className="text-green-400 shrink-0" /> {f}
                     </li>
@@ -117,9 +112,9 @@ export default function BillingPage() {
                 </ul>
                 {isCurrent ? (
                   <Button disabled className="w-full">{t("billing.current")}</Button>
-                ) : plan.id === "free" ? null : (
-                  <Button onClick={() => handleUpgrade(plan.id)} disabled={checkout.isPending} className="w-full">
-                    {currentPlan === "free" ? t("billing.upgrade") : t("billing.switch")}
+                ) : p.id === "free" ? null : (
+                  <Button onClick={() => handleUpgrade(p.id)} disabled={checkout.isPending} className="w-full">
+                    {t("billing.upgrade")}
                   </Button>
                 )}
               </CardContent>

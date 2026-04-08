@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useJournal, useUpsertNote, useTrades } from "@/lib/queries";
+import { useJournal, useUpsertNote, useTrades, useMySubscription } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
@@ -32,7 +32,7 @@ const MOOD_KEYS = [
 ];
 
 // ── TipTap Toolbar ─────────────────────────────────────────────────────────────
-function Toolbar({ editor, onImageUpload }: { editor: Editor | null; onImageUpload: () => void }) {
+function Toolbar({ editor, onImageUpload, showImageBtn = true }: { editor: Editor | null; onImageUpload: () => void; showImageBtn?: boolean }) {
   if (!editor) return null;
   const btn = (active: boolean) =>
     `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
@@ -50,7 +50,7 @@ function Toolbar({ editor, onImageUpload }: { editor: Editor | null; onImageUplo
       <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={14} /></button>
       <Separator orientation="vertical" className="h-4 mx-0.5" />
-      <button type="button" onClick={onImageUpload} className={btn(false)} title="Insert photo"><ImageIcon size={14} /></button>
+      {showImageBtn && <button type="button" onClick={onImageUpload} className={btn(false)} title="Insert photo"><ImageIcon size={14} /></button>}
       <Separator orientation="vertical" className="h-4 mx-0.5" />
       <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={14} /></button>
       <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={14} /></button>
@@ -80,6 +80,8 @@ function DayEditor({
   const [saved, setSaved] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const upsert = useUpsertNote();
+  const { data: _sub } = useMySubscription();
+  const isPremium = (_sub?.plan || "free") !== "free";
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -95,6 +97,7 @@ function DayEditor({
         class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[200px] text-gray-200",
       },
       handleDrop: (view, event, _slice, moved) => {
+        if (!isPremium) return false;
         if (moved || !event.dataTransfer?.files?.length) return false;
         const files = Array.from(event.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
         if (!files.length) return false;
@@ -103,6 +106,7 @@ function DayEditor({
         return true;
       },
       handlePaste: (view, event) => {
+        if (!isPremium) return false;
         const items = event.clipboardData?.items;
         if (!items) return false;
         for (const item of Array.from(items)) {
@@ -275,11 +279,12 @@ function DayEditor({
       {/* Editor */}
       <Card
         className={`flex-1 flex flex-col min-h-0 p-3 gap-0 relative transition-colors ${dragOver ? "ring-2 ring-primary/50 bg-primary/5" : ""}`}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragOver={(e) => { if (!isPremium) return; e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
+          if (!isPremium) return;
           const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
           files.forEach((file) => doUpload(file));
         }}
@@ -289,7 +294,7 @@ function DayEditor({
             <p className="text-sm text-primary font-medium">{t("journal.dropImages")}</p>
           </div>
         )}
-        <Toolbar editor={editor} onImageUpload={handleImageUpload} />
+        <Toolbar editor={editor} onImageUpload={handleImageUpload} showImageBtn={isPremium} />
         <div className="flex-1 overflow-y-auto min-h-0">
           <EditorContent editor={editor} />
         </div>

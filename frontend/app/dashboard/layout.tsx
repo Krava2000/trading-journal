@@ -72,7 +72,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { data: unreadSupport = 0 } = useUnreadTicketCount("support");
   const { data: unreadFeature = 0 } = useUnreadTicketCount("feature");
   const plan = sub?.plan || "free";
-  const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
+  const accountLimit = plan === "free" ? 1 : 999;
   const overLimit = accounts.length > accountLimit;
   const [dismissBanner, setDismissBanner] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -85,16 +85,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
     { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
     { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck, infoKey: "navInfo.rules" },
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "gold" as const },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap },
-    { href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users },
+    { href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const },
     { href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" },
     { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
   ];
 
   const [openInfo, setOpenInfo] = useState<string | null>(null);
+  const [showPaywall, setShowPaywall] = useState(false);
 
   useRealtimeSync();
 
@@ -139,7 +140,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <div className="flex items-center gap-2 mt-1">
                     <p className="text-xs text-muted-foreground">@{user.username}</p>
                     {sub && (
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "pro" || sub.plan === "gold" || sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
                         {sub.plan.toUpperCase()}
                       </span>
                     )}
@@ -153,24 +154,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan }) => {
               const active = pathname === href;
               const plan = sub?.plan || "free";
-              const planOrder: Record<string, number> = { free: 0, gold: 1, max: 2 };
+              const planOrder: Record<string, number> = { free: 0, pro: 1, gold: 1, max: 2 };
               const locked = requiredPlan && planOrder[plan] < planOrder[requiredPlan];
               return (
                 <div key={href} className="relative group">
                   {locked ? (
-                    <div className={`flex items-center ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30`} title={collapsed ? label : undefined}>
+                    <button
+                      onClick={() => setShowPaywall(true)}
+                      className={`flex items-center w-full ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30 hover:text-sidebar-foreground/50 hover:bg-sidebar-accent/30 transition-colors cursor-pointer`}
+                      title={collapsed ? label : undefined}
+                    >
                       <Icon size={16} />
-                      {!collapsed && <span className="flex-1 truncate">{label}</span>}
-                      {!collapsed && infoKey && (
-                        <button
-                          onClick={() => setOpenInfo(openInfo === href ? null : href)}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded-full hover:bg-white/10 shrink-0 cursor-pointer text-sidebar-foreground/60"
-                        >
-                          <Info size={12} />
-                        </button>
-                      )}
+                      {!collapsed && <span className="flex-1 truncate text-left">{label}</span>}
                       {!collapsed && <Lock size={12} className="shrink-0" />}
-                    </div>
+                    </button>
                   ) : (
                   <Link
                     href={href}
@@ -290,6 +287,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+
+      {/* Paywall popup */}
+      {showPaywall && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setShowPaywall(false)}>
+          <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock size={20} className="text-primary" />
+                <h3 className="font-semibold text-lg">{t("paywall.title")}</h3>
+              </div>
+              <button onClick={() => setShowPaywall(false)} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-sm text-muted-foreground">{t("paywall.desc")}</p>
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setShowPaywall(false)}>{t("paywall.later")}</Button>
+              <Button className="flex-1" onClick={() => { setShowPaywall(false); window.location.href = "/dashboard/billing"; }}>{t("paywall.upgrade")}</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </TooltipProvider>
   );
 }

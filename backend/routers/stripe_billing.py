@@ -17,8 +17,8 @@ router = APIRouter(prefix="/billing", tags=["billing"])
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
 PRICE_TO_PLAN = {
-    settings.STRIPE_PRICE_GOLD: "gold",
-    settings.STRIPE_PRICE_MAX: "max",
+    settings.STRIPE_PRICE_GOLD: "pro",
+    settings.STRIPE_PRICE_MAX: "pro",
 }
 
 
@@ -40,7 +40,7 @@ def _get_or_create_customer(user: User, db: Session) -> str:
 def create_checkout(data: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Create a Stripe Checkout session for subscription."""
     plan = data.get("plan")
-    if plan == "gold":
+    if plan == "pro" or plan == "gold":
         price_id = settings.STRIPE_PRICE_GOLD
     elif plan == "max":
         price_id = settings.STRIPE_PRICE_MAX

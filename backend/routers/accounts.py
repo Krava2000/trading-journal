@@ -61,7 +61,7 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
     from ..models import Subscription
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
-    limits = {"free": 1, "gold": 3, "max": 999}
+    limits = {"free": 1, "pro": 999, "gold": 999, "max": 999}
     current_count = db.query(Account).filter(Account.user_id == user.id).count()
     if current_count >= limits.get(plan, 1):
         raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limits[plan]} max)")
