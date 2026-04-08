@@ -101,9 +101,14 @@ export default function AccountsPage() {
     }
   }
 
-  async function deleteAccount(id: number) {
-    if (!confirm(t("accounts.confirmDelete"))) return;
-    await api.delete(`/accounts/${id}`);
+  const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+
+  async function deleteAccount() {
+    if (!deleteTarget) return;
+    await api.delete(`/accounts/${deleteTarget.id}`);
+    setDeleteTarget(null);
+    setDeleteConfirmText("");
     load();
   }
 
@@ -287,7 +292,7 @@ export default function AccountsPage() {
                 >
                   {acc.account_type}
                 </Badge>
-                <Button variant="ghost" size="icon-xs" onClick={() => deleteAccount(acc.id)} className="text-muted-foreground hover:text-destructive">
+                <Button variant="ghost" size="icon-xs" onClick={() => { setDeleteTarget(acc); setDeleteConfirmText(""); }} className="text-muted-foreground hover:text-destructive">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </Button>
               </div>
@@ -599,6 +604,44 @@ export default function AccountsPage() {
           <button onClick={() => setToast(null)} className="ml-1 opacity-60 hover:opacity-100">
             <X size={14} />
           </button>
+        </div>
+      )}
+      {/* Delete confirmation modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setDeleteTarget(null)}>
+          <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="space-y-2">
+              <p className="font-semibold text-base text-destructive">{t("accounts.deleteTitle")}</p>
+              <p className="text-sm text-muted-foreground">
+                {t("accounts.deleteWarning", { name: deleteTarget.name, count: String(deleteTarget.trade_count) })}
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs text-muted-foreground">{t("accounts.deleteTypeYes")}</label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-destructive/50"
+                autoFocus
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg text-sm text-muted-foreground hover:bg-muted transition-colors"
+              >
+                {t("accounts.cancel")}
+              </button>
+              <button
+                onClick={deleteAccount}
+                disabled={deleteConfirmText !== "YES"}
+                className="px-4 py-2 rounded-lg text-sm font-medium bg-destructive text-destructive-foreground hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                {t("accounts.deleteBtn")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

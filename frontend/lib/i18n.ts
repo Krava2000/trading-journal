@@ -373,6 +373,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.syncing": "Синхронизация...",
     "accounts.sync": "Синхронизировать",
     "accounts.syncError": "Ошибка синка",
+    "accounts.deleteTitle": "Удаление счёта",
+    "accounts.deleteWarning": "Вы уверены, что хотите удалить счёт «{name}» с {count} сделками? Все данные будут потеряны безвозвратно.",
+    "accounts.deleteTypeYes": "Введите YES для подтверждения:",
+    "accounts.deleteBtn": "Удалить счёт",
     "accounts.connectError": "Ошибка подключения",
 
     // Setups / Tags (Confluences)
@@ -1332,6 +1336,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.syncing": "Syncing...",
     "accounts.sync": "Sync",
     "accounts.syncError": "Sync error",
+    "accounts.deleteTitle": "Delete Account",
+    "accounts.deleteWarning": "Are you sure you want to delete account \"{name}\" with {count} trades? All data will be permanently lost.",
+    "accounts.deleteTypeYes": "Type YES to confirm:",
+    "accounts.deleteBtn": "Delete Account",
     "accounts.connectError": "Connection error",
 
     // Setups / Tags (Confluences)
