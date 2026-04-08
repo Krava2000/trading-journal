@@ -116,8 +116,39 @@ function DayEditor({
         return false;
       },
     },
-    onUpdate: () => setSaved(false),
+    onUpdate: () => { if (skipAutosave.current) return; setSaved(false); triggerAutosave(); },
   });
+
+  // Debounced autosave — 2s after last change
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const triggerAutosave = useCallback(() => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      autoSaveRef.current();
+    }, 2000);
+  }, []);
+
+  const autoSaveRef = useRef(() => {});
+  autoSaveRef.current = () => {
+    if (!editor || upsert.isPending) return;
+    const html = editor.getHTML();
+    const content = html === "<p></p>" ? "" : html;
+    upsert.mutateAsync({ date, content, mood }).then(() => {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    });
+  };
+
+  // Autosave on mood change
+  useEffect(() => {
+    if (!editor || skipAutosave.current) return;
+    triggerAutosave();
+  }, [mood]);
+
+  // Cleanup timer on unmount or date change
+  useEffect(() => {
+    return () => { if (autosaveTimer.current) clearTimeout(autosaveTimer.current); };
+  }, [date]);
 
   const doUpload = useCallback(async (file: File) => {
     if (!editor) return;
@@ -140,12 +171,29 @@ function DayEditor({
     input.click();
   }
 
+  const skipAutosave = useRef(false);
+  const prevDateRef = useRef(date);
   useEffect(() => {
+    // Flush save for previous day before switching
+    if (prevDateRef.current !== date && editor && autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+      const html = editor.getHTML();
+      const content = html === "<p></p>" ? "" : html;
+      upsert.mutate({ date: prevDateRef.current, content, mood });
+    }
+    prevDateRef.current = date;
+
     const note = notesByDate[date];
     setMood(note?.mood ?? undefined);
     setSaved(false);
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     if (editor) {
-      setTimeout(() => editor.commands.setContent(note?.content ?? ""), 0);
+      skipAutosave.current = true;
+      setTimeout(() => {
+        editor.commands.setContent(note?.content ?? "");
+        setTimeout(() => { skipAutosave.current = false; }, 50);
+      }, 0);
     }
   }, [date, notes, editor]);
 
