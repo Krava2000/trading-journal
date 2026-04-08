@@ -371,7 +371,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {result ? t("trades.importClose") : t("trades.importCancel")}
           </Button>
-          {!result && (
+          {result ? (
+            <Button variant="outline" onClick={() => { setResult(null); setFile(null); setError(""); }}>
+              <Upload size={15} /> {t("trades.importMore") || "Import more"}
+            </Button>
+          ) : (
             <Button
               onClick={handleImport}
               disabled={!file || !accountId || loading}

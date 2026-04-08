@@ -523,6 +523,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importCancel": "Отмена",
     "trades.importLoading": "Импорт...",
     "trades.importBtn": "Импортировать",
+    "trades.importMore": "Импортировать ещё",
 
     // Analytics extra
     "analytics.confCombo": "Комбо-анализ",
@@ -1585,6 +1586,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importCancel": "Cancel",
     "trades.importLoading": "Importing...",
     "trades.importBtn": "Import",
+    "trades.importMore": "Import more",
 
     // Analytics extra
     "analytics.confCombo": "Combo analysis",
