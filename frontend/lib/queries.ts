@@ -123,6 +123,14 @@ export function useJournal(month?: string) {
   });
 }
 
+export function useLatestJournalDate() {
+  return useQuery({
+    queryKey: ["journal", "latest-date"],
+    queryFn: () => api.get<{ date: string | null }>("/journal/latest-date").then((r) => r.data.date),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
 export function useUpsertNote() {
   const qc = useQueryClient();
   return useMutation({

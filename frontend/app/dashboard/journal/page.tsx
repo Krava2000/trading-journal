@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useJournal, useUpsertNote, useTrades, useMySubscription } from "@/lib/queries";
+import { useJournal, useUpsertNote, useTrades, useMySubscription, useLatestJournalDate } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
@@ -370,6 +370,20 @@ export default function JournalPage() {
   const month = format(currentMonth, "yyyy-MM");
   const { data: notes = [] } = useJournal(month);
   const { data: tradesData } = useTrades(undefined, undefined, 1, 1000, "open_time", "asc");
+
+  // Auto-navigate to latest entry month if current month is empty
+  const { data: latestDate } = useLatestJournalDate();
+  const didAutoNav = useRef(false);
+  useEffect(() => {
+    if (didAutoNav.current || !latestDate) return;
+    const todayMonth = format(new Date(), "yyyy-MM");
+    const latestMonth = latestDate.slice(0, 7);
+    if (todayMonth !== latestMonth) {
+      didAutoNav.current = true;
+      setCurrentMonth(new Date(latestDate + "T12:00:00"));
+      setSelectedDate(latestDate);
+    }
+  }, [latestDate]);
   const allTrades = tradesData?.items ?? [];
 
   const notesByDate = Object.fromEntries(notes.map((n) => [n.date, n]));

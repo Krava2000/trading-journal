@@ -44,6 +44,13 @@ def list_notes(
     return q.order_by(DailyNote.date.desc()).all()
 
 
+@router.get("/latest-date")
+def latest_note_date(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
+    """Return the date string of the most recent journal entry, or null."""
+    note = db.query(DailyNote.date).filter(DailyNote.user_id == user.id).order_by(DailyNote.date.desc()).first()
+    return {"date": note[0] if note else None}
+
+
 @router.get("/{date}", response_model=DailyNoteOut)
 def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
