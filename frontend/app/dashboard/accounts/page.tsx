@@ -37,7 +37,7 @@ export default function AccountsPage() {
   const { data: sub } = useMySubscription();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showPicker, setShowPicker] = useState(false);
-  const [platform, setPlatform] = useState<"mt5" | "binance" | "manual" | null>(null);
+  const [platform, setPlatform] = useState<"mt5" | "binance" | "bybit" | "manual" | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for binance sync days picker
   const [syncDays, setSyncDays] = useState("30");
@@ -86,6 +86,7 @@ export default function AccountsPage() {
       const newAcc = res.data;
       const hasMt5 = form.mt5_login && form.mt5_password;
       const hasBinance = form.binance_api_key && form.binance_api_secret;
+      const hasBybit = form.bybit_api_key && form.bybit_api_secret;
       setToast({
         message: t("accounts.created"),
         action: hasMt5 ? {
@@ -94,6 +95,9 @@ export default function AccountsPage() {
         } : hasBinance ? {
           label: t("accounts.syncNow"),
           onClick: () => { connectBinancePrompt(newAcc.id); setToast(null); },
+        } : hasBybit ? {
+          label: t("accounts.syncNow"),
+          onClick: () => { connectMt5(newAcc.id); setToast(null); },
         } : undefined,
       });
       setTimeout(() => setToast(null), 8000);
@@ -252,10 +256,12 @@ export default function AccountsPage() {
       {(() => {
         const mt5Accounts = accounts.filter(a => a.mt5_login);
         const binanceAccounts = accounts.filter(a => (a as any).binance_api_key);
-        const otherAccounts = accounts.filter(a => !a.mt5_login && !(a as any).binance_api_key);
+        const bybitAccounts = accounts.filter(a => (a as any).bybit_api_key && !a.mt5_login);
+        const otherAccounts = accounts.filter(a => !a.mt5_login && !(a as any).binance_api_key && !(a as any).bybit_api_key);
         const sections = [
           { key: "mt5", label: "MetaTrader 5", icon: "📊", accounts: mt5Accounts },
           { key: "binance", label: "Binance", icon: "🔶", accounts: binanceAccounts },
+          { key: "bybit", label: "Bybit", icon: "⚡", accounts: bybitAccounts },
           { key: "other", label: t("accounts.manual"), accounts: otherAccounts },
         ].filter(s => s.accounts.length > 0);
 
@@ -309,7 +315,7 @@ export default function AccountsPage() {
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
-              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || (acc as any).binance_api_key) && (
+              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
                 <>
                   <Separator className="my-3" />
                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -321,13 +327,18 @@ export default function AccountsPage() {
                           <Plug size={11} /> MT5 #{acc.mt5_login}
                         </span>
                       )}
-                      {(acc as any).binance_api_key && (
+                      {acc.binance_api_key && (
                         <span className="flex items-center gap-1 text-yellow-500">
                           <Plug size={11} /> Binance
                         </span>
                       )}
+                      {acc.bybit_api_key && (
+                        <span className="flex items-center gap-1 text-orange-500">
+                          <Plug size={11} /> Bybit
+                        </span>
+                      )}
                     </div>
-                    {(acc.mt5_login || (acc as any).binance_api_key) && (
+                    {(acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
                       <div className="flex flex-col items-end gap-1">
                         <Button
                           variant="ghost"
@@ -335,7 +346,8 @@ export default function AccountsPage() {
                           onClick={() => {
                             if (isOverLimit) return;
                             if (acc.mt5_login) connectMt5(acc.id);
-                            else if ((acc as any).binance_api_key) connectBinancePrompt(acc.id);
+                            else if (acc.binance_api_key) connectBinancePrompt(acc.id);
+                            else if (acc.bybit_api_key) connectMt5(acc.id);
                           }}
                           disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0 || isOverLimit}
                           className="text-blue-400 hover:text-blue-300"
@@ -362,11 +374,11 @@ export default function AccountsPage() {
 
       {/* Platform picker */}
       <Dialog open={showPicker} onOpenChange={setShowPicker}>
-        <DialogContent className="sm:max-w-md" showCloseButton>
+        <DialogContent className="sm:max-w-2xl" showCloseButton>
           <DialogHeader>
             <DialogTitle>{t("accounts.choosePlatform")}</DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-4 py-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4">
             <button
               onClick={() => { setPlatform("manual"); setShowPicker(false); setShowForm(true); }}
               className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-green-500 hover:bg-muted/50 transition-all cursor-pointer"
@@ -394,16 +406,25 @@ export default function AccountsPage() {
               className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-yellow-500 hover:bg-muted/50 transition-all cursor-pointer"
             >
               <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
-                <rect width="48" height="48" rx="12" fill="#f0b90b" fillOpacity="0.1"/>
-                <g transform="translate(12,12)">
-                  <polygon points="12,2 16,6 12,10 8,6" fill="#f0b90b"/>
-                  <polygon points="5,9 9,13 5,17 1,13" fill="#f0b90b"/>
-                  <polygon points="19,9 23,13 19,17 15,13" fill="#f0b90b"/>
-                  <polygon points="12,16 16,20 12,24 8,20" fill="#f0b90b"/>
+                <rect width="48" height="48" rx="12" fill="#1e2026"/>
+                <g transform="translate(9,9) scale(0.012)">
+                  <path fill="#f3ba2f" d="M764.48,1050.52,1250,565l485.75,485.73,282.5-282.5L1250,0,482,768l282.49,282.5M0,1250,282.51,967.45,565,1249.94,282.49,1532.45Zm764.48,199.51L1250,1935l485.74-485.72,282.65,282.35-.14.15L1250,2500,482,1732l-.4-.4,282.91-282.12M1935,1250.12l282.51-282.51L2500,1250.1,2217.5,1532.61Z"/>
+                  <path fill="#f3ba2f" d="M1536.52,1249.85h.12L1250,963.19,1038.13,1175h0l-24.34,24.35-50.2,50.21-.4.39.4.41L1250,1536.81l286.66-286.66.14-.16-.26-.14"/>
                 </g>
               </svg>
               <span className="font-semibold text-sm">Binance</span>
               <span className="text-xs text-muted-foreground text-center">{t("accounts.binanceDesc")}</span>
+            </button>
+            <button
+              onClick={() => { setPlatform("bybit"); setShowPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-orange-500 hover:bg-muted/50 transition-all cursor-pointer"
+            >
+              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                <rect width="48" height="48" rx="12" fill="#1a1a2e"/>
+                <text x="24" y="28" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="800" fontFamily="system-ui" letterSpacing="0.5">BYB<tspan fill="#f7a600" dy="-2">I</tspan><tspan dy="2">T</tspan></text>
+              </svg>
+              <span className="font-semibold text-sm">Bybit</span>
+              <span className="text-xs text-muted-foreground text-center">{t("accounts.bybitDesc")}</span>
             </button>
           </div>
         </DialogContent>
@@ -580,6 +601,27 @@ export default function AccountsPage() {
                     <Label className="text-xs text-muted-foreground mb-1">{t("accounts.binanceApiSecret")}</Label>
                     <Input type="password" value={form.binance_api_secret}
                       onChange={(e) => set("binance_api_secret", e.target.value)}
+                      placeholder="API Secret"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            {platform === "bybit" && (
+              <div>
+                <p className="text-xs text-muted-foreground mb-2">{t("accounts.bybitSection")}</p>
+                <div className="grid grid-cols-1 gap-3">
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.bybitApiKey")}</Label>
+                    <Input value={form.bybit_api_key}
+                      onChange={(e) => set("bybit_api_key", e.target.value)}
+                      placeholder="API Key"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.bybitApiSecret")}</Label>
+                    <Input type="password" value={form.bybit_api_secret}
+                      onChange={(e) => set("bybit_api_secret", e.target.value)}
                       placeholder="API Secret"
                     />
                   </div>
