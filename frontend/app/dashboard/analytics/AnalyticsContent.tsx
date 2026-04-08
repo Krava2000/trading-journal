@@ -1004,7 +1004,7 @@ function AnalyticsPageContent() {
               </CardHeader>
 
               {confStatsRaw.length === 0 ? (
-                <div className="p-10 text-center text-muted-foreground text-sm">{t("common.noData")}</div>
+                <div className="p-10 text-center text-muted-foreground text-sm"><p>{t("common.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataConfluences")}</p></div>
               ) : (
                 <Table>
                   <TableHeader>
@@ -1103,7 +1103,7 @@ function AnalyticsPageContent() {
         <TabsContent value="streaks">
           <div className="space-y-6 pt-4">
             {!streakData ? (
-              <div className="text-center text-muted-foreground py-16">{t("common.noData")}</div>
+              <div className="text-center text-muted-foreground py-16"><p>{t("common.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataOverview")}</p></div>
             ) : (
               <>
                 {/* Streak cards */}
@@ -1209,7 +1209,7 @@ function AnalyticsPageContent() {
         <TabsContent value="time">
           <div className="space-y-6 pt-4">
             {byHour.length === 0 ? (
-              <div className="text-center text-muted-foreground py-16">{t("common.noData")}</div>
+              <div className="text-center text-muted-foreground py-16"><p>{t("common.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataTime")}</p></div>
             ) : (
               <>
                 {/* By day of week */}
@@ -1354,7 +1354,7 @@ function AnalyticsPageContent() {
         <TabsContent value="discipline">
           {(() => {
             const d = analytics?.discipline;
-            if (!d) return <div className="text-center text-muted-foreground py-16">{t("analytics.noData")}</div>;
+            if (!d) return <div className="text-center text-muted-foreground py-16"><p>{t("analytics.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataOverview")}</p></div>;
 
             const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : "-"}{currSym}{Math.abs(convert(v)).toFixed(0)}</span>;
             const fmtWr = (v: number) => <span className={v >= 60 ? "text-green-500" : v >= 45 ? "text-yellow-500" : "text-red-500"}>{v}%</span>;
@@ -1373,10 +1373,9 @@ function AnalyticsPageContent() {
             return (
               <div className="space-y-6 pt-4">
                 {/* By Classification */}
-                {d.by_class.length > 0 && (
+                {d.by_class.length > 0 ? (
                   <Card className="p-5">
                     <h3 className="font-semibold mb-1">{t("analytics.byClass")}</h3>
-                    <p className="text-xs text-muted-foreground mb-4">{t("analytics.byClass")}</p>
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -1405,13 +1404,14 @@ function AnalyticsPageContent() {
                       </TableBody>
                     </Table>
                   </Card>
+                ) : (
+                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byClass")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataClass")}</p></Card>
                 )}
 
                 {/* By Rules */}
-                {d.by_rule.length > 0 && (
+                {d.by_rule.length > 0 ? (
                   <Card className="p-5">
                     <h3 className="font-semibold mb-1">{t("analytics.byRules")}</h3>
-                    <p className="text-xs text-muted-foreground mb-4">{t("analytics.byRules")}</p>
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -1449,10 +1449,12 @@ function AnalyticsPageContent() {
                       </TableBody>
                     </Table>
                   </Card>
+                ) : (
+                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byRules")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataRules")}</p></Card>
                 )}
 
                 {/* By Emotion */}
-                {d.by_emotion.length > 0 && (
+                {d.by_emotion.length > 0 ? (
                   <Card className="p-5">
                     <h3 className="font-semibold mb-1">{t("analytics.byEmotion")}</h3>
                     <Table>
@@ -1478,10 +1480,12 @@ function AnalyticsPageContent() {
                       </TableBody>
                     </Table>
                   </Card>
+                ) : (
+                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEmotion")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataEmotion")}</p></Card>
                 )}
 
                 {/* By Entry Quality */}
-                {d.by_entry_quality.length > 0 && (
+                {d.by_entry_quality.length > 0 ? (
                   <Card className="p-5">
                     <h3 className="font-semibold mb-1">{t("analytics.byEntryQuality")}</h3>
                     <Table>
@@ -1507,10 +1511,12 @@ function AnalyticsPageContent() {
                       </TableBody>
                     </Table>
                   </Card>
+                ) : (
+                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEntryQuality")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataEntry")}</p></Card>
                 )}
 
                 {/* By Session */}
-                {d.by_session.length > 0 && (
+                {d.by_session.length > 0 ? (
                   <Card className="p-5">
                     <h3 className="font-semibold mb-1">{t("analytics.bySession")}</h3>
                     <Table>
@@ -1536,6 +1542,8 @@ function AnalyticsPageContent() {
                       </TableBody>
                     </Table>
                   </Card>
+                ) : (
+                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.bySession")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataSession")}</p></Card>
                 )}
               </div>
             );
