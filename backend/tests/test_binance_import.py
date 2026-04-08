@@ -1,4 +1,4 @@
-"""Tests for Binance Futures CSV/XLSX import and dedup logic."""
+"""Tests for Binance/Bybit Futures CSV/XLSX import and dedup logic."""
 import io
 import csv
 import zipfile
@@ -532,3 +532,181 @@ class TestImportSourceField:
         for t in trades:
             assert t.source == "import"
         db.close()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Bybit UM Transaction Log tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+BYBIT_CSV_HEADER = "Currency,Contract,Type,Direction,Quantity,Position,Filled Price,Funding,Fee Paid,Cash Flow,Change,Wallet Balance,Action,OrderId,TradeId,Time"
+
+BYBIT_CSV_ROWS = [
+    # OPEN fills — SELL to open a short
+    "USDT,BTCUSDT,TRADE,SELL,0.60000,0.60000,74000.00,0,-25.56000,0,0,9974.44,OPEN,ord-short-1,tid-1,2026-03-10 10:00:00.000",
+    "USDT,BTCUSDT,TRADE,SELL,0.40000,1.00000,74000.00,0,-17.04000,0,0,9957.40,OPEN,ord-short-1,tid-2,2026-03-10 10:00:00.000",
+    # CLOSE fills — BUY to close the short (profit: price dropped)
+    "USDT,BTCUSDT,TRADE,BUY,0.60000,0.40000,73500.00,0,-24.18000,300.00,275.82,10233.22,CLOSE,ord-close-1,tid-3,2026-03-10 14:00:00.000",
+    "USDT,BTCUSDT,TRADE,BUY,0.40000,0.00000,73500.00,0,-16.12000,200.00,183.88,10417.10,CLOSE,ord-close-1,tid-4,2026-03-10 14:00:00.000",
+    # Second trade: OPEN long
+    "USDT,ETHUSDT,TRADE,BUY,5.00000,5.00000,2000.00,0,-5.50000,0,0,10411.60,OPEN,ord-long-1,tid-5,2026-03-11 08:00:00.000",
+    # CLOSE long — SELL
+    "USDT,ETHUSDT,TRADE,SELL,5.00000,0.00000,2100.00,0,-5.78000,500.00,494.22,10905.82,CLOSE,ord-close-2,tid-6,2026-03-11 12:00:00.000",
+    # Non-TRADE rows (should be ignored)
+    "USDT,,TRANSFER_IN,--,0,0,0,0,0,5000.00,5000.00,5000.00,--,--,--,2026-03-09 08:00:00.000",
+    "USDT,,SETTLEMENT,--,0,0,0,0,0,-1.23,-1.23,9998.77,--,--,--,2026-03-10 00:00:00.000",
+]
+
+
+def _make_bybit_csv(rows=BYBIT_CSV_ROWS) -> bytes:
+    lines = [BYBIT_CSV_HEADER] + rows
+    return ("\n".join(lines)).encode("utf-8-sig")
+
+
+@pytest.fixture
+def bybit_account(client, auth_headers):
+    resp = client.post("/accounts/", json={
+        "name": "Bybit Test",
+        "initial_balance": 10000.0,
+        "account_type": "real",
+        "currency": "USD",
+        "bybit_api_key": "test_bybit_key_1234567890",
+        "bybit_api_secret": "test_bybit_secret_1234567890",
+    }, headers=auth_headers)
+    assert resp.status_code == 201
+    return resp.json()
+
+
+class TestBybitCsvDetection:
+    def test_is_bybit_csv_true(self):
+        from backend.routers.trades import _is_bybit_csv
+        headers = BYBIT_CSV_HEADER.split(",")
+        assert _is_bybit_csv(headers) is True
+
+    def test_is_bybit_csv_false(self):
+        from backend.routers.trades import _is_bybit_csv
+        assert _is_bybit_csv(["Deal", "Open time", "Symbol"]) is False
+
+    def test_not_confused_with_binance(self):
+        from backend.routers.trades import _is_bybit_csv, _is_binance_csv
+        binance_h = BINANCE_CSV_HEADER.split(",")
+        bybit_h = BYBIT_CSV_HEADER.split(",")
+        assert _is_bybit_csv(binance_h) is False
+        assert _is_binance_csv(bybit_h) is False
+
+
+class TestParseBybitCsv:
+    def test_parse_two_trades(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        assert len(trades) == 2
+
+    def test_short_trade(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        short = [t for t in trades if t["bybit_order_id"] == "ord-close-1"][0]
+        assert short["direction"].value == "sell"
+        assert short["profit_loss"] == pytest.approx(500.0)
+        assert short["lots"] == pytest.approx(1.0)
+        assert short["entry_price"] == pytest.approx(74000.0)
+        assert short["exit_price"] == pytest.approx(73500.0)
+        assert short["commission"] == pytest.approx(40.30)
+
+    def test_long_trade(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        long = [t for t in trades if t["bybit_order_id"] == "ord-close-2"][0]
+        assert long["direction"].value == "buy"
+        assert long["profit_loss"] == pytest.approx(500.0)
+        assert long["entry_price"] == pytest.approx(2000.0)
+        assert long["exit_price"] == pytest.approx(2100.0)
+
+    def test_open_time_matched(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        short = [t for t in trades if t["bybit_order_id"] == "ord-close-1"][0]
+        assert short["open_time"] == datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc)
+        assert short["close_time"] == datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
+
+    def test_ignores_non_trade_rows(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        assert len(trades) == 2
+
+    def test_source_is_import(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        for t in trades:
+            assert t["source"] == "import"
+
+    def test_uses_bybit_order_id(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(_make_bybit_csv(), account_id=1)
+        for t in trades:
+            assert "bybit_order_id" in t
+
+    def test_empty_csv(self):
+        from backend.routers.trades import _parse_bybit_csv
+        trades = _parse_bybit_csv(BYBIT_CSV_HEADER.encode("utf-8-sig"), account_id=1)
+        assert trades == []
+
+
+class TestBybitImportEndpoint:
+    def test_import_bybit_csv(self, client, auth_headers, bybit_account):
+        csv_bytes = _make_bybit_csv()
+        resp = client.post(
+            f"/trades/import-csv?account_id={bybit_account['id']}&currency=USD",
+            files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["imported"] == 2
+        assert data["total"] == 2
+
+    def test_reimport_no_duplicates(self, client, auth_headers, bybit_account):
+        csv_bytes = _make_bybit_csv()
+        acc_id = bybit_account["id"]
+
+        resp1 = client.post(
+            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp1.json()["imported"] == 2
+
+        resp2 = client.post(
+            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp2.json()["imported"] == 0
+
+        trades_resp = client.get(f"/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
+        assert trades_resp.json()["total"] == 2
+
+    def test_fuzzy_dedup_vs_api_synced(self, client, auth_headers, bybit_account):
+        acc_id = bybit_account["id"]
+        db = TestSession()
+        from backend.models import Trade, TradeDirection, TradeStatus
+
+        db.add(Trade(
+            account_id=acc_id, symbol="BTCUSDT", direction=TradeDirection.sell,
+            status=TradeStatus.closed, entry_price=74000, exit_price=73500,
+            lots=1.0, profit_loss=500.0, commission=40.30,
+            open_time=datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc),
+            close_time=datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc),
+            bybit_order_id="api-synced-uuid-1234",
+        ))
+        db.commit()
+        db.close()
+
+        csv_bytes = _make_bybit_csv()
+        resp = client.post(
+            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        data = resp.json()
+        assert data["skipped"] == 1
+        assert data["imported"] == 1

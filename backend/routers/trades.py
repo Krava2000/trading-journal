@@ -1040,11 +1040,20 @@ _log = logging.getLogger(__name__)
 _BINANCE_HEADERS = {"uid", "time", "symbol", "side", "price", "quantity",
                     "realized profit", "trade id", "order id"}
 
+_BYBIT_HEADERS = {"currency", "contract", "type", "direction", "quantity",
+                  "filled price", "fee paid", "cash flow", "action", "orderid", "time"}
+
 
 def _is_binance_csv(header_row: list[str]) -> bool:
     """Check if CSV header matches Binance Futures Trade History format."""
     lower = {h.strip().lower() for h in header_row}
     return _BINANCE_HEADERS.issubset(lower)
+
+
+def _is_bybit_csv(header_row: list[str]) -> bool:
+    """Check if CSV header matches Bybit UM Transaction Log format."""
+    lower = {h.strip().lower() for h in header_row}
+    return _BYBIT_HEADERS.issubset(lower)
 
 
 def _extract_zip_csv(content: bytes) -> bytes | None:
@@ -1361,7 +1370,7 @@ async def import_csv(
         if not fname.endswith(".csv"):
             fname = "extracted.csv"
 
-    # ── Binance Futures CSV detection ─────────────────────────────────────────
+    # ── Binance / Bybit CSV detection ────────────────────────────────────────
     if fname.endswith(".csv") or csv_from_zip is not None:
         try:
             preview = content.decode("utf-8-sig")
@@ -1372,6 +1381,8 @@ async def import_csv(
         if _is_binance_csv(header_cols):
             offset = tz_offset if tz_offset is not None else _extract_tz_offset(original_fname)
             return _import_binance_csv(db, content, account_id, import_currency, offset)
+        if _is_bybit_csv(header_cols):
+            return _import_bybit_csv(db, content, account_id, import_currency)
 
     # ── xlsx — try Binance format first, then MT5 ──────────────────────────
     if fname.endswith(".xlsx") or fname.endswith(".xls"):
@@ -1500,6 +1511,189 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
     trade_ids = [t["binance_trade_id"] for t in new_trades]
     existing = count_existing(db, TradeModel, TradeModel.binance_trade_id, trade_ids)
     upsert(db, TradeModel, new_trades, "binance_trade_id",
+           ["exit_price", "close_time", "profit_loss", "commission", "status"])
+    db.commit()
+
+    inserted = len(new_trades) - existing
+    return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
+
+
+# ── Bybit UM Transaction Log CSV import ───────────────────────────────────────
+
+
+def _parse_bybit_csv(content: bytes, account_id: int) -> list[dict]:
+    """
+    Parse Bybit UM Transaction Log CSV into trade dicts.
+
+    Filters Type=TRADE rows, groups CLOSE fills by OrderId.
+    Cash Flow = realized P&L per fill. Fee Paid is negative (cost).
+    Times are already in UTC.
+    """
+    from ..models import TradeDirection, TradeStatus
+
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("utf-8", errors="replace")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return []
+
+    field_map = {f.strip().lower(): f for f in reader.fieldnames}
+
+    def g(row, key):
+        return row.get(field_map.get(key, ""), "").strip()
+
+    opening_fills = []
+    closing_fills = []
+
+    for row in reader:
+        if g(row, "type") != "TRADE":
+            continue
+        action = g(row, "action")
+        contract = g(row, "contract")
+        if not contract:
+            continue
+
+        try:
+            fill = {
+                "time": datetime.strptime(g(row, "time").split(".")[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc),
+                "symbol": contract,
+                "side": g(row, "direction").upper(),
+                "price": float(g(row, "filled price") or "0"),
+                "qty": float(g(row, "quantity") or "0"),
+                "fee": abs(float(g(row, "fee paid") or "0")),
+                "pnl": float(g(row, "cash flow") or "0"),
+                "order_id": g(row, "orderid"),
+                "trade_id": g(row, "tradeid"),
+            }
+        except (ValueError, KeyError) as e:
+            _log.debug(f"Skipping bad Bybit row: {e}")
+            continue
+
+        if fill["qty"] <= 0 or fill["price"] <= 0:
+            continue
+
+        if action == "OPEN":
+            opening_fills.append(fill)
+        elif action == "CLOSE":
+            closing_fills.append(fill)
+
+    if not closing_fills:
+        return []
+
+    from collections import defaultdict
+    close_groups = defaultdict(list)
+    for f in closing_fills:
+        close_groups[f["order_id"]].append(f)
+
+    # Opening fills per symbol for open_time matching
+    opens_by_symbol = defaultdict(list)
+    for f in opening_fills:
+        opens_by_symbol[f["symbol"]].append(f)
+    for sym in opens_by_symbol:
+        opens_by_symbol[sym].sort(key=lambda x: x["time"])
+
+    open_consumed = defaultdict(float)
+    trades = []
+
+    sorted_groups = sorted(close_groups.items(),
+                           key=lambda kv: min(f["time"] for f in kv[1]))
+
+    for order_id, fills in sorted_groups:
+        symbol = fills[0]["symbol"]
+        close_side = fills[0]["side"]
+
+        total_qty = sum(f["qty"] for f in fills)
+        total_pnl = sum(f["pnl"] for f in fills)
+        total_fee = sum(f["fee"] for f in fills)
+        close_time = max(f["time"] for f in fills)
+
+        exit_price = sum(f["price"] * f["qty"] for f in fills) / total_qty if total_qty > 0 else 0
+
+        # Direction: opposite of close side
+        direction = "buy" if close_side == "SELL" else "sell"
+
+        if total_qty > 0:
+            if direction == "buy":
+                entry_price = exit_price - (total_pnl / total_qty)
+            else:
+                entry_price = exit_price + (total_pnl / total_qty)
+            entry_price = round(entry_price, 8)
+        else:
+            entry_price = exit_price
+
+        # Find open_time
+        open_time = close_time
+        open_side = "BUY" if direction == "buy" else "SELL"
+        remaining_qty = total_qty
+        for of in opens_by_symbol.get(symbol, []):
+            if of["side"] != open_side or of["time"] >= close_time:
+                continue
+            avail = of["qty"] - open_consumed.get(id(of), 0)
+            if avail <= 0:
+                continue
+            if remaining_qty >= total_qty:
+                open_time = of["time"]
+            consume = min(avail, remaining_qty)
+            open_consumed[id(of)] = open_consumed.get(id(of), 0) + consume
+            remaining_qty -= consume
+            if remaining_qty <= 1e-10:
+                break
+
+        if abs(total_pnl) < 0.01 and total_qty < 0.0001:
+            continue
+
+        trades.append({
+            "account_id": account_id,
+            "symbol": symbol,
+            "direction": TradeDirection(direction),
+            "status": TradeStatus.closed,
+            "entry_price": round(entry_price, 2),
+            "exit_price": round(exit_price, 2),
+            "lots": round(total_qty, 8),
+            "profit_loss": round(total_pnl, 2),
+            "commission": round(total_fee, 2),
+            "swap": 0.0,
+            "open_time": open_time,
+            "close_time": close_time,
+            "bybit_order_id": order_id,
+            "source": "import",
+        })
+
+    _log.info(f"[Bybit CSV] Parsed {len(trades)} trades from {len(closing_fills)} closing fills")
+    return trades
+
+
+def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
+    """Handle Bybit UM Transaction Log CSV import with dedup."""
+    from ..db_utils import upsert, count_existing
+    from ..models import Trade as TradeModel
+
+    trades = _parse_bybit_csv(content, account_id)
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Bybit")
+
+    for t in trades:
+        t["currency"] = import_currency
+
+    # Phase 1: fuzzy dedup against existing API-synced trades
+    new_trades = []
+    skipped = 0
+    for t in trades:
+        if _fuzzy_match_exists(db, account_id, t):
+            skipped += 1
+        else:
+            new_trades.append(t)
+
+    if not new_trades:
+        return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
+
+    # Phase 2: upsert by bybit_order_id (handles re-import of same CSV)
+    order_ids = [t["bybit_order_id"] for t in new_trades]
+    existing = count_existing(db, TradeModel, TradeModel.bybit_order_id, order_ids)
+    upsert(db, TradeModel, new_trades, "bybit_order_id",
            ["exit_price", "close_time", "profit_loss", "commission", "status"])
     db.commit()
 

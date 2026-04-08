@@ -211,7 +211,7 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
 }
 
 function ImportModal({ accounts, open, onOpenChange, onDone }: {
-  accounts: { id: number; name: string; binance_api_key?: string | null; mt5_login?: number | null }[];
+  accounts: { id: number; name: string; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
