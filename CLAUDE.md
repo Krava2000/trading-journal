@@ -42,47 +42,139 @@ taskkill //F //IM node.exe //T
 ### Stack
 - **Backend**: FastAPI + SQLAlchemy + PostgreSQL (`localhost:5432/trading_journal`)
 - **Frontend**: Next.js 16 (App Router) + TanStack Query + Tailwind CSS + shadcn/ui (@base-ui/react primitives)
-- **Auth**: JWT tokens stored in `localStorage`, sent via `Authorization: Bearer` header
+- **Auth**: JWT tokens in httpOnly cookie, sliding session (60min + auto-refresh)
 - **Real-time**: WebSocket at `/ws?token=...` — backend pushes `{type:"update", resource:"all"}` to invalidate TanStack Query cache on the frontend
+- **Billing**: Stripe Checkout + webhooks for subscription management
 - **UI Components**: `frontend/components/ui/` — shadcn/ui components built on @base-ui/react (dialog, select, tabs, button, input, etc.)
 - **Theming**: Dark/light mode + accent color picker (blue, green, orange, red, rose, violet, yellow, neutral) via CSS custom properties + `accent-*` classes in `globals.css`. State in `store/theme.ts` (Zustand + persist)
+- **i18n**: Full RU/EN with 340+ translation keys, `useT()` hook
 
 ### Backend structure (`backend/`)
-- `main.py` — FastAPI app, lifespan starts `mt5_sync` and `bybit_sync` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
-- `models.py` — SQLAlchemy ORM: `User → Account → Trade`, plus `Tag`, `TradeTag`, `Confluence`, `TradeConfluence`, `TradeImage`, `Rule`, `TradeRuleCheck`. Account→Trade has `cascade="all, delete-orphan"` + `ondelete="CASCADE"` on FK
-- `schemas.py` — Pydantic schemas. `TradeOut` has a `@field_validator` to flatten `TradeConfluence` join objects into `Confluence` objects
-- `encryption.py` — Fernet symmetric encryption for sensitive fields (`mt5_password`, `bybit_api_key`, `bybit_api_secret`). `decrypt()` is tolerant of unencrypted legacy values
-- `mt5_sync.py` — Background thread syncing MT5 accounts. Uses **ID-first pagination** pattern. `_group_deals()` returns `(new_trades, close_updates)` to handle both new positions and close-only deals in incremental windows
-- `bybit_sync.py` — Background thread syncing Bybit Exchange API accounts (linear/inverse perpetuals only — NOT Bybit MT5/CFD accounts)
-- `routers/accounts.py` — Encrypts sensitive fields on write, masks `bybit_api_key` on read (first 4 + last 4 chars)
-- `routers/trades.py` — Server-side pagination via `GET /?page=&page_size=&sort_by=&sort_dir=`. Uses ID-first pagination to avoid SQLAlchemy `joinedload` + `LIMIT` bug. `GET /analytics` accepts `account_id`, `symbol` (comma-separated for multi-select), `from_date`, `to_date` — all filters apply to every sub-query (stats, equity curve, by_symbol, confluences, streaks, time_stats). Trades list also supports comma-separated `symbol` param
-- `routers/trading.py` — MT5 order placement endpoints
-- `ws_manager.py` — Per-user WebSocket connection registry
-- `routers/backup.py` — Full data export (ZIP with JSON + images) and import with duplicate detection
-- `backup_scheduler.py` — Optional daily backup thread (not enabled by default)
+
+#### Core
+- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, and `binance_sync` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+- `models.py` — SQLAlchemy ORM (see Models section below)
+- `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
+- `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID
+- `database.py` — SQLAlchemy engine + session factory
+- `auth.py` — JWT creation/validation, password hashing (bcrypt), rate limiter, demo user detection
+- `encryption.py` — Fernet symmetric encryption for sensitive fields (`mt5_password`, `bybit_api_key`, `bybit_api_secret`, `binance_api_key`, `binance_api_secret`). `decrypt()` tolerates unencrypted legacy values
+- `db_utils.py` — `upsert()`, `insert_ignore()`, `count_existing()` — DB-agnostic helpers (PostgreSQL + SQLite)
+- `ws_manager.py` — Per-user WebSocket connection registry + broadcast
+- `email_service.py` — Email verification sender (Gmail SMTP)
+- `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes, goals
+
+#### Sync engines
+- `mt5_sync.py` — Background thread (5-min cycle): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination
+- `bybit_sync.py` — Background thread (5-min cycle): Bybit Exchange REST API (USDM futures), closed PnL history, commission tracking, on-demand sync
+- `binance_sync.py` — Background thread: Binance Futures API, income-based trade reconstruction, SL/TP order matching, dedup by `binance_trade_id`
+
+#### Routers (`backend/routers/`)
+- `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`), plan-based account limits
+- `trades.py` — Server-side paginated trades, analytics endpoint (stats, equity curve, by_symbol, confluences, streaks, time_stats, discipline), symbol list, CSV/XLSX/ZIP import (MT5 + Binance + Bybit formats), trade images, filtering by account/symbol/date/status
+- `trading.py` — MT5 live order placement (market/limit/stop), position monitoring, pending orders
+- `auth.py` — Register, login, logout, email verification, password reset, rate limiting (5 attempts/5min)
+- `subscription.py` — User subscription query, auto-creates free plan if missing
+- `stripe_billing.py` — Stripe Checkout sessions, webhook handler, invoice sync, portal links
+- `goals.py` — Monthly/weekly goals (profit/winrate/trades/RR targets), auto-progress from closed trades
+- `journal.py` — Daily notes with mood (1-5), image upload, month filtering, latest date query
+- `confluences.py` — Trade confluence/setup CRUD (Order Block, FVG, BOS, etc.)
+- `rules.py` — Trading rules CRUD with drag-reorder, per-trade rule checks
+- `tags.py` — User-scoped tag CRUD
+- `mentor.py` — Mentor link generation (token + password), mentor-student connections, view student data
+- `admin.py` — Admin dashboard stats, user list/detail, subscription management, ticket management
+- `tickets.py` — Support tickets with statuses, threaded messages, unread tracking
+- `backup.py` — Full data export (ZIP with JSON + images) and import with duplicate detection
+- `ws.py` — WebSocket endpoint, auth via cookie or query param, internal notify endpoint
+
+### Models (`backend/models.py`)
+- **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/RUB/EUR)
+- **Account** — MT5/Bybit/Binance credentials (encrypted), prop firm tracking (max_drawdown, profit_target)
+- **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Dedup keys: `mt5_ticket`, `bybit_order_id`, `binance_trade_id` (all unique)
+- **Tag** / **TradeTag** — User-scoped tags for trades
+- **Confluence** / **TradeConfluence** — Named trade setups with colors
+- **TradeImage** — Screenshots attached to trades
+- **Rule** / **TradeRuleCheck** — Trading rules with order_index, per-trade rule following
+- **DailyNote** — Date-keyed journal entries with mood (1-5) and HTML content
+- **Goal** — Monthly/weekly targets (profit/winrate/trades/RR) linked to accounts
+- **Subscription** — plan (free/pro), status, period dates, manual_override
+- **MentorLink** / **MentorConnection** — Mentor-student token-secured access
+- **SupportTicket** / **TicketMessage** — Support tickets with conversation history
+- **FeatureRequest** — Feature request tracking (new/reviewed/planned/done)
 
 ### Frontend structure (`frontend/`)
-- `lib/i18n.ts` — 340+ translation keys for RU/EN
-- `lib/useT.ts` — `useT()` hook for translations with param interpolation
-- `store/lang.ts` — Zustand persisted language store (RU/EN switcher)
-- `lib/api.ts` — Axios instance, base URL from `NEXT_PUBLIC_API_URL`, auto-attaches JWT, redirects to `/login` on 401
-- `lib/queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`). `useTrades` returns `PaginatedTrades {items, total, page, pages}` — not a raw array. `useAnalytics(accountId?, symbol?, fromDate?, toDate?)` returns full analytics object
-- `lib/types.ts` — TypeScript interfaces matching backend Pydantic schemas
-- `app/dashboard/` — All dashboard pages use TanStack Query hooks (not raw `api.get`) so WebSocket cache invalidations propagate automatically
-- `providers/` — TanStack Query provider wrapping the app
+
+#### State management (`store/`)
+- `auth.ts` — User login/logout, fetch current user (Zustand + persist)
+- `lang.ts` — Language selection RU/EN (persisted)
+- `theme.ts` — Dark/light mode + accent color (persisted)
+- `mentor.ts` — Mentor viewing mode: `student_id` for viewing another user's data
+
+#### Libraries (`lib/`)
+- `api.ts` — Axios instance, base URL from `NEXT_PUBLIC_API_URL`, auto-attaches JWT, redirects to `/login` on 401
+- `queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`, `useGoals`, `useJournal`, `useRules`, `useMySubscription`, etc.). `useTrades` returns `PaginatedTrades {items, total, page, pages}`
+- `types.ts` — TypeScript interfaces matching backend Pydantic schemas
+- `i18n.ts` — 340+ translation keys for RU/EN
+- `useT.ts` — `useT()` hook for translations with param interpolation
+- `useCurrency.ts` — `useCurrency()` hook: `format(amount, sourceCurrency?)` → "+$123.45", `formatNoSign()`, `convert()`, `symbol`. Fetches exchange rates from `/exchange-rates` (cached 1h). Used across all dashboard pages
+- `useActiveAccount.ts` — Selected account tracking for single-account mode
+- `queryClient.ts` — Configured TanStack Query client
+
+#### Dashboard pages (`app/dashboard/`)
+- `page.tsx` — Overview: key stats cards, daily P&L chart, equity curve, drawdown, time/duration performance, recent trades, account cards
+- `trades/` — Full trades table with customizable columns (persisted in localStorage), filtering, sorting, pagination, CSV/XLSX/ZIP import modal (auto-detects MT5/Binance/Bybit format), export
+- `analytics/` — Multi-tab: overview stats, P&L by instrument, equity curve, Monte Carlo sim, P&L heatmap, confluences breakdown, streaks, day-of-week stats, discipline (class/rules/emotion/entry quality/session)
+- `calendar/` — Trade calendar with resizable charts (daily P&L, equity, drawdown, time performance), weekly stats sidebar, day/week detail dialogs
+- `journal/` — Daily journal with TipTap WYSIWYG editor (headings, formatting, lists, images via drag/paste), mood tracker, split-pane compare (Ctrl+click), autosave
+- `accounts/` — Account management with platform picker (MT5/Binance/Bybit/Manual), sync status, credential management
+- `goals/` — Goal tracking: monthly/weekly, profit/winrate/trades/RR targets, progress bars, auto-progress
+- `calculator/` — Position size calculator with risk modes (% of balance / fixed USD), multi-instrument support
+- `trading/` — MT5 live trading: account/symbol selector, order types, volume/risk calculator, SL/TP modes (pips/price/USD), real-time quotes
+- `rules/` — Trading rules management with drag-to-reorder
+- `confluences/` — Confluence management with color picker
+- `settings/` — User settings: base currency, theme, accent color, language
+- `billing/` — Stripe subscription management, plan selection
+- `mentor/` — Mentor link generation, student list
+- `support/` — Support tickets (max 3 open per category)
+- `guide/` — In-app educational guide
+- `cancelled/` — Cancelled trades view
+
+#### Other pages
+- `app/page.tsx` — Landing page with features, pricing, FAQ
+- `app/admin/` — Admin panel: stats dashboard, user management, ticket management, feature requests
+- `app/demo/` — Demo account view (read-only)
+- Auth pages: `login/`, `register/`, `forgot-password/`, `reset-password/`, `verify-email/`
+- `app/mentor/connect/[token]/` — Student join mentor link
+- `privacy/`, `terms/` — Legal pages
+
+#### Key components (`components/`)
+- `TradeModal.tsx` — Trade create/edit modal with full field support
+- `TradeCalendar.tsx` — Calendar view of trades with day/week statistics
+- `ChartModal.tsx` — Expandable chart overlay
+- `PlanGate.tsx` — Plan feature gate (free vs pro)
+- `ResizableImage.tsx` — TipTap resizable image extension for journal
+- `ui/` — shadcn/ui components: button, card, dialog, input, label, select, switch, table, tabs, badge, separator, tooltip, date-picker, calendar
 
 ### Key patterns
 
 **Pagination**: `GET /trades/` uses `page` + `page_size` (not `limit`/`offset`). All pages requesting large datasets use `page_size=2000` or `page_size=5000`.
 
-**Cache invalidation flow**: MT5/Bybit sync completes → `_notify(user_id)` → WebSocket message → frontend `queryClient.invalidateQueries({queryKey:["trades"]})`. The accounts page also explicitly invalidates after polling `sync-status` to handle cases where WS notification fires before clients reconnect.
+**Cache invalidation flow**: MT5/Bybit/Binance sync completes → `_notify(user_id)` → WebSocket message → frontend `queryClient.invalidateQueries({queryKey:["trades"]})`.
 
-**Sensitive fields**: `mt5_password`, `bybit_api_key`, `bybit_api_secret` are Fernet-encrypted in DB. `ENCRYPTION_KEY` must be set in `backend/.env`. `decrypt()` is called in sync threads before use, never in API responses.
+**Sensitive fields**: `mt5_password`, `bybit_api_key`, `bybit_api_secret`, `binance_api_key`, `binance_api_secret` are Fernet-encrypted in DB. `ENCRYPTION_KEY` must be set in `backend/.env`. `decrypt()` is called in sync threads before use, never in API responses.
 
 **MT5 vs Bybit MT5**: Bybit offers two separate products — Bybit Exchange (crypto, has REST API) and Bybit MT5 (CFD/forex broker using MetaTrader). The Bybit sync only works with Bybit Exchange accounts. Bybit MT5 CFD accounts require MT5 sync.
 
+**Trade import (CSV/XLSX/ZIP)**: Auto-detects format by headers. Binance: fills grouped by Order ID, entry price calculated from P&L, UTC offset from filename or user selector. Bybit: Transaction Log with Type=TRADE/Action=CLOSE fills grouped by OrderId. Both use dual dedup: exchange-specific ID (re-import) + fuzzy match by symbol+time±120s+pnl±5% (API-synced trades). All imported trades marked `source="import"`.
+
+**Currency conversion**: `useCurrency()` hook fetches rates from `/exchange-rates`, converts all displayed amounts from trade currency to user's `base_currency`. Used in all dashboard pages including charts (data converted in useMemo, not just display).
+
+**Mentor mode**: Mentors generate token+password links. Students connect via `/mentor/connect/[token]`. Mentor views student data through `get_effective_user()` which resolves `student_id` param. Frontend `store/mentor.ts` tracks viewing state.
+
+**Plans**: `free` (1 account, limited features) and `pro` (unlimited). Subscription managed via Stripe or manual override. `PlanGate` component gates premium features on frontend.
+
 ### Environment files
-- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`
+- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
 ### Security
@@ -91,6 +183,7 @@ taskkill //F //IM node.exe //T
 - **Validation**: password min 8 chars, username min 3, entry_price/lots > 0
 - **CORS**: explicit method list, `allow_credentials=True`
 - **Tags scoped to user**: `user_id` column + migration
+- **Demo user**: read-only mode enforced via `check_not_demo(user)`
 
 ### CI/CD
 - `.github/workflows/ci.yml` — GitHub Actions: backend pytest + frontend tsc + eslint on push/PR to master
