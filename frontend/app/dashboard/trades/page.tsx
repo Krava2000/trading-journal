@@ -304,7 +304,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                 onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
-                  input.accept = ".xlsx,.xls,.html,.htm,.xml,.csv,.tsv,.zip";
+                  input.accept = ".xlsx,.xls,.html,.htm,.xml,.csv,.tsv";
                   input.onchange = () => setFile(input.files?.[0] ?? null);
                   input.click();
                 }}

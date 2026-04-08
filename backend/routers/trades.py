@@ -1077,6 +1077,48 @@ def _parse_binance_time(s: str, tz_offset_hours: int = 0) -> datetime:
     return dt.replace(tzinfo=timezone.utc)
 
 
+def _extract_binance_xlsx_as_csv(content: bytes) -> bytes | None:
+    """Try to read an xlsx as Binance Futures Trade History → return CSV bytes or None."""
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        ws = wb[wb.sheetnames[0]]
+
+        # Find header row containing Binance columns
+        header_row_idx = None
+        headers = []
+        for i, row in enumerate(ws.iter_rows(min_row=1, max_row=20, values_only=True)):
+            cells = [str(c).strip() if c else "" for c in row]
+            lower = {c.lower() for c in cells if c}
+            if _BINANCE_HEADERS.issubset(lower):
+                header_row_idx = i + 1  # 1-based
+                headers = cells
+                break
+
+        if header_row_idx is None:
+            wb.close()
+            return None
+
+        # Build CSV from data rows
+        out = io.StringIO()
+        # Write clean header (strip empty cols)
+        clean_headers = [h for h in headers if h]
+        writer = csv.writer(out)
+        writer.writerow(clean_headers)
+
+        col_indices = [j for j, h in enumerate(headers) if h]
+        for row in ws.iter_rows(min_row=header_row_idx + 1, values_only=True):
+            vals = [str(row[j]) if j < len(row) and row[j] is not None else "" for j in col_indices]
+            if any(v.strip() for v in vals):
+                writer.writerow(vals)
+
+        wb.close()
+        return out.getvalue().encode("utf-8-sig")
+    except Exception as e:
+        _log.debug(f"Not a Binance xlsx: {e}")
+        return None
+
+
 def _extract_tz_offset(filename: str) -> int:
     """Extract timezone offset from Binance filename like '...(UTC+1).csv' → 1."""
     import re
@@ -1331,8 +1373,12 @@ async def import_csv(
             offset = tz_offset if tz_offset is not None else _extract_tz_offset(original_fname)
             return _import_binance_csv(db, content, account_id, import_currency, offset)
 
-    # ── xlsx — direct parser (multi-section structure) ────────────────────────
+    # ── xlsx — try Binance format first, then MT5 ──────────────────────────
     if fname.endswith(".xlsx") or fname.endswith(".xls"):
+        binance_csv = _extract_binance_xlsx_as_csv(content)
+        if binance_csv is not None:
+            offset = tz_offset if tz_offset is not None else _extract_tz_offset(original_fname)
+            return _import_binance_csv(db, binance_csv, account_id, import_currency, offset)
         trades = _parse_xlsx_mt5(content, account_id)
         if not trades:
             raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
