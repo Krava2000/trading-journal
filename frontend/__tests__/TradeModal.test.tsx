@@ -4,6 +4,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TradeModal from "@/components/TradeModal";
 import { Account } from "@/lib/types";
 
+// Mock useT to return Russian translations
+jest.mock("@/lib/useT", () => ({
+  useT: () => {
+    const { translations } = require("@/lib/i18n");
+    return (key: string, params?: Record<string, string>) => {
+      let val = translations.ru[key] || key;
+      if (params) Object.entries(params).forEach(([k, v]) => { val = val.replace(`{${k}}`, v); });
+      return val;
+    };
+  },
+}));
+
 // Mock api
 jest.mock("@/lib/api", () => ({
   __esModule: true,
@@ -19,6 +31,10 @@ jest.mock("@/lib/queries", () => ({
     { id: 1, name: "Fibo 61.8", description: null, color: "#F59E0B", created_at: "" },
     { id: 2, name: "Key Level", description: null, color: "#3B82F6", created_at: "" },
   ] }),
+  useMySubscription: () => ({ data: { plan: "pro", status: "active" } }),
+  useRules: () => ({ data: [] }),
+  useRuleChecks: () => ({ data: [] }),
+  useSaveRuleChecks: () => ({ mutateAsync: jest.fn() }),
 }));
 
 const mockAccounts: Account[] = [
@@ -70,7 +86,7 @@ describe("TradeModal", () => {
         <TradeModal trade={null} accounts={mockAccounts} onClose={jest.fn()} onSaved={jest.fn()} />
       </wrapper>
     );
-    fireEvent.click(screen.getByText("Выберите конфлюэнсы..."));
+    fireEvent.click(screen.getByText("Выберите основания..."));
     expect(screen.getByText("Fibo 61.8")).toBeInTheDocument();
     expect(screen.getByText("Key Level")).toBeInTheDocument();
   });
