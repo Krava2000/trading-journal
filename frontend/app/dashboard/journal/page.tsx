@@ -78,6 +78,7 @@ function DayEditor({
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const upsert = useUpsertNote();
 
   const editor = useEditor({
@@ -224,7 +225,22 @@ function DayEditor({
       })()}
 
       {/* Editor */}
-      <Card className="flex-1 flex flex-col min-h-0 p-3 gap-0">
+      <Card
+        className={`flex-1 flex flex-col min-h-0 p-3 gap-0 relative transition-colors ${dragOver ? "ring-2 ring-primary/50 bg-primary/5" : ""}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+          files.forEach((file) => doUpload(file));
+        }}
+      >
+        {dragOver && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-primary/10 border-2 border-dashed border-primary/40 pointer-events-none">
+            <p className="text-sm text-primary font-medium">{t("journal.dropImages")}</p>
+          </div>
+        )}
         <Toolbar editor={editor} onImageUpload={handleImageUpload} />
         <div className="flex-1 overflow-y-auto min-h-0">
           <EditorContent editor={editor} />

@@ -145,7 +145,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           <nav className={`flex-1 overflow-y-auto ${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
-            {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan, highlight }) => {
+            {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan }) => {
               const active = pathname === href;
               const plan = sub?.plan || "free";
               const planOrder: Record<string, number> = { free: 0, gold: 1, max: 2 };
@@ -173,8 +173,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     className={`flex items-center ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm transition-colors ${
                       active
                         ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                        : highlight
-                        ? "text-primary/80 bg-primary/5 hover:bg-primary/10 hover:text-primary"
                         : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     }`}
                   >

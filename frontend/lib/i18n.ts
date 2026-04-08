@@ -244,6 +244,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "journal.ctrlHint": "Ctrl + клик — открыть второй день",
     "journal.insertPhoto": "Вставить фото",
     "journal.placeholder": "Что планировал, что произошло, какие выводы...",
+    "journal.dropImages": "Перетащите изображения сюда",
     "journal.trades": "трейдов",
     "journal.weekDays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс",
 
@@ -1202,6 +1203,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "journal.ctrlHint": "Ctrl + click to open second day",
     "journal.insertPhoto": "Insert photo",
     "journal.placeholder": "What you planned, what happened, conclusions...",
+    "journal.dropImages": "Drop images here",
     "journal.trades": "trades",
     "journal.weekDays": "Mo,Tu,We,Th,Fr,Sa,Su",
 
