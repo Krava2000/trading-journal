@@ -76,19 +76,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
-    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
-    // { href: "/dashboard/calendar", label: t("nav.calendar"), icon: CalendarDays, infoKey: "navInfo.calendar" },
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "gold" as const },
     { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen, infoKey: "navInfo.journal" },
-    // { href: "/dashboard/goals", label: t("nav.goals"), icon: Target },
+    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
+    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
     { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck, infoKey: "navInfo.rules" },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "gold" as const },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
-    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
-    // { href: "/dashboard/trading", label: t("nav.trading"), icon: MonitorCheck },
     { href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" },
     { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
-    { href: "/dashboard/feature-request", label: t("nav.featureRequest"), icon: Lightbulb, infoKey: "navInfo.featureRequest" },
   ];
 
   const [openInfo, setOpenInfo] = useState<string | null>(null);

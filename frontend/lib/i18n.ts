@@ -10,7 +10,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.journal": "Дневник",
     "nav.goals": "Цели",
     "nav.rules": "Правила",
-    "nav.calculator": "Калькулятор позиции",
+    "nav.calculator": "Калькулятор",
     "nav.accounts": "Счета",
     "nav.confluences": "Основания входа",
     "nav.trading": "Менеджмент",
@@ -597,9 +597,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "ticket.contactAlso": "Вы также можете связаться с нами:",
 
     // Billing
-    "nav.billing": "Оплата",
+    "nav.billing": "Подписка",
     "navInfo.billing": "Управление подпиской, история платежей и инвойсы.",
-    "billing.title": "Оплата",
+    "billing.title": "Подписка",
     "billing.subtitle": "Управление подпиской и история платежей.",
     "billing.currentPlan": "Текущий план",
     "billing.renewsOn": "Продлевается",
