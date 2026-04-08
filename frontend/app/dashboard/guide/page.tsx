@@ -11,7 +11,7 @@ function Section({ icon: Icon, title, children }: { icon: React.ElementType; tit
         </div>
         <h2 className="text-lg font-semibold">{title}</h2>
       </div>
-      <div className="text-sm text-muted-foreground leading-relaxed space-y-3">
+      <div className="text-sm text-foreground/80 leading-relaxed space-y-3">
         {children}
       </div>
     </div>
@@ -35,7 +35,7 @@ export default function GuidePage() {
       {/* Header */}
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">{t("guide.title")}</h1>
-        <p className="text-muted-foreground">{t("guide.subtitle")}</p>
+        <p className="text-foreground/60">{t("guide.subtitle")}</p>
       </div>
 
       {/* Why journal */}
