@@ -3,8 +3,10 @@ import csv
 import io
 import uuid
 import shutil
+import zipfile
+import logging
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
@@ -1031,6 +1033,249 @@ def _parse_positions_format(rows: list[list[str]], hmap: dict, account_id: int) 
     return trades
 
 
+# ── Binance Futures CSV/Excel import ──────────────────────────────────────────
+
+_log = logging.getLogger(__name__)
+
+_BINANCE_HEADERS = {"uid", "time", "symbol", "side", "price", "quantity",
+                    "realized profit", "trade id", "order id"}
+
+
+def _is_binance_csv(header_row: list[str]) -> bool:
+    """Check if CSV header matches Binance Futures Trade History format."""
+    lower = {h.strip().lower() for h in header_row}
+    return _BINANCE_HEADERS.issubset(lower)
+
+
+def _extract_zip_csv(content: bytes) -> bytes | None:
+    """If content is a ZIP, extract the first CSV inside it."""
+    if content[:2] != b"PK":
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
+            if csv_names:
+                return zf.read(csv_names[0])
+    except zipfile.BadZipFile:
+        pass
+    return None
+
+
+def _parse_binance_time(s: str) -> datetime:
+    """Parse Binance time format: '26-03-16 09:13:33' (YY-MM-DD HH:MM:SS)."""
+    s = s.strip()
+    try:
+        return datetime.strptime(s, "%y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        # Try full year format
+        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def _parse_binance_fee(fee_str: str) -> float:
+    """Parse fee like '13.84473360 BNFCR' → 13.84."""
+    if not fee_str or not fee_str.strip():
+        return 0.0
+    parts = fee_str.strip().split()
+    try:
+        return float(parts[0])
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def _parse_binance_csv(content: bytes, account_id: int) -> list[dict]:
+    """
+    Parse Binance Futures Trade History CSV into trade dicts.
+
+    Reconstructs closed positions from individual fills:
+    - Closing fills have Realized Profit != 0
+    - Opening fills have Realized Profit == 0
+    - Group closing fills by Order ID to form trades
+    - Match opening fills chronologically for open_time
+    """
+    from ..models import TradeDirection, TradeStatus
+
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("utf-8", errors="replace")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return []
+
+    # Normalize field names
+    field_map = {f.strip().lower(): f for f in reader.fieldnames}
+
+    def g(row, key):
+        return row.get(field_map.get(key, ""), "").strip()
+
+    # Parse all fills
+    opening_fills = []   # Realized Profit == 0
+    closing_fills = []   # Realized Profit != 0
+
+    for row in reader:
+        try:
+            pnl = float(g(row, "realized profit") or "0")
+        except ValueError:
+            continue
+
+        try:
+            fill = {
+                "time": _parse_binance_time(g(row, "time")),
+                "symbol": g(row, "symbol"),
+                "side": g(row, "side").upper(),
+                "price": float(g(row, "price") or "0"),
+                "qty": float(g(row, "quantity") or "0"),
+                "fee": _parse_binance_fee(g(row, "fee")),
+                "pnl": pnl,
+                "trade_id": g(row, "trade id"),
+                "order_id": g(row, "order id"),
+            }
+        except (ValueError, KeyError) as e:
+            _log.debug(f"Skipping bad row: {e}")
+            continue
+
+        if fill["qty"] <= 0 or fill["price"] <= 0:
+            continue
+
+        if pnl == 0:
+            opening_fills.append(fill)
+        else:
+            closing_fills.append(fill)
+
+    if not closing_fills:
+        return []
+
+    # Group closing fills by Order ID → one trade per closing order
+    from collections import defaultdict
+    close_groups = defaultdict(list)
+    for f in closing_fills:
+        close_groups[f["order_id"]].append(f)
+
+    # Prepare opening fills per symbol, sorted chronologically for matching
+    opens_by_symbol = defaultdict(list)
+    for f in opening_fills:
+        opens_by_symbol[f["symbol"]].append(f)
+    for sym in opens_by_symbol:
+        opens_by_symbol[sym].sort(key=lambda x: x["time"])
+
+    # Track consumed opening fills
+    open_consumed = defaultdict(float)  # order_id → consumed qty
+
+    trades = []
+
+    # Sort close groups by time (earliest close first)
+    sorted_groups = sorted(close_groups.items(),
+                           key=lambda kv: min(f["time"] for f in kv[1]))
+
+    for order_id, fills in sorted_groups:
+        symbol = fills[0]["symbol"]
+        close_side = fills[0]["side"]  # BUY or SELL
+
+        # Aggregate closing fills
+        total_qty = sum(f["qty"] for f in fills)
+        total_pnl = sum(f["pnl"] for f in fills)
+        total_fee = sum(f["fee"] for f in fills)
+        close_time = max(f["time"] for f in fills)
+
+        # Weighted average exit price
+        exit_price = sum(f["price"] * f["qty"] for f in fills) / total_qty if total_qty > 0 else 0
+
+        # Direction: opposite of closing side
+        # Closing SELL → was long (buy). Closing BUY → was short (sell).
+        direction = "buy" if close_side == "SELL" else "sell"
+
+        # Calculate entry price from P&L formula
+        if total_qty > 0:
+            if direction == "buy":
+                # Long: pnl = (exit - entry) * qty → entry = exit - pnl/qty
+                entry_price = exit_price - (total_pnl / total_qty)
+            else:
+                # Short: pnl = (entry - exit) * qty → entry = exit + pnl/qty
+                entry_price = exit_price + (total_pnl / total_qty)
+            entry_price = round(entry_price, 8)
+        else:
+            entry_price = exit_price
+
+        # Find open_time from matching opening fills
+        open_time = close_time  # fallback
+        open_side = "BUY" if direction == "buy" else "SELL"
+
+        remaining_qty = total_qty
+        for of in opens_by_symbol.get(symbol, []):
+            if of["side"] != open_side:
+                continue
+            if of["time"] >= close_time:
+                continue
+            avail = of["qty"] - open_consumed.get(id(of), 0)
+            if avail <= 0:
+                continue
+            # This opening fill contributes to our position
+            if remaining_qty >= total_qty:  # first match
+                open_time = of["time"]
+            consume = min(avail, remaining_qty)
+            open_consumed[id(of)] = open_consumed.get(id(of), 0) + consume
+            remaining_qty -= consume
+            if remaining_qty <= 1e-10:
+                break
+
+        # Skip micro trades (noise)
+        if abs(total_pnl) < 0.01 and total_qty < 0.0001:
+            continue
+
+        trades.append({
+            "account_id": account_id,
+            "symbol": symbol,
+            "direction": TradeDirection(direction),
+            "status": TradeStatus.closed,
+            "entry_price": round(entry_price, 2),
+            "exit_price": round(exit_price, 2),
+            "lots": round(total_qty, 8),
+            "profit_loss": round(total_pnl, 2),
+            "commission": round(total_fee, 2),
+            "swap": 0.0,
+            "open_time": open_time,
+            "close_time": close_time,
+            "binance_trade_id": f"f_ord_{order_id}",
+            "source": "import",
+        })
+
+    _log.info(f"[Binance CSV] Parsed {len(trades)} trades from {len(closing_fills)} closing fills")
+    return trades
+
+
+def _fuzzy_match_exists(db, account_id: int, trade: dict) -> bool:
+    """
+    Check if a similar trade already exists (synced via API).
+
+    Match criteria: same account + symbol + close_time ±120s + P&L within 5% or $1.
+    """
+    close_time = trade["close_time"]
+    pnl = trade["profit_loss"]
+    window = timedelta(seconds=120)
+
+    existing = (
+        db.query(Trade)
+        .filter(
+            Trade.account_id == account_id,
+            Trade.symbol == trade["symbol"],
+            Trade.close_time >= close_time - window,
+            Trade.close_time <= close_time + window,
+        )
+        .all()
+    )
+
+    for ex in existing:
+        if ex.profit_loss is None:
+            continue
+        diff = abs(ex.profit_loss - pnl)
+        threshold = max(1.0, abs(pnl) * 0.05)
+        if diff <= threshold:
+            return True
+
+    return False
+
+
 @router.post("/import-csv")
 async def import_csv(
     account_id: int,
@@ -1039,7 +1284,7 @@ async def import_csv(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Импорт сделок из MT5 — xlsx отчёт, HTML или XML."""
+    """Импорт сделок из MT5 (xlsx/HTML/XML/CSV) или Binance Futures (CSV/ZIP)."""
     check_not_demo(user)
     account = _check_account(account_id, user, db)
     import_currency = currency or account.currency or "USD"
@@ -1047,13 +1292,31 @@ async def import_csv(
     content = await file.read()
     fname = (file.filename or "").lower()
 
-    # xlsx — direct parser (multi-section structure)
+    # ── ZIP: extract CSV inside ───────────────────────────────────────────────
+    csv_from_zip = _extract_zip_csv(content)
+    if csv_from_zip is not None:
+        content = csv_from_zip
+        fname = "extracted.csv"
+
+    # ── Binance Futures CSV detection ─────────────────────────────────────────
+    if fname.endswith(".csv") or csv_from_zip is not None:
+        try:
+            preview = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            preview = content.decode("utf-8", errors="replace")
+        first_line = preview.split("\n", 1)[0]
+        header_cols = [c.strip() for c in first_line.split(",")]
+        if _is_binance_csv(header_cols):
+            return _import_binance_csv(db, content, account_id, import_currency)
+
+    # ── xlsx — direct parser (multi-section structure) ────────────────────────
     if fname.endswith(".xlsx") or fname.endswith(".xls"):
         trades = _parse_xlsx_mt5(content, account_id)
         if not trades:
             raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
         for t in trades:
             t["currency"] = import_currency
+            t.setdefault("source", "import")
         from ..db_utils import upsert, count_existing
         from ..models import Trade as TradeModel
         with_ticket = [t for t in trades if t.get("mt5_ticket")]
@@ -1115,6 +1378,7 @@ async def import_csv(
 
     for t in trades:
         t["currency"] = import_currency
+        t.setdefault("source", "import")
 
     from ..db_utils import upsert, insert_ignore
     from ..models import Trade as TradeModel
@@ -1138,6 +1402,41 @@ async def import_csv(
 
     db.commit()
     return {"ok": True, "imported": inserted, "total": len(trades)}
+
+
+def _import_binance_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
+    """Handle Binance Futures CSV import with dedup."""
+    from ..db_utils import upsert, count_existing
+    from ..models import Trade as TradeModel
+
+    trades = _parse_binance_csv(content, account_id)
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Binance")
+
+    for t in trades:
+        t["currency"] = import_currency
+
+    # Phase 1: filter out trades that fuzzy-match existing API-synced trades
+    new_trades = []
+    skipped = 0
+    for t in trades:
+        if _fuzzy_match_exists(db, account_id, t):
+            skipped += 1
+        else:
+            new_trades.append(t)
+
+    if not new_trades:
+        return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
+
+    # Phase 2: upsert by binance_trade_id (handles re-import of same CSV)
+    trade_ids = [t["binance_trade_id"] for t in new_trades]
+    existing = count_existing(db, TradeModel, TradeModel.binance_trade_id, trade_ids)
+    upsert(db, TradeModel, new_trades, "binance_trade_id",
+           ["exit_price", "close_time", "profit_loss", "commission", "status"])
+    db.commit()
+
+    inserted = len(new_trades) - existing
+    return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
 
 
 # ── Trade Images ───────────────────────────────────────────────────────────────
