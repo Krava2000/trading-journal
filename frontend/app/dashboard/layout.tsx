@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -73,6 +73,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const accountLimit = plan === "max" ? 999 : plan === "gold" ? 3 : 1;
   const overLimit = accounts.length > accountLimit;
   const [dismissBanner, setDismissBanner] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
@@ -83,6 +84,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "gold" as const },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
+    { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap },
     { href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" },
     { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
   ];
@@ -118,26 +120,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         )}
         {/* Sidebar */}
-        <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen ${user?.username === "demo" ? "pt-10" : ""}`}>
-          <div className="p-5 border-b border-sidebar-border">
-            <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+        <aside className={`${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200 ${user?.username === "demo" ? "pt-10" : ""}`}>
+          <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
+            {collapsed ? (
               <Logo size={28} />
-              DnevnikTrade
-            </h1>
-            {user && (
-              <div className="flex items-center gap-2 mt-1">
-                <p className="text-xs text-muted-foreground">@{user.username}</p>
-                {sub && (
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
-                    {sub.plan.toUpperCase()}
-                  </span>
+            ) : (
+              <>
+                <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+                  <Logo size={28} />
+                  DnevnikTrade
+                </h1>
+                {user && (
+                  <div className="flex items-center gap-2 mt-1">
+                    <p className="text-xs text-muted-foreground">@{user.username}</p>
+                    {sub && (
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${sub.plan === "gold" ? "bg-yellow-500/20 text-yellow-400" : sub.plan === "max" ? "bg-violet-500/20 text-violet-400" : "bg-muted text-muted-foreground"}`}>
+                        {sub.plan.toUpperCase()}
+                      </span>
+                    )}
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
 
-          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-            {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan }) => {
+          <nav className={`flex-1 overflow-y-auto ${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
+            {navItems.map(({ href, label, icon: Icon, infoKey, requiredPlan, highlight }) => {
               const active = pathname === href;
               const plan = sub?.plan || "free";
               const planOrder: Record<string, number> = { free: 0, gold: 1, max: 2 };
@@ -145,10 +153,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               return (
                 <div key={href} className="relative group">
                   {locked ? (
-                    <div className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-sidebar-foreground/30">
+                    <div className={`flex items-center ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30`} title={collapsed ? label : undefined}>
                       <Icon size={16} />
-                      <span className="flex-1 truncate">{label}</span>
-                      {infoKey && (
+                      {!collapsed && <span className="flex-1 truncate">{label}</span>}
+                      {!collapsed && infoKey && (
                         <button
                           onClick={() => setOpenInfo(openInfo === href ? null : href)}
                           className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded-full hover:bg-white/10 shrink-0 cursor-pointer text-sidebar-foreground/60"
@@ -156,30 +164,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           <Info size={12} />
                         </button>
                       )}
-                      <Lock size={12} className="shrink-0" />
+                      {!collapsed && <Lock size={12} className="shrink-0" />}
                     </div>
                   ) : (
                   <Link
                     href={href}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                    title={collapsed ? label : undefined}
+                    className={`flex items-center ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm transition-colors ${
                       active
                         ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                        : highlight
+                        ? "text-primary/80 bg-primary/5 hover:bg-primary/10 hover:text-primary"
                         : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     }`}
                   >
                     <Icon size={16} />
-                    <span className="flex-1 truncate">{label}</span>
-                    {href === "/dashboard/support" && unreadSupport > 0 && (
+                    {!collapsed && <span className="flex-1 truncate">{label}</span>}
+                    {!collapsed && href === "/dashboard/support" && unreadSupport > 0 && (
                       <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
                         {unreadSupport}
                       </span>
                     )}
-                    {href === "/dashboard/feature-request" && unreadFeature > 0 && (
+                    {!collapsed && href === "/dashboard/feature-request" && unreadFeature > 0 && (
                       <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
                         {unreadFeature}
                       </span>
                     )}
-                    {infoKey && (
+                    {!collapsed && infoKey && (
                       <button
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpenInfo(openInfo === href ? null : href); }}
                         className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 rounded-full hover:bg-white/10 shrink-0"
@@ -212,38 +223,46 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             })}
           </nav>
 
-          <div className="p-3 pt-0">
+          <div className={`${collapsed ? "p-1.5" : "p-3"} pt-0`}>
             <Link href="/dashboard/settings">
-              <Button variant="ghost" className={`w-full justify-start gap-3 ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
+              <Button variant="ghost" title={collapsed ? t("nav.settings") : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
                 <Settings size={16} />
-                {t("nav.settings")}
+                {!collapsed && t("nav.settings")}
               </Button>
             </Link>
           </div>
 
           <Separator className="bg-sidebar-border" />
-          <div className="p-3 space-y-1">
+          <div className={`${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
             {user?.is_admin && (
               <Link href="/admin">
-                <Button variant="ghost" className="w-full justify-start gap-3 text-red-400/60 hover:text-red-400">
+                <Button variant="ghost" title={collapsed ? "Admin Panel" : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-red-400/60 hover:text-red-400`}>
                   <Shield size={16} />
-                  Admin Panel
+                  {!collapsed && "Admin Panel"}
                 </Button>
               </Link>
             )}
             <Button
               variant="ghost"
-              className="w-full justify-start gap-3 text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"
+              title={collapsed ? t("nav.logout") : undefined}
+              className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-sidebar-foreground/60 hover:text-sidebar-accent-foreground`}
               onClick={logout}
             >
               <LogOut size={16} />
-              {t("nav.logout")}
+              {!collapsed && t("nav.logout")}
             </Button>
           </div>
         </aside>
 
         {/* Main content */}
         <main className={`flex-1 overflow-auto ${user?.username === "demo" ? "pt-10" : ""}`}>
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            className="fixed top-[68px] z-50 p-1.5 rounded-md text-muted-foreground/50 hover:text-foreground hover:bg-muted transition-colors"
+            style={{ left: collapsed ? 34 : 222 }}
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
           {overLimit && (
             <div className="bg-yellow-500/10 border-b border-yellow-500/20 px-6 py-3 flex items-center justify-between">
               <div className="flex items-center gap-3">
