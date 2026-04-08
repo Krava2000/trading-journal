@@ -7,6 +7,7 @@ import { Plug, RefreshCw } from "lucide-react";
 import { Plus, RefreshCcw, CheckCircle2, X, Lock } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -635,7 +636,7 @@ export default function AccountsPage() {
               </button>
               <button
                 onClick={deleteAccount}
-                disabled={deleteConfirmText !== "YES"}
+                disabled={deleteConfirmText !== (useLangStore.getState().lang === "ru" ? "ДА" : "YES")}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-destructive text-destructive-foreground hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 {t("accounts.deleteBtn")}

@@ -375,7 +375,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.syncError": "Ошибка синка",
     "accounts.deleteTitle": "Удаление счёта",
     "accounts.deleteWarning": "Вы уверены, что хотите удалить счёт «{name}» с {count} сделками? Все данные будут потеряны безвозвратно.",
-    "accounts.deleteTypeYes": "Введите YES для подтверждения:",
+    "accounts.deleteTypeYes": "Введите ДА для подтверждения:",
     "accounts.deleteBtn": "Удалить счёт",
     "accounts.connectError": "Ошибка подключения",
 
