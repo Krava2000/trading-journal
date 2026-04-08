@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown } from "lucide-react";
+import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, ArrowRight } from "lucide-react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -29,7 +29,7 @@ export default function LandingPage() {
     { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
     { icon: BarChart3, title: t("landing.featAnalytics"), desc: t("landing.featAnalyticsDesc") },
     { icon: Calendar, title: t("landing.featCalendar"), desc: t("landing.featCalendarDesc") },
-    { icon: BookOpen, title: t("landing.featJournal"), desc: t("landing.featJournalDesc") },
+    { icon: BookOpen, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
     { icon: Shield, title: t("landing.featRules"), desc: t("landing.featRulesDesc") },
     { icon: Target, title: t("landing.featGoals"), desc: t("landing.featGoalsDesc") },
     { icon: Zap, title: t("landing.featCalculator"), desc: t("landing.featCalculatorDesc") },
@@ -38,39 +38,24 @@ export default function LandingPage() {
 
   const PRICING = [
     {
-      name: t("landing.planFree"),
-      price: t("landing.priceFree"),
-      period: t("landing.periodForever"),
+      name: t("landing.planFree"), price: t("landing.priceFree"), period: t("landing.periodForever"),
       desc: t("landing.descFree"),
       features: [t("landing.feat1mt5"), t("landing.featJournal"), t("landing.featTradeReview"), t("landing.featBasicAnalytics"), t("landing.featPositionCalc")],
-      cta: t("landing.ctaGetStarted"),
-      highlighted: false,
-      badge: null as string | null,
-      sub: null as string | null,
+      cta: t("landing.ctaGetStarted"), highlighted: false, badge: null as string | null, sub: null as string | null,
     },
     {
-      name: t("landing.planPro"),
-      price: t("landing.pricePro"),
-      period: t("landing.periodMonth"),
+      name: t("landing.planPro"), price: t("landing.pricePro"), period: t("landing.periodMonth"),
       desc: t("landing.descPro"),
       features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
-      cta: t("landing.ctaFreeTrial"),
-      highlighted: true,
-      badge: t("landing.mostPopular"),
-      sub: null as string | null,
+      cta: t("landing.ctaFreeTrial"), highlighted: true, badge: t("landing.mostPopular"), sub: null as string | null,
     },
     {
-      name: t("landing.planProPlus"),
-      price: t("landing.priceProPlus6"),
-      period: t("landing.period6mo"),
+      name: t("landing.planProPlus"), price: t("landing.priceProPlus6"), period: t("landing.period6mo"),
       desc: t("landing.descProPlus"),
       features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
-      cta: t("landing.ctaFreeTrial"),
-      highlighted: false,
-      badge: t("landing.bestValue"),
+      cta: t("landing.ctaFreeTrial"), highlighted: false, badge: t("landing.bestValue"),
       sub: `${t("landing.perMonth6")} · ${t("landing.save6")}`,
-      price2: t("landing.priceProPlus12"),
-      period2: t("landing.period12mo"),
+      price2: t("landing.priceProPlus12"), period2: t("landing.period12mo"),
       sub2: `${t("landing.perMonth12")} · ${t("landing.save12")}`,
     },
   ];
@@ -88,12 +73,9 @@ export default function LandingPage() {
   const demoLogin = async () => {
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/auth/demo`, {
-        method: "POST",
-        credentials: "include",
+        method: "POST", credentials: "include",
       });
-      if (res.ok) {
-        window.location.href = "/dashboard";
-      }
+      if (res.ok) window.location.href = "/dashboard";
     } catch { /* ignore */ }
   };
 
@@ -110,6 +92,7 @@ export default function LandingPage() {
   const faqBorder = dark ? "border-white/5" : "border-gray-300/50";
   const faqHover = dark ? "hover:bg-white/[0.02]" : "hover:bg-[#e4e4e8]";
   const featureText = dark ? "text-gray-300" : "text-gray-600";
+  const storyCard = dark ? "bg-white/[0.03] border-white/5" : "bg-white border-gray-200 shadow-sm";
 
   return (
     <div className={`min-h-screen ${bg}`}>
@@ -163,12 +146,12 @@ export default function LandingPage() {
             {t("landing.heroSub")}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/register" className="px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
+            <Link href="/register" className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
               {t("landing.startFree")} <ChevronRight size={18} />
             </Link>
             <button
               onClick={demoLogin}
-              className={`px-8 py-3 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
+              className={`px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
             >
               {t("landing.tryDemo")}
             </button>
@@ -194,7 +177,148 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Features ───────────────────────────────────────────────────────── */}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          STORY SECTIONS — the emotional core of the landing page
+          ═══════════════════════════════════════════════════════════════════════ */}
+
+      {/* ── Story 1: Classification analytics ────────────────────────────── */}
+      <section className="py-20 px-6">
+        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+          <div>
+            <h2 className="text-3xl font-bold mb-4">{t("landing.story1Title")}</h2>
+            <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story1Text")}</p>
+          </div>
+          {/* Fake UI: classification table */}
+          <div className={`rounded-2xl border p-6 ${storyCard}`}>
+            <div className="space-y-3">
+              {[
+                { cls: "A+", wr: "87%", color: "bg-green-500", w: "87%" },
+                { cls: "A", wr: "71%", color: "bg-blue-500", w: "71%" },
+                { cls: "B", wr: "45%", color: "bg-yellow-500", w: "45%" },
+                { cls: "C", wr: "22%", color: "bg-red-500", w: "22%" },
+              ].map((r) => (
+                <div key={r.cls} className="flex items-center gap-3">
+                  <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white ${r.color}`}>{r.cls}</span>
+                  <div className="flex-1">
+                    <div className={`h-2 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                      <div className={`h-2 rounded-full ${r.color}/70`} style={{ width: r.w, background: r.color === "bg-green-500" ? "#22c55e" : r.color === "bg-blue-500" ? "#3b82f6" : r.color === "bg-yellow-500" ? "#eab308" : "#ef4444" }} />
+                    </div>
+                  </div>
+                  <span className="text-sm font-medium w-12 text-right">{r.wr}</span>
+                </div>
+              ))}
+            </div>
+            <div className={`mt-4 pt-4 border-t ${dark ? "border-white/5" : "border-gray-200"} grid grid-cols-3 gap-2`}>
+              {[
+                { l: t("landing.story1Stat1Label"), v: t("landing.story1Stat1Value"), c: "text-green-400" },
+                { l: t("landing.story1Stat2Label"), v: t("landing.story1Stat2Value"), c: "text-red-400" },
+                { l: t("landing.story1Stat3Label"), v: t("landing.story1Stat3Value"), c: "text-blue-400" },
+              ].map((s) => (
+                <div key={s.l} className="text-center">
+                  <p className={`text-[10px] ${dimText}`}>{s.l}</p>
+                  <p className={`text-xs font-semibold ${s.c}`}>{s.v}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
+      <section className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+          {/* Fake UI: rules impact */}
+          <div className={`rounded-2xl border p-6 ${storyCard} order-2 md:order-1`}>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="w-3 h-3 rounded-full bg-yellow-500" />
+              <span className="text-sm font-semibold">{t("landing.story2RuleName")}</span>
+            </div>
+            <div className="space-y-3">
+              <div className={`rounded-xl p-3 border ${dark ? "border-green-500/20 bg-green-500/5" : "border-green-300 bg-green-50"}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Check size={14} className="text-green-400" />
+                  <span className="text-xs font-medium text-green-400">{t("landing.story2Followed")}</span>
+                </div>
+                <div className={`h-1.5 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <div className="h-1.5 rounded-full bg-green-500" style={{ width: "68%" }} />
+                </div>
+              </div>
+              <div className={`rounded-xl p-3 border ${dark ? "border-red-500/20 bg-red-500/5" : "border-red-300 bg-red-50"}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  <X size={14} className="text-red-400" />
+                  <span className="text-xs font-medium text-red-400">{t("landing.story2Broken")}</span>
+                </div>
+                <div className={`h-1.5 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <div className="h-1.5 rounded-full bg-red-500" style={{ width: "25%" }} />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="order-1 md:order-2">
+            <h2 className="text-3xl font-bold mb-4">{t("landing.story2Title")}</h2>
+            <p className={`${mutedText} leading-relaxed`}>{t("landing.story2Text")}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Story 3: Journal + emotions ──────────────────────────────────── */}
+      <section className="py-20 px-6">
+        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+          <div>
+            <h2 className="text-3xl font-bold mb-4">{t("landing.story3Title")}</h2>
+            <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story3Text")}</p>
+            <p className={`text-xs ${dimText} italic`}>{t("landing.story3Lesson")}</p>
+          </div>
+          {/* Fake UI: emotion stats */}
+          <div className={`rounded-2xl border p-6 ${storyCard}`}>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">&#128578;</span>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-green-400">{t("landing.story3Calm")}</p>
+                  <div className={`h-2 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                    <div className="h-2 rounded-full bg-green-500" style={{ width: "72%" }} />
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-2xl">&#128544;</span>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-red-400">{t("landing.story3Frustrated")}</p>
+                  <div className={`h-2 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                    <div className="h-2 rounded-full bg-red-500" style={{ width: "35%" }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+            {/* Mini calendar mood strip */}
+            <div className={`mt-5 pt-4 border-t ${dark ? "border-white/5" : "border-gray-200"}`}>
+              <div className="flex gap-1 justify-center">
+                {["&#128578;","&#128578;","&#128528;","&#128578;","&#128544;","&#128578;","&#128578;","&#128528;","&#128578;","&#128578;","&#128544;","&#128578;","&#128578;","&#128578;"].map((e, i) => (
+                  <span key={i} className="text-xs" dangerouslySetInnerHTML={{ __html: e }} />
+                ))}
+              </div>
+              <p className={`text-[10px] ${dimText} text-center mt-1`}>14 {lang === "ru" ? "дней" : "days"}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Demo CTA ─────────────────────────────────────────────────────── */}
+      <section className={`py-16 px-6 ${sectionBg}`}>
+        <div className="max-w-3xl mx-auto text-center">
+          <h2 className="text-2xl font-bold mb-2">{t("landing.demoCta")}</h2>
+          <p className={`${mutedText} mb-6`}>{t("landing.demoCtaSub")}</p>
+          <button
+            onClick={demoLogin}
+            className="inline-flex items-center gap-2 px-8 py-3.5 bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 rounded-xl text-base font-semibold text-white transition-colors"
+          >
+            {t("landing.demoCtaBtn")}
+          </button>
+        </div>
+      </section>
+
+      {/* ── Features grid ──────────────────────────────────────────────────── */}
       <section id="features" className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
@@ -241,7 +365,6 @@ export default function LandingPage() {
                 )}
                 <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">{(p.highlighted || p.badge) && <Crown size={18} className="text-violet-400" />}{p.name}</h3>
                 <p className={`text-sm ${mutedText} mb-4`}>{p.desc}</p>
-                {/* Pro+ card: two price options */}
                 {"price2" in p && p.price2 ? (
                   <div className="space-y-3 mb-6">
                     <div className={`rounded-xl p-3 border ${dark ? "border-white/10 bg-white/[0.03]" : "border-gray-200 bg-gray-50"}`}>
@@ -312,14 +435,19 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── CTA ─────────────────────────────────────────────────────────────── */}
-      <section className="py-20 px-6">
+      {/* ── Final CTA ──────────────────────────────────────────────────────── */}
+      <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.ctaTitle")}</h2>
           <p className={`${mutedText} mb-8`}>{t("landing.ctaSub")}</p>
-          <Link href="/register" className="inline-flex items-center gap-2 px-8 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors">
-            {t("landing.getStartedFree")} <ChevronRight size={18} />
-          </Link>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <Link href="/register" className="inline-flex items-center gap-2 px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors">
+              {t("landing.getStartedFree")} <ChevronRight size={18} />
+            </Link>
+            <button onClick={demoLogin} className={`px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}>
+              {t("landing.tryDemo")}
+            </button>
+          </div>
         </div>
       </section>
 
