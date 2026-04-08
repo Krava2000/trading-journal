@@ -1061,14 +1061,29 @@ def _extract_zip_csv(content: bytes) -> bytes | None:
     return None
 
 
-def _parse_binance_time(s: str) -> datetime:
-    """Parse Binance time format: '26-03-16 09:13:33' (YY-MM-DD HH:MM:SS)."""
+def _parse_binance_time(s: str, tz_offset_hours: int = 0) -> datetime:
+    """Parse Binance time format and convert to UTC.
+
+    Times in Binance CSV are in the user's local timezone (indicated by filename).
+    We parse them and subtract the offset to get UTC.
+    """
     s = s.strip()
     try:
-        return datetime.strptime(s, "%y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        dt = datetime.strptime(s, "%y-%m-%d %H:%M:%S")
     except ValueError:
-        # Try full year format
-        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        dt = datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+    # Convert from local time to UTC
+    dt = dt - timedelta(hours=tz_offset_hours)
+    return dt.replace(tzinfo=timezone.utc)
+
+
+def _extract_tz_offset(filename: str) -> int:
+    """Extract timezone offset from Binance filename like '...(UTC+1).csv' → 1."""
+    import re
+    m = re.search(r"\(UTC([+-]\d{1,2})\)", filename, re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    return 0
 
 
 def _parse_binance_fee(fee_str: str) -> float:
@@ -1082,7 +1097,7 @@ def _parse_binance_fee(fee_str: str) -> float:
         return 0.0
 
 
-def _parse_binance_csv(content: bytes, account_id: int) -> list[dict]:
+def _parse_binance_csv(content: bytes, account_id: int, tz_offset: int = 0) -> list[dict]:
     """
     Parse Binance Futures Trade History CSV into trade dicts.
 
@@ -1091,6 +1106,8 @@ def _parse_binance_csv(content: bytes, account_id: int) -> list[dict]:
     - Opening fills have Realized Profit == 0
     - Group closing fills by Order ID to form trades
     - Match opening fills chronologically for open_time
+
+    tz_offset: hours offset from UTC (e.g. 1 for UTC+1), extracted from filename.
     """
     from ..models import TradeDirection, TradeStatus
 
@@ -1121,7 +1138,7 @@ def _parse_binance_csv(content: bytes, account_id: int) -> list[dict]:
 
         try:
             fill = {
-                "time": _parse_binance_time(g(row, "time")),
+                "time": _parse_binance_time(g(row, "time"), tz_offset),
                 "symbol": g(row, "symbol"),
                 "side": g(row, "side").upper(),
                 "price": float(g(row, "price") or "0"),
@@ -1280,6 +1297,7 @@ def _fuzzy_match_exists(db, account_id: int, trade: dict) -> bool:
 async def import_csv(
     account_id: int,
     currency: str = None,
+    tz_offset: int = None,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -1290,13 +1308,16 @@ async def import_csv(
     import_currency = currency or account.currency or "USD"
 
     content = await file.read()
-    fname = (file.filename or "").lower()
+    original_fname = file.filename or ""
+    fname = original_fname.lower()
 
     # ── ZIP: extract CSV inside ───────────────────────────────────────────────
     csv_from_zip = _extract_zip_csv(content)
     if csv_from_zip is not None:
         content = csv_from_zip
-        fname = "extracted.csv"
+        # Keep original ZIP filename for timezone extraction
+        if not fname.endswith(".csv"):
+            fname = "extracted.csv"
 
     # ── Binance Futures CSV detection ─────────────────────────────────────────
     if fname.endswith(".csv") or csv_from_zip is not None:
@@ -1307,7 +1328,8 @@ async def import_csv(
         first_line = preview.split("\n", 1)[0]
         header_cols = [c.strip() for c in first_line.split(",")]
         if _is_binance_csv(header_cols):
-            return _import_binance_csv(db, content, account_id, import_currency)
+            offset = tz_offset if tz_offset is not None else _extract_tz_offset(original_fname)
+            return _import_binance_csv(db, content, account_id, import_currency, offset)
 
     # ── xlsx — direct parser (multi-section structure) ────────────────────────
     if fname.endswith(".xlsx") or fname.endswith(".xls"):
@@ -1404,12 +1426,12 @@ async def import_csv(
     return {"ok": True, "imported": inserted, "total": len(trades)}
 
 
-def _import_binance_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
+def _import_binance_csv(db, content: bytes, account_id: int, import_currency: str, tz_offset: int = 0) -> dict:
     """Handle Binance Futures CSV import with dedup."""
     from ..db_utils import upsert, count_existing
     from ..models import Trade as TradeModel
 
-    trades = _parse_binance_csv(content, account_id)
+    trades = _parse_binance_csv(content, account_id, tz_offset)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Binance")
 

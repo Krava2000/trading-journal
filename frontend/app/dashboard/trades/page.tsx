@@ -211,7 +211,7 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
 }
 
 function ImportModal({ accounts, open, onOpenChange, onDone }: {
-  accounts: { id: number; name: string }[];
+  accounts: { id: number; name: string; binance_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
@@ -233,10 +233,14 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     }
   }, [open, accounts.length]);
   const [importCurrency, setImportCurrency] = useState("USD");
+  const [tzOffset, setTzOffset] = useState("auto");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ imported: number; total: number } | null>(null);
+  const [result, setResult] = useState<{ imported: number; total: number; skipped?: number } | null>(null);
   const [error, setError] = useState("");
+
+  const selectedAccount = accounts.find((a) => String(a.id) === accountId);
+  const isBinanceAccount = !!selectedAccount?.binance_api_key;
 
   async function handleImport() {
     if (!file || !accountId) return;
@@ -246,7 +250,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await api.post(`/trades/import-csv?account_id=${accountId}&currency=${importCurrency}`, form, {
+      let url = `/trades/import-csv?account_id=${accountId}&currency=${importCurrency}`;
+      if (isBinanceAccount && tzOffset !== "auto") {
+        url += `&tz_offset=${tzOffset}`;
+      }
+      const res = await api.post(url, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setResult(res.data);
@@ -321,6 +329,24 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
               ))}
             </div>
           </div>
+          {isBinanceAccount && (
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1">UTC {t("trades.importTimezone") || "timezone"}</Label>
+              <div className="flex gap-1.5 flex-wrap">
+                {["auto", ...Array.from({ length: 25 }, (_, i) => String(i - 12))].map((tz) => (
+                  <button
+                    key={tz}
+                    type="button"
+                    onClick={() => setTzOffset(tz)}
+                    className={`px-2 py-1 rounded text-xs border transition-colors ${tzOffset === tz ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
+                  >
+                    {tz === "auto" ? "Auto" : `${Number(tz) >= 0 ? "+" : ""}${tz}`}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-muted-foreground mt-1">{t("trades.importTzHint") || "Select the UTC offset you used when exporting from Binance"}</p>
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">
             {t("trades.importHint")}<br />
             {t("trades.importHint2")}
@@ -334,7 +360,10 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           {result && (
             <div className="flex items-center gap-2 text-green-400 text-sm bg-green-500/10 rounded-lg p-3">
               <CheckCircle size={15} />
-              {t("trades.importSuccess").replace("{imported}", String(result.imported)).replace("{total}", String(result.total))}
+              <span>
+                {t("trades.importSuccess").replace("{imported}", String(result.imported)).replace("{total}", String(result.total))}
+                {result.skipped ? ` (${result.skipped} skipped — already synced)` : ""}
+              </span>
             </div>
           )}
         </div>
