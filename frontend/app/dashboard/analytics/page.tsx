@@ -22,7 +22,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 
-type Tab = "overview" | "confluences" | "streaks" | "time";
+type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline";
 type SortDir = "asc" | "desc";
 
 function computeStats(trades: Trade[]) {
@@ -843,6 +843,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
             <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
             <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
+            <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
           </TabsList>
           <div className="flex items-center gap-2">
             <SymbolMultiSelect
@@ -1339,6 +1340,195 @@ function AnalyticsPageContent() {
               </>
             )}
           </div>
+        </TabsContent>
+
+        {/* ── DISCIPLINE ────────────────────────────────────────────────────── */}
+        <TabsContent value="discipline">
+          {(() => {
+            const d = analytics?.discipline;
+            if (!d) return <div className="text-center text-muted-foreground py-16">{t("analytics.noData")}</div>;
+
+            const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : ""}${v.toFixed(0)}</span>;
+            const fmtWr = (v: number) => <span className={v >= 60 ? "text-green-500" : v >= 45 ? "text-yellow-500" : "text-red-500"}>{v}%</span>;
+
+            const qualityLabels: Record<string, string> = { exact: t("analytics.exact"), ok: t("analytics.ok"), early: t("analytics.early"), late: t("analytics.late") };
+            const emotionLabels: Record<string, string> = {
+              confident: t("analytics.emo.confident"), calm: t("analytics.emo.calm"), focused: t("analytics.emo.focused"),
+              patient: t("analytics.emo.patient"), impatient: t("analytics.emo.impatient"), frustrated: t("analytics.emo.frustrated"),
+              anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
+            };
+            const sessionLabels: Record<string, string> = { asian: "Asian", london: "London", new_york: "New York", london_ny: "London → NY" };
+
+            return (
+              <div className="space-y-6 pt-4">
+                {/* By Classification */}
+                {d.by_class.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.byClass")}</h3>
+                    <p className="text-xs text-muted-foreground mb-4">{t("analytics.byClass")}</p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-20">{t("analytics.class")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {d.by_class.map((r) => (
+                          <TableRow key={r.classification}>
+                            <TableCell>
+                              <Badge variant={r.classification === "A+" ? "default" : r.classification === "A" ? "secondary" : "outline"}
+                                className={r.classification === "A+" ? "bg-green-600 text-white" : r.classification === "A" ? "bg-blue-600 text-white" : r.classification === "C" ? "bg-red-600/20 text-red-400 border-red-600/30" : ""}>
+                                {r.classification}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">{r.count}</TableCell>
+                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
+                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
+                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {/* By Rules */}
+                {d.by_rule.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.byRules")}</h3>
+                    <p className="text-xs text-muted-foreground mb-4">{t("analytics.byRules")}</p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("analytics.rule")}</TableHead>
+                          <TableHead className="text-center text-green-500" colSpan={3}>{t("analytics.followed")}</TableHead>
+                          <TableHead className="text-center text-red-500" colSpan={3}>{t("analytics.broken")}</TableHead>
+                        </TableRow>
+                        <TableRow>
+                          <TableHead />
+                          <TableHead className="text-right text-xs">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right text-xs">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right text-xs">{t("analytics.avgPnl")}</TableHead>
+                          <TableHead className="text-right text-xs">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right text-xs">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right text-xs">{t("analytics.avgPnl")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {d.by_rule.map((r) => (
+                          <TableRow key={r.rule_id}>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: r.rule_color }} />
+                                <span className="text-sm">{r.rule_name}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right">{r.followed.count || "—"}</TableCell>
+                            <TableCell className="text-right">{r.followed.count ? fmtWr(r.followed.win_rate) : "—"}</TableCell>
+                            <TableCell className="text-right">{r.followed.count ? fmtPnl(r.followed.avg_pnl) : "—"}</TableCell>
+                            <TableCell className="text-right">{r.broken.count || "—"}</TableCell>
+                            <TableCell className="text-right">{r.broken.count ? fmtWr(r.broken.win_rate) : "—"}</TableCell>
+                            <TableCell className="text-right">{r.broken.count ? fmtPnl(r.broken.avg_pnl) : "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {/* By Emotion */}
+                {d.by_emotion.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.byEmotion")}</h3>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("analytics.emotion")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {d.by_emotion.map((r) => (
+                          <TableRow key={r.emotion}>
+                            <TableCell>{emotionLabels[r.emotion] || r.emotion}</TableCell>
+                            <TableCell className="text-right">{r.count}</TableCell>
+                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
+                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
+                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {/* By Entry Quality */}
+                {d.by_entry_quality.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.byEntryQuality")}</h3>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("analytics.entryQuality")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {d.by_entry_quality.map((r) => (
+                          <TableRow key={r.quality}>
+                            <TableCell>{qualityLabels[r.quality] || r.quality}</TableCell>
+                            <TableCell className="text-right">{r.count}</TableCell>
+                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
+                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
+                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+
+                {/* By Session */}
+                {d.by_session.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.bySession")}</h3>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("analytics.session")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
+                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {d.by_session.map((r) => (
+                          <TableRow key={r.session}>
+                            <TableCell>{sessionLabels[r.session] || r.session}</TableCell>
+                            <TableCell className="text-right">{r.count}</TableCell>
+                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
+                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
+                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                )}
+              </div>
+            );
+          })()}
         </TabsContent>
       </Tabs>
     </div>

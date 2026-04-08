@@ -207,6 +207,7 @@ def get_analytics(
             cancel_stats={"cancel_pct": None, "avg_daily_cancel_pct": None},
             equity_curve=[], by_symbol=[], confluence_stats=[],
             streaks=None, time_stats={"by_hour": [], "by_day": []},
+            discipline=None,
         )
         return empty
 
@@ -431,6 +432,120 @@ def get_analytics(
         "r_distribution": r_distribution,
     } if light_rows else None
 
+    # ── 8. Discipline stats ────────────────────────────────────────────────────
+    from ..models import Rule as RuleModel, TradeRuleCheck as TRC
+
+    # 8a. By classification (A+/A/B/C)
+    class_rows = db.query(
+        Trade.classification,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).filter(*pnl_filter, Trade.classification.isnot(None)).group_by(Trade.classification).all()
+
+    class_order = {"A+": 0, "A": 1, "B": 2, "C": 3}
+    by_class = sorted([{
+        "classification": r.classification,
+        "count": r.total,
+        "wins": r.wins or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+    } for r in class_rows], key=lambda x: class_order.get(x["classification"], 99))
+
+    # 8b. By rule compliance
+    rule_rows = db.query(
+        RuleModel.id, RuleModel.name, RuleModel.color,
+        TRC.followed,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).select_from(Trade).join(TRC, Trade.id == TRC.trade_id).join(RuleModel, TRC.rule_id == RuleModel.id).filter(
+        *pnl_filter
+    ).group_by(RuleModel.id, RuleModel.name, RuleModel.color, TRC.followed).all()
+
+    rules_map: dict = {}
+    for r in rule_rows:
+        key = r.id
+        if key not in rules_map:
+            rules_map[key] = {"rule_id": r.id, "rule_name": r.name, "rule_color": r.color,
+                              "followed": {"count": 0, "wins": 0, "pnl": 0, "avg_pnl": 0},
+                              "broken": {"count": 0, "wins": 0, "pnl": 0, "avg_pnl": 0}}
+        side = "followed" if r.followed else "broken"
+        rules_map[key][side] = {
+            "count": r.total,
+            "wins": r.wins or 0,
+            "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+            "pnl": round(float(r.pnl or 0), 2),
+            "avg_pnl": round(float(r.avg_pnl or 0), 2),
+        }
+    by_rule = list(rules_map.values())
+
+    # 8c. By emotion
+    emo_rows = db.query(
+        Trade.emotion,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).filter(*pnl_filter, Trade.emotion.isnot(None), Trade.emotion != "").group_by(Trade.emotion).all()
+
+    by_emotion = sorted([{
+        "emotion": r.emotion,
+        "count": r.total,
+        "wins": r.wins or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+    } for r in emo_rows], key=lambda x: x["total_pnl"], reverse=True)
+
+    # 8d. By entry quality
+    eq_rows = db.query(
+        Trade.entry_quality,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).filter(*pnl_filter, Trade.entry_quality.isnot(None), Trade.entry_quality != "").group_by(Trade.entry_quality).all()
+
+    eq_order = {"exact": 0, "ok": 1, "early": 2, "late": 3}
+    by_entry_quality = sorted([{
+        "quality": r.entry_quality,
+        "count": r.total,
+        "wins": r.wins or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+    } for r in eq_rows], key=lambda x: eq_order.get(x["quality"], 99))
+
+    # 8e. By session
+    sess_rows = db.query(
+        Trade.session,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).filter(*pnl_filter, Trade.session.isnot(None), Trade.session != "").group_by(Trade.session).all()
+
+    by_session = sorted([{
+        "session": r.session,
+        "count": r.total,
+        "wins": r.wins or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+    } for r in sess_rows], key=lambda x: x["total_pnl"], reverse=True)
+
+    discipline = {
+        "by_class": by_class,
+        "by_rule": by_rule,
+        "by_emotion": by_emotion,
+        "by_entry_quality": by_entry_quality,
+        "by_session": by_session,
+    }
+
     return AnalyticsSummary(
         total_trades=total,
         winning_trades=wins,
@@ -450,6 +565,7 @@ def get_analytics(
         confluence_stats=confluence_stats,
         streaks=streaks,
         time_stats={"by_hour": by_hour, "by_day": by_day},
+        discipline=discipline,
     )
 
 @router.get("/{trade_id}", response_model=TradeOut)

@@ -307,6 +307,7 @@ class AnalyticsSummary(BaseModel):
     confluence_stats: Optional[List[dict]] = None
     streaks: Optional[dict] = None
     time_stats: Optional[dict] = None
+    discipline: Optional[dict] = None
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────
