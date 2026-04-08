@@ -118,7 +118,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <TooltipProvider>
       <div className="flex h-screen overflow-hidden">
         {/* Demo banner */}
-        {user?.username === "demo" && (
+        {user?.username?.startsWith("demo") && (
           <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-2 text-sm font-medium flex items-center justify-center gap-4">
             <span>{t("demo.banner")}</span>
             <a href="/" className="px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs transition-colors">{t("demo.backHome")}</a>
@@ -126,7 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         )}
         {/* Sidebar */}
-        <aside className={`${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200 ${user?.username === "demo" ? "pt-10" : ""}`}>
+        <aside className={`${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200 ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
           <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
             {collapsed ? (
               <Logo size={28} />
@@ -255,7 +255,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </aside>
 
         {/* Main content */}
-        <main className={`flex-1 overflow-auto ${user?.username === "demo" ? "pt-10" : ""}`}>
+        <main className={`flex-1 overflow-auto ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
           <button
             onClick={() => setCollapsed(!collapsed)}
             className="fixed top-[68px] z-50 p-1.5 rounded-md text-muted-foreground/50 hover:text-foreground hover:bg-muted transition-colors"

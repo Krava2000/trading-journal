@@ -119,12 +119,12 @@ def get_effective_user(
     return student
 
 
-DEMO_USERNAME = "demo"
+DEMO_USERNAMES = {"demo", "demo_en"}
 
 
 def check_not_demo(user: User):
     """Raise 403 if user is the demo account."""
-    if user.username == DEMO_USERNAME:
+    if user.username in DEMO_USERNAMES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Demo account is read-only",

@@ -17,7 +17,9 @@ from .models import (
 from .auth import hash_password
 
 DEMO_USERNAME = "demo"
+DEMO_USERNAME_EN = "demo_en"
 DEMO_EMAIL = "demo@dnevnik.trade"
+DEMO_EMAIL_EN = "demo-en@dnevnik.trade"
 DEMO_PASSWORD = "demo1234"
 
 
@@ -609,17 +611,33 @@ def _wipe_demo_user(db: Session, user_id: int):
     db.commit()
 
 
-def seed_demo_user(db: Session):
+def seed_demo_user(db: Session, lang: str = "ru"):
     """Create or refresh the demo user with pre-seeded data."""
-    user = db.query(User).filter(User.username == DEMO_USERNAME).first()
+    is_en = lang == "en"
+    username = DEMO_USERNAME_EN if is_en else DEMO_USERNAME
+    email = DEMO_EMAIL_EN if is_en else DEMO_EMAIL
 
+    user = db.query(User).filter(User.username == username).first()
     if user:
         _wipe_demo_user(db, user.id)
 
+    # Pick content based on language
+    if is_en:
+        from .demo_seed_en import CONFLUENCES_EN, RULES_EN, TRADE_NOTES_EN, JOURNALS_EN
+        confs = CONFLUENCES_EN
+        rules_data = RULES_EN
+        trade_overrides = TRADE_NOTES_EN  # (setup, notes) per trade
+        journals = JOURNALS_EN
+    else:
+        confs = _CONFLUENCES
+        rules_data = _RULES
+        trade_overrides = None
+        journals = _JOURNALS
+
     # ── Create user ───────────────────────────────────────────────
     user = User(
-        username=DEMO_USERNAME,
-        email=DEMO_EMAIL,
+        username=username,
+        email=email,
         hashed_password=hash_password(DEMO_PASSWORD),
     )
     db.add(user)
@@ -646,7 +664,7 @@ def seed_demo_user(db: Session):
 
     # ── Confluences ───────────────────────────────────────────────
     confluences = []
-    for name, color, desc in _CONFLUENCES:
+    for name, color, desc in confs:
         c = Confluence(user_id=user.id, name=name, description=desc, color=color)
         db.add(c)
         db.flush()
@@ -654,7 +672,7 @@ def seed_demo_user(db: Session):
 
     # ── Rules ─────────────────────────────────────────────────────
     rules = []
-    for name, color, desc, order in _RULES:
+    for name, color, desc, order in rules_data:
         r = Rule(user_id=user.id, name=name, description=desc, color=color, order_index=order)
         db.add(r)
         db.flush()
@@ -662,11 +680,15 @@ def seed_demo_user(db: Session):
 
     # ── Trades ────────────────────────────────────────────────────
     trades = []
-    for t in _TRADES:
+    for i, t in enumerate(_TRADES):
         (symbol, direction, lots, entry, exit_p, sl, tp, pnl, pips,
          open_t, close_t, status, comm, swap,
          classification, session, exec_score, setup, notes,
          timeframe, entry_quality, exit_reason, market_context, emotion) = t
+
+        # Override setup name and notes for English
+        if trade_overrides and i < len(trade_overrides):
+            setup, notes = trade_overrides[i]
 
         trade = Trade(
             account_id=account.id,
@@ -720,7 +742,7 @@ def seed_demo_user(db: Session):
                 ))
 
     # ── Journal entries ──────────────────────────────────────────
-    for date, mood, content in _JOURNALS:
+    for date, mood, content in journals:
         db.add(DailyNote(
             user_id=user.id,
             date=date,

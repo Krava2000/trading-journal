@@ -72,7 +72,7 @@ export default function LandingPage() {
 
   const demoLogin = async () => {
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/auth/demo`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/auth/demo?lang=${lang}`, {
         method: "POST", credentials: "include",
       });
       if (res.ok) window.location.href = "/dashboard";

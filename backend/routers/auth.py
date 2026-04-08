@@ -3,7 +3,7 @@ import threading
 from collections import defaultdict
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User
@@ -196,10 +196,10 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
     return {"access_token": jwt_token, "token_type": "bearer"}
 
 @router.post("/demo")
-def demo_login(response: Response, db: Session = Depends(get_db)):
+def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depends(get_db)):
     """Login as demo user with pre-seeded data."""
     from ..demo_seed import seed_demo_user
-    user = seed_demo_user(db)
+    user = seed_demo_user(db, lang=lang)
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
     return {"access_token": token, "token_type": "bearer"}
