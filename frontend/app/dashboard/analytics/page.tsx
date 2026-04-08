@@ -314,7 +314,7 @@ function TradesListModal({
                   {t("trades.lots")}<SortIcon col="lots" />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("profit_loss")}>
-                  P&L<SortIcon col="profit_loss" />
+                  {t("trades.pnl")}<SortIcon col="profit_loss" />
                 </TableHead>
                 <TableHead className="text-left cursor-pointer select-none" onClick={() => handleSort("open_time")}>
                   {t("trades.date")}<SortIcon col="open_time" />
@@ -429,7 +429,7 @@ function InlineTradesList({
               <TableHead className="text-xs">{t("analytics.accountShort")}</TableHead>
               <TableHead className="text-xs">{t("analytics.dirCol")}</TableHead>
               <TableHead className="text-xs">{t("analytics.symbolCol")}</TableHead>
-              <TableHead className="text-xs text-right">P&L</TableHead>
+              <TableHead className="text-xs text-right">{t("trades.pnl")}</TableHead>
               <TableHead className="text-xs">{t("analytics.dateCol")}</TableHead>
             </TableRow>
           </TableHeader>
@@ -877,10 +877,10 @@ function AnalyticsPageContent() {
               {[
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
                 { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
-                { label: "Profit Factor", value: a?.profit_factor ?? "—" },
+                { label: t("analytics.profitFactor"), value: a?.profit_factor ?? "—" },
                 { label: t("overview.totalPnl"), value: a ? `${currSym}${convert(a.total_profit_loss).toFixed(2)}` : "—" },
-                { label: "Avg RR", value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
-                { label: "Avg Win", value: a ? `${currSym}${convert(a.avg_profit).toFixed(2)}` : "—" },
+                { label: t("analytics.avgRR"), value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
+                { label: t("analytics.avgWin"), value: a ? `${currSym}${convert(a.avg_profit).toFixed(2)}` : "—" },
               ].map(({ label, value }) => (
                 <Card key={label} className="text-center py-3">
                   <CardContent className="p-0">
@@ -936,7 +936,7 @@ function AnalyticsPageContent() {
 
             {overviewOrder.map((key) => {
               if (key === "equity" && equityCurve.length > 1) return (
-                <ResizableChart id="equity" key="equity" title="Equity Curve" defaultHeight={220} dragProps={makeDragProps("equity", setOverviewOrder)}>
+                <ResizableChart id="equity" key="equity" title={t("overview.equityCurve")} defaultHeight={220} dragProps={makeDragProps("equity", setOverviewOrder)}>
                   {(h) => (
                     <ResponsiveContainer width="100%" height={h}>
                       <AreaChart data={equityCurve}>
@@ -970,7 +970,7 @@ function AnalyticsPageContent() {
                           return (
                             <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                               <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
-                              <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L : {currSym}{convert(val).toFixed(2)}</p>
+                              <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {currSym}{convert(val).toFixed(2)}</p>
                             </div>
                           );
                         }} />
@@ -1015,9 +1015,9 @@ function AnalyticsPageContent() {
                         { key: "win_rate", label: t("overview.winRate") },
                         { key: "wins", label: t("analytics.winsCol") },
                         { key: "losses", label: t("analytics.lossesCol") },
-                        { key: "avg_pnl", label: "Avg P&L" },
-                        { key: "total_pnl", label: "Total P&L" },
-                        { key: "profit_factor", label: "PF" },
+                        { key: "avg_pnl", label: t("analytics.avgPnl") },
+                        { key: "total_pnl", label: t("analytics.totalPnl") },
+                        { key: "profit_factor", label: t("analytics.pf") },
                       ].map(({ key, label }) => (
                         <TableHead key={key} onClick={() => key !== "name" && handleSortClick(key)}
                           className={`text-xs uppercase tracking-wide ${key !== "name" ? "cursor-pointer hover:text-foreground" : ""} ${sortCol === key ? "text-foreground" : "text-muted-foreground"}`}
@@ -1365,7 +1365,10 @@ function AnalyticsPageContent() {
               patient: t("analytics.emo.patient"), impatient: t("analytics.emo.impatient"), frustrated: t("analytics.emo.frustrated"),
               anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
             };
-            const sessionLabels: Record<string, string> = { asian: "Asian", london: "London", new_york: "New York", london_ny: "London → NY" };
+            const sessionLabels: Record<string, string> = {
+              asian: t("analytics.session.asian"), london: t("analytics.session.london"),
+              new_york: t("analytics.session.new_york"), london_ny: t("analytics.session.london_ny"),
+            };
 
             return (
               <div className="space-y-6 pt-4">
