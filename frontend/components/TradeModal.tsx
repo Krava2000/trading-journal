@@ -525,63 +525,24 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               </div>
 
-              {/* Ряд 1: Класс + Источник */}
+              {/* Класс сделки */}
               <div className="col-span-4">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.classSource")}</Label>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.class")}</Label>
                 <div className="flex gap-1">
                   {[
-                    { v: "A+", label: "A+", cls: "bg-green-600", field: "classification" as const },
-                    { v: "A",  label: "A",  cls: "bg-emerald-600", field: "classification" as const },
-                    { v: "B",  label: "B",  cls: "bg-yellow-600", field: "classification" as const },
-                  ].map(({ v, label, cls, field }) => {
+                    { v: "A+", label: "A+", cls: "bg-green-600" },
+                    { v: "A",  label: "A",  cls: "bg-emerald-600" },
+                    { v: "B",  label: "B",  cls: "bg-yellow-600" },
+                    { v: "C",  label: "C",  cls: "bg-red-600" },
+                  ].map(({ v, label, cls }) => {
                     const selected = form.classification === v;
                     return (
                       <Badge key={v}
                         variant={selected ? "default" : "outline"}
-                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
+                        className={`flex-1 justify-center cursor-pointer py-2 text-sm font-medium transition-colors ${
                           selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
                         }`}
-                        onClick={() => set(field, selected ? "" : v)}
-                      >{label}</Badge>
-                    );
-                  })}
-                  <Separator orientation="vertical" className="mx-0.5" />
-                  {[
-                    { v: "ai",        label: "AI",         cls: "bg-blue-600" },
-                    { v: "manual",    label: "Manual",     cls: "bg-orange-600" },
-                    { v: "ai_manual", label: "AI + Manual", cls: "bg-indigo-600" },
-                  ].map(({ v, label, cls }) => {
-                    const selected = form.source === v;
-                    return (
-                      <Badge key={v}
-                        variant={selected ? "default" : "outline"}
-                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
-                        }`}
-                        onClick={() => set("source", selected ? "" : v)}
-                      >{label}</Badge>
-                    );
-                  })}
-                </div>
-              </div>
-              {/* Ряд 2: Статус */}
-              <div className="col-span-4">
-                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.status")}</Label>
-                <div className="flex gap-1">
-                  {[
-                    { v: "miss_delivered",   label: "Miss Delivered",    cls: "bg-purple-600" },
-                    { v: "miss_breached",    label: "Miss Breached",     cls: "bg-purple-700" },
-                    { v: "cancel_delivered", label: "Cancel Delivered",   cls: "bg-gray-600" },
-                    { v: "cancel_breached",  label: "Cancel Breached",   cls: "bg-gray-700" },
-                  ].map(({ v, label, cls }) => {
-                    const selected = form.status_class === v;
-                    return (
-                      <Badge key={v}
-                        variant={selected ? "default" : "outline"}
-                        className={`flex-1 justify-center cursor-pointer py-1 text-[10px] font-medium transition-colors ${
-                          selected ? `${cls} border-transparent text-white` : "text-muted-foreground hover:text-foreground"
-                        }`}
-                        onClick={() => set("status_class", selected ? "" : v)}
+                        onClick={() => set("classification", selected ? "" : v)}
                       >{label}</Badge>
                     );
                   })}
