@@ -31,6 +31,14 @@ export function useAccounts() {
 }
 
 // ── Trades ────────────────────────────────────────────────────────────────────
+export function useSymbols() {
+  return useQuery({
+    queryKey: ["symbols"],
+    queryFn: () => api.get<string[]>("/trades/symbols").then((r) => r.data),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
 export function useTrades(
   accountId?: string,
   symbol?: string,

@@ -39,6 +39,18 @@ _SORT_COLUMNS = {
     "setup": Trade.setup,
 }
 
+@router.get("/symbols", response_model=List[str])
+def get_symbols(
+    account_ids: list[int] = Depends(get_user_account_ids),
+    db: Session = Depends(get_db),
+):
+    """Return all distinct symbols across user's accounts."""
+    rows = db.query(Trade.symbol).filter(
+        Trade.account_id.in_(account_ids),
+    ).distinct().order_by(Trade.symbol).all()
+    return [r[0] for r in rows]
+
+
 @router.get("/", response_model=PaginatedTrades)
 def get_trades(
     account_id: Optional[int] = Query(None),

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics, useSymbols } from "@/lib/queries";
 import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -762,10 +762,9 @@ function AnalyticsPageContent() {
   const { data: analyticsAll } = useAnalytics(accountId || undefined);
   const { data: analytics } = useAnalytics(accountId || undefined, symbolFilterStr, fromDate || undefined, toDate || undefined);
 
-  // All symbols for the filter dropdown (from unfiltered analytics)
-  const allSymbols = useMemo(() => {
-    return (analyticsAll?.by_symbol ?? []).map((s) => s.symbol).sort();
-  }, [analyticsAll]);
+  // All symbols for the filter dropdown
+  const { data: symbolsData } = useSymbols();
+  const allSymbols = symbolsData ?? [];
 
   // Derived from analytics (server-computed)
   const a = analytics;

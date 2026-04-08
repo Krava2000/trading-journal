@@ -37,7 +37,7 @@ export default function AccountsPage() {
   const { data: sub } = useMySubscription();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showPicker, setShowPicker] = useState(false);
-  const [platform, setPlatform] = useState<"mt5" | "binance" | null>(null);
+  const [platform, setPlatform] = useState<"mt5" | "binance" | "manual" | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for binance sync days picker
   const [syncDays, setSyncDays] = useState("30");
@@ -366,7 +366,18 @@ export default function AccountsPage() {
           <DialogHeader>
             <DialogTitle>{t("accounts.choosePlatform")}</DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-4 py-4">
+          <div className="grid grid-cols-3 gap-4 py-4">
+            <button
+              onClick={() => { setPlatform("manual"); setShowPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-green-500 hover:bg-muted/50 transition-all cursor-pointer"
+            >
+              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                <rect width="48" height="48" rx="12" fill="#22c55e" fillOpacity="0.1"/>
+                <text x="24" y="30" textAnchor="middle" fill="#22c55e" fontSize="20" fontWeight="700" fontFamily="system-ui">+</text>
+              </svg>
+              <span className="font-semibold text-sm">{t("accounts.manualTitle")}</span>
+              <span className="text-xs text-muted-foreground text-center">{t("accounts.manualDesc")}</span>
+            </button>
             <button
               onClick={() => { setPlatform("mt5"); setShowPicker(false); setShowForm(true); }}
               className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
@@ -450,24 +461,21 @@ export default function AccountsPage() {
                 />
               </div>
 
-              {platform === "mt5" && (
-                <>
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
-                    <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="real" label="Real">Real</SelectItem>
-                        <SelectItem value="demo" label="Demo">Demo</SelectItem>
-                        <SelectItem value="challenge" label="Challenge">Challenge</SelectItem>
-                        <SelectItem value="funded" label="Funded">Funded</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                </>
+              {(platform === "mt5" || platform === "manual") && (
+                <div>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
+                  <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="real" label="Real">Real</SelectItem>
+                      <SelectItem value="demo" label="Demo">Demo</SelectItem>
+                      <SelectItem value="challenge" label="Challenge">Challenge</SelectItem>
+                      <SelectItem value="funded" label="Funded">Funded</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
 
               <div>
@@ -485,7 +493,7 @@ export default function AccountsPage() {
                 </Select>
               </div>
 
-              {platform === "mt5" && (
+              {(platform === "mt5" || platform === "manual") && (
                 <>
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1">{t("accounts.broker")}</Label>
@@ -497,7 +505,7 @@ export default function AccountsPage() {
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
                     <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
-                      placeholder={t("accounts.initialBalanceAuto")}
+                      placeholder={platform === "manual" ? "10000" : t("accounts.initialBalanceAuto")}
                     />
                   </div>
 
@@ -528,7 +536,7 @@ export default function AccountsPage() {
             </div>
 
             {/* Platform-specific credentials */}
-            <Separator />
+            {platform !== "manual" && <Separator />}
             {platform === "mt5" && (
               <div>
                 <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")}</p>

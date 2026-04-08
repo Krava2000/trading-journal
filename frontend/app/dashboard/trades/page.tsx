@@ -5,7 +5,7 @@ import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, C
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
-import { useTrades, useAccounts, useDeleteTrade, useAnalytics } from "@/lib/queries";
+import { useTrades, useAccounts, useDeleteTrade, useSymbols } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
@@ -221,6 +221,16 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     ? activeAccountId.toString()
     : (accounts[0]?.id?.toString() ?? "");
   const [accountId, setAccountId] = useState(defaultId);
+
+  // Reset accountId when modal opens or accounts list changes
+  useEffect(() => {
+    if (open) {
+      const id = singleMode && activeAccountId
+        ? activeAccountId.toString()
+        : (accounts[0]?.id?.toString() ?? "");
+      setAccountId(id);
+    }
+  }, [open, accounts.length]);
   const [importCurrency, setImportCurrency] = useState("USD");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -239,6 +249,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setResult(res.data);
+      setFile(null);
       onDone();
     } catch (e: unknown) {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
@@ -276,11 +287,23 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           )}
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCsvFile")}</Label>
-            <Input
-              type="file"
-              accept=".xlsx,.xls,.html,.htm,.xml,.csv,.tsv"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const input = document.createElement("input");
+                  input.type = "file";
+                  input.accept = ".xlsx,.xls,.html,.htm,.xml,.csv,.tsv";
+                  input.onchange = () => setFile(input.files?.[0] ?? null);
+                  input.click();
+                }}
+              >
+                <Upload size={14} /> {t("trades.importChooseFile")}
+              </Button>
+              {file && <span className="text-xs text-muted-foreground truncate max-w-[200px]">{file.name}</span>}
+            </div>
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCurrency")}</Label>
@@ -423,8 +446,8 @@ export default function TradesPage() {
   const totalPages = data?.pages ?? 1;
   const totalCount = data?.total ?? 0;
   const { data: accounts = [] } = useAccounts();
-  const { data: analyticsData } = useAnalytics();
-  const allSymbols = useMemo(() => (analyticsData?.by_symbol ?? []).map((s) => s.symbol).sort(), [analyticsData]);
+  const { data: symbolsData } = useSymbols();
+  const allSymbols = symbolsData ?? [];
   const deleteMutation = useDeleteTrade();
 
   function load() {
