@@ -17,9 +17,13 @@ class UserOut(BaseModel):
     username: str
     is_verified: bool = False
     is_admin: bool = False
+    base_currency: str = "USD"
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+class UserUpdate(BaseModel):
+    base_currency: Optional[str] = None
 
 class Token(BaseModel):
     access_token: str
@@ -141,6 +145,7 @@ class TradeCreate(BaseModel):
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
     lots: float = Field(gt=0)
+    currency: Optional[str] = None
     profit_loss: Optional[float] = None
     profit_loss_pips: Optional[float] = None
     commission: float = 0.0
@@ -176,6 +181,7 @@ class TradeUpdate(BaseModel):
     exit_price: Optional[float] = None
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
+    currency: Optional[str] = None
     profit_loss: Optional[float] = None
     profit_loss_pips: Optional[float] = None
     commission: Optional[float] = None
@@ -219,6 +225,7 @@ class TradeOut(BaseModel):
     stop_loss: Optional[float]
     take_profit: Optional[float]
     lots: float
+    currency: Optional[str] = None
     profit_loss: Optional[float]
     profit_loss_pips: Optional[float]
     commission: float

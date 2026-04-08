@@ -906,13 +906,15 @@ def _parse_positions_format(rows: list[list[str]], hmap: dict, account_id: int) 
 @router.post("/import-csv")
 async def import_csv(
     account_id: int,
+    currency: str = None,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Импорт сделок из MT5 — xlsx отчёт, HTML или XML."""
     check_not_demo(user)
-    _check_account(account_id, user, db)
+    account = _check_account(account_id, user, db)
+    import_currency = currency or account.currency or "USD"
 
     content = await file.read()
     fname = (file.filename or "").lower()
@@ -922,6 +924,8 @@ async def import_csv(
         trades = _parse_xlsx_mt5(content, account_id)
         if not trades:
             raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
+        for t in trades:
+            t["currency"] = import_currency
         from ..db_utils import upsert, count_existing
         from ..models import Trade as TradeModel
         with_ticket = [t for t in trades if t.get("mt5_ticket")]
@@ -980,6 +984,9 @@ async def import_csv(
 
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
+
+    for t in trades:
+        t["currency"] = import_currency
 
     from ..db_utils import upsert, insert_ignore
     from ..models import Trade as TradeModel

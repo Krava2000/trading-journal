@@ -16,6 +16,12 @@ import { useLangStore } from "@/store/lang";
 import { useT } from "@/lib/useT";
 import api from "@/lib/api";
 
+const CURRENCIES = [
+  { code: "USD", label: "USD ($)" },
+  { code: "RUB", label: "RUB (₽)" },
+  { code: "EUR", label: "EUR (€)" },
+];
+
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
   { value: "green", label: "Green", swatch: "#22c55e" },
@@ -34,12 +40,17 @@ const LANGUAGES = [
 
 export default function SettingsPage() {
   const t = useT();
-  const { logout } = useAuthStore();
+  const { user, logout, fetchMe } = useAuthStore();
   const { theme, accent, toggleTheme, setAccent } = useThemeStore();
   const { lang, setLang } = useLangStore();
   const { data: accounts = [] } = useAccounts();
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
   const [deleting, setDeleting] = useState(false);
+
+  const handleCurrencyChange = async (currency: string) => {
+    await api.patch("/auth/me", { base_currency: currency });
+    await fetchMe();
+  };
 
   const handleDeleteAccount = async () => {
     if (!window.confirm(t("nav.deleteAccountConfirm"))) return;
@@ -103,6 +114,25 @@ export default function SettingsPage() {
                   key={code}
                   onClick={() => setLang(code)}
                   className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${lang === code ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Currency */}
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">{t("settings.currency")}</p>
+              <p className="text-xs text-muted-foreground">{t("settings.currencyDesc")}</p>
+            </div>
+            <div className="flex gap-2">
+              {CURRENCIES.map(({ code, label }) => (
+                <button
+                  key={code}
+                  onClick={() => handleCurrencyChange(code)}
+                  className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${(user?.base_currency || "USD") === code ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
                 >
                   {label}
                 </button>

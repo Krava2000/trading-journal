@@ -221,6 +221,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     ? activeAccountId.toString()
     : (accounts[0]?.id?.toString() ?? "");
   const [accountId, setAccountId] = useState(defaultId);
+  const [importCurrency, setImportCurrency] = useState("USD");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{ imported: number; total: number } | null>(null);
@@ -234,7 +235,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await api.post(`/trades/import-csv?account_id=${accountId}`, form, {
+      const res = await api.post(`/trades/import-csv?account_id=${accountId}&currency=${importCurrency}`, form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setResult(res.data);
@@ -280,6 +281,21 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
               accept=".xlsx,.xls,.html,.htm,.xml,.csv,.tsv"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCurrency")}</Label>
+            <div className="flex gap-2">
+              {[{ code: "USD", label: "USD ($)" }, { code: "RUB", label: "RUB (₽)" }, { code: "EUR", label: "EUR (€)" }].map(({ code, label }) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setImportCurrency(code)}
+                  className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${importCurrency === code ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <p className="text-xs text-muted-foreground">
             {t("trades.importHint")}<br />
@@ -473,7 +489,7 @@ export default function TradesPage() {
             <Badge className={
               tr.direction === "buy" ? "bg-green-900 text-green-300 border-transparent" : "bg-red-900 text-red-300 border-transparent"
             }>
-              {tr.direction === "buy" ? "BUY" : "SELL"}
+              {tr.direction === "buy" ? t("trades.buy") : t("trades.sell")}
             </Badge>
             {tr.status === "cancelled" && (
               <Badge variant="secondary">{t("trades.cancelledBadge")}</Badge>

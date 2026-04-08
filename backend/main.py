@@ -58,6 +58,7 @@ _trade_cols = [
     ("status_class", "VARCHAR"),
     ("source", "VARCHAR"),
     ("mfe", "FLOAT"),
+    ("currency", "VARCHAR"),
 ]
 
 with engine.connect() as conn:
@@ -158,6 +159,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.password_changed_at failed: %s", e)
+    # users.base_currency
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS base_currency VARCHAR DEFAULT 'USD'"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN base_currency VARCHAR DEFAULT 'USD'"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.base_currency failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
@@ -316,3 +326,25 @@ def serve_upload(
 @app.get("/")
 def root():
     return {"message": "DnevnikTrade API is running"}
+
+# ── Exchange rates (cached 24h) ──────────────────────────────────────────────
+import time as _time
+import httpx
+
+_rates_cache: dict = {"rates": {"USD": 1, "RUB": 90, "EUR": 0.92}, "ts": 0}
+
+@app.get("/exchange-rates")
+async def exchange_rates():
+    now = _time.time()
+    if now - _rates_cache["ts"] > 86400:  # 24h
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                resp = await client.get("https://open.er-api.com/v6/latest/USD")
+                data = resp.json()
+                if data.get("result") == "success":
+                    r = data["rates"]
+                    _rates_cache["rates"] = {"USD": 1, "RUB": r.get("RUB", 90), "EUR": r.get("EUR", 0.92)}
+                    _rates_cache["ts"] = now
+        except Exception:
+            pass  # use cached/fallback rates
+    return _rates_cache["rates"]

@@ -344,6 +344,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
 
 export default function JournalPage() {
   const t = useT();
+  const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
@@ -477,7 +478,7 @@ export default function JournalPage() {
                     >
                       <span>
                         <span className={`font-medium ${t.direction === "buy" ? "text-green-500" : "text-red-500"}`}>
-                          {t.direction === "buy" ? "B" : "S"}
+                          {t.direction === "buy" ? buyShort : sellShort}
                         </span>
                         {" "}{t.symbol}
                       </span>

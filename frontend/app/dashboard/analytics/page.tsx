@@ -196,6 +196,7 @@ function TradesListModal({
   onEditTrade: (t: Trade) => void;
 }) {
   const t = useT();
+  const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [hideCancelled, setHideCancelled] = useState(true);
@@ -332,7 +333,7 @@ function TradesListModal({
                       <Badge variant="outline" className={
                         t.direction === "buy" ? "bg-green-900/40 text-green-400 border-green-700/50" : "bg-red-900/40 text-red-400 border-red-700/50"
                       }>
-                        {t.direction.toUpperCase()}
+                        {t.direction === "buy" ? buyLabel : sellLabel}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs">{t.entry_price}</TableCell>
@@ -384,6 +385,7 @@ function InlineTradesList({
   showStats?: boolean;
 }) {
   const t = useT();
+  const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = useMemo(() => {
     const items = data?.items ?? [];
@@ -433,7 +435,7 @@ function InlineTradesList({
                 <TableCell className="text-xs text-muted-foreground">{accountMap[t.account_id] ?? t.account_id}</TableCell>
                 <TableCell>
                   <Badge className={t.direction === "buy" ? "bg-green-900/60 text-green-300 border-transparent text-xs" : "bg-red-900/60 text-red-300 border-transparent text-xs"}>
-                    {t.direction === "buy" ? "BUY" : "SELL"}
+                    {t.direction === "buy" ? buyLabel : sellLabel}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-xs font-medium">{t.symbol}</TableCell>

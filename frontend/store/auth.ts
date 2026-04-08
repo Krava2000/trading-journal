@@ -6,6 +6,7 @@ interface User {
   email: string;
   username: string;
   is_admin: boolean;
+  base_currency: string;
 }
 
 interface AuthState {

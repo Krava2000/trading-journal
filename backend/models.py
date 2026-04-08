@@ -40,6 +40,7 @@ class User(Base):
     is_admin = Column(Boolean, default=False)
     stripe_customer_id = Column(String, nullable=True, unique=True)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
+    base_currency = Column(String, default="USD")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     accounts = relationship("Account", back_populates="owner")
@@ -108,6 +109,7 @@ class Trade(Base):
 
     # Объём и результат
     lots = Column(Float, nullable=False)
+    currency = Column(String, nullable=True)           # Валюта P&L (если отличается от счёта)
     profit_loss = Column(Float, nullable=True)         # В валюте счёта
     profit_loss_pips = Column(Float, nullable=True)    # В пипсах
     commission = Column(Float, default=0.0)

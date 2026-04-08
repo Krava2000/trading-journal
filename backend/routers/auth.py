@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User
-from ..schemas import UserCreate, UserOut, Token, LoginRequest
+from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
 from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME
 from ..config import settings
 from ..email_service import send_verification_email
@@ -310,6 +310,16 @@ def feature_request(data: dict, current_user: User = Depends(get_current_user), 
 
 @router.get("/me", response_model=UserOut)
 def me(current_user: User = Depends(get_current_user)):
+    return current_user
+
+@router.patch("/me", response_model=UserOut)
+def update_me(body: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if body.base_currency is not None:
+        if body.base_currency not in ("USD", "RUB", "EUR"):
+            raise HTTPException(status_code=400, detail="Currency must be USD, RUB, or EUR")
+        current_user.base_currency = body.base_currency
+    db.commit()
+    db.refresh(current_user)
     return current_user
 
 @router.delete("/me", status_code=204)

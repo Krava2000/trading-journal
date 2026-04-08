@@ -11,6 +11,7 @@ import { useT } from "@/lib/useT";
 
 export default function CancelledPage() {
   const t = useT();
+  const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [search, setSearch] = useState("");
   const [accountFilter, setAccountFilter] = useState("");
 
@@ -96,7 +97,7 @@ export default function CancelledPage() {
                   <TableCell className="font-medium">{t.symbol}</TableCell>
                   <TableCell>
                     <Badge variant={t.direction === "buy" ? "default" : "destructive"} className="text-xs">
-                      {t.direction === "buy" ? "BUY" : "SELL"}
+                      {t.direction === "buy" ? buyLabel : sellLabel}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs">

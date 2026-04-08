@@ -30,6 +30,7 @@ const emptyForm = {
   stop_loss: "",
   take_profit: "",
   lots: "",
+  currency: "",
   profit_loss: "",
   mfe: "",
   open_time: "",
@@ -57,6 +58,7 @@ function toFormValues(t: Trade) {
     stop_loss: t.stop_loss != null ? String(t.stop_loss) : "",
     take_profit: t.take_profit != null ? String(t.take_profit) : "",
     lots: String(t.lots),
+    currency: t.currency || "",
     profit_loss: t.profit_loss != null ? String(t.profit_loss) : "",
     mfe: t.mfe != null ? String(t.mfe) : "",
     open_time: t.open_time.slice(0, 16),
@@ -260,6 +262,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         stop_loss: form.stop_loss ? Number(form.stop_loss) : null,
         take_profit: form.take_profit ? Number(form.take_profit) : null,
         lots: Number(form.lots),
+        currency: form.currency || null,
         profit_loss: form.profit_loss ? Number(form.profit_loss) : null,
         mfe: form.mfe ? Number(form.mfe) : null,
         open_time: new Date(form.open_time).toISOString(),
@@ -370,8 +373,8 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="buy" label="BUY">BUY</SelectItem>
-                    <SelectItem value="sell" label="SELL">SELL</SelectItem>
+                    <SelectItem value="buy" label={t("trades.buy")}>{t("trades.buy")}</SelectItem>
+                    <SelectItem value="sell" label={t("trades.sell")}>{t("trades.sell")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -396,6 +399,23 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                   />
                 </div>
               ))}
+
+              {/* Валюта P&L */}
+              <div>
+                <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.currency")}</Label>
+                <div className="flex gap-1">
+                  {["USD", "RUB", "EUR"].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => set("currency", form.currency === c ? "" : c)}
+                      className={`flex-1 px-1 py-1.5 rounded text-xs border transition-colors ${form.currency === c ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {/* Время */}
               <div className="col-span-2">

@@ -58,6 +58,7 @@ export interface Trade {
   stop_loss: number | null;
   take_profit: number | null;
   lots: number;
+  currency: string | null;
   profit_loss: number | null;
   profit_loss_pips: number | null;
   commission: number;

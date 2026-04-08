@@ -467,21 +467,23 @@ export default function AccountsPage() {
                     </Select>
                   </div>
 
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
-                    <Select value={form.currency} onValueChange={(v) => set("currency", v ?? "USD")}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="USD" label="USD">USD</SelectItem>
-                        <SelectItem value="EUR" label="EUR">EUR</SelectItem>
-                        <SelectItem value="GBP" label="GBP">GBP</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
                 </>
               )}
+
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
+                <Select value={form.currency} onValueChange={(v) => set("currency", v ?? "USD")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USD" label="USD ($)">USD ($)</SelectItem>
+                    <SelectItem value="RUB" label="RUB (₽)">RUB (₽)</SelectItem>
+                    <SelectItem value="EUR" label="EUR (€)">EUR (€)</SelectItem>
+                    <SelectItem value="GBP" label="GBP (£)">GBP (£)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
 
               {platform === "mt5" && (
                 <>

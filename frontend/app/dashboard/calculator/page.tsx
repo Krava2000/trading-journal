@@ -135,7 +135,7 @@ export default function CalculatorPage() {
                     : ""
                 }`}
                 onClick={() => setDirection(d)}
-              >{d === "buy" ? "BUY" : "SELL"}</Button>
+              >{d === "buy" ? t("trades.buy") : t("trades.sell")}</Button>
             ))}
           </div>
         </CardContent>
