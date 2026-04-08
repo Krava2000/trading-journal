@@ -101,7 +101,7 @@ const modeBtn = (current: string, val: string, label: string, set: (v: string) =
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function TradingPage() {
   const t = useT();
-  const { symbol: currSym } = useCurrency();
+  const { symbol: currSym, convert } = useCurrency();
   const [accounts, setAccounts] = useState<MT5Account[]>([]);
   const [acct, setAcct] = useState<MT5Account | null>(null);
 
@@ -456,7 +456,7 @@ export default function TradingPage() {
                   {slPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(slPrice, digits)}</span>
-                      {slRiskUsd != null && <span className="text-red-400">{"−"}{currSym}{slRiskUsd.toFixed(2)}</span>}
+                      {slRiskUsd != null && <span className="text-red-400">{"−"}{currSym}{convert(slRiskUsd).toFixed(2)}</span>}
                     </div>
                   )}
                 </div>
@@ -476,7 +476,7 @@ export default function TradingPage() {
                   {tpPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(tpPrice, digits)}</span>
-                      {tpRewardUsd != null && <span className="text-green-400">+{currSym}{tpRewardUsd.toFixed(2)}</span>}
+                      {tpRewardUsd != null && <span className="text-green-400">+{currSym}{convert(tpRewardUsd).toFixed(2)}</span>}
                     </div>
                   )}
                 </div>

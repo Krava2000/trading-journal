@@ -53,7 +53,7 @@ function progressColor(pct: number) {
 
 function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
   const t = useT();
-  const { symbol: currSym } = useCurrency();
+  const { symbol: currSym, convert } = useCurrency();
   const tt = TARGET_TYPE_KEYS.find((x) => x.value === goal.target_type);
   const pct = Math.min(goal.progress_pct, 100);
   const isComplete = goal.progress_pct >= 100;
@@ -62,14 +62,14 @@ function GoalCard({ goal, onDelete }: { goal: Goal; onDelete: () => void }) {
   const isRR = goal.target_type === "rr";
 
   const formatVal = (v: number) => {
-    if (isProfit) return `${currSym}${v.toFixed(2)}`;
+    if (isProfit) return `${currSym}${convert(v).toFixed(2)}`;
     if (isWinrate) return `${v.toFixed(1)}%`;
     if (isRR) return `${v.toFixed(2)}R`;
     return String(Math.round(v));
   };
 
   const formatTarget = (v: number) => {
-    if (isProfit) return `${currSym}${v}`;
+    if (isProfit) return `${currSym}${convert(v).toFixed(0)}`;
     if (isWinrate) return `${v}%`;
     if (isRR) return `${v}R`;
     return String(v);

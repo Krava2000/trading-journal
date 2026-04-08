@@ -150,7 +150,7 @@ function ResizableCard({
 
 export default function CalendarPage() {
   const t = useT();
-  const { symbol: currSym, formatNoSign: fmtAbs } = useCurrency();
+  const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const { data: tradesData } = useTrades(undefined, undefined, 1, 2000);
   const trades = tradesData?.items ?? [];
   const { data: accounts = [] } = useAccounts();
@@ -173,37 +173,38 @@ export default function CalendarPage() {
     const map = new Map<string, number>();
     closedTrades.forEach((t) => {
       const key = format(new Date(t.close_time!), "MM/dd/yy");
-      map.set(key, (map.get(key) || 0) + t.profit_loss!);
+      map.set(key, (map.get(key) || 0) + convert(t.profit_loss!, t.currency));
     });
     return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   const totalInitialBalance = useMemo(() =>
-    accounts.reduce((s, a) => s + a.initial_balance, 0),
-    [accounts]
+    accounts.reduce((s, a) => s + convert(a.initial_balance, a.currency), 0),
+    [accounts, convert]
   );
 
   const equityCurve = useMemo(() => {
     let equity = totalInitialBalance;
     return closedTrades.map((t) => {
-      equity += t.profit_loss!;
+      equity += convert(t.profit_loss!, t.currency);
       return { date: format(new Date(t.close_time!), "MM/dd/yy"), balance: parseFloat(equity.toFixed(2)) };
     });
-  }, [closedTrades, totalInitialBalance]);
+  }, [closedTrades, totalInitialBalance, convert]);
 
   const drawdownData = useMemo(() => {
     let equity = totalInitialBalance, peak = totalInitialBalance;
     return closedTrades.map((t) => {
-      equity += t.profit_loss!;
+      equity += convert(t.profit_loss!, t.currency);
       if (equity > peak) peak = equity;
       return { date: format(new Date(t.close_time!), "MM/dd/yy"), drawdown: parseFloat((equity - peak).toFixed(2)) };
     });
-  }, [closedTrades, totalInitialBalance]);
+  }, [closedTrades, totalInitialBalance, convert]);
 
   const timePerf = useMemo(() => closedTrades.map((t) => {
     const d = new Date(t.open_time);
-    return { time: d.getHours() * 60 + d.getMinutes(), pnl: t.profit_loss!, win: t.profit_loss! >= 0 };
-  }), [closedTrades]);
+    const pnl = convert(t.profit_loss!, t.currency);
+    return { time: d.getHours() * 60 + d.getMinutes(), pnl, win: pnl >= 0 };
+  }), [closedTrades, convert]);
 
   const recentTrades = [...trades].sort((a, b) => new Date(b.open_time).getTime() - new Date(a.open_time).getTime()).slice(0, 10);
   const openTrades = trades.filter((t) => t.status === "open");

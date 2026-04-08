@@ -41,7 +41,7 @@ export default function DashboardPage() {
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
 
@@ -63,22 +63,22 @@ export default function DashboardPage() {
     allTrades.forEach((tr) => {
       const d = new Date(tr.close_time || tr.open_time);
       if (tr.profit_loss != null) {
-        if (isToday(d)) { tPnl += tr.profit_loss; tCnt++; }
-        if (isAfter(d, weekStart)) { wPnl += tr.profit_loss; wCnt++; }
+        if (isToday(d)) { tPnl += convert(tr.profit_loss, tr.currency); tCnt++; }
+        if (isAfter(d, weekStart)) { wPnl += convert(tr.profit_loss, tr.currency); wCnt++; }
       }
     });
     return { todayPnl: tPnl, todayCount: tCnt, weekPnl: wPnl, weekCount: wCnt };
-  }, [allTrades]);
+  }, [allTrades, convert]);
 
   // Daily P&L bars
   const dailyPnl = useMemo(() => {
     const map = new Map<string, number>();
     closedTrades.forEach((tr) => {
       const key = format(new Date(tr.close_time!), "MM/dd/yy");
-      map.set(key, (map.get(key) || 0) + tr.profit_loss!);
+      map.set(key, (map.get(key) || 0) + convert(tr.profit_loss!, tr.currency));
     });
     return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   // Cumulative PnL curve (starts from 0)
   const totalInitialBalance = useMemo(() =>
@@ -89,26 +89,26 @@ export default function DashboardPage() {
   const equityCurve = useMemo(() => {
     let cumPnl = 0;
     return closedTrades.map((tr) => {
-      cumPnl += tr.profit_loss!;
+      cumPnl += convert(tr.profit_loss!, tr.currency);
       return { date: format(new Date(tr.close_time!), "MM/dd/yy"), balance: parseFloat(cumPnl.toFixed(2)) };
     });
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   // Drawdown (from cumulative PnL)
   const drawdownData = useMemo(() => {
     let cumPnl = 0, peak = 0;
     return closedTrades.map((tr) => {
-      cumPnl += tr.profit_loss!;
+      cumPnl += convert(tr.profit_loss!, tr.currency);
       if (cumPnl > peak) peak = cumPnl;
       return { date: format(new Date(tr.close_time!), "MM/dd/yy"), drawdown: parseFloat((cumPnl - peak).toFixed(2)) };
     });
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   // Time performance scatter
   const timePerf = useMemo(() => closedTrades.map((tr) => {
     const d = new Date(tr.open_time);
-    return { time: d.getHours() * 60 + d.getMinutes(), pnl: tr.profit_loss!, win: tr.profit_loss! >= 0 };
-  }), [closedTrades]);
+    return { time: d.getHours() * 60 + d.getMinutes(), pnl: convert(tr.profit_loss!, tr.currency), win: tr.profit_loss! >= 0 };
+  }), [closedTrades, convert]);
 
   // Trade duration performance scatter
   const durationPerf = useMemo(() => {
@@ -116,9 +116,9 @@ export default function DashboardPage() {
       .filter((tr) => tr.close_time)
       .map((tr) => {
         const mins = differenceInMinutes(new Date(tr.close_time!), new Date(tr.open_time));
-        return { duration: Math.max(1, mins), pnl: tr.profit_loss!, win: tr.profit_loss! >= 0 };
+        return { duration: Math.max(1, mins), pnl: convert(tr.profit_loss!, tr.currency), win: tr.profit_loss! >= 0 };
       });
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   // Day win %
   const dayWinPct = useMemo(() => {
@@ -139,12 +139,12 @@ export default function DashboardPage() {
     const pnlMap = new Map<string, number>();
     closedTrades.forEach((tr) => {
       const key = format(new Date(tr.close_time!), "yyyy-MM-dd");
-      pnlMap.set(key, (pnlMap.get(key) || 0) + tr.profit_loss!);
+      pnlMap.set(key, (pnlMap.get(key) || 0) + convert(tr.profit_loss!, tr.currency));
     });
     pnlMap.forEach((pnl) => { if (pnl >= 0) winDays++; });
     totalDays = pnlMap.size;
     return totalDays > 0 ? ((winDays / totalDays) * 100).toFixed(1) : "0";
-  }, [closedTrades]);
+  }, [closedTrades, convert]);
 
   const streaks = a?.streaks;
 
@@ -361,7 +361,7 @@ export default function DashboardPage() {
           { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
           { label: t("overview.profitFactor"), value: a ? a.profit_factor.toFixed(2) : "—", positive: a ? a.profit_factor >= 1 : undefined },
           { label: t("overview.dayWinPct"), value: `${dayWinPct}%`, positive: Number(dayWinPct) >= 50 },
-          { label: t("overview.avgWinLoss"), value: a ? `${a.avg_profit} / ${a.avg_loss}` : "—" },
+          { label: t("overview.avgWinLoss"), value: a ? `${convert(a.avg_profit).toFixed(2)} / ${convert(a.avg_loss).toFixed(2)}` : "—" },
           { label: t("overview.today"), value: fmt(todayPnl), sub: `${todayCount} ${t("overview.trades")}`, positive: todayPnl >= 0 },
           { label: t("overview.thisWeek"), value: fmt(weekPnl), sub: `${weekCount} ${t("overview.trades")}`, positive: weekPnl >= 0 },
           {
@@ -493,13 +493,13 @@ export default function DashboardPage() {
                       </div>
                       {typeBadge(acc.account_type)}
                     </div>
-                    <p className="text-xl font-bold">{currSym}{balance.toLocaleString()}</p>
+                    <p className="text-xl font-bold">{currSym}{convert(balance, acc.currency).toLocaleString()}</p>
                     <div className="flex items-center gap-2 mt-1">
                       <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                        {fmtCurrency(pnl)}
+                        {fmtCurrency(pnl, acc.currency)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {t("overview.from")} {currSym}{acc.initial_balance.toLocaleString()}
+                        {t("overview.from")} {currSym}{convert(acc.initial_balance, acc.currency).toLocaleString()}
                       </span>
                     </div>
                     {acc.max_drawdown && ddUsed != null && (

@@ -76,7 +76,7 @@ function DayEditor({
   showClose: boolean;
 }) {
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
@@ -263,7 +263,7 @@ function DayEditor({
         });
         if (!dayTrades.length) return null;
         const closed = dayTrades.filter((t) => t.profit_loss != null && t.close_time?.slice(0, 10) === date);
-        const pnl = closed.reduce((s, t) => s + t.profit_loss!, 0);
+        const pnl = closed.reduce((s, t) => s + convert(t.profit_loss!, t.currency), 0);
         const wins = closed.filter((t) => t.profit_loss! > 0).length;
         const losses = closed.filter((t) => t.profit_loss! < 0).length;
         return (
@@ -351,7 +351,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
 
 export default function JournalPage() {
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -479,7 +479,7 @@ export default function JournalPage() {
             return td === d || cd === d;
           });
           if (!dt.length) return null;
-          const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + t.profit_loss!, 0);
+          const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + convert(t.profit_loss!, t.currency), 0);
           return (
             <Card key={d} size="sm" className="p-0">
               <CardContent className="p-3 space-y-1.5">

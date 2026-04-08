@@ -39,7 +39,7 @@ interface Props {
 
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const dateLocale = lang === "ru" ? ru : enUS;
   const { data: sub } = useMySubscription();
@@ -87,7 +87,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
     const key = format(date, "yyyy-MM-dd");
     const dayTrades = dayMap.get(key) || [];
     const closedTrades = dayTrades.filter((t) => t.profit_loss != null);
-    const pnl = closedTrades.reduce((sum, t) => sum + (t.profit_loss ?? 0), 0);
+    const pnl = closedTrades.reduce((sum, t) => sum + convert(t.profit_loss ?? 0, t.currency), 0);
     const wins = closedTrades.filter((t) => (t.profit_loss ?? 0) > 0).length;
     const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
     return { date, trades: dayTrades, pnl, winRate, tradeCount: dayTrades.length };

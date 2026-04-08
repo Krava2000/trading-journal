@@ -36,7 +36,7 @@ function getPipSize(symbol: string): number {
 
 export default function CalculatorPage() {
   const t = useT();
-  const { symbol: currSym } = useCurrency();
+  const { symbol: currSym, convert } = useCurrency();
   const { data: accounts = [] } = useAccounts();
 
   const [symbol, setSymbol] = useState("XAUUSD");
@@ -172,7 +172,7 @@ export default function CalculatorPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none" label={t("calculator.enterManually")}>{t("calculator.enterManually")}</SelectItem>
-                    {accounts.map((a) => { const lbl = `${a.name} (${currSym}${a.current_balance?.toFixed(0) ?? a.initial_balance})`; return <SelectItem key={a.id} value={String(a.id)} label={lbl}>{lbl}</SelectItem>; })}
+                    {accounts.map((a) => { const lbl = `${a.name} (${currSym}${convert(a.current_balance ?? a.initial_balance, a.currency).toFixed(0)})`; return <SelectItem key={a.id} value={String(a.id)} label={lbl}>{lbl}</SelectItem>; })}
                   </SelectContent>
                 </Select>
               </div>
@@ -260,13 +260,13 @@ export default function CalculatorPage() {
               {result.riskAmount !== null && (
                 <div className="bg-card rounded-xl p-3 text-center border border-border">
                   <p className="text-xs text-muted-foreground mb-1">{t("calculator.riskDollar")}</p>
-                  <p className="text-lg font-bold text-red-400">{currSym}{result.riskAmount.toFixed(2)}</p>
+                  <p className="text-lg font-bold text-red-400">{currSym}{convert(result.riskAmount).toFixed(2)}</p>
                 </div>
               )}
               {result.tpUsd !== null && (
                 <div className="bg-card rounded-xl p-3 text-center border border-border">
                   <p className="text-xs text-muted-foreground mb-1">{t("calculator.potentialDollar")}</p>
-                  <p className="text-lg font-bold text-green-400">{currSym}{result.tpUsd.toFixed(2)}</p>
+                  <p className="text-lg font-bold text-green-400">{currSym}{convert(result.tpUsd).toFixed(2)}</p>
                 </div>
               )}
               {result.rr !== null && (

@@ -395,7 +395,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 
 export default function TradesPage() {
   const t = useT();
-  const { symbol: currSym, formatNoSign: fmtAbs } = useCurrency();
+  const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -698,14 +698,14 @@ export default function TradesPage() {
       accessorKey: "commission",
       header: t("trades.colCommission"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `${currSym}${row.original.commission}` : "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `${currSym}${convert(row.original.commission, row.original.currency).toFixed(2)}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "swap",
       header: t("trades.colSwap"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `${currSym}${row.original.swap}` : "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `${currSym}${convert(row.original.swap, row.original.currency).toFixed(2)}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
