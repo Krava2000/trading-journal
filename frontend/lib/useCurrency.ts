@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/auth";
 import api from "./api";
@@ -19,26 +20,26 @@ export function useCurrency() {
   const symbol = SYMBOLS[displayCurrency] || "$";
 
   /** Convert an amount from sourceCurrency to the user's display currency */
-  function convert(amount: number, sourceCurrency?: string | null): number {
+  const convert = useCallback((amount: number, sourceCurrency?: string | null): number => {
     const from = sourceCurrency || "USD";
     if (from === displayCurrency || !rates) return amount;
     // Convert: source → USD → display
     const toUsd = from === "USD" ? amount : amount / (rates[from] || 1);
     return displayCurrency === "USD" ? toUsd : toUsd * (rates[displayCurrency] || 1);
-  }
+  }, [displayCurrency, rates]);
 
   /** Format with sign (+/-) and currency symbol */
-  function format(amount: number, sourceCurrency?: string | null, decimals = 2): string {
+  const format = useCallback((amount: number, sourceCurrency?: string | null, decimals = 2): string => {
     const val = convert(amount, sourceCurrency);
     const sign = val >= 0 ? "+" : "";
     return `${sign}${symbol}${Math.abs(val).toFixed(decimals)}`;
-  }
+  }, [convert, symbol]);
 
   /** Format without sign */
-  function formatNoSign(amount: number, sourceCurrency?: string | null, decimals = 2): string {
+  const formatNoSign = useCallback((amount: number, sourceCurrency?: string | null, decimals = 2): string => {
     const val = convert(amount, sourceCurrency);
     return `${symbol}${val.toFixed(decimals)}`;
-  }
+  }, [convert, symbol]);
 
   return { currency: displayCurrency, symbol, convert, format, formatNoSign, rates };
 }

@@ -156,6 +156,10 @@ export interface Analytics {
   long_short: { long_win_rate: number | null; short_win_rate: number | null; long_pnl: number | null; short_pnl: number | null } | null;
   cancel_stats: { cancel_pct: number | null; avg_daily_cancel_pct: number | null } | null;
   equity_curve: EquityPoint[] | null;
+  daily_pnl: { date: string; pnl: number }[] | null;
+  today_stats: { pnl: number; count: number } | null;
+  week_stats: { pnl: number; count: number } | null;
+  time_perf: { time: number; pnl: number; win: boolean }[] | null;
   by_symbol: SymbolPnl[] | null;
   confluence_stats: ConfluenceStatItem[] | null;
   streaks: StreakData | null;

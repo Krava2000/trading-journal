@@ -13,7 +13,7 @@ import {
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { format, isToday, startOfWeek, isAfter, differenceInMinutes } from "date-fns";
+import { format, differenceInMinutes } from "date-fns";
 import {
   Wallet, TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
@@ -36,115 +36,47 @@ export default function DashboardPage() {
   const { data: analytics } = useAnalytics();
   const { data: accounts = [] } = useAccounts();
   const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false);
-  const { data: allData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", false);
+  const { data: calendarData } = useTrades(undefined, undefined, 1, 2000, "open_time", "desc", undefined, false);
+  const { data: sub } = useMySubscription();
+  const isPro = (sub?.plan || "free") !== "free";
+  // Duration perf needs individual closed trades — only for Pro users
+  const { data: durationData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", isPro);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
-  const { data: sub } = useMySubscription();
-  const isPro = (sub?.plan || "free") !== "free";
 
   const a = analytics;
   const recentTrades = recentData?.items ?? [];
-  const allTrades = allData?.items ?? [];
-  // Closed trades sorted by close_time
-  const closedTrades = useMemo(
-    () => allTrades.filter((tr) => tr.profit_loss != null && tr.close_time)
-      .sort((a, b) => new Date(a.close_time!).getTime() - new Date(b.close_time!).getTime()),
-    [allTrades]
-  );
 
-  // Today & this week stats
-  const { todayPnl, todayCount, weekPnl, weekCount } = useMemo(() => {
-    const now = new Date();
-    const weekStart = startOfWeek(now, { weekStartsOn: 1 });
-    let tPnl = 0, tCnt = 0, wPnl = 0, wCnt = 0;
-    allTrades.forEach((tr) => {
-      const d = new Date(tr.close_time || tr.open_time);
-      if (tr.profit_loss != null) {
-        if (isToday(d)) { tPnl += convert(tr.profit_loss, tr.currency); tCnt++; }
-        if (isAfter(d, weekStart)) { wPnl += convert(tr.profit_loss, tr.currency); wCnt++; }
-      }
-    });
-    return { todayPnl: tPnl, todayCount: tCnt, weekPnl: wPnl, weekCount: wCnt };
-  }, [allTrades, convert]);
+  // ── Server-computed data from analytics endpoint ───────────────────────
+  const todayPnl = a?.today_stats?.pnl ?? 0;
+  const todayCount = a?.today_stats?.count ?? 0;
+  const weekPnl = a?.week_stats?.pnl ?? 0;
+  const weekCount = a?.week_stats?.count ?? 0;
+  const dailyPnl = a?.daily_pnl ?? [];
+  const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: d.equity })), [a?.equity_curve]);
+  const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
+  const timePerf = a?.time_perf ?? [];
 
-  // Daily P&L bars
-  const dailyPnl = useMemo(() => {
-    const map = new Map<string, number>();
-    closedTrades.forEach((tr) => {
-      const key = format(new Date(tr.close_time!), "MM/dd/yy");
-      map.set(key, (map.get(key) || 0) + convert(tr.profit_loss!, tr.currency));
-    });
-    return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
-  }, [closedTrades, convert]);
-
-  // Cumulative PnL curve (starts from 0)
-  const totalInitialBalance = useMemo(() =>
-    accounts.reduce((s, acc) => s + acc.initial_balance, 0),
-    [accounts]
-  );
-
-  const equityCurve = useMemo(() => {
-    let cumPnl = 0;
-    return closedTrades.map((tr) => {
-      cumPnl += convert(tr.profit_loss!, tr.currency);
-      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), balance: parseFloat(cumPnl.toFixed(2)) };
-    });
-  }, [closedTrades, convert]);
-
-  // Drawdown (from cumulative PnL)
-  const drawdownData = useMemo(() => {
-    let cumPnl = 0, peak = 0;
-    return closedTrades.map((tr) => {
-      cumPnl += convert(tr.profit_loss!, tr.currency);
-      if (cumPnl > peak) peak = cumPnl;
-      return { date: format(new Date(tr.close_time!), "MM/dd/yy"), drawdown: parseFloat((cumPnl - peak).toFixed(2)) };
-    });
-  }, [closedTrades, convert]);
-
-  // Time performance scatter
-  const timePerf = useMemo(() => closedTrades.map((tr) => {
-    const d = new Date(tr.open_time);
-    return { time: d.getHours() * 60 + d.getMinutes(), pnl: convert(tr.profit_loss!, tr.currency), win: tr.profit_loss! >= 0 };
-  }), [closedTrades, convert]);
-
-  // Trade duration performance scatter
+  // Duration perf — only computed when data loaded (Pro only)
   const durationPerf = useMemo(() => {
-    return closedTrades
-      .filter((tr) => tr.close_time)
+    const trades = durationData?.items ?? [];
+    return trades
+      .filter((tr) => tr.profit_loss != null && tr.close_time)
       .map((tr) => {
         const mins = differenceInMinutes(new Date(tr.close_time!), new Date(tr.open_time));
         return { duration: Math.max(1, mins), pnl: convert(tr.profit_loss!, tr.currency), win: tr.profit_loss! >= 0 };
       });
-  }, [closedTrades, convert]);
+  }, [durationData, convert]);
 
-  // Day win %
+  // Day win % from daily P&L
   const dayWinPct = useMemo(() => {
-    const map = new Map<string, { wins: number; total: number }>();
-    closedTrades.forEach((tr) => {
-      const key = format(new Date(tr.close_time!), "yyyy-MM-dd");
-      const entry = map.get(key) || { wins: 0, total: 0 };
-      entry.total++;
-      if (tr.profit_loss! >= 0) entry.wins++;
-      map.set(key, entry);
-    });
-    let winDays = 0, totalDays = 0;
-    map.forEach(({ wins, total }) => {
-      totalDays++;
-      // A winning day = net P&L >= 0
-    });
-    // Recalculate based on daily net P&L
-    const pnlMap = new Map<string, number>();
-    closedTrades.forEach((tr) => {
-      const key = format(new Date(tr.close_time!), "yyyy-MM-dd");
-      pnlMap.set(key, (pnlMap.get(key) || 0) + convert(tr.profit_loss!, tr.currency));
-    });
-    pnlMap.forEach((pnl) => { if (pnl >= 0) winDays++; });
-    totalDays = pnlMap.size;
-    return totalDays > 0 ? ((winDays / totalDays) * 100).toFixed(1) : "0";
-  }, [closedTrades, convert]);
+    if (!dailyPnl.length) return "0";
+    const winDays = dailyPnl.filter((d: { pnl: number }) => d.pnl >= 0).length;
+    return ((winDays / dailyPnl.length) * 100).toFixed(1);
+  }, [dailyPnl]);
 
   const streaks = a?.streaks;
 
@@ -431,7 +363,7 @@ export default function DashboardPage() {
       {/* ── Row 3: Calendar + Drawdown / Time / Duration ─────────────────── */}
       <div className="flex gap-4 items-start">
         <div className="flex-1 min-w-0">
-          <TradeCalendar trades={allTrades} accounts={accounts} onTradeUpdated={() => {
+          <TradeCalendar trades={calendarData?.items ?? []} accounts={accounts} onTradeUpdated={() => {
             qc.invalidateQueries({ queryKey: ["trades"] });
             qc.invalidateQueries({ queryKey: ["analytics"] });
           }} />

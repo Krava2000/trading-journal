@@ -118,7 +118,7 @@ class Trade(Base):
 
     # Время
     open_time = Column(DateTime(timezone=True), nullable=False, index=True)
-    close_time = Column(DateTime(timezone=True), nullable=True)
+    close_time = Column(DateTime(timezone=True), nullable=True, index=True)
 
     # МТ5 данные
     mt5_ticket = Column(Integer, nullable=True, unique=True)  # ID сделки в МТ5

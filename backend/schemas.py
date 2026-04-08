@@ -303,6 +303,10 @@ class AnalyticsSummary(BaseModel):
     long_short: Optional[dict] = None
     cancel_stats: Optional[dict] = None
     equity_curve: Optional[List[dict]] = None
+    daily_pnl: Optional[List[dict]] = None
+    today_stats: Optional[dict] = None
+    week_stats: Optional[dict] = None
+    time_perf: Optional[List[dict]] = None
     by_symbol: Optional[List[dict]] = None
     confluence_stats: Optional[List[dict]] = None
     streaks: Optional[dict] = None

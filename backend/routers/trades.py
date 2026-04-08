@@ -332,9 +332,9 @@ def get_analytics(
 
     by_day = [{"day": day_names[r.d], "day_idx": r.d, "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in day_rows]
 
-    # ── 7. Equity curve + Streaks + R-distribution (lightweight Python loop) ─
+    # ── 7. Equity curve + Streaks + R-distribution + Daily P&L (Python loop) ─
     light_rows = db.query(
-        Trade.close_time, Trade.profit_loss,
+        Trade.close_time, Trade.open_time, Trade.profit_loss,
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
     ).filter(*pnl_filter, Trade.close_time.isnot(None)).order_by(Trade.close_time.asc()).all()
 
@@ -360,14 +360,44 @@ def get_analytics(
     max_win_streak = 0
     max_loss_streak = 0
 
+    daily_pnl_map: dict[str, float] = {}
+    time_perf_data = []
+    today_pnl = 0.0
+    today_count = 0
+    week_pnl = 0.0
+    week_count = 0
+    from datetime import date as date_type
+    today = date_type.today()
+    # Monday of current week
+    week_start = today - timedelta(days=today.weekday())
+
     for r in light_rows:
         pl = float(r.profit_loss)
         equity += pl
         eq_abs += pl
         ct = r.close_time
         date_str = ct.strftime("%d.%m") if ct else ""
+        date_key = ct.strftime("%m/%d/%y") if ct else ""
 
         equity_curve.append({"date": date_str, "equity": round(equity, 2)})
+
+        # Daily P&L aggregation
+        daily_pnl_map[date_key] = round(daily_pnl_map.get(date_key, 0) + pl, 2)
+
+        # Today / this week
+        if ct:
+            cd = ct.date() if hasattr(ct, "date") else ct
+            if cd == today:
+                today_pnl += pl
+                today_count += 1
+            if cd >= week_start:
+                week_pnl += pl
+                week_count += 1
+
+        # Time performance scatter (hour:min → pnl)
+        if r.open_time:
+            ot = r.open_time
+            time_perf_data.append({"time": ot.hour * 60 + ot.minute, "pnl": round(pl, 2), "win": pl >= 0})
 
         # Drawdown
         if eq_abs > peak:
@@ -396,6 +426,8 @@ def get_analytics(
             max_win_streak = cur_streak
         if not is_win and cur_streak > max_loss_streak:
             max_loss_streak = cur_streak
+
+    daily_pnl = [{"date": k, "pnl": v} for k, v in daily_pnl_map.items()]
 
     # Current streak (from last trade backwards)
     current_streak = 0
@@ -563,6 +595,10 @@ def get_analytics(
         long_short=ls,
         cancel_stats={"cancel_pct": cancel_pct, "avg_daily_cancel_pct": avg_daily_cancel},
         equity_curve=equity_curve,
+        daily_pnl=daily_pnl,
+        today_stats={"pnl": round(today_pnl, 2), "count": today_count},
+        week_stats={"pnl": round(week_pnl, 2), "count": week_count},
+        time_perf=time_perf_data,
         by_symbol=by_symbol,
         confluence_stats=confluence_stats,
         streaks=streaks,
