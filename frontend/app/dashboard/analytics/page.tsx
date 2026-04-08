@@ -11,6 +11,7 @@ import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown } from "lucide-react
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
+import { useCurrency } from "@/lib/useCurrency";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,7 +49,7 @@ function rMultiple(t: Trade): number | null {
   return reward / risk;
 }
 
-const fmt = (n: number) => (n >= 0 ? `+$${n.toFixed(2)}` : `-$${Math.abs(n).toFixed(2)}`);
+// fmt moved inside component to use useCurrency
 const pct = (n: number) => `${n.toFixed(1)}%`;
 const winColor = (wr: number) => (wr >= 60 ? "text-green-400" : wr >= 45 ? "text-yellow-400" : "text-red-400");
 const winBg = (wr: number) => (wr >= 60 ? "#22c55e" : wr >= 45 ? "#f59e0b" : "#ef4444");
@@ -196,6 +197,8 @@ function TradesListModal({
   onEditTrade: (t: Trade) => void;
 }) {
   const t = useT();
+  const { format: fmtCurrency } = useCurrency();
+  const fmt = (n: number) => fmtCurrency(n);
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -385,6 +388,7 @@ function InlineTradesList({
   showStats?: boolean;
 }) {
   const t = useT();
+  const { format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = useMemo(() => {
@@ -414,7 +418,7 @@ function InlineTradesList({
         <p className="text-xs text-muted-foreground">
           {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate}% ·{" "}
           <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
-            {stats.totalPnl >= 0 ? "+" : ""}${stats.totalPnl.toFixed(2)}
+            {fmtCurrency(stats.totalPnl)}
           </span>
         </p>
       )}
@@ -440,7 +444,7 @@ function InlineTradesList({
                 </TableCell>
                 <TableCell className="text-xs font-medium">{t.symbol}</TableCell>
                 <TableCell className={`text-xs text-right font-medium ${t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
-                  {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                  {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
@@ -562,6 +566,7 @@ function SymbolMultiSelect({
 
 /* ── Monte Carlo Equity Simulation ────────────────────────────────────────── */
 function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: string; symbol?: string; t: (key: string) => string; dragProps?: DragProps }) {
+  const { symbol: currSym } = useCurrency();
   const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = data?.items ?? [];
 
@@ -609,7 +614,7 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
           <AreaChart data={simulation}>
             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
             <XAxis dataKey="trade" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-            <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v: number) => `$${v}`} />
+            <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v: number) => `${currSym}${v}`} />
             <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} />
             <Area type="monotone" dataKey="p5" stroke="none" fill="#ef4444" fillOpacity={0.1} name="5th %ile" />
             <Area type="monotone" dataKey="p25" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="25th %ile" />
@@ -625,6 +630,7 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
 
 /* ── P&L Heatmap (day x hour) ────────────────────────────────────────────── */
 function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string }) {
+  const { symbol: currSym } = useCurrency();
   const t = useT();
   const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
   const trades = data?.items ?? [];
@@ -694,7 +700,7 @@ function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string
                   key={`${dayIdx}-${h}`}
                   className="aspect-square rounded-sm flex items-center justify-center text-[9px] font-medium cursor-default"
                   style={{ background: cellColor(cell.pnl), minHeight: 24 }}
-                  title={`${orderedDayNames[rowIdx]} ${h}:00 — $${cell.pnl.toFixed(0)} (${cell.count} trades)`}
+                  title={`${orderedDayNames[rowIdx]} ${h}:00 — ${currSym}${cell.pnl.toFixed(0)} (${cell.count} trades)`}
                 >
                   {cell.count > 0 ? cell.count : ""}
                 </div>,
@@ -712,6 +718,8 @@ import PlanGate from "@/components/PlanGate";
 
 function AnalyticsPageContent() {
   const t = useT();
+  const { symbol: currSym, format: fmtCurrency } = useCurrency();
+  const fmt = (n: number) => fmtCurrency(n);
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
@@ -870,9 +878,9 @@ function AnalyticsPageContent() {
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
                 { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
                 { label: "Profit Factor", value: a?.profit_factor ?? "—" },
-                { label: t("overview.totalPnl"), value: a ? `$${a.total_profit_loss}` : "—" },
+                { label: t("overview.totalPnl"), value: a ? `${currSym}${a.total_profit_loss}` : "—" },
                 { label: "Avg RR", value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
-                { label: "Avg Win", value: a ? `$${a.avg_profit}` : "—" },
+                { label: "Avg Win", value: a ? `${currSym}${a.avg_profit}` : "—" },
               ].map(({ label, value }) => (
                 <Card key={label} className="text-center py-3">
                   <CardContent className="p-0">
@@ -941,7 +949,7 @@ function AnalyticsPageContent() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
                         <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Equity"]} />
+                        <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Equity"]} />
                         <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -962,7 +970,7 @@ function AnalyticsPageContent() {
                           return (
                             <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                               <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
-                              <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L : ${val}</p>
+                              <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L : {currSym}{val}</p>
                             </div>
                           );
                         }} />
@@ -1233,7 +1241,7 @@ function AnalyticsPageContent() {
                           </div>
                           <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} ${t("analytics.tradesShort")}` : ""}</div>
                           <div className={`text-xs ${pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
-                            {cnt > 0 ? (pnl >= 0 ? `+$${pnl.toFixed(0)}` : `-$${Math.abs(pnl).toFixed(0)}`) : ""}
+                            {cnt > 0 ? (pnl >= 0 ? `+${currSym}${pnl.toFixed(0)}` : `-${currSym}${Math.abs(pnl).toFixed(0)}`) : ""}
                           </div>
                         </div>
                       );
@@ -1348,7 +1356,7 @@ function AnalyticsPageContent() {
             const d = analytics?.discipline;
             if (!d) return <div className="text-center text-muted-foreground py-16">{t("analytics.noData")}</div>;
 
-            const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : ""}${v.toFixed(0)}</span>;
+            const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : "-"}{currSym}{Math.abs(v).toFixed(0)}</span>;
             const fmtWr = (v: number) => <span className={v >= 60 ? "text-green-500" : v >= 45 ? "text-yellow-500" : "text-red-500"}>{v}%</span>;
 
             const qualityLabels: Record<string, string> = { exact: t("analytics.exact"), ok: t("analytics.ok"), early: t("analytics.early"), late: t("analytics.late") };
@@ -1571,7 +1579,7 @@ function AnalyticsPageContent() {
 
 export default function AnalyticsPage() {
   return (
-    <PlanGate requiredPlan="gold">
+    <PlanGate requiredPlan="pro">
       <AnalyticsPageContent />
     </PlanGate>
   );

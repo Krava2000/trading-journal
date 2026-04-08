@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
+import { useCurrency } from "@/lib/useCurrency";
 import { useLangStore } from "@/store/lang";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ interface Props {
 
 export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
   const t = useT();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const dateLocale = lang === "ru" ? ru : enUS;
   const { data: sub } = useMySubscription();
@@ -119,8 +121,8 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
   }, [days, currentMonth, dayMap]);
 
   function formatPnl(pnl: number) {
-    if (Math.abs(pnl) >= 1000) return `${pnl >= 0 ? "" : "-"}$${(Math.abs(pnl) / 1000).toFixed(2)}K`;
-    return `${pnl >= 0 ? "" : "-"}$${Math.abs(pnl).toFixed(1)}`;
+    if (Math.abs(pnl) >= 1000) return `${pnl >= 0 ? "" : "-"}${currSym}${(Math.abs(pnl) / 1000).toFixed(2)}K`;
+    return `${pnl >= 0 ? "" : "-"}${currSym}${Math.abs(pnl).toFixed(1)}`;
   }
 
   return (
@@ -277,7 +279,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
               <DialogDescription>
                 {selectedDay.tradeCount} {t("overview.trades")}{" "}
                 <span className={selectedDay.pnl >= 0 ? "text-green-500" : "text-red-500"}>
-                  {selectedDay.pnl >= 0 ? "+" : ""}${selectedDay.pnl.toFixed(2)}
+                  {fmtCurrency(selectedDay.pnl)}
                 </span>
                 {" "}{selectedDay.winRate.toFixed(0)}% {t("overview.winRate").toLowerCase()}
               </DialogDescription>
@@ -320,7 +322,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                       t.profit_loss == null ? "text-muted-foreground"
                         : t.profit_loss >= 0 ? "text-green-500" : "text-red-500"
                     }`}>
-                      {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                      {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
                     </td>
                     <td className="px-4 py-2 text-right">
                       <span className="text-xs text-muted-foreground">✎</span>
@@ -344,7 +346,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
               <DialogDescription>
                 {selectedWeek.trades.length} {t("overview.trades")}{" "}
                 <span className={selectedWeek.pnl >= 0 ? "text-green-500" : "text-red-500"}>
-                  {selectedWeek.pnl >= 0 ? "+" : ""}${selectedWeek.pnl.toFixed(2)}
+                  {fmtCurrency(selectedWeek.pnl)}
                 </span>
                 {" "}{selectedWeek.tradingDays} {t("calendar.days")}
               </DialogDescription>
@@ -391,7 +393,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                       t.profit_loss == null ? "text-muted-foreground"
                         : t.profit_loss >= 0 ? "text-green-500" : "text-red-500"
                     }`}>
-                      {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                      {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
                     </td>
                     <td className="px-4 py-2 text-right">
                       <span className="text-xs text-muted-foreground">✎</span>

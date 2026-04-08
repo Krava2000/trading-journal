@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
+import { useCurrency } from "@/lib/useCurrency";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -394,6 +395,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 
 export default function TradesPage() {
   const t = useT();
+  const { symbol: currSym, formatNoSign: fmtAbs } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -560,7 +562,7 @@ export default function TradesPage() {
             pl == null ? "text-muted-foreground" :
             pl >= 0 ? "text-green-400" : "text-red-400"
           }`}>
-            {pl != null ? `$${pl.toFixed(2)}` : "\u2014"}
+            {pl != null ? fmtAbs(pl, row.original.currency) : "\u2014"}
           </span>
         );
       },
@@ -696,14 +698,14 @@ export default function TradesPage() {
       accessorKey: "commission",
       header: t("trades.colCommission"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `$${row.original.commission}` : "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.commission ? `${currSym}${row.original.commission}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "swap",
       header: t("trades.colSwap"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `$${row.original.swap}` : "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.swap ? `${currSym}${row.original.swap}` : "\u2014"}</span>,
       meta: { align: "right" },
     },
     {

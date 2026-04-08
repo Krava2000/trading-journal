@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
 import { ChevronDown, X, TrendingUp, TrendingDown, RefreshCw, AlertCircle, Settings, Zap, Star, StarOff } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { useCurrency } from "@/lib/useCurrency";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,6 +101,7 @@ const modeBtn = (current: string, val: string, label: string, set: (v: string) =
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function TradingPage() {
   const t = useT();
+  const { symbol: currSym } = useCurrency();
   const [accounts, setAccounts] = useState<MT5Account[]>([]);
   const [acct, setAcct] = useState<MT5Account | null>(null);
 
@@ -454,7 +456,7 @@ export default function TradingPage() {
                   {slPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(slPrice, digits)}</span>
-                      {slRiskUsd != null && <span className="text-red-400">{"−"}${slRiskUsd.toFixed(2)}</span>}
+                      {slRiskUsd != null && <span className="text-red-400">{"−"}{currSym}{slRiskUsd.toFixed(2)}</span>}
                     </div>
                   )}
                 </div>
@@ -474,7 +476,7 @@ export default function TradingPage() {
                   {tpPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(tpPrice, digits)}</span>
-                      {tpRewardUsd != null && <span className="text-green-400">+${tpRewardUsd.toFixed(2)}</span>}
+                      {tpRewardUsd != null && <span className="text-green-400">+{currSym}{tpRewardUsd.toFixed(2)}</span>}
                     </div>
                   )}
                 </div>

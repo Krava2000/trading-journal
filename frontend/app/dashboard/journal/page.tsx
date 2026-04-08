@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { useCurrency } from "@/lib/useCurrency";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -75,6 +76,7 @@ function DayEditor({
   showClose: boolean;
 }) {
   const t = useT();
+  const { symbol: currSym, format: fmtCurrency } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
@@ -270,7 +272,7 @@ function DayEditor({
             <span className="text-green-400">{wins}W</span>
             <span className="text-red-400">{losses}L</span>
             <span className={pnl >= 0 ? "text-green-400" : "text-red-400"}>
-              {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+              {fmtCurrency(pnl)}
             </span>
           </div>
         );
@@ -349,6 +351,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
 
 export default function JournalPage() {
   const t = useT();
+  const { symbol: currSym, format: fmtCurrency } = useCurrency();
   const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -483,7 +486,7 @@ export default function JournalPage() {
                 <div className="flex items-center justify-between">
                   <h4 className="text-[10px] text-muted-foreground uppercase tracking-wide">{d}</h4>
                   <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                    {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                    {fmtCurrency(pnl)}
                   </span>
                 </div>
                 <div className="space-y-0.5">
@@ -503,7 +506,7 @@ export default function JournalPage() {
                       </span>
                       {t.profit_loss != null && (
                         <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
-                          {t.profit_loss >= 0 ? "+" : ""}${t.profit_loss.toFixed(2)}
+                          {fmtCurrency(t.profit_loss, t.currency)}
                         </span>
                       )}
                     </Button>

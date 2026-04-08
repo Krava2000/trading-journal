@@ -19,6 +19,7 @@ import {
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
   Download, Upload, Maximize2, Info,
 } from "lucide-react";
+import { useCurrency } from "@/lib/useCurrency";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export default function DashboardPage() {
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
 
@@ -146,8 +148,8 @@ export default function DashboardPage() {
 
   const streaks = a?.streaks;
 
-  const fmt = (n: number) => (n >= 0 ? `+$${n.toFixed(2)}` : `-$${Math.abs(n).toFixed(2)}`);
-  const fmtK = (v: number) => `$${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
+  const fmt = (n: number) => fmtCurrency(n);
+  const fmtK = (v: number) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
 
   function formatDuration(mins: number) {
     if (mins < 60) return `${mins}m`;
@@ -177,7 +179,7 @@ export default function DashboardPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`$${Number(v)}`, "P&L"]} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v)}`, "P&L"]} />
           <ReferenceLine y={0} stroke="#374151" />
           <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
             {dailyPnl.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
@@ -200,7 +202,7 @@ export default function DashboardPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} domain={["dataMin", "dataMax"]} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Balance"]} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} />
           <Area type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} fill="url(#eqGrad)" />
         </AreaChart>
       </ResponsiveContainer>
@@ -219,8 +221,8 @@ export default function DashboardPage() {
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `$${v}`} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`$${Number(v).toFixed(2)}`, "Drawdown"]} />
+          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${currSym}${v}`} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Drawdown"]} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>
@@ -235,9 +237,9 @@ export default function DashboardPage() {
           <XAxis dataKey="time" type="number" domain={[0, 1440]} tick={{ fontSize: 9, fill: "#6b7280" }}
             tickLine={false} tickFormatter={formatMins} ticks={[0, 360, 720, 1080, 1440]} />
           <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${v}`} />
+            tickFormatter={(v) => `${currSym}${v}`} />
           <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
-            String(name) === "time" ? [formatMins(Number(v)), "Time"] : [`$${Number(v).toFixed(2)}`, "P&L"]} />
+            String(name) === "time" ? [formatMins(Number(v)), "Time"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
           <Scatter data={timePerf.filter((d) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
           <Scatter data={timePerf.filter((d) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
         </ScatterChart>
@@ -253,9 +255,9 @@ export default function DashboardPage() {
           <XAxis dataKey="duration" type="number" tick={{ fontSize: 9, fill: "#6b7280" }}
             tickLine={false} tickFormatter={formatDuration} ticks={durationTicks} scale="log" domain={["auto", "auto"]} />
           <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${v}`} />
+            tickFormatter={(v) => `${currSym}${v}`} />
           <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
-            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`$${Number(v).toFixed(2)}`, "P&L"]} />
+            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
           <Scatter data={durationPerf.filter((d) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
           <Scatter data={durationPerf.filter((d) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
         </ScatterChart>
@@ -411,7 +413,7 @@ export default function DashboardPage() {
                   <span className={`font-semibold w-20 text-right ${
                     tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
-                    {tr.profit_loss != null ? `$${tr.profit_loss.toFixed(2)}` : "—"}
+                    {tr.profit_loss != null ? fmtAbs(tr.profit_loss, tr.currency) : "—"}
                   </span>
                 </div>
               ))}
@@ -491,13 +493,13 @@ export default function DashboardPage() {
                       </div>
                       {typeBadge(acc.account_type)}
                     </div>
-                    <p className="text-xl font-bold">${balance.toLocaleString()}</p>
+                    <p className="text-xl font-bold">{currSym}{balance.toLocaleString()}</p>
                     <div className="flex items-center gap-2 mt-1">
                       <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                        {pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}
+                        {fmtCurrency(pnl)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {t("overview.from")} ${acc.initial_balance.toLocaleString()}
+                        {t("overview.from")} {currSym}{acc.initial_balance.toLocaleString()}
                       </span>
                     </div>
                     {acc.max_drawdown && ddUsed != null && (

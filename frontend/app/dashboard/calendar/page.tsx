@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/useT";
+import { useCurrency } from "@/lib/useCurrency";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
 
@@ -149,6 +150,7 @@ function ResizableCard({
 
 export default function CalendarPage() {
   const t = useT();
+  const { symbol: currSym, formatNoSign: fmtAbs } = useCurrency();
   const { data: tradesData } = useTrades(undefined, undefined, 1, 2000);
   const trades = tradesData?.items ?? [];
   const { data: accounts = [] } = useAccounts();
@@ -222,8 +224,8 @@ export default function CalendarPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
-          <Tooltip {...tt} formatter={(v) => [`$${Number(v)}`, "P&L"]} />
+            tickFormatter={(v) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
+          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v)}`, "P&L"]} />
           <ReferenceLine y={0} stroke="#374151" />
           <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
             {dailyPnl.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
@@ -240,8 +242,8 @@ export default function CalendarPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
-          <Tooltip {...tt} formatter={(v) => [`$${Number(v).toFixed(2)}`, "Balance"]} />
+            tickFormatter={(v) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
+          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} />
           <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} dot={false} />
         </LineChart>
       </ResponsiveContainer>
@@ -261,8 +263,8 @@ export default function CalendarPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${v}`} />
-          <Tooltip {...tt} formatter={(v) => [`$${Number(v).toFixed(2)}`, "Drawdown"]} />
+            tickFormatter={(v) => `${currSym}${v}`} />
+          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Drawdown"]} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>
@@ -277,9 +279,9 @@ export default function CalendarPage() {
           <XAxis dataKey="time" type="number" domain={[0, 1440]} tick={{ fontSize: 9, fill: "#6b7280" }}
             tickLine={false} tickFormatter={formatMins} ticks={[0, 360, 720, 1080, 1440]} />
           <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `$${v}`} />
+            tickFormatter={(v) => `${currSym}${v}`} />
           <Tooltip {...tt} formatter={(v, name) =>
-            name === "time" ? [formatMins(Number(v)), "Time"] : [`$${Number(v).toFixed(2)}`, "P&L"]} />
+            name === "time" ? [formatMins(Number(v)), "Time"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
           <Scatter data={timePerf.filter((t) => t.win)} fill="#22c55e" opacity={0.7} r={3} />
           <Scatter data={timePerf.filter((t) => !t.win)} fill="#ef4444" opacity={0.7} r={3} />
         </ScatterChart>
@@ -349,7 +351,7 @@ export default function CalendarPage() {
                   <span className={`font-semibold w-20 text-right ${
                     t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
-                    {t.profit_loss != null ? `$${t.profit_loss.toFixed(2)}` : "—"}
+                    {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
                   </span>
                 </div>
               ))}
