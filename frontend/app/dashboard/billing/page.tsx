@@ -10,17 +10,10 @@ import { useInvoices, useCreateCheckout, useCreatePortal } from "@/lib/queries";
 import api from "@/lib/api";
 
 const PLANS = [
-  {
-    id: "free",
-    icon: null,
-    featuresKey: "billing.featFree",
-  },
-  {
-    id: "pro",
-    price: "€9",
-    icon: Crown,
-    featuresKey: "billing.featPro",
-  },
+  { id: "free", icon: null, price: null, period: null, featuresKey: "billing.featFree" },
+  { id: "pro", icon: Crown, price: "$12", period: "billing.month", featuresKey: "billing.featPro" },
+  { id: "pro_plus_6", icon: Crown, price: "$65", period: "billing.6months", featuresKey: "billing.featPro", badge: "~$10.83/mo" },
+  { id: "pro_plus_12", icon: Crown, price: "$97", period: "billing.12months", featuresKey: "billing.featPro", badge: "~$8.08/mo" },
 ];
 
 export default function BillingPage() {
@@ -87,23 +80,28 @@ export default function BillingPage() {
       </Card>
 
       {/* Plans */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {PLANS.map((p) => {
-          const isCurrent = currentPlan === p.id || (p.id === "pro" && currentPlan !== "free");
+          const isPro = p.id !== "free";
+          const isCurrent = currentPlan === p.id || (p.id === "pro" && currentPlan === "pro");
           const Icon = p.icon;
           const features = t(p.featuresKey).split("|");
+          const label = p.id === "free" ? "Free" : p.id === "pro" ? "Pro" : t("billing.proPlus");
           return (
             <Card key={p.id} className={`${isCurrent ? "border-primary" : ""} flex`}>
               <CardContent className="p-6 flex flex-col flex-1">
                 <div className="flex items-center gap-2">
                   {Icon && <Icon size={18} className="text-violet-400" />}
-                  <h3 className="font-bold text-lg">{p.id === "free" ? "Free" : "Pro"}</h3>
+                  <h3 className="font-bold text-lg">{label}</h3>
                 </div>
                 <p className="text-2xl font-bold">
                   {p.price || t("billing.free")}
-                  {p.price && <span className="text-sm font-normal text-muted-foreground"> / {t("billing.month")}</span>}
+                  {p.period && <span className="text-sm font-normal text-muted-foreground"> / {t(p.period)}</span>}
                 </p>
-                <ul className="space-y-2 flex-1">
+                {"badge" in p && p.badge && (
+                  <p className="text-xs text-green-400 mt-1">{p.badge}</p>
+                )}
+                <ul className="space-y-2 flex-1 mt-3">
                   {features.map((f) => (
                     <li key={f} className="flex items-center gap-2 text-sm">
                       <Check size={14} className="text-green-400 shrink-0" /> {f}

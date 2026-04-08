@@ -19,6 +19,8 @@ stripe.api_key = settings.STRIPE_SECRET_KEY
 PRICE_TO_PLAN = {
     settings.STRIPE_PRICE_GOLD: "pro",
     settings.STRIPE_PRICE_MAX: "pro",
+    settings.STRIPE_PRICE_PRO_PLUS_6: "pro",
+    settings.STRIPE_PRICE_PRO_PLUS_12: "pro",
 }
 
 
@@ -42,6 +44,10 @@ def create_checkout(data: dict, user: User = Depends(get_current_user), db: Sess
     plan = data.get("plan")
     if plan == "pro" or plan == "gold":
         price_id = settings.STRIPE_PRICE_GOLD
+    elif plan == "pro_plus_6":
+        price_id = settings.STRIPE_PRICE_PRO_PLUS_6
+    elif plan == "pro_plus_12":
+        price_id = settings.STRIPE_PRICE_PRO_PLUS_12
     elif plan == "max":
         price_id = settings.STRIPE_PRICE_MAX
     else:

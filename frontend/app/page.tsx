@@ -45,6 +45,8 @@ export default function LandingPage() {
       features: [t("landing.feat1mt5"), t("landing.featJournal"), t("landing.featTradeReview"), t("landing.featBasicAnalytics"), t("landing.featPositionCalc")],
       cta: t("landing.ctaGetStarted"),
       highlighted: false,
+      badge: null as string | null,
+      sub: null as string | null,
     },
     {
       name: t("landing.planPro"),
@@ -54,6 +56,22 @@ export default function LandingPage() {
       features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
       cta: t("landing.ctaFreeTrial"),
       highlighted: true,
+      badge: t("landing.mostPopular"),
+      sub: null as string | null,
+    },
+    {
+      name: t("landing.planProPlus"),
+      price: t("landing.priceProPlus6"),
+      period: t("landing.period6mo"),
+      desc: t("landing.descProPlus"),
+      features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
+      cta: t("landing.ctaFreeTrial"),
+      highlighted: false,
+      badge: t("landing.bestValue"),
+      sub: `${t("landing.perMonth6")} · ${t("landing.save6")}`,
+      price2: t("landing.priceProPlus12"),
+      period2: t("landing.period12mo"),
+      sub2: `${t("landing.perMonth12")} · ${t("landing.save12")}`,
     },
   ];
 
@@ -204,27 +222,49 @@ export default function LandingPage() {
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
             <p className={mutedText}>{t("landing.pricingSub")}</p>
           </div>
-          <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+          <div className="grid md:grid-cols-3 gap-6 max-w-4xl mx-auto">
             {PRICING.map((p) => (
               <div
                 key={p.name}
                 className={`rounded-2xl p-8 border ${
                   p.highlighted
                     ? "bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative"
+                    : p.badge
+                    ? `relative ${dark ? "bg-white/[0.02] border-violet-500/30" : "bg-white border-violet-300 shadow-sm"}`
                     : `${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`
                 }`}
               >
-                {p.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
-                    {t("landing.mostPopular")}
+                {p.badge && (
+                  <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-medium text-white ${p.highlighted ? "bg-blue-600" : "bg-violet-600"}`}>
+                    {p.badge}
                   </div>
                 )}
-                <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">{p.highlighted && <Crown size={18} className="text-violet-400" />}{p.name}</h3>
+                <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">{(p.highlighted || p.badge) && <Crown size={18} className="text-violet-400" />}{p.name}</h3>
                 <p className={`text-sm ${mutedText} mb-4`}>{p.desc}</p>
-                <div className="flex items-baseline gap-1 mb-6">
-                  <span className="text-4xl font-bold">{p.price}</span>
-                  <span className={`${dimText} text-sm`}>{p.period}</span>
-                </div>
+                {/* Pro+ card: two price options */}
+                {"price2" in p && p.price2 ? (
+                  <div className="space-y-3 mb-6">
+                    <div className={`rounded-xl p-3 border ${dark ? "border-white/10 bg-white/[0.03]" : "border-gray-200 bg-gray-50"}`}>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-bold">{p.price}</span>
+                        <span className={`${dimText} text-sm`}>{p.period}</span>
+                      </div>
+                      {p.sub && <p className="text-xs text-violet-400 mt-1">{p.sub}</p>}
+                    </div>
+                    <div className={`rounded-xl p-3 border ${dark ? "border-white/10 bg-white/[0.03]" : "border-gray-200 bg-gray-50"}`}>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-bold">{p.price2}</span>
+                        <span className={`${dimText} text-sm`}>{p.period2}</span>
+                      </div>
+                      {p.sub2 && <p className="text-xs text-green-400 mt-1">{p.sub2}</p>}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-baseline gap-1 mb-6">
+                    <span className="text-4xl font-bold">{p.price}</span>
+                    <span className={`${dimText} text-sm`}>{p.period}</span>
+                  </div>
+                )}
                 <Link
                   href="/register"
                   className={`block w-full py-3 rounded-xl text-center text-sm font-semibold transition-colors mb-8 ${
