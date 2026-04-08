@@ -156,7 +156,9 @@ export default function GuidePage() {
         <p className="text-lg font-semibold">{t("guide.ctaTitle")}</p>
         <p className="text-sm text-muted-foreground">{t("guide.ctaSub")}</p>
         <a
-          href="/dashboard/journal"
+          href="/demo"
+          target="_blank"
+          rel="noopener noreferrer"
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
         >
           {t("guide.ctaBtn")}

@@ -982,9 +982,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.mindsetL4": "Перечитывайте записи раз в неделю — паттерны станут очевидными",
     "guide.mindsetTip": "Трейдеры, которые ведут дневник регулярно, улучшают результаты не потому что узнают что-то новое, а потому что перестают повторять старые ошибки.",
 
-    "guide.ctaTitle": "Готовы начать?",
-    "guide.ctaSub": "Откройте дневник и напишите свою первую запись. Даже одно предложение — это уже шаг вперёд.",
-    "guide.ctaBtn": "Открыть дневник",
+    "guide.ctaTitle": "Хотите увидеть пример?",
+    "guide.ctaSub": "Посмотрите демо-аккаунт — там показан идеальный дневник с реальными сделками, правилами и аналитикой.",
+    "guide.ctaBtn": "Открыть демо",
 
     // Common
     "color.blue": "Синий",
@@ -1986,9 +1986,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.mindsetL4": "Re-read your entries once a week — patterns will become obvious",
     "guide.mindsetTip": "Traders who journal regularly improve not because they learn something new, but because they stop repeating old mistakes.",
 
-    "guide.ctaTitle": "Ready to Start?",
-    "guide.ctaSub": "Open your journal and write your first entry. Even one sentence is a step forward.",
-    "guide.ctaBtn": "Open Journal",
+    "guide.ctaTitle": "Want to see an example?",
+    "guide.ctaSub": "Check out the demo account — it shows an ideal journal with real trades, rules, and analytics.",
+    "guide.ctaBtn": "Open Demo",
 
     // Common
     "color.blue": "Blue",
