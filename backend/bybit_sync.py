@@ -6,13 +6,14 @@ Bybit Background Sync
 
 import asyncio
 import logging
+import time
 import threading
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("bybit_sync")
 
 CYCLE_INTERVAL = 300   # секунд между полными циклами (5 минут)
-DAYS_INITIAL   = 365   # глубина истории при первом запуске
+DAYS_INITIAL   = 180   # глубина истории при первом запуске
 
 _stop_event        = threading.Event()
 _force_sync_event  = threading.Event()
@@ -49,17 +50,42 @@ def _notify(user_id: int, resource: str = "all"):
     )
 
 
-def _fetch_closed_trades(session, account, date_from: datetime) -> list:
-    """Получает закрытые позиции через Bybit API."""
+def _fetch_closed_trades(session, date_from: datetime) -> list:
+    """Fetch closed positions via Bybit get_closed_pnl (with commission).
+    Chunked by 30 days — Bybit API may return incomplete results for large windows."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     start_ms = int(date_from.timestamp() * 1000)
+    chunk_7d = 7 * 24 * 60 * 60 * 1000 - 1000  # 7 days minus 1s (API limit)
+
+    all_trades = []
+    seen_ids = set()
+    chunk_start = start_ms
+
+    while chunk_start < now_ms:
+        chunk_end = min(chunk_start + chunk_7d, now_ms)
+        trades = _fetch_closed_pnl_chunk(session, chunk_start, chunk_end)
+        for t in trades:
+            oid = t["bybit_order_id"]
+            if oid not in seen_ids:
+                seen_ids.add(oid)
+                all_trades.append(t)
+        chunk_start = chunk_end
+
+    logger.info(f"[Bybit] Fetched {len(all_trades)} closed trades")
+    return all_trades
+
+
+def _fetch_closed_pnl_chunk(session, start_ms: int, end_ms: int) -> list:
+    """Fetch one time chunk of closed PnL results."""
     trades = []
     cursor = None
 
     while True:
         params = {
             "category": "linear",
-            "limit": 200,
+            "limit": 100,
             "startTime": start_ms,
+            "endTime": end_ms,
         }
         if cursor:
             params["cursor"] = cursor
@@ -70,13 +96,16 @@ def _fetch_closed_trades(session, account, date_from: datetime) -> list:
 
         items = resp["result"].get("list", [])
         for item in items:
-            direction = "buy" if item["side"] == "Buy" else "sell"
+            # side = closing side: Buy closes a SHORT, Sell closes a LONG
+            direction = "sell" if item["side"] == "Buy" else "buy"
             open_time = datetime.fromtimestamp(int(item["createdTime"]) / 1000, tz=timezone.utc)
             close_time = datetime.fromtimestamp(int(item["updatedTime"]) / 1000, tz=timezone.utc)
             entry_price = float(item.get("avgEntryPrice") or item.get("entryPrice") or 0)
             exit_price = float(item.get("avgExitPrice") or item.get("exitPrice") or 0)
             qty = float(item.get("qty") or item.get("size") or 0)
             pnl = float(item.get("closedPnl") or 0)
+            # Commission from openFee + closeFee (available in closed PnL response)
+            commission = abs(float(item.get("openFee") or 0)) + abs(float(item.get("closeFee") or 0))
 
             trades.append({
                 "symbol": item["symbol"],
@@ -85,12 +114,14 @@ def _fetch_closed_trades(session, account, date_from: datetime) -> list:
                 "entry_price": entry_price,
                 "exit_price": exit_price,
                 "lots": qty,
-                "profit_loss": pnl,
-                "commission": 0.0,
+                "profit_loss": round(pnl, 2),
+                "commission": round(commission, 2),
                 "swap": 0.0,
+                "stop_loss": None,
+                "take_profit": None,
                 "open_time": open_time,
                 "close_time": close_time,
-                "bybit_order_id": item.get("orderId") or str(item.get("positionIdx", "")),
+                "bybit_order_id": item.get("orderId") or str(item.get("createdTime", "")),
             })
 
         cursor = resp["result"].get("nextPageCursor")
@@ -100,8 +131,99 @@ def _fetch_closed_trades(session, account, date_from: datetime) -> list:
     return trades
 
 
+def _fetch_sl_tp_from_orders(session, date_from: datetime) -> dict:
+    """Fetch order history to get SL/TP prices.
+    Returns {symbol: [{sl, tp, side, time}]} for matching by symbol+time.
+    """
+    start_ms = int(date_from.timestamp() * 1000)
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    chunk_7d = 7 * 24 * 60 * 60 * 1000 - 1000
+    orders_by_symbol: dict[str, list] = {}
+
+    chunk_start = start_ms
+    while chunk_start < now_ms:
+        chunk_end = min(chunk_start + chunk_7d, now_ms)
+        cursor = None
+
+        while True:
+            params = {
+                "category": "linear",
+                "startTime": chunk_start,
+                "endTime": chunk_end,
+                "limit": 50,
+            }
+            if cursor:
+                params["cursor"] = cursor
+
+            try:
+                resp = session.get_order_history(**params)
+                if resp["retCode"] != 0:
+                    logger.warning(f"[Bybit] Order history error: {resp['retMsg']}")
+                    break
+            except Exception as e:
+                logger.warning(f"[Bybit] Failed to fetch order history: {e}")
+                break
+
+            items = resp["result"].get("list", [])
+            for o in items:
+                sl = o.get("stopLoss")
+                tp = o.get("takeProfit")
+                sl_val = float(sl) if sl and float(sl) > 0 else None
+                tp_val = float(tp) if tp and float(tp) > 0 else None
+                if sl_val or tp_val:
+                    symbol = o.get("symbol", "")
+                    orders_by_symbol.setdefault(symbol, []).append({
+                        "sl": sl_val,
+                        "tp": tp_val,
+                        "side": o.get("side", ""),
+                        "time": int(o.get("createdTime", 0)),
+                        "matched": False,
+                    })
+
+            cursor = resp["result"].get("nextPageCursor")
+            if not cursor or not items:
+                break
+
+        chunk_start = chunk_end
+
+    # Sort by time per symbol
+    total = 0
+    for sym in orders_by_symbol:
+        orders_by_symbol[sym].sort(key=lambda x: x["time"])
+        total += len(orders_by_symbol[sym])
+    if total:
+        logger.info(f"[Bybit] Found {total} orders with SL/TP across {len(orders_by_symbol)} symbols")
+    return orders_by_symbol
+
+
+def _match_sl_tp(trade: dict, orders: list):
+    """Match SL/TP orders to a trade by side and time proximity."""
+    if not orders:
+        return None, None
+
+    close_ms = int(trade["close_time"].timestamp() * 1000)
+    sl = None
+    tp = None
+    for o in reversed(orders):
+        if o["matched"]:
+            continue
+        if o["time"] > close_ms + 60000:
+            continue
+        if o.get("sl") and sl is None:
+            sl = o["sl"]
+        if o.get("tp") and tp is None:
+            tp = o["tp"]
+        if sl is not None and tp is not None:
+            o["matched"] = True
+            break
+        if sl is not None or tp is not None:
+            o["matched"] = True
+
+    return sl, tp
+
+
 def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
-    """Upsert трейдов по bybit_order_id."""
+    """Upsert trades by bybit_order_id."""
     from .models import Trade, TradeDirection, TradeStatus
     from .db_utils import upsert, count_existing
 
@@ -124,6 +246,8 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
             "profit_loss": t["profit_loss"],
             "commission": t["commission"],
             "swap": t["swap"],
+            "stop_loss": t.get("stop_loss"),
+            "take_profit": t.get("take_profit"),
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "bybit_order_id": order_id,
@@ -134,13 +258,15 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
 
     order_ids = [r["bybit_order_id"] for r in rows]
     existing = count_existing(db, Trade, Trade.bybit_order_id, order_ids)
-    upsert(db, Trade, rows, "bybit_order_id", ["status", "exit_price", "close_time", "profit_loss"])
+    upsert(db, Trade, rows, "bybit_order_id", [
+        "status", "exit_price", "close_time", "profit_loss",
+        "commission", "stop_loss", "take_profit",
+    ])
     db.commit()
     return len(rows) - existing
 
 
-def _sync_one(db, account, last_synced: dict) -> int:
-    import time
+def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     t0 = time.monotonic()
     name = account.name
 
@@ -159,35 +285,54 @@ def _sync_one(db, account, last_synced: dict) -> int:
         api_secret=decrypt(account.bybit_api_secret),
     )
 
-    is_first = account.id not in last_synced
-    date_from = (
-        datetime.now(timezone.utc) - timedelta(days=DAYS_INITIAL)
-        if is_first
-        else last_synced[account.id] - timedelta(seconds=30)
-    )
+    if days:
+        date_from = datetime.now(timezone.utc) - timedelta(days=min(days, 720))  # Bybit: max ~2 years
+    elif account.id in last_synced:
+        date_from = last_synced[account.id] - timedelta(seconds=30)
+    else:
+        date_from = datetime.now(timezone.utc) - timedelta(days=DAYS_INITIAL)
     now = datetime.now(timezone.utc)
 
-    logger.info(f"[Bybit][{name}] Fetching trades: from={date_from.isoformat()} first_sync={is_first}")
+    logger.info(f"[Bybit][{name}] Fetching trades: from={date_from.isoformat()}")
 
-    trades = _fetch_closed_trades(session, account, date_from)
+    # 1. Fetch closed PnL
+    trades = _fetch_closed_trades(session, date_from)
+
+    # 2. Fetch order history for SL/TP and match by symbol + time
+    if trades:
+        sl_tp_by_symbol = _fetch_sl_tp_from_orders(session, date_from)
+        matched = 0
+        for t in trades:
+            symbol_orders = sl_tp_by_symbol.get(t["symbol"], [])
+            sl, tp = _match_sl_tp(t, symbol_orders)
+            if sl or tp:
+                t["stop_loss"] = sl
+                t["take_profit"] = tp
+                matched += 1
+        if matched:
+            logger.info(f"[Bybit][{name}] Matched SL/TP for {matched} trades")
+
     logger.info(f"[Bybit][{name}] Fetched {len(trades)} trades")
 
     new_count = _upload_bybit_trades(db, account.id, trades)
 
-    # Обновляем баланс
+    # Update balance
     try:
         wallet = session.get_wallet_balance(accountType="UNIFIED")
         if wallet["retCode"] == 0:
-            coins = wallet["result"]["list"][0].get("coin", [])
-            usdt = next((c for c in coins if c["coin"] == "USDT"), None)
-            if usdt:
-                from .models import Account as AccountModel
-                acc_obj = db.query(AccountModel).filter_by(id=account.id).first()
-                if acc_obj:
-                    acc_obj.current_balance = float(usdt.get("walletBalance", 0))
-                    acc_obj.current_equity = float(usdt.get("equity", 0))
-                    db.commit()
-                    logger.info(f"[Bybit][{name}] Balance updated: {usdt.get('walletBalance', 0)}")
+            w = wallet["result"]["list"][0]
+            total_balance = float(w.get("totalWalletBalance", 0))
+            total_equity = float(w.get("totalEquity", 0))
+            from .models import Account as AccountModel
+            acc_obj = db.query(AccountModel).filter_by(id=account.id).first()
+            if acc_obj:
+                acc_obj.current_balance = total_balance
+                acc_obj.current_equity = total_equity
+                if not acc_obj.initial_balance or acc_obj.initial_balance == 0:
+                    acc_obj.initial_balance = total_balance
+                    logger.info(f"[Bybit][{name}] Set initial_balance = {total_balance}")
+                db.commit()
+                logger.info(f"[Bybit][{name}] Balance updated: {total_balance} (equity: {total_equity})")
     except Exception as e:
         logger.warning(f"[Bybit][{name}] Failed to update balance: {e}")
 
@@ -195,6 +340,31 @@ def _sync_one(db, account, last_synced: dict) -> int:
     elapsed = time.monotonic() - t0
     logger.info(f"[Bybit][{name}] Sync complete: +{new_count} trades in {elapsed:.1f}s")
     return new_count
+
+
+def sync_accounts_now(account_ids: list[int], days: int = None):
+    """Sync specific Bybit accounts immediately. Called from API endpoint."""
+    from .database import SessionLocal
+    from .models import Account
+
+    logger.info(f"[Bybit] Starting sync for {len(account_ids)} account(s): {account_ids}, days={days}")
+    last_synced: dict = {}
+
+    for aid in account_ids:
+        db = SessionLocal()
+        try:
+            account = db.query(Account).filter(Account.id == aid).first()
+            if not account:
+                logger.warning(f"[Bybit] Account id={aid} not found, skipping")
+                continue
+            new = _sync_one(db, account, last_synced, days=days)
+            _notify(account.user_id, "all")
+        except Exception as e:
+            logger.error(f"[Bybit][{account.name if account else aid}] FAILED: {e}", exc_info=True)
+        finally:
+            db.close()
+
+    logger.info(f"[Bybit] Finished sync")
 
 
 def _sync_loop():

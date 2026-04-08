@@ -116,7 +116,7 @@ def test_connect_binance_other_user(client, auth_headers):
 
 
 def test_connect_binance_days_clamped(client, auth_headers):
-    """Days parameter should be clamped to 7-730 range."""
+    """Days parameter should be clamped to 7-735 range."""
     resp = client.post("/accounts/", json={
         "name": "Binance Clamp",
         "initial_balance": 10000.0,
@@ -133,11 +133,11 @@ def test_connect_binance_days_clamped(client, auth_headers):
         mock_sync.assert_called_once_with([acc_id], 7)
 
     with patch("backend.binance_sync.sync_accounts_now") as mock_sync:
-        # days=9999 should be clamped to 730
+        # days=9999 should be clamped to 735
         resp = client.post(f"/accounts/{acc_id}/connect-binance?days=9999", headers=auth_headers)
         assert resp.status_code == 200
         import time; time.sleep(0.5)
-        mock_sync.assert_called_once_with([acc_id], 730)
+        mock_sync.assert_called_once_with([acc_id], 735)
 
 
 # ── Sync-all includes Binance ─────────────────────────────────────────────

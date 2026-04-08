@@ -172,6 +172,18 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
         binance_ids = [a.id for a in binance_accs[:limit]]
         threading.Thread(target=binance_sync.sync_accounts_now, args=(binance_ids, 30), daemon=True).start()
 
+    # Also sync Bybit accounts
+    from .. import bybit_sync
+    bybit_accs = db.query(Account).filter(
+        Account.user_id == user.id,
+        Account.bybit_api_key.isnot(None),
+        Account.bybit_api_secret.isnot(None),
+        Account.is_active == True,
+    ).all()
+    if bybit_accs:
+        bybit_ids = [a.id for a in bybit_accs[:limit]]
+        threading.Thread(target=bybit_sync.sync_accounts_now, args=(bybit_ids, 30), daemon=True).start()
+
     return {"ok": True, "message": "Синк запущен"}
 
 
@@ -216,6 +228,29 @@ def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_d
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
-    days = min(max(days, 7), 730)  # clamp 7 days — 2 years
+    days = min(max(days, 7), 735)  # clamp 7 days — ~2 years
     threading.Thread(target=binance_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
     return {"ok": True, "message": f"Binance sync started ({days} days)"}
+
+
+@router.post("/{account_id}/connect-bybit", status_code=200)
+def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Sync a specific Bybit account. days=how many days of history to pull."""
+    check_not_demo(user)
+    import threading
+    from .. import bybit_sync
+    account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if not account.bybit_api_key or not account.bybit_api_secret:
+        raise HTTPException(status_code=400, detail="No Bybit credentials")
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limit = 999 if plan == "max" else 3 if plan == "gold" else 1
+    allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
+    if account_id not in allowed_ids:
+        raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
+    days = min(max(days, 7), 735)
+    threading.Thread(target=bybit_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
+    return {"ok": True, "message": f"Bybit sync started ({days} days)"}

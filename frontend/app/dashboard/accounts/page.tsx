@@ -39,7 +39,8 @@ export default function AccountsPage() {
   const [showPicker, setShowPicker] = useState(false);
   const [platform, setPlatform] = useState<"mt5" | "binance" | "bybit" | "manual" | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for binance sync days picker
+  const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for exchange sync days picker
+  const [syncDaysExchange, setSyncDaysExchange] = useState<"binance" | "bybit">("binance");
   const [syncDays, setSyncDays] = useState("30");
   const [form, setForm] = useState(emptyForm);
   const queryClient = useQueryClient();
@@ -94,10 +95,10 @@ export default function AccountsPage() {
           onClick: () => { connectMt5(newAcc.id); setToast(null); },
         } : hasBinance ? {
           label: t("accounts.syncNow"),
-          onClick: () => { connectBinancePrompt(newAcc.id); setToast(null); },
+          onClick: () => { connectExchangePrompt(newAcc.id, "binance"); setToast(null); },
         } : hasBybit ? {
           label: t("accounts.syncNow"),
-          onClick: () => { connectMt5(newAcc.id); setToast(null); },
+          onClick: () => { connectExchangePrompt(newAcc.id, "bybit"); setToast(null); },
         } : undefined,
       });
       setTimeout(() => setToast(null), 8000);
@@ -208,17 +209,18 @@ export default function AccountsPage() {
     }
   }
 
-  function connectBinancePrompt(id: number) {
+  function connectExchangePrompt(id: number, exchange: "binance" | "bybit") {
     if (getCooldown(String(id)) > 0) return;
     setSyncDays("30");
+    setSyncDaysExchange(exchange);
     setShowSyncDays(id);
   }
 
-  async function connectBinance(id: number, days: number) {
+  async function connectExchange(id: number, days: number, exchange: "binance" | "bybit") {
     setSyncing(id);
     setSyncErrors({});
     try {
-      await api.post(`/accounts/${id}/connect-binance?days=${days}`);
+      await api.post(`/accounts/${id}/connect-${exchange}?days=${days}`);
       startCooldown(String(id));
       pollSyncStatus(id);
     } catch (e: any) {
@@ -308,7 +310,9 @@ export default function AccountsPage() {
             <CardContent>
               <p className="text-2xl font-bold mb-1">
                 ${(acc.current_balance ?? acc.initial_balance).toLocaleString()}
-                <span className="text-sm text-muted-foreground ml-1">{acc.currency}</span>
+                <span className="text-sm text-muted-foreground ml-1">
+                  {acc.binance_api_key || acc.bybit_api_key ? "USDⓈ-M" : acc.currency}
+                </span>
               </p>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <span>{t("accounts.initial")}: ${acc.initial_balance.toLocaleString()}</span>
@@ -346,8 +350,8 @@ export default function AccountsPage() {
                           onClick={() => {
                             if (isOverLimit) return;
                             if (acc.mt5_login) connectMt5(acc.id);
-                            else if (acc.binance_api_key) connectBinancePrompt(acc.id);
-                            else if (acc.bybit_api_key) connectMt5(acc.id);
+                            else if (acc.binance_api_key) connectExchangePrompt(acc.id, "binance");
+                            else if (acc.bybit_api_key) connectExchangePrompt(acc.id, "bybit");
                           }}
                           disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0 || isOverLimit}
                           className="text-blue-400 hover:text-blue-300"
@@ -449,15 +453,16 @@ export default function AccountsPage() {
                   <SelectItem value="90" label="90 days">90 {t("accounts.days")} (~30s)</SelectItem>
                   <SelectItem value="180" label="6 months">180 {t("accounts.days")} (~1m)</SelectItem>
                   <SelectItem value="365" label="1 year">365 {t("accounts.days")} (~2m)</SelectItem>
-                  <SelectItem value="730" label="2 years">730 {t("accounts.days")} (~4m)</SelectItem>
+                  <SelectItem value="735" label="2 years">735 {t("accounts.days")} (~4m)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <p className="text-xs text-muted-foreground">{t("accounts.syncDaysWarning")}</p>
             <Button className="w-full" onClick={() => {
               const id = showSyncDays!;
+              const exchange = syncDaysExchange;
               setShowSyncDays(null);
-              connectBinance(id, Number(syncDays));
+              connectExchange(id, Number(syncDays), exchange);
             }}>
               {t("accounts.startSync")}
             </Button>
