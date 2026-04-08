@@ -408,3 +408,26 @@ class AdminTicketListItem(BaseModel):
     updated_at: Optional[datetime] = None
     message_count: int = 0
     last_message: Optional[str] = None
+
+
+# ─── Mentor ──────────────────────────────────────────────────────────────────
+
+class MentorLinkOut(BaseModel):
+    token: str
+    is_active: bool
+    created_at: datetime
+    connected_mentors: list = []
+
+class MentorLinkGenerated(BaseModel):
+    token: str
+    password: str
+
+class MentorConnectRequest(BaseModel):
+    token: str
+    password: str
+
+class MentorStudentOut(BaseModel):
+    student_user_id: int
+    username: str
+    connected_at: datetime
+    plan: str = "free"

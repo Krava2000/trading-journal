@@ -9,7 +9,7 @@ from .database import engine
 from . import models
 from .config import settings
 from .logging_config import setup_logging
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing, mentor
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -292,6 +292,7 @@ app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(tickets.router)
 app.include_router(stripe_billing.router)
+app.include_router(mentor.router)
 
 # Serve uploaded files through an authenticated endpoint (not StaticFiles)
 # to prevent unauthenticated access to user images.
@@ -329,7 +330,6 @@ def root():
 
 # ── Exchange rates (cached 24h) ──────────────────────────────────────────────
 import time as _time
-import httpx
 
 _rates_cache: dict = {"rates": {"USD": 1, "RUB": 90, "EUR": 0.92}, "ts": 0}
 
@@ -338,6 +338,7 @@ async def exchange_rates():
     now = _time.time()
     if now - _rates_cache["ts"] > 86400:  # 24h
         try:
+            import httpx
             async with httpx.AsyncClient(timeout=5) as client:
                 resp = await client.get("https://open.er-api.com/v6/latest/USD")
                 data = resp.json()

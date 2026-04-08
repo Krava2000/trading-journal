@@ -96,6 +96,29 @@ def get_current_user(
     return user
 
 
+def get_effective_user(
+    request: Request,
+    student_id: Optional[int] = None,
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Returns student User if student_id provided and mentor has access, else returns authenticated user."""
+    user = get_current_user(request, token, db)
+    if student_id is None:
+        return user
+    from .models import MentorConnection
+    conn = db.query(MentorConnection).filter(
+        MentorConnection.mentor_user_id == user.id,
+        MentorConnection.student_user_id == student_id,
+    ).first()
+    if not conn:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No mentor access to this student")
+    student = db.query(User).filter(User.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+    return student
+
+
 DEMO_USERNAME = "demo"
 
 

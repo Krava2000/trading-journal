@@ -349,3 +349,30 @@ class FeatureRequest(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
+
+
+# ─── Менторство ──────────────────────────────────────────────────────────────
+
+class MentorLink(Base):
+    __tablename__ = "mentor_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    token = Column(String, unique=True, nullable=False, index=True)
+    hashed_password = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class MentorConnection(Base):
+    __tablename__ = "mentor_connections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    mentor_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    connected_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    mentor = relationship("User", foreign_keys=[mentor_user_id])
+    student = relationship("User", foreign_keys=[student_user_id])

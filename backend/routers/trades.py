@@ -12,14 +12,14 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
 
 router = APIRouter(prefix="/trades", tags=["trades"])
 
-def get_user_account_ids(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[int]:
+def get_user_account_ids(user: User = Depends(get_effective_user), db: Session = Depends(get_db)) -> list[int]:
     return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
 
 def _check_account(account_id: int, user: User, db: Session) -> Account:
@@ -53,7 +53,7 @@ def get_trades(
     sort_by: str = Query("open_time"),
     sort_dir: str = Query("desc"),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_effective_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
 
@@ -141,7 +141,7 @@ def get_analytics(
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_effective_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
     from ..models import Confluence as ConfModel, TradeConfluence as TC

@@ -5,6 +5,17 @@ const api = axios.create({
   withCredentials: true, // Send httpOnly cookies with every request
 });
 
+// Append student_id for mentor viewing mode (GET requests only)
+api.interceptors.request.use((config) => {
+  // Dynamic import to avoid circular deps
+  const { useMentorStore } = require("@/store/mentor");
+  const studentId = useMentorStore.getState().viewingStudentId;
+  if (studentId && config.method === "get") {
+    config.params = { ...config.params, student_id: studentId };
+  }
+  return config;
+});
+
 // Global response error handler
 api.interceptors.response.use(
   (res) => res,

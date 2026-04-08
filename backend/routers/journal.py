@@ -8,7 +8,7 @@ from pathlib import Path
 import uuid
 from ..database import get_db
 from ..models import DailyNote, User
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -36,7 +36,7 @@ class DailyNoteOut(BaseModel):
 def list_notes(
     month: Optional[str] = None,   # "2026-03"
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_effective_user),
 ):
     q = db.query(DailyNote).filter(DailyNote.user_id == user.id)
     if month:
@@ -45,7 +45,7 @@ def list_notes(
 
 
 @router.get("/{date}", response_model=DailyNoteOut)
-def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if not note:
         raise HTTPException(status_code=404, detail="Not found")

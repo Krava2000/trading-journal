@@ -4,7 +4,7 @@ from typing import List
 from ..database import get_db
 from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 from ..encryption import encrypt, decrypt
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -38,7 +38,7 @@ def _decrypt_for_display(account: Account) -> Account:
 
 
 @router.get("/", response_model=List[AccountOut])
-def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     from sqlalchemy import func
     from ..models import Trade
     accounts = db.query(Account).filter(Account.user_id == user.id).all()

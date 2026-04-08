@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from datetime import datetime
 from ..database import get_db
 from ..models import Goal, Trade, Account, User
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -86,7 +86,7 @@ def _compute_progress(goal: Goal, db: Session, user: User) -> tuple[float, float
 
 
 @router.get("/", response_model=List[GoalOut])
-def list_goals(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_goals(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     goals = db.query(Goal).filter(Goal.user_id == user.id).order_by(Goal.period.desc()).all()
     result = []
     for g in goals:

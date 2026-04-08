@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
+import { useMentorStore } from "@/store/mentor";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
@@ -74,6 +76,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const overLimit = accounts.length > accountLimit;
   const [dismissBanner, setDismissBanner] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const { viewingStudentId, viewingStudentName, clearViewing } = useMentorStore();
+  const qc = useQueryClient();
 
   const navItems = [
     { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
@@ -85,6 +89,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap },
+    { href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users },
     { href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" },
     { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
   ];
@@ -261,6 +266,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
+          {viewingStudentId && (
+            <div className="bg-primary/10 border-b border-primary/20 px-6 py-2.5 flex items-center justify-between">
+              <p className="text-sm">
+                {t("mentor.viewing").replace("{username}", viewingStudentName || "")}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => { clearViewing(); qc.invalidateQueries(); }}>
+                {t("mentor.backToMyData")}
+              </Button>
+            </div>
+          )}
           {overLimit && (
             <div className="bg-yellow-500/10 border-b border-yellow-500/20 px-6 py-3 flex items-center justify-between">
               <div className="flex items-center gap-3">

@@ -4,13 +4,13 @@ from typing import List
 from ..database import get_db
 from ..models import Confluence, User
 from ..schemas import ConfluenceCreate, ConfluenceUpdate, ConfluenceOut
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/confluences", tags=["confluences"])
 
 
 @router.get("/", response_model=List[ConfluenceOut])
-def get_confluences(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_confluences(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     return db.query(Confluence).filter(Confluence.user_id == user.id).order_by(Confluence.name).all()
 
 

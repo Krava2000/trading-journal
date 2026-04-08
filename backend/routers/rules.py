@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from datetime import datetime
 from ..database import get_db
 from ..models import Rule, TradeRuleCheck, Trade, Account, User
-from ..auth import get_current_user, check_not_demo
+from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/rules", tags=["rules"])
 
@@ -48,7 +48,7 @@ class RuleCheckOut(BaseModel):
 # ── Rules CRUD ─────────────────────────────────────────────────────────────────
 
 @router.get("/", response_model=List[RuleOut])
-def list_rules(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_rules(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     return db.query(Rule).filter(Rule.user_id == user.id).order_by(Rule.order_index, Rule.id).all()
 
 
