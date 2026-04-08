@@ -5,7 +5,7 @@ import zipfile
 import pytest
 from datetime import datetime, timezone, timedelta
 
-from tests.conftest import TestSession
+from backend.tests.conftest import TestSession
 
 
 # ── Sample Binance CSV data ───────────────────────────────────────────────────
