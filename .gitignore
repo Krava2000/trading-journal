@@ -48,3 +48,8 @@ Thumbs.db
 .vscode/
 .idea/
 .superpowers/
+
+# Exchange export files
+*.csv
+*.xlsx
+*.xls
