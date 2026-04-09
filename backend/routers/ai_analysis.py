@@ -145,9 +145,12 @@ def _collect_stats(user: User, db: Session) -> dict | None:
     return stats
 
 
-def _call_haiku(stats: dict, lang: str) -> list[str]:
+def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
     """Call Claude Haiku and return a list of insight strings."""
     import anthropic
+
+    currency_symbols = {"USD": "$", "RUB": "₽", "EUR": "€", "GBP": "£"}
+    cur_sym = currency_symbols.get(currency, "$")
 
     lang_instruction = (
         "Отвечай ТОЛЬКО на русском языке." if lang == "ru"
@@ -157,11 +160,12 @@ def _call_haiku(stats: dict, lang: str) -> list[str]:
     system = f"""You are an expert trading coach analyzing a trader's statistics.
 Give exactly 3-5 specific, actionable insights based on the data.
 Each insight should be 1-2 sentences with concrete numbers from the data.
+All monetary values are in {currency} ({cur_sym}). Use {cur_sym} when referencing amounts.
 No generic advice like "keep a journal" or "manage risk" — only data-driven observations.
 No introductions, no conclusions, no numbering — just the insights separated by newlines.
 {lang_instruction}"""
 
-    user_msg = f"Here are the trader's aggregated statistics:\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
+    user_msg = f"Here are the trader's aggregated statistics (currency: {currency}):\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
 
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = client.messages.create(
@@ -224,7 +228,7 @@ def generate_analysis(
 
     # Call Haiku
     try:
-        insights = _call_haiku(stats, lang)
+        insights = _call_haiku(stats, lang, user.base_currency or "USD")
     except Exception as e:
         logger.error("AI analysis failed: %s", e)
         raise HTTPException(status_code=500, detail="AI analysis failed")
