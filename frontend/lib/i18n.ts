@@ -563,6 +563,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importSkip": "пропустить",
     "trades.importAllRows": "все строки",
     "trades.importMappingStatus": "Замаплено полей",
+    "trades.importNow": "Сейчас (текущее время)",
 
     // Analytics extra
     "analytics.confCombo": "Комбо-анализ",
@@ -1713,6 +1714,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importSkip": "skip",
     "trades.importAllRows": "all rows",
     "trades.importMappingStatus": "Fields mapped",
+    "trades.importNow": "Now (current time)",
 
     // Analytics extra
     "analytics.confCombo": "Combo analysis",
