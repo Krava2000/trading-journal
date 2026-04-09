@@ -266,18 +266,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             ))}
           </nav>
 
-          <div className={`${collapsed ? "p-1.5" : "p-3"} pt-0`}>
-            <Link href="/dashboard/settings">
-              <Button variant="ghost" title={collapsed ? t("nav.settings") : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
-                <Settings size={16} />
-                {!collapsed && t("nav.settings")}
-              </Button>
-            </Link>
-          </div>
+          {!viewingStudentId && (
+            <div className={`${collapsed ? "p-1.5" : "p-3"} pt-0`}>
+              <Link href="/dashboard/settings">
+                <Button variant="ghost" title={collapsed ? t("nav.settings") : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
+                  <Settings size={16} />
+                  {!collapsed && t("nav.settings")}
+                </Button>
+              </Link>
+            </div>
+          )}
 
           <Separator className="bg-sidebar-border" />
           <div className={`${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
-            {user?.is_admin && (
+            {!viewingStudentId && user?.is_admin && (
               <Link href="/admin">
                 <Button variant="ghost" title={collapsed ? "Admin Panel" : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-red-400/60 hover:text-red-400`}>
                   <Shield size={16} />
