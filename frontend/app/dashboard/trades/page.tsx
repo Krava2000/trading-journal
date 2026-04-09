@@ -446,7 +446,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                     {field.key === "open_time" && (
                       <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
                     )}
-                    {fileHeaders.map((h) => (
+                    {fileHeaders.filter((h) => {
+                      // Hide headers already used by other fields
+                      const usedBy = Object.entries(mapping).find(([, v]) => v === h);
+                      return !usedBy || usedBy[0] === field.key;
+                    }).map((h) => (
                       <option key={h} value={h}>{h}</option>
                     ))}
                   </select>
