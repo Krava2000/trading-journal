@@ -101,9 +101,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Group 3: Bottom utility (larger gap)
   const utilItems = [
-    { href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const },
+    ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const }] : []),
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
-    { href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" },
+    ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
   ];
 
   const allNavGroups = [

@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useCurrency } from "@/lib/useCurrency";
+import { useMentorStore } from "@/store/mentor";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -640,6 +641,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 
 export default function TradesPage() {
   const t = useT();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
@@ -1041,7 +1043,7 @@ export default function TradesPage() {
       id: "actions",
       header: "",
       enableSorting: false,
-      cell: ({ row }) => (
+      cell: ({ row }) => !isMentorView ? (
         <Button
           variant="ghost"
           size="xs"
@@ -1050,7 +1052,7 @@ export default function TradesPage() {
         >
           {t("trades.delete")}
         </Button>
-      ),
+      ) : null,
       meta: { align: "left" },
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1119,6 +1121,7 @@ export default function TradesPage() {
           <h2 className="text-xl font-bold">{t("trades.title")}</h2>
           <p className="text-sm text-muted-foreground">{totalCount} {t("trades.count")}</p>
         </div>
+        {!isMentorView && (
         <div className="flex gap-2">
           <Button
             variant="outline"
@@ -1138,6 +1141,7 @@ export default function TradesPage() {
             <Plus size={16} /> {t("trades.add")}
           </Button>
         </div>
+        )}
       </div>
 
       {/* Filters */}

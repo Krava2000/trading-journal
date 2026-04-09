@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
+import { useMentorStore } from "@/store/mentor";
 
 type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "ai";
 type SortDir = "asc" | "desc";
@@ -720,6 +721,7 @@ import PlanGate from "@/components/PlanGate";
 
 function AnalyticsPageContent() {
   const t = useT();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const fmt = (n: number) => fmtCurrency(n);
   const [tab, setTab] = useState<Tab>("overview");
@@ -854,7 +856,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
             <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
-            <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>
+            {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
           </TabsList>
           <div className="flex items-center gap-2">
             <SymbolMultiSelect

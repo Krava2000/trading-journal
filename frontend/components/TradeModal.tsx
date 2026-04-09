@@ -7,6 +7,7 @@ import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscr
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { usePaywallStore } from "@/store/paywall";
+import { useMentorStore } from "@/store/mentor";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -161,7 +162,8 @@ function Lightbox({
 export default function TradeModal({ trade, accounts, onClose, onSaved }: Props) {
   const t = useT();
   const { data: _sub } = useMySubscription();
-  const readOnly = trade != null && (_sub?.plan || "free") === "free";
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
+  const readOnly = isMentorView || (trade != null && (_sub?.plan || "free") === "free");
   const [form, setForm] = useState(trade ? toFormValues(trade) : emptyForm);
   const [selectedConfluences, setSelectedConfluences] = useState<number[]>(
     trade?.confluences?.map((c) => c.id) ?? []

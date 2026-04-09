@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useCurrency } from "@/lib/useCurrency";
+import { useMentorStore } from "@/store/mentor";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -77,6 +78,7 @@ function DayEditor({
   showClose: boolean;
 }) {
   const t = useT();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
@@ -88,6 +90,7 @@ function DayEditor({
 
   const editor = useEditor({
     immediatelyRender: false,
+    editable: !isMentorView,
     extensions: [
       StarterKit,
       UnderlineExt,
@@ -223,6 +226,7 @@ function DayEditor({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {!isMentorView && (
           <Button
             onClick={handleSave}
             disabled={upsert.isPending}
@@ -231,6 +235,7 @@ function DayEditor({
             <Save size={12} />
             {saved ? t("journal.saved") : upsert.isPending ? "..." : t("journal.save")}
           </Button>
+          )}
           {showClose && onClose && (
             <Button variant="ghost" size="icon-xs" onClick={onClose}>
               <X size={16} />
@@ -240,6 +245,7 @@ function DayEditor({
       </div>
 
       {/* Mood */}
+      {!isMentorView && (
       <div className="flex gap-1.5 flex-shrink-0">
         {MOOD_KEYS.map(({ val, emoji, key }) => (
           <button
@@ -254,6 +260,7 @@ function DayEditor({
           </button>
         ))}
       </div>
+      )}
 
       {/* Day trades summary */}
       {(() => {

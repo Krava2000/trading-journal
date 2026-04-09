@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/lib/useT";
+import { useMentorStore } from "@/store/mentor";
 
 const COLORS = [
   "#3b82f6", "#22c55e", "#ef4444", "#f59e0b", "#8b5cf6",
@@ -68,6 +69,7 @@ function RuleForm({
 
 export default function RulesPage() {
   const t = useT();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { data: rules = [] } = useRules();
   const createRule = useCreateRule();
   const updateRule = useUpdateRule();
@@ -95,7 +97,7 @@ export default function RulesPage() {
           <h2 className="text-xl font-bold">{t("rules.pageTitle")}</h2>
           <p className="text-sm text-muted-foreground">{t("rules.subtitle")}</p>
         </div>
-        {!adding && (
+        {!adding && !isMentorView && (
           <Button onClick={() => setAdding(true)}>
             <Plus size={16} /> {t("rules.addRule")}
           </Button>
@@ -120,12 +122,14 @@ export default function RulesPage() {
               {t("rules.noRulesHint1")}<br />
               {t("rules.noRulesHint2")}
             </p>
+            {!isMentorView && (
             <Button
               onClick={() => setAdding(true)}
               className="mt-4 mx-auto"
             >
               <Plus size={16} /> {t("rules.addFirst")}
             </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -150,6 +154,7 @@ export default function RulesPage() {
                       <p className="text-sm font-medium">{rule.name}</p>
                       {rule.description && <p className="text-xs text-muted-foreground truncate">{rule.description}</p>}
                     </div>
+                    {!isMentorView && (
                     <div className="flex gap-1 opacity-0 group-hover/card:opacity-100 transition-opacity">
                       <Button
                         variant="ghost"
@@ -167,6 +172,7 @@ export default function RulesPage() {
                         <Trash2 size={13} />
                       </Button>
                     </div>
+                    )}
                   </CardContent>
                 </Card>
               )}

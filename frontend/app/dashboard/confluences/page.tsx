@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/useT";
+import { useMentorStore } from "@/store/mentor";
 
 const COLORS = [
   "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6",
@@ -89,6 +90,7 @@ function ConfluenceForm({
 
 export default function ConfluencesPage() {
   const t = useT();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { data: confluences = [] } = useConfluences();
   const createMutation = useCreateConfluence();
   const updateMutation = useUpdateConfluence();
@@ -117,7 +119,7 @@ export default function ConfluencesPage() {
           <h2 className="text-xl font-bold">{t("confluences.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("confluences.subtitle")}</p>
         </div>
-        {!showAdd && (
+        {!showAdd && !isMentorView && (
           <Button onClick={() => setShowAdd(true)}>
             <Plus size={16} /> {t("confluences.add")}
           </Button>
@@ -153,6 +155,7 @@ export default function ConfluencesPage() {
                     <p className="text-sm font-medium">{c.name}</p>
                     {c.description && <p className="text-xs text-muted-foreground truncate">{c.description}</p>}
                   </div>
+                  {!isMentorView && (
                   <div className="flex gap-1">
                     <Button
                       variant="ghost"
@@ -170,6 +173,7 @@ export default function ConfluencesPage() {
                       <Trash2 size={14} />
                     </Button>
                   </div>
+                  )}
                 </CardContent>
               </Card>
             )
