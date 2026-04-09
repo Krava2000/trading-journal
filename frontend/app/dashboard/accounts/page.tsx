@@ -8,6 +8,7 @@ import { Plus, RefreshCcw, CheckCircle2, X, Lock } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
+import { useMentorStore } from "@/store/mentor";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ const emptyForm = {
 export default function AccountsPage() {
   const t = useT();
   const { data: sub } = useMySubscription();
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showPicker, setShowPicker] = useState(false);
   const [platform, setPlatform] = useState<"mt5" | "binance" | "bybit" | "manual" | null>(null);
@@ -245,14 +247,14 @@ export default function AccountsPage() {
           <p className="text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
+          {!isMentorView && <Button variant="outline" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
             {getCooldown("all") > 0 ? `${getCooldown("all")}s` : t("accounts.syncAll")}
-          </Button>
-          <Button onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
+          </Button>}
+          {!isMentorView && <Button onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
             <Plus size={16} /> {t("accounts.addAccount")}
             {accountLimitReached && <Lock size={12} className="ml-1" />}
-          </Button>
+          </Button>}
         </div>
       </div>
 
@@ -302,9 +304,9 @@ export default function AccountsPage() {
                 >
                   {acc.account_type}
                 </Badge>
-                <Button variant="ghost" size="icon-xs" onClick={() => { setDeleteTarget(acc); setDeleteConfirmText(""); }} className="text-muted-foreground hover:text-destructive">
+                {!isMentorView && <Button variant="ghost" size="icon-xs" onClick={() => { setDeleteTarget(acc); setDeleteConfirmText(""); }} className="text-muted-foreground hover:text-destructive">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                </Button>
+                </Button>}
               </div>
             </CardHeader>
 
@@ -343,7 +345,7 @@ export default function AccountsPage() {
                         </span>
                       )}
                     </div>
-                    {(acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
+                    {!isMentorView && (acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
                       <div className="flex flex-col items-end gap-1">
                         <Button
                           variant="ghost"
