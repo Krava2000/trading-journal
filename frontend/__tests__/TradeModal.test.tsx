@@ -86,7 +86,7 @@ describe("TradeModal", () => {
         <TradeModal trade={null} accounts={mockAccounts} onClose={jest.fn()} onSaved={jest.fn()} />
       </wrapper>
     );
-    fireEvent.click(screen.getByText("Выберите основания..."));
+    fireEvent.click(screen.getByText("Выберите сетапы..."));
     expect(screen.getByText("Fibo 61.8")).toBeInTheDocument();
     expect(screen.getByText("Key Level")).toBeInTheDocument();
   });
