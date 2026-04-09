@@ -11,12 +11,15 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.goals": "Цели",
     "nav.rules": "Правила",
     "nav.calculator": "Калькулятор риска",
-    "nav.accounts": "Счета",
+    "nav.accounts": "Импорт и счета",
     "nav.confluences": "Сетапы",
     "nav.trading": "Менеджмент",
     "nav.support": "Поддержка",
     "nav.featureRequest": "Запрос функции",
     "nav.settings": "Настройки",
+    "nav.sectionTrading": "ТОРГОВЛЯ",
+    "nav.mentorStudent": "Ментор / Ученик",
+    "nav.badgeNew": "Новое",
     "settings.appearance": "Внешний вид",
     "settings.theme": "Тема",
     "settings.themeDesc": "Переключение между светлой и тёмной темой.",
@@ -25,6 +28,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "settings.currencyDesc": "Все суммы будут пересчитаны по текущему курсу.",
     "settings.dangerZone": "Опасная зона",
     "settings.deleteDesc": "Безвозвратно удалить аккаунт и все данные. Это действие нельзя отменить.",
+    "settings.subscription": "Подписка",
+    "settings.subscriptionDesc": "Управление вашим тарифным планом и оплатой.",
 
     // Nav info tooltips
     "navInfo.overview": "Главная панель управления — ваш центр контроля торговли.\n\nЗдесь собрана вся ключевая информация в одном месте. Вверху — 8 карточек с основными метриками: общий P&L, винрейт, профит-фактор, процент прибыльных дней, средняя прибыль/убыток, результат за сегодня, за неделю и текущая серия побед или поражений.\n\nНиже расположены три блока:\n• Net daily P&L — столбчатый график дневного P&L. Зелёные столбцы — прибыльные дни, красные — убыточные. Позволяет быстро оценить стабильность торговли.\n• Последние сделки — таблица с датой, символом и P&L. Клик на любую сделку открывает полное редактирование.\n• Account balance — кривая эквити аккаунта, показывающая рост или падение баланса со временем.\n\nДалее идёт полноценный торговый календарь с цветовой подсветкой дней и недельной статистикой. Справа — графики просадки и анализ торговли по времени дня.\n\nВ самом низу — новый график Trade Duration Performance. Это scatter-чарт, где каждая точка — сделка. По оси X — длительность удержания позиции, по оси Y — P&L. Зелёные точки — прибыльные, красные — убыточные. Помогает ответить на вопрос: «Какая длительность сделок приносит мне больше всего прибыли?»\n\nТакже на странице есть карточки всех ваших аккаунтов с текущим балансом, P&L от начального депозита и прогресс-бар просадки для проп-аккаунтов.",
@@ -1000,8 +1005,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "terms.s14text": "Вопросы об Условиях — через систему поддержки в личном кабинете.",
 
     // Guide
-    "nav.guide": "Как вести дневник",
-    "nav.mentor": "Ментор",
+    "nav.guide": "Гайд",
+    "nav.mentor": "Ментор / Ученик",
     "mentor.title": "Ментор",
     "mentor.subtitle": "Поделитесь данными с наставником или наблюдайте за учениками",
     "mentor.asStudent": "Как ученик",
@@ -1137,12 +1142,15 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.goals": "Goals",
     "nav.rules": "Rules",
     "nav.calculator": "Position Size Calculator",
-    "nav.accounts": "Accounts",
+    "nav.accounts": "Import & Accounts",
     "nav.confluences": "Setups / Tags",
     "nav.trading": "Trading",
     "nav.support": "Support",
     "nav.featureRequest": "Feature Request",
     "nav.settings": "Settings",
+    "nav.sectionTrading": "TRADING",
+    "nav.mentorStudent": "Mentor / Student",
+    "nav.badgeNew": "New",
     "settings.appearance": "Appearance",
     "settings.theme": "Theme",
     "settings.themeDesc": "Switch between light and dark mode.",
@@ -1151,6 +1159,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "settings.currencyDesc": "All amounts will be converted at the current exchange rate.",
     "settings.dangerZone": "Danger zone",
     "settings.deleteDesc": "Permanently delete your account and all data. This action cannot be undone.",
+    "settings.subscription": "Subscription",
+    "settings.subscriptionDesc": "Manage your plan and billing.",
 
     // Nav info tooltips
     "navInfo.overview": "Main control panel — your trading command center.\n\nAll key information in one place. At the top — 8 cards with core metrics: total P&L, win rate, profit factor, day win %, average win/loss, today's result, this week's result, and current win/loss streak.\n\nBelow are three blocks:\n• Net daily P&L — bar chart of daily P&L. Green bars are profitable days, red are losing days. Quickly assess your trading consistency.\n• Recent trades — table with date, symbol, and P&L. Click any trade to open full editing.\n• Account balance — equity curve showing your account growth or decline over time.\n\nNext is a full trading calendar with color-coded days and weekly stats. To the right — drawdown chart and time-of-day performance analysis.\n\nAt the bottom — the Trade Duration Performance chart. This is a scatter plot where each dot is a trade. X-axis is hold time, Y-axis is P&L. Green dots are winners, red are losers. Answers the question: 'What holding duration is most profitable for me?'\n\nAlso on the page — cards for all your accounts with current balance, P&L from initial deposit, and drawdown progress bar for prop accounts.",
@@ -2123,8 +2133,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "terms.s14text": "For questions about these Terms, please use the support ticket system in your account dashboard.",
 
     // Guide
-    "nav.guide": "Journaling Guide",
-    "nav.mentor": "Mentor",
+    "nav.guide": "Guide",
+    "nav.mentor": "Mentor / Student",
     "mentor.title": "Mentor",
     "mentor.subtitle": "Share your data with a mentor or observe your students",
     "mentor.asStudent": "As a Student",

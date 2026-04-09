@@ -18,6 +18,7 @@ class UserOut(BaseModel):
     is_verified: bool = False
     is_admin: bool = False
     base_currency: str = "USD"
+    has_viewed_tutorial: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

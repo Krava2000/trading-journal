@@ -6,9 +6,9 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { UserCheck, Trash2, Sun, Moon, Check } from "lucide-react";
+import { UserCheck, Trash2, Sun, Moon, Check, CreditCard } from "lucide-react";
 import { useActiveAccount } from "@/lib/useActiveAccount";
-import { useAccounts } from "@/lib/queries";
+import { useAccounts, useMySubscription } from "@/lib/queries";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 import type { AccentColor } from "@/store/theme";
@@ -45,6 +45,9 @@ export default function SettingsPage() {
   const { lang, setLang } = useLangStore();
   const { data: accounts = [] } = useAccounts();
   const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
+  const { data: sub } = useMySubscription();
+  const plan = sub?.plan || "free";
+  const isPro = plan === "pro" || plan === "gold" || plan === "max";
   const [deleting, setDeleting] = useState(false);
 
   const handleCurrencyChange = async (currency: string) => {
@@ -179,6 +182,27 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* ── Subscription (Pro users only — billing is hidden from sidebar) */}
+      {isPro && (
+        <Card>
+          <CardContent className="p-5">
+            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-4">{t("settings.subscription")}</h2>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <CreditCard size={20} className="text-violet-400" />
+                <div>
+                  <p className="font-medium text-sm">{t("billing.currentPlan")}: <span className="text-violet-400">{t("landing.planPremium")}</span></p>
+                  <p className="text-xs text-muted-foreground">{t("settings.subscriptionDesc")}</p>
+                </div>
+              </div>
+              <Link href="/dashboard/billing">
+                <Button variant="outline" size="sm">{t("billing.manage")}</Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* ── Danger zone ──────────────────────────────────────────────────── */}
       <Card className="border-red-500/20">

@@ -168,6 +168,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.base_currency failed: %s", e)
+    # users.has_viewed_tutorial
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_viewed_tutorial BOOLEAN DEFAULT FALSE"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN has_viewed_tutorial BOOLEAN DEFAULT FALSE"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.has_viewed_tutorial failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(

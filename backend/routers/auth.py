@@ -322,6 +322,13 @@ def update_me(body: UserUpdate, current_user: User = Depends(get_current_user), 
     db.refresh(current_user)
     return current_user
 
+@router.post("/me/viewed-tutorial", response_model=UserOut)
+def mark_tutorial_viewed(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    current_user.has_viewed_tutorial = True
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
 @router.delete("/me", status_code=204)
 def delete_my_account(response: Response, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Self-service account deletion. Removes all user data permanently."""

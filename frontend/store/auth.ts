@@ -7,6 +7,7 @@ interface User {
   username: string;
   is_admin: boolean;
   base_currency: string;
+  has_viewed_tutorial: boolean;
 }
 
 interface AuthState {

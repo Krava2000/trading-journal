@@ -1,5 +1,8 @@
 "use client";
+import { useEffect } from "react";
 import { useT } from "@/lib/useT";
+import { useAuthStore } from "@/store/auth";
+import api from "@/lib/api";
 import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight } from "lucide-react";
 
 function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
@@ -29,6 +32,13 @@ function Tip({ children }: { children: React.ReactNode }) {
 
 export default function GuidePage() {
   const t = useT();
+  const { user, fetchMe } = useAuthStore();
+
+  useEffect(() => {
+    if (user && !user.has_viewed_tutorial) {
+      api.post("/auth/me/viewed-tutorial").then(() => fetchMe()).catch(() => {});
+    }
+  }, []);
 
   return (
     <div className="max-w-3xl mx-auto py-8 px-4 space-y-6">
