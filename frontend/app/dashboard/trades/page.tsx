@@ -452,7 +452,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             </div>
 
             <p className="text-[10px] text-muted-foreground">
-              {t("trades.importMappingStatus") || `Mapped ${mappedCount} fields (${requiredMapped}/${requiredTotal} required)`}
+              {t("trades.importMappingStatus")}: {mappedCount} ({requiredMapped}/{requiredTotal} required)
             </p>
 
             {error && (
