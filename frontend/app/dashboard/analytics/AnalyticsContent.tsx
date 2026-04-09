@@ -1596,83 +1596,10 @@ function AnalyticsPageContent() {
   );
 }
 
+// AIAnalysisTab is defined in page.tsx (the active file) — this file may not be used.
+// Keeping a stub for compatibility.
 function AIAnalysisTab() {
-  const t = useT();
-  const lang = useLangStore((s) => s.lang);
-  const { data: ai, isLoading } = useAIAnalysis();
-  const generate = useGenerateAIAnalysis();
-  const { data: sub } = useMySubscription();
-  const plan = sub?.plan || "free";
-  const isPro = plan !== "free";
-
-  const canGenerate = isPro && (ai?.used_this_week ?? 0) < (ai?.max_per_week ?? 2);
-
-  return (
-    <div className="space-y-6 pt-4">
-      <Card className="p-6">
-        <div className="flex items-start justify-between mb-4">
-          <div>
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <Sparkles size={20} className="text-violet-400" />
-              {t("analytics.aiTitle")}
-            </h3>
-            <p className="text-sm text-muted-foreground mt-1">{t("analytics.aiSub")}</p>
-          </div>
-          {isPro && ai && (
-            <p className="text-xs text-muted-foreground">
-              {t("analytics.aiUsage").replace("{used}", String(ai.used_this_week)).replace("{max}", String(ai.max_per_week))}
-            </p>
-          )}
-        </div>
-
-        {!isPro ? (
-          <div className="text-center py-8 text-muted-foreground">
-            <Lock size={24} className="mx-auto mb-2 opacity-50" />
-            <p>{t("analytics.aiProOnly")}</p>
-          </div>
-        ) : isLoading ? (
-          <div className="text-center py-8 text-muted-foreground animate-pulse">Loading...</div>
-        ) : (
-          <>
-            {ai?.insights && ai.insights.length > 0 && (
-              <div className="space-y-3 mb-6">
-                {ai.insights.map((insight, i) => (
-                  <div key={i} className="flex gap-3 p-4 rounded-xl bg-violet-500/5 border border-violet-500/10">
-                    <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
-                    <p className="text-sm leading-relaxed">{insight}</p>
-                  </div>
-                ))}
-                {ai.generated_at && (
-                  <p className="text-xs text-muted-foreground text-right">
-                    {t("analytics.aiGeneratedAt")}: {new Date(ai.generated_at).toLocaleString()}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {!canGenerate && ai?.used_this_week !== undefined && ai.used_this_week >= ai.max_per_week ? (
-              <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
-            ) : (
-              <Button
-                onClick={() => generate.mutate(lang)}
-                disabled={generate.isPending || !canGenerate}
-                className="w-full gap-2"
-              >
-                <Sparkles size={16} />
-                {generate.isPending ? t("analytics.aiGenerating") : t("analytics.aiGenerate")}
-              </Button>
-            )}
-
-            {generate.isError && (
-              <p className="text-sm text-red-400 text-center mt-2">
-                {(generate.error as any)?.response?.data?.detail || "Error"}
-              </p>
-            )}
-          </>
-        )}
-      </Card>
-    </div>
-  );
+  return <div />;
 }
 
 export default function AnalyticsPage() {

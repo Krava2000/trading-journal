@@ -1,4 +1,4 @@
-"""AI-powered trade analysis using Claude Haiku. Cached, rate-limited to 2/week."""
+"""AI-powered trade analysis using Claude Haiku. Cached, rate-limited to 3/week, resets Saturday 00:00 UTC."""
 
 import json
 import logging
@@ -16,14 +16,23 @@ from ..auth import get_current_user, get_effective_user
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
 
-MAX_PER_WEEK = 2
+MAX_PER_WEEK = 3
+
+
+def _week_start() -> datetime:
+    """Return the most recent Saturday 00:00 UTC (week resets Friday evening)."""
+    now = datetime.now(timezone.utc)
+    # weekday(): Monday=0 ... Saturday=5, Sunday=6
+    days_since_saturday = (now.weekday() - 5) % 7
+    saturday = now - timedelta(days=days_since_saturday)
+    return saturday.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def _count_this_week(user_id: int, db: Session) -> int:
-    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    since = _week_start()
     return db.query(func.count(AIAnalysis.id)).filter(
         AIAnalysis.user_id == user_id,
-        AIAnalysis.created_at >= week_ago,
+        AIAnalysis.created_at >= since,
     ).scalar() or 0
 
 
@@ -194,13 +203,15 @@ def generate_analysis(
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
     is_demo = user.username in ("demo", "demo_en")
-    if plan == "free" and not is_demo:
+    if is_demo:
+        raise HTTPException(status_code=403, detail="Demo account is read-only")
+    if plan == "free":
         raise HTTPException(status_code=403, detail="Pro plan required")
 
     # Rate limit
     used = _count_this_week(user.id, db)
-    if used >= MAX_PER_WEEK and not is_demo:
-        raise HTTPException(status_code=429, detail="Limit reached (2 per week)")
+    if used >= MAX_PER_WEEK:
+        raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
 
     # Collect stats
     stats = _collect_stats(user, db)

@@ -7,7 +7,7 @@ import {
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Sparkles, Lock } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Sparkles } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
+import { useAuthStore } from "@/store/auth";
 
 type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "ai";
 type SortDir = "asc" | "desc";
@@ -1616,21 +1617,24 @@ function AnalyticsPageContent() {
   );
 }
 
+
 function AIAnalysisTab() {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
   const { data: ai, isLoading } = useAIAnalysis();
   const generate = useGenerateAIAnalysis();
-  const { data: sub } = useMySubscription();
-  const plan = sub?.plan || "free";
-  const isPro = plan !== "free";
+  const { user } = useAuthStore();
+  const isDemo = user?.username?.startsWith("demo") ?? false;
 
-  const canGenerate = isPro && (ai?.used_this_week ?? 0) < (ai?.max_per_week ?? 2);
+  const used = ai?.used_this_week ?? 0;
+  const max = ai?.max_per_week ?? 3;
+  const remaining = max - used;
+  const limitReached = remaining <= 0;
 
   return (
     <div className="space-y-6 pt-4">
       <Card className="p-6">
-        <div className="flex items-start justify-between mb-4">
+        <div className="flex items-start mb-4">
           <div>
             <h3 className="text-lg font-semibold flex items-center gap-2">
               <Sparkles size={20} className="text-violet-400" />
@@ -1638,19 +1642,9 @@ function AIAnalysisTab() {
             </h3>
             <p className="text-sm text-muted-foreground mt-1">{t("analytics.aiSub")}</p>
           </div>
-          {isPro && ai && (
-            <p className="text-xs text-muted-foreground">
-              {t("analytics.aiUsage").replace("{used}", String(ai.used_this_week)).replace("{max}", String(ai.max_per_week))}
-            </p>
-          )}
         </div>
 
-        {!isPro ? (
-          <div className="text-center py-8 text-muted-foreground">
-            <Lock size={24} className="mx-auto mb-2 opacity-50" />
-            <p>{t("analytics.aiProOnly")}</p>
-          </div>
-        ) : isLoading ? (
+        {isLoading ? (
           <div className="text-center py-8 text-muted-foreground animate-pulse">Loading...</div>
         ) : (
           <>
@@ -1670,17 +1664,24 @@ function AIAnalysisTab() {
               </div>
             )}
 
-            {!canGenerate && ai?.used_this_week !== undefined && ai.used_this_week >= ai.max_per_week ? (
+            {isDemo ? null : limitReached ? (
               <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
             ) : (
-              <Button
-                onClick={() => generate.mutate(lang)}
-                disabled={generate.isPending || !canGenerate}
-                className="w-full gap-2"
-              >
-                <Sparkles size={16} />
-                {generate.isPending ? t("analytics.aiGenerating") : t("analytics.aiGenerate")}
-              </Button>
+              <div className="space-y-2">
+                <Button
+                  onClick={() => generate.mutate(lang)}
+                  disabled={generate.isPending}
+                  className="w-full gap-2"
+                >
+                  <Sparkles size={16} />
+                  {generate.isPending ? t("analytics.aiGenerating") : t("analytics.aiGenerate")}
+                </Button>
+                {used > 0 && remaining > 0 && (
+                  <p className="text-xs text-muted-foreground text-center">
+                    {remaining === 1 ? t("analytics.aiRemaining1") : t("analytics.aiRemaining2")}
+                  </p>
+                )}
+              </div>
             )}
 
             {generate.isError && (
