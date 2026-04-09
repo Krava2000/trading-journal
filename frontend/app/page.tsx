@@ -42,10 +42,10 @@ export default function LandingPage() {
     { q: t("landing.faqQ2"), a: t("landing.faqA2") },
     { q: t("landing.faqQ3"), a: t("landing.faqA3") },
     { q: t("landing.faqQ4"), a: t("landing.faqA4") },
-    { q: t("landing.faqQ45"), a: t("landing.faqA45") },
     { q: t("landing.faqQ5"), a: t("landing.faqA5") },
     { q: t("landing.faqQ6"), a: t("landing.faqA6") },
     { q: t("landing.faqQ7"), a: t("landing.faqA7") },
+    { q: t("landing.faqQ8"), a: t("landing.faqA8") },
   ];
 
   const premiumPrice = billingPeriod === "month" ? t("landing.pricePremiumMonth") : billingPeriod === "6mo" ? t("landing.pricePremium6") : t("landing.pricePremium12");
@@ -94,6 +94,27 @@ export default function LandingPage() {
             <Link href="/register" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium text-white transition-colors">
               {t("landing.getStartedFree")}
             </Link>
+            <div className="relative">
+              <button
+                onClick={() => setShowLangPicker((v) => !v)}
+                className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border ${dark ? "border-white/10 hover:bg-white/10 text-gray-300" : "border-gray-300 hover:bg-gray-100 text-gray-600"} transition-colors`}
+              >
+                {lang === "ru" ? "RU" : "EN"}
+              </button>
+              {showLangPicker && (
+                <div className={`absolute top-full right-0 mt-1 rounded-lg border backdrop-blur-md shadow-xl p-1 ${dark ? "border-white/10 bg-black/80" : "border-gray-300 bg-white/95"}`}>
+                  {([["en", "English"], ["ru", "Русский"]] as const).map(([code, label]) => (
+                    <button
+                      key={code}
+                      onClick={() => { setLang(code); setShowLangPicker(false); }}
+                      className={`block w-full text-left px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors ${lang === code ? "text-blue-400 font-semibold" : dark ? "text-gray-300 hover:bg-white/10" : "text-gray-600 hover:bg-gray-100"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <button className="md:hidden" onClick={() => setMobileMenu(!mobileMenu)}>
             {mobileMenu ? <X size={24} /> : <Menu size={24} />}
@@ -107,6 +128,9 @@ export default function LandingPage() {
             <button onClick={() => { setMobileMenu(false); demoLogin(); }} className={`block text-sm ${mutedText} text-left`}>{t("landing.demo")}</button>
             <Link href="/login" className={`block text-sm ${mutedText}`}>{t("landing.logIn")}</Link>
             <Link href="/register" className="block px-4 py-2 bg-blue-600 rounded-lg text-sm font-medium text-center text-white">{t("landing.getStartedFree")}</Link>
+            <button onClick={() => { setLang(lang === "ru" ? "en" : "ru"); setMobileMenu(false); }} className={`block text-sm ${mutedText}`}>
+              {lang === "ru" ? "English" : "Русский"}
+            </button>
           </div>
         )}
       </nav>
@@ -477,29 +501,8 @@ export default function LandingPage() {
         </div>
       </footer>
 
-      {/* ── Fixed bottom-left controls (lang + theme) ─────────────────────── */}
-      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-1.5">
-        <div className="relative">
-          <button
-            onClick={() => setShowLangPicker((v) => !v)}
-            className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
-          >
-            {lang === "ru" ? "RU" : "EN"}
-          </button>
-          {showLangPicker && (
-            <div className={`absolute bottom-full left-0 mb-1 rounded-lg border backdrop-blur-md shadow-xl p-1 ${dark ? "border-white/10 bg-black/80" : "border-gray-300 bg-white/95"}`}>
-              {([["en", "English"], ["ru", "Русский"]] as const).map(([code, label]) => (
-                <button
-                  key={code}
-                  onClick={() => { setLang(code); setShowLangPicker(false); }}
-                  className={`block w-full text-left px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors ${lang === code ? "text-blue-400 font-semibold" : dark ? "text-gray-300 hover:bg-white/10" : "text-gray-600 hover:bg-gray-100"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* ── Fixed bottom-left theme toggle ──────────────────────────────── */}
+      <div className="fixed bottom-4 left-4 z-50">
         <button
           onClick={() => setDark(!dark)}
           className={`p-1.5 rounded-lg border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
