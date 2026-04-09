@@ -331,7 +331,7 @@ export default function DashboardPage() {
               <p className="text-xs font-semibold text-muted-foreground">{t("overview.recentTrades")}</p>
               <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">{t("overview.allTrades")}</Link>
             </div>
-            <div className="space-y-0.5 overflow-y-auto max-h-[180px]">
+            <div className="space-y-0.5 overflow-y-auto overflow-x-hidden max-h-[180px]">
               <div className="flex items-center text-[10px] text-muted-foreground font-medium py-1 border-b border-border">
                 <span className="w-20">Close Date</span>
                 <span className="flex-1 text-center">Symbol</span>
@@ -341,7 +341,7 @@ export default function DashboardPage() {
                 <div key={tr.id} onClick={() => setEditTrade(tr)}
                   className="flex items-center text-xs py-1.5 cursor-pointer hover:bg-muted/50 rounded px-1 -mx-1 transition-colors">
                   <span className="text-muted-foreground w-20">{tr.close_time ? format(new Date(tr.close_time), "MM/dd/yyyy") : "—"}</span>
-                  <span className="font-medium flex-1 text-center">{tr.symbol}</span>
+                  <span className="font-medium flex-1 text-center truncate">{tr.symbol}</span>
                   <span className={`font-semibold w-20 text-right ${
                     tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
