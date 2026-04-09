@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
+import { useMentorStore } from "@/store/mentor";
 import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
 
 export interface PaginatedTrades {
@@ -9,16 +10,19 @@ export interface PaginatedTrades {
   pages: number;
 }
 
+/** Prefix all cache keys with student_id so mentor↔own data never mix. */
+function _sid(): string { return String(useMentorStore.getState().viewingStudentId ?? "me"); }
+
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
-  trades: (...args: unknown[]) => ["trades", ...args],
-  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string) => ["analytics", accountId, symbol, fromDate, toDate],
-  accounts: () => ["accounts"],
-  confluences: () => ["confluences"],
-  journal: (month?: string) => ["journal", month],
-  rules: () => ["rules"],
-  ruleChecks: (tradeId: number) => ["rule-checks", tradeId],
-  goals: () => ["goals"],
+  trades: (...args: unknown[]) => ["trades", _sid(), ...args],
+  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string) => ["analytics", _sid(), accountId, symbol, fromDate, toDate],
+  accounts: () => ["accounts", _sid()],
+  confluences: () => ["confluences", _sid()],
+  journal: (month?: string) => ["journal", _sid(), month],
+  rules: () => ["rules", _sid()],
+  ruleChecks: (tradeId: number) => ["rule-checks", _sid(), tradeId],
+  goals: () => ["goals", _sid()],
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
