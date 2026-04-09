@@ -148,7 +148,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.direction": "НАПРАВЛЕНИЕ",
     "trades.entry": "ВХОД",
     "trades.exit": "ВЫХОД",
-    "trades.lots": "ЛОТЫ",
+    "trades.lots": "ОБЪЁМ",
     "trades.pnl": "Прибыль",
     "trades.date": "ДАТА",
     "trades.rMfe": "RR / MFE(RR)",
