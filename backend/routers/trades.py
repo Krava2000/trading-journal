@@ -1923,7 +1923,10 @@ async def import_mapped(
         symbol = _cell(row, "symbol")
         entry = _float(row, "entry_price")
         lots = _float(row, "lots")
-        open_time = _parse_dt(_cell(row, "open_time"))
+        if col_map.get("open_time") == "__now__":
+            open_time = datetime.now(timezone.utc)
+        else:
+            open_time = _parse_dt(_cell(row, "open_time"))
 
         if not symbol or not entry or not lots or not open_time:
             skipped += 1

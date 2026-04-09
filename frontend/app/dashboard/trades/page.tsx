@@ -439,9 +439,12 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                     <option value="__none__">— {t("trades.importSkip") || "skip"} —</option>
                     {field.key === "direction" && (
                       <>
-                        <option value="__all_buy__">Buy ({t("trades.importAllRows") || "all rows"})</option>
-                        <option value="__all_sell__">Sell ({t("trades.importAllRows") || "all rows"})</option>
+                        <option value="__all_buy__">Buy ({t("trades.importAllRows")})</option>
+                        <option value="__all_sell__">Sell ({t("trades.importAllRows")})</option>
                       </>
+                    )}
+                    {field.key === "open_time" && (
+                      <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
                     )}
                     {fileHeaders.map((h) => (
                       <option key={h} value={h}>{h}</option>
