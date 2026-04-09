@@ -1737,6 +1737,251 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
     return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
 
 
+# ── Manual column mapping import ──────────────────────────────────────────────
+
+def _read_file_rows(content: bytes, fname: str) -> list[list[str]]:
+    """Read CSV/XLSX/TSV into a list of string rows (header + data)."""
+    if fname.endswith(".xlsx") or fname.endswith(".xls"):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        ws = wb[wb.sheetnames[0]]
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            cells = [str(c).strip() if c is not None else "" for c in row]
+            if any(cells):
+                rows.append(cells)
+        wb.close()
+        return rows
+    # CSV/TSV
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("cp1251", errors="replace")
+    delimiter = _detect_delimiter(text)
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    return [r for r in reader if any(c.strip() for c in r)]
+
+
+@router.post("/preview-csv")
+async def preview_csv(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Parse file headers and return sample rows for manual column mapping."""
+    content = await file.read()
+    fname = (file.filename or "").lower()
+
+    rows = _read_file_rows(content, fname)
+    if not rows:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    # Find the header row — first row with 3+ non-empty cells
+    header_idx = 0
+    for i, row in enumerate(rows):
+        non_empty = sum(1 for c in row if c.strip())
+        if non_empty >= 3:
+            header_idx = i
+            break
+
+    headers = [c.strip() for c in rows[header_idx]]
+    data_rows = rows[header_idx + 1:]
+    sample = data_rows[:5]  # first 5 data rows for preview
+    total = len(data_rows)
+
+    return {"headers": headers, "sample_rows": sample, "row_count": total}
+
+
+# Mappable trade fields with user-friendly labels
+_MAPPABLE_FIELDS = [
+    {"key": "symbol", "label": "Symbol", "required": True},
+    {"key": "direction", "label": "Direction (buy/sell)", "required": True},
+    {"key": "entry_price", "label": "Entry Price", "required": True},
+    {"key": "exit_price", "label": "Exit Price", "required": False},
+    {"key": "lots", "label": "Lots / Volume", "required": True},
+    {"key": "profit_loss", "label": "Profit / Loss", "required": False},
+    {"key": "commission", "label": "Commission", "required": False},
+    {"key": "swap", "label": "Swap", "required": False},
+    {"key": "open_time", "label": "Open Time", "required": True},
+    {"key": "close_time", "label": "Close Time", "required": False},
+    {"key": "stop_loss", "label": "Stop Loss", "required": False},
+    {"key": "take_profit", "label": "Take Profit", "required": False},
+    {"key": "notes", "label": "Notes", "required": False},
+    {"key": "setup", "label": "Setup / Strategy", "required": False},
+    {"key": "timeframe", "label": "Timeframe", "required": False},
+]
+
+
+@router.get("/mappable-fields")
+def get_mappable_fields(user: User = Depends(get_current_user)):
+    """Return the list of trade fields available for manual mapping."""
+    return _MAPPABLE_FIELDS
+
+
+@router.post("/import-mapped")
+async def import_mapped(
+    account_id: int,
+    currency: str = "USD",
+    file: UploadFile = File(...),
+    mapping: str = "{}",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Import trades using a user-defined column mapping."""
+    import json as _json
+    check_not_demo(user)
+    account = _check_account(account_id, user, db)
+    import_currency = currency or account.currency or "USD"
+
+    try:
+        col_map = _json.loads(mapping)  # {our_field: "their_column_name"}
+    except _json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid mapping JSON")
+
+    # Validate required fields
+    for f in _MAPPABLE_FIELDS:
+        if f["required"] and f["key"] not in col_map:
+            raise HTTPException(status_code=400, detail=f"Missing required mapping: {f['label']}")
+
+    content = await file.read()
+    fname = (file.filename or "").lower()
+    rows = _read_file_rows(content, fname)
+    if not rows:
+        raise HTTPException(status_code=400, detail="Empty file")
+
+    # Find header row
+    header_idx = 0
+    for i, row in enumerate(rows):
+        non_empty = sum(1 for c in row if c.strip())
+        if non_empty >= 3:
+            header_idx = i
+            break
+
+    headers = [c.strip() for c in rows[header_idx]]
+    data_rows = rows[header_idx + 1:]
+
+    # Build column index: our_field → column_index
+    col_idx = {}
+    for our_field, their_col in col_map.items():
+        try:
+            col_idx[our_field] = headers.index(their_col)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Column '{their_col}' not found in file")
+
+    def _cell(row, field):
+        idx = col_idx.get(field)
+        if idx is None or idx >= len(row):
+            return None
+        v = row[idx].strip()
+        return v if v else None
+
+    def _float(row, field):
+        v = _cell(row, field)
+        if v is None:
+            return None
+        # Clean common formatting
+        v = v.replace(",", ".").replace(" ", "").replace("$", "").replace("€", "").replace("₽", "")
+        try:
+            return float(v)
+        except ValueError:
+            return None
+
+    def _parse_dt(v):
+        if not v:
+            return None
+        v = v.strip()
+        for fmt in [
+            "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y.%m.%d %H:%M:%S",
+            "%d.%m.%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%m/%d/%Y %H:%M:%S",
+            "%Y-%m-%d %H:%M", "%d.%m.%Y %H:%M", "%Y-%m-%d", "%d.%m.%Y",
+            "%y-%m-%d %H:%M:%S",
+        ]:
+            try:
+                return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+        return None
+
+    def _direction(v):
+        if not v:
+            return "buy"
+        v = v.strip().lower()
+        if v in ("sell", "short", "s", "продажа"):
+            return "sell"
+        return "buy"
+
+    from ..models import Trade as TradeModel, TradeDirection, TradeStatus
+
+    trades = []
+    skipped = 0
+    for row in data_rows:
+        if not any(c.strip() for c in row):
+            continue
+
+        symbol = _cell(row, "symbol")
+        entry = _float(row, "entry_price")
+        lots = _float(row, "lots")
+        open_time = _parse_dt(_cell(row, "open_time"))
+
+        if not symbol or not entry or not lots or not open_time:
+            skipped += 1
+            continue
+
+        direction = _direction(_cell(row, "direction"))
+        exit_price = _float(row, "exit_price")
+        pl = _float(row, "profit_loss")
+        sl = _float(row, "stop_loss")
+        tp = _float(row, "take_profit")
+        close_time = _parse_dt(_cell(row, "close_time"))
+        commission = _float(row, "commission") or 0
+        swap = _float(row, "swap") or 0
+
+        status = "closed" if (exit_price or pl is not None or close_time) else "open"
+
+        trades.append({
+            "account_id": account_id,
+            "symbol": symbol,
+            "direction": TradeDirection(direction),
+            "status": TradeStatus(status),
+            "entry_price": entry,
+            "exit_price": exit_price,
+            "stop_loss": sl if sl and sl != 0 else None,
+            "take_profit": tp if tp and tp != 0 else None,
+            "lots": lots,
+            "profit_loss": round(pl, 2) if pl is not None else None,
+            "commission": round(commission, 2),
+            "swap": round(swap, 2),
+            "open_time": open_time,
+            "close_time": close_time,
+            "currency": import_currency,
+            "source": "import",
+            "notes": _cell(row, "notes"),
+            "setup": _cell(row, "setup"),
+            "timeframe": _cell(row, "timeframe"),
+        })
+
+    if not trades:
+        raise HTTPException(status_code=400, detail=f"No valid trades found ({skipped} rows skipped due to missing data)")
+
+    # Dedup: fuzzy match against existing trades
+    new_trades = []
+    dedup_skipped = 0
+    for t in trades:
+        if t.get("close_time") and _fuzzy_match_exists(db, account_id, t):
+            dedup_skipped += 1
+        else:
+            new_trades.append(t)
+
+    if not new_trades:
+        return {"ok": True, "imported": 0, "total": len(trades), "skipped": dedup_skipped + skipped, "parse_skipped": skipped}
+
+    for t in new_trades:
+        db.add(TradeModel(**t))
+    db.commit()
+
+    return {"ok": True, "imported": len(new_trades), "total": len(trades), "skipped": dedup_skipped, "parse_skipped": skipped}
+
+
 # ── Trade Images ───────────────────────────────────────────────────────────────
 
 def _get_trade_for_user(trade_id: int, user: User, db: Session) -> Trade:

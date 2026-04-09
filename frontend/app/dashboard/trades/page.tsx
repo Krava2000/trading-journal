@@ -210,6 +210,27 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
   );
 }
 
+// Mappable fields — must match backend _MAPPABLE_FIELDS
+const MAPPABLE_FIELDS = [
+  { key: "symbol", label: "Symbol", required: true },
+  { key: "direction", label: "Direction (buy/sell)", required: true },
+  { key: "entry_price", label: "Entry Price", required: true },
+  { key: "exit_price", label: "Exit Price", required: false },
+  { key: "lots", label: "Lots / Volume", required: true },
+  { key: "profit_loss", label: "Profit / Loss", required: false },
+  { key: "commission", label: "Commission", required: false },
+  { key: "swap", label: "Swap", required: false },
+  { key: "open_time", label: "Open Time", required: true },
+  { key: "close_time", label: "Close Time", required: false },
+  { key: "stop_loss", label: "Stop Loss", required: false },
+  { key: "take_profit", label: "Take Profit", required: false },
+  { key: "notes", label: "Notes", required: false },
+  { key: "setup", label: "Setup / Strategy", required: false },
+  { key: "timeframe", label: "Timeframe", required: false },
+];
+
+type ImportStep = "upload" | "mapping" | "done";
+
 function ImportModal({ accounts, open, onOpenChange, onDone }: {
   accounts: { id: number; name: string; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
@@ -223,26 +244,37 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     : (accounts[0]?.id?.toString() ?? "");
   const [accountId, setAccountId] = useState(defaultId);
 
-  // Reset accountId when modal opens or accounts list changes
   useEffect(() => {
     if (open) {
       const id = singleMode && activeAccountId
         ? activeAccountId.toString()
         : (accounts[0]?.id?.toString() ?? "");
       setAccountId(id);
+      setStep("upload");
+      setResult(null);
+      setError("");
     }
   }, [open, accounts.length]);
+
   const [importCurrency, setImportCurrency] = useState("USD");
   const [tzOffset, setTzOffset] = useState("auto");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{ imported: number; total: number; skipped?: number } | null>(null);
   const [error, setError] = useState("");
+  const [step, setStep] = useState<ImportStep>("upload");
+
+  // Mapping state
+  const [fileHeaders, setFileHeaders] = useState<string[]>([]);
+  const [sampleRows, setSampleRows] = useState<string[][]>([]);
+  const [rowCount, setRowCount] = useState(0);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
 
   const selectedAccount = accounts.find((a) => String(a.id) === accountId);
   const isBinanceAccount = !!selectedAccount?.binance_api_key;
 
-  async function handleImport() {
+  // Auto-import (existing formats: MT5, Binance, Bybit)
+  async function handleAutoImport() {
     if (!file || !accountId) return;
     setLoading(true);
     setError("");
@@ -258,7 +290,79 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
         headers: { "Content-Type": "multipart/form-data" },
       });
       setResult(res.data);
-      setFile(null);
+      setStep("done");
+      onDone();
+    } catch (e: unknown) {
+      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? "";
+      // If auto-detect failed, suggest manual mapping
+      if (detail.includes("заголовки") || detail.includes("Не найдено сделок") || detail.includes("headers")) {
+        setError("");
+        handlePreview();
+      } else {
+        setError(detail || t("trades.importError"));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Preview file for manual mapping
+  async function handlePreview() {
+    if (!file) return;
+    setLoading(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.post("/trades/preview-csv", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const { headers, sample_rows, row_count } = res.data;
+      setFileHeaders(headers);
+      setSampleRows(sample_rows);
+      setRowCount(row_count);
+      // Auto-map by matching names
+      const autoMap: Record<string, string> = {};
+      for (const field of MAPPABLE_FIELDS) {
+        const match = headers.find((h: string) => {
+          const hl = h.toLowerCase().replace(/[_\s-]/g, "");
+          const fl = field.key.replace(/_/g, "");
+          return hl === fl || hl.includes(fl) || fl.includes(hl);
+        });
+        if (match) autoMap[field.key] = match;
+      }
+      setMapping(autoMap);
+      setStep("mapping");
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Import with manual mapping
+  async function handleMappedImport() {
+    if (!file || !accountId) return;
+    // Check required fields
+    const missing = MAPPABLE_FIELDS.filter((f) => f.required && !mapping[f.key]);
+    if (missing.length) {
+      setError(`Map required fields: ${missing.map((f) => f.label).join(", ")}`);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    setResult(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.post(
+        `/trades/import-mapped?account_id=${accountId}&currency=${importCurrency}&mapping=${encodeURIComponent(JSON.stringify(mapping))}`,
+        form,
+        { headers: { "Content-Type": "multipart/form-data" } },
+      );
+      setResult(res.data);
+      setStep("done");
       onDone();
     } catch (e: unknown) {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
@@ -266,6 +370,105 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     } finally {
       setLoading(false);
     }
+  }
+
+  function updateMapping(fieldKey: string, headerValue: string) {
+    setMapping((prev) => {
+      const next = { ...prev };
+      if (headerValue === "__none__") {
+        delete next[fieldKey];
+      } else {
+        next[fieldKey] = headerValue;
+      }
+      return next;
+    });
+  }
+
+  // ── Upload step ────────────────────────────────────────────────────────────
+  if (step === "mapping") {
+    const mappedCount = Object.keys(mapping).length;
+    const requiredMapped = MAPPABLE_FIELDS.filter((f) => f.required && mapping[f.key]).length;
+    const requiredTotal = MAPPABLE_FIELDS.filter((f) => f.required).length;
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>{t("trades.importMapping") || "Column Mapping"}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 overflow-y-auto flex-1">
+            <p className="text-xs text-muted-foreground">
+              {t("trades.importMappingHint") || `Found ${fileHeaders.length} columns, ${rowCount} rows. Map your file columns to trade fields.`}
+            </p>
+
+            {/* Sample data preview */}
+            {sampleRows.length > 0 && (
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="text-[10px] w-full">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      {fileHeaders.map((h, i) => (
+                        <th key={i} className="px-2 py-1 text-left font-medium text-muted-foreground whitespace-nowrap">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sampleRows.slice(0, 3).map((row, ri) => (
+                      <tr key={ri} className="border-t border-border/50">
+                        {fileHeaders.map((_, ci) => (
+                          <td key={ci} className="px-2 py-0.5 text-muted-foreground whitespace-nowrap max-w-[120px] truncate">{row[ci] || ""}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Mapping selectors */}
+            <div className="grid grid-cols-2 gap-2">
+              {MAPPABLE_FIELDS.map((field) => (
+                <div key={field.key} className="flex items-center gap-2">
+                  <span className={`text-xs w-28 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                    {field.label}{field.required ? " *" : ""}
+                  </span>
+                  <select
+                    value={mapping[field.key] || "__none__"}
+                    onChange={(e) => updateMapping(field.key, e.target.value)}
+                    className="flex-1 text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground"
+                  >
+                    <option value="__none__">— skip —</option>
+                    {fileHeaders.map((h) => (
+                      <option key={h} value={h}>{h}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-[10px] text-muted-foreground">
+              {t("trades.importMappingStatus") || `Mapped ${mappedCount} fields (${requiredMapped}/${requiredTotal} required)`}
+            </p>
+
+            {error && (
+              <div className="flex items-start gap-2 text-red-400 text-sm bg-red-500/10 rounded-lg p-3">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />{error}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setStep("upload"); setError(""); }}>
+              {t("trades.importBack") || "Back"}
+            </Button>
+            <Button
+              onClick={handleMappedImport}
+              disabled={loading || requiredMapped < requiredTotal}
+            >
+              <Upload size={15} /> {loading ? t("trades.importLoading") : `${t("trades.importBtn")} (${rowCount})`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   return (
@@ -305,7 +508,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                   const input = document.createElement("input");
                   input.type = "file";
                   input.accept = ".xlsx,.xls,.html,.htm,.xml,.csv,.tsv";
-                  input.onchange = () => setFile(input.files?.[0] ?? null);
+                  input.onchange = () => { setFile(input.files?.[0] ?? null); setResult(null); setError(""); setStep("upload"); };
                   input.click();
                 }}
               >
@@ -353,8 +556,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           </p>
           {error && (
             <div className="flex items-start gap-2 text-red-400 text-sm bg-red-500/10 rounded-lg p-3">
-              <AlertCircle size={15} className="mt-0.5 shrink-0" />
-              {error}
+              <AlertCircle size={15} className="mt-0.5 shrink-0" />{error}
             </div>
           )}
           {result && (
@@ -371,8 +573,13 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {result ? t("trades.importClose") : t("trades.importCancel")}
           </Button>
+          {file && !result && (
+            <Button variant="outline" onClick={handlePreview} disabled={loading}>
+              {t("trades.importManualMapping") || "Manual mapping"}
+            </Button>
+          )}
           <Button
-            onClick={result ? () => { setResult(null); setError(""); } : handleImport}
+            onClick={result ? () => { setResult(null); setError(""); setStep("upload"); } : handleAutoImport}
             disabled={!result && (!file || !accountId || loading)}
             variant={result ? "outline" : "default"}
           >
