@@ -10,3 +10,4 @@ bcrypt>=4.0.0
 python-multipart>=0.0.9
 pybit>=5.0.0
 openpyxl>=3.1.0
+anthropic>=0.90.0

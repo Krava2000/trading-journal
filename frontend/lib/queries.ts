@@ -31,6 +31,29 @@ export function useAccounts() {
 }
 
 // ── Trades ────────────────────────────────────────────────────────────────────
+export interface AIAnalysisResult {
+  insights: string[] | null;
+  generated_at: string | null;
+  used_this_week: number;
+  max_per_week: number;
+}
+
+export function useAIAnalysis() {
+  return useQuery({
+    queryKey: ["ai-analysis"],
+    queryFn: () => api.get<AIAnalysisResult>("/ai-analysis/").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useGenerateAIAnalysis() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (lang: string) => api.post<AIAnalysisResult>(`/ai-analysis/generate?lang=${lang}`).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["ai-analysis"] }); },
+  });
+}
+
 export function useSymbols() {
   return useQuery({
     queryKey: ["symbols"],

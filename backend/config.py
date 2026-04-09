@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     STRIPE_PRICE_MAX: str = ""            # legacy
     STRIPE_PRICE_PRO_PLUS_6: str = ""     # Pro+ 6 months ($65)
     STRIPE_PRICE_PRO_PLUS_12: str = ""    # Pro+ 12 months ($97)
+    ANTHROPIC_API_KEY: str = ""            # Claude Haiku for AI trade analysis
 
     model_config = {"env_file": str(ENV_FILE)}
 

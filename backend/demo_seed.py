@@ -583,7 +583,7 @@ _JOURNALS = [
 
 def _wipe_demo_user(db: Session, user_id: int):
     """Remove all data belonging to the demo user so it can be re-seeded."""
-    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection
+    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis
     account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user_id)]
     if account_ids:
         trade_ids = [t.id for t in db.query(Trade.id).filter(Trade.account_id.in_(account_ids))]
@@ -607,6 +607,7 @@ def _wipe_demo_user(db: Session, user_id: int):
     )).delete(synchronize_session=False)
     db.query(SupportTicket).filter(SupportTicket.user_id == user_id).delete(synchronize_session=False)
     db.query(FeatureRequest).filter(FeatureRequest.user_id == user_id).delete(synchronize_session=False)
+    db.query(AIAnalysis).filter(AIAnalysis.user_id == user_id).delete(synchronize_session=False)
     db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
     db.commit()
 
@@ -749,6 +750,30 @@ def seed_demo_user(db: Session, lang: str = "ru"):
             mood=mood,
             content=content,
         ))
+
+    # ── Pre-generated AI analysis ──────────────────────────────────
+    from .models import AIAnalysis
+    import json as _json
+    if is_en:
+        demo_insights = [
+            "Your A+ trades have 87% win rate and generate the bulk of your profits, but you only take them 30% of the time. Filtering out B and C setups would have saved you ~$3,500 in losses.",
+            "When you break the '1% risk' rule, your average loss is $680 vs $85 when following it. This single rule protects ~$2,400/month.",
+            "London session (71% WR, +$8,200) significantly outperforms New York (52% WR, +$1,100). Consider reducing NY trading volume.",
+            "Your 'exact' entries have 85% WR vs 'early' entries at 28% WR. Waiting for confirmation is your highest-ROI habit.",
+            "Trading while calm yields 72% WR (+$8,400) vs frustrated at 35% WR (-$2,100). After 2 losses, your new 1-hour break rule is clearly working in March and April.",
+        ]
+    else:
+        demo_insights = [
+            "Ваши сделки класса A+ имеют 87% винрейт и приносят основную прибыль, но вы берёте их только в 30% случаев. Отказ от сетапов B и C сэкономил бы ~$3,500 на убытках.",
+            "Когда вы нарушаете правило «1% риска», средний убыток составляет $680 против $85 при соблюдении. Одно это правило защищает ~$2,400/месяц.",
+            "Лондонская сессия (71% WR, +$8,200) значительно превосходит Нью-Йорк (52% WR, +$1,100). Рассмотрите сокращение объёма торговли на NY.",
+            "Ваши «точные» входы имеют 85% WR против «ранних» входов с 28% WR. Ожидание подтверждения — ваша самая прибыльная привычка.",
+            "Торговля в спокойном состоянии даёт 72% WR (+$8,400) против раздражения с 35% WR (-$2,100). Правило паузы после 2 убытков явно работает в марте и апреле.",
+        ]
+    db.add(AIAnalysis(
+        user_id=user.id,
+        insights=_json.dumps(demo_insights, ensure_ascii=False),
+    ))
 
     db.commit()
     db.refresh(user)

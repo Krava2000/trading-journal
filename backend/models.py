@@ -376,3 +376,15 @@ class MentorConnection(Base):
 
     mentor = relationship("User", foreign_keys=[mentor_user_id])
     student = relationship("User", foreign_keys=[student_user_id])
+
+
+# ─── AI Analysis cache ────────────────────────────────────────────────────────
+class AIAnalysis(Base):
+    __tablename__ = "ai_analyses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    insights = Column(Text, nullable=False)       # JSON array of insight strings
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")

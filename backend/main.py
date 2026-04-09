@@ -294,6 +294,8 @@ app.include_router(subscription.router)
 app.include_router(tickets.router)
 app.include_router(stripe_billing.router)
 app.include_router(mentor.router)
+from .routers import ai_analysis
+app.include_router(ai_analysis.router)
 
 # Serve uploaded files through an authenticated endpoint (not StaticFiles)
 # to prevent unauthenticated access to user images.
