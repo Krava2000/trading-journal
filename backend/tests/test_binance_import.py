@@ -710,3 +710,335 @@ class TestBybitImportEndpoint:
         data = resp.json()
         assert data["skipped"] == 1
         assert data["imported"] == 1
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Manual column mapping tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+CUSTOM_CSV_HEADER = "ticker,side,entry,exit,sl,tp,size,pnl,fee,opened,closed"
+CUSTOM_CSV_ROWS = [
+    "XAUUSD,buy,2350.00,2375.00,2340.00,2380.00,0.5,1250.00,12.50,2026-03-10 10:00:00,2026-03-10 14:00:00",
+    "EURUSD,sell,1.1050,1.1000,1.1080,1.0950,1.0,50.00,2.00,2026-03-11 08:00:00,2026-03-11 12:00:00",
+    "BTCUSDT,buy,70000,72000,69000,75000,0.1,200.00,5.00,2026-03-12 09:00:00,",
+]
+
+CUSTOM_MAPPING = {
+    "symbol": "ticker",
+    "direction": "side",
+    "entry_price": "entry",
+    "exit_price": "exit",
+    "stop_loss": "sl",
+    "take_profit": "tp",
+    "lots": "size",
+    "profit_loss": "pnl",
+    "commission": "fee",
+    "open_time": "opened",
+    "close_time": "closed",
+}
+
+
+def _make_custom_csv(header=CUSTOM_CSV_HEADER, rows=CUSTOM_CSV_ROWS) -> bytes:
+    lines = [header] + rows
+    return ("\n".join(lines)).encode("utf-8-sig")
+
+
+# No direction column CSV
+NODIRECTION_CSV_HEADER = "ticker,entry,size,opened"
+NODIRECTION_CSV_ROWS = [
+    "XAUUSD,2350.00,0.5,2026-03-10 10:00:00",
+    "EURUSD,1.1050,1.0,2026-03-11 08:00:00",
+]
+
+
+class TestPreviewCsv:
+    def test_preview_returns_headers_and_rows(self, client, auth_headers):
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            "/trades/preview-csv",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "headers" in data
+        assert "sample_rows" in data
+        assert "row_count" in data
+        assert "ticker" in data["headers"]
+        assert data["row_count"] == 3
+        assert len(data["sample_rows"]) == 3
+
+    def test_preview_xlsx(self, client, auth_headers):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["sym", "price", "vol"])
+        ws.append(["XAUUSD", "2350", "0.5"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+
+        resp = client.post(
+            "/trades/preview-csv",
+            files={"file": ("test.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert "sym" in resp.json()["headers"]
+
+    def test_preview_empty_file(self, client, auth_headers):
+        resp = client.post(
+            "/trades/preview-csv",
+            files={"file": ("empty.csv", io.BytesIO(b""), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+
+
+class TestMappableFields:
+    def test_fields_list_correct(self):
+        from backend.routers.trades import _MAPPABLE_FIELDS
+        keys = [f["key"] for f in _MAPPABLE_FIELDS]
+        assert "symbol" in keys
+        assert "entry_price" in keys
+        assert "open_time" in keys
+        assert "direction" in keys
+        assert "lots" in keys
+        required = [f for f in _MAPPABLE_FIELDS if f["required"]]
+        assert len(required) == 5
+
+
+class TestImportMapped:
+    def test_basic_mapped_import(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert data["imported"] == 3
+        assert data["total"] == 3
+
+    def test_mapped_trades_correct_values(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        # Check trades in DB
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).order_by(Trade.open_time.asc()).all()
+        assert len(trades) == 3
+
+        # First trade: XAUUSD buy
+        t = trades[0]
+        assert t.symbol == "XAUUSD"
+        assert t.direction.value == "buy"
+        assert t.entry_price == pytest.approx(2350.0)
+        assert t.exit_price == pytest.approx(2375.0)
+        assert t.stop_loss == pytest.approx(2340.0)
+        assert t.take_profit == pytest.approx(2380.0)
+        assert t.lots == pytest.approx(0.5)
+        assert t.profit_loss == pytest.approx(1250.0)
+        assert t.commission == pytest.approx(12.5)
+        assert t.source == "import"
+
+        # Second trade: EURUSD sell
+        assert trades[1].direction.value == "sell"
+        assert trades[1].symbol == "EURUSD"
+
+        # Third trade: no close_time → still imported
+        assert trades[2].close_time is None
+        db.close()
+
+    def test_direction_all_buy(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv(
+            NODIRECTION_CSV_HEADER,
+            NODIRECTION_CSV_ROWS,
+        )
+        mapping = {
+            "symbol": "ticker",
+            "direction": "__all_buy__",
+            "entry_price": "entry",
+            "lots": "size",
+            "open_time": "opened",
+        }
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("nodirection.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).all()
+        for t in trades:
+            assert t.direction.value == "buy"
+        db.close()
+
+    def test_direction_all_sell(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv(
+            NODIRECTION_CSV_HEADER,
+            NODIRECTION_CSV_ROWS,
+        )
+        mapping = {
+            "symbol": "ticker",
+            "direction": "__all_sell__",
+            "entry_price": "entry",
+            "lots": "size",
+            "open_time": "opened",
+        }
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("nodirection.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        for t_row in TestSession().query(__import__("backend.models", fromlist=["Trade"]).Trade).filter_by(account_id=account["id"]).all():
+            assert t_row.direction.value == "sell"
+
+    def test_open_time_now(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv(
+            NODIRECTION_CSV_HEADER,
+            NODIRECTION_CSV_ROWS,
+        )
+        mapping = {
+            "symbol": "ticker",
+            "direction": "__all_buy__",
+            "entry_price": "entry",
+            "lots": "size",
+            "open_time": "__now__",
+        }
+        before = datetime.now(timezone.utc)
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("notime.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        after = datetime.now(timezone.utc)
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).all()
+        for t in trades:
+            assert before <= t.open_time.replace(tzinfo=timezone.utc) <= after
+        db.close()
+
+    def test_missing_required_field(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        # Missing 'symbol' mapping
+        mapping = {
+            "direction": "side",
+            "entry_price": "entry",
+            "lots": "size",
+            "open_time": "opened",
+        }
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "Symbol" in resp.json()["detail"]
+
+    def test_invalid_column_name(self, client, auth_headers, account):
+        import json
+        mapping = {**CUSTOM_MAPPING, "symbol": "nonexistent_column"}
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "not found" in resp.json()["detail"]
+
+    def test_reimport_dedup(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        acc_id = account["id"]
+
+        # First import
+        resp1 = client.post(
+            f"/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp1.json()["imported"] == 3
+
+        # Second import — fuzzy dedup should skip all
+        resp2 = client.post(
+            f"/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        # Trades with close_time should be deduped, one without close_time gets added
+        data = resp2.json()
+        assert data["skipped"] >= 2  # At least 2 with close_time deduped
+
+    def test_source_set_to_import(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).all()
+        for t in trades:
+            assert t.source == "import"
+        db.close()
+
+    def test_various_date_formats(self, client, auth_headers, account):
+        import json
+        header = "sym,dir,price,vol,time"
+        rows = [
+            "XAUUSD,buy,2350,0.5,2026-03-10 10:00:00",
+            "EURUSD,buy,1.10,1.0,10.03.2026 10:00:00",
+            "BTCUSDT,buy,70000,0.1,2026.03.12 09:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time"}
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("dates.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 3
+
+    def test_currency_cleanup(self, client, auth_headers, account):
+        import json
+        header = "sym,dir,price,vol,time,pnl"
+        rows = ["XAUUSD,buy,2 350.00,0.5,2026-03-10 10:00:00,$1 250.00"]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time", "profit_loss": "pnl"}
+        resp = client.post(
+            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            files={"file": ("money.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        db = TestSession()
+        from backend.models import Trade
+        t = db.query(Trade).filter(Trade.account_id == account["id"]).first()
+        assert t.entry_price == pytest.approx(2350.0)
+        assert t.profit_loss == pytest.approx(1250.0)
+        db.close()
