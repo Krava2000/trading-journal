@@ -444,11 +444,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                       <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
                     )}
                     {fileHeaders.filter((h) => {
-                      // Hide headers already used by other fields
+                      if (!h) return false; // skip empty headers
                       const usedBy = Object.entries(mapping).find(([, v]) => v === h);
                       return !usedBy || usedBy[0] === field.key;
-                    }).map((h) => (
-                      <option key={h} value={h}>{h}</option>
+                    }).map((h, i) => (
+                      <option key={`${h}-${i}`} value={h}>{h}</option>
                     ))}
                   </select>
                 </div>
