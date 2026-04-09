@@ -11,9 +11,9 @@ import api from "@/lib/api";
 
 const PLANS = [
   { id: "free", icon: null, price: null, period: null, featuresKey: "billing.featFree" },
-  { id: "pro", icon: Crown, price: "$12", period: "billing.month", featuresKey: "billing.featPro" },
-  { id: "pro_plus_6", icon: Crown, price: "$65", period: "billing.6months", featuresKey: "billing.featPro", badge: "~$10.83/mo" },
-  { id: "pro_plus_12", icon: Crown, price: "$97", period: "billing.12months", featuresKey: "billing.featPro", badge: "~$8.08/mo" },
+  { id: "pro", icon: Crown, price: "$15", period: "billing.month", featuresKey: "billing.featPro" },
+  { id: "pro_plus_6", icon: Crown, price: "$79", period: "billing.6months", featuresKey: "billing.featPro", badge: "~$13.17/mo" },
+  { id: "pro_plus_12", icon: Crown, price: "$129", period: "billing.12months", featuresKey: "billing.featPro", badge: "~$10.75/mo" },
 ];
 
 export default function BillingPage() {

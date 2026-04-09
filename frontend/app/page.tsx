@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, ArrowRight } from "lucide-react";
+import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, Sparkles } from "lucide-react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -11,6 +11,7 @@ export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [showLangPicker, setShowLangPicker] = useState(false);
   const [dark, setDark] = useState(true);
+  const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("month");
   const t = useT();
   const { lang, setLang } = useLangStore();
 
@@ -27,37 +28,13 @@ export default function LandingPage() {
 
   const FEATURES = [
     { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
-    { icon: BarChart3, title: t("landing.featAnalytics"), desc: t("landing.featAnalyticsDesc") },
-    { icon: Calendar, title: t("landing.featCalendar"), desc: t("landing.featCalendarDesc") },
+    { icon: BarChart3, title: t("landing.featDiscipline"), desc: t("landing.featDisciplineDesc") },
+    { icon: Sparkles, title: t("landing.featAI"), desc: t("landing.featAIDesc") },
     { icon: BookOpen, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
-    { icon: Shield, title: t("landing.featRules"), desc: t("landing.featRulesDesc") },
-    { icon: Target, title: t("landing.featGoals"), desc: t("landing.featGoalsDesc") },
     { icon: Zap, title: t("landing.featCalculator"), desc: t("landing.featCalculatorDesc") },
+    { icon: Shield, title: t("landing.featRules"), desc: t("landing.featRulesDesc") },
+    { icon: Target, title: t("landing.featMentor"), desc: t("landing.featMentorDesc") },
     { icon: Globe, title: t("landing.featMultiLang"), desc: t("landing.featMultiLangDesc") },
-  ];
-
-  const PRICING = [
-    {
-      name: t("landing.planFree"), price: t("landing.priceFree"), period: t("landing.periodForever"),
-      desc: t("landing.descFree"),
-      features: [t("landing.feat1mt5"), t("landing.featJournal"), t("landing.featTradeReview"), t("landing.featBasicAnalytics"), t("landing.featPositionCalc")],
-      cta: t("landing.ctaGetStarted"), highlighted: false, badge: null as string | null, sub: null as string | null,
-    },
-    {
-      name: t("landing.planPro"), price: t("landing.pricePro"), period: t("landing.periodMonth"),
-      desc: t("landing.descPro"),
-      features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
-      cta: t("landing.ctaFreeTrial"), highlighted: true, badge: t("landing.mostPopular"), sub: null as string | null,
-    },
-    {
-      name: t("landing.planProPlus"), price: t("landing.priceProPlus6"), period: t("landing.period6mo"),
-      desc: t("landing.descProPlus"),
-      features: [t("landing.featUnlimited"), t("landing.featScreenshots"), t("landing.featProAnalytics"), t("landing.featMentor"), t("landing.featPriority")],
-      cta: t("landing.ctaFreeTrial"), highlighted: false, badge: t("landing.bestValue"),
-      sub: `${t("landing.perMonth6")} · ${t("landing.save6")}`,
-      price2: t("landing.priceProPlus12"), period2: t("landing.period12mo"),
-      sub2: `${t("landing.perMonth12")} · ${t("landing.save12")}`,
-    },
   ];
 
   const FAQ = [
@@ -65,10 +42,15 @@ export default function LandingPage() {
     { q: t("landing.faqQ2"), a: t("landing.faqA2") },
     { q: t("landing.faqQ3"), a: t("landing.faqA3") },
     { q: t("landing.faqQ4"), a: t("landing.faqA4") },
+    { q: t("landing.faqQ45"), a: t("landing.faqA45") },
     { q: t("landing.faqQ5"), a: t("landing.faqA5") },
     { q: t("landing.faqQ6"), a: t("landing.faqA6") },
     { q: t("landing.faqQ7"), a: t("landing.faqA7") },
   ];
+
+  const premiumPrice = billingPeriod === "month" ? t("landing.pricePremiumMonth") : billingPeriod === "6mo" ? t("landing.pricePremium6") : t("landing.pricePremium12");
+  const premiumPeriod = billingPeriod === "month" ? t("landing.periodMonth") : billingPeriod === "6mo" ? t("landing.period6mo") : t("landing.period12mo");
+  const premiumSub = billingPeriod === "6mo" ? `${t("landing.perMonth6")} · ${t("landing.save6")}` : billingPeriod === "12mo" ? `${t("landing.perMonth12")} · ${t("landing.save12")}` : null;
 
   const demoLogin = async () => {
     try {
@@ -162,24 +144,22 @@ export default function LandingPage() {
 
       {/* ── Stats bar ──────────────────────────────────────────────────────── */}
       <section className={`border-y ${borderColor} py-12 px-6`}>
-        <div className="max-w-4xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-          {[
-            { value: "10K+", label: t("landing.statsAnalyzed") },
-            { value: "50+", label: t("landing.statsMetrics") },
-            { value: "24/7", label: t("landing.statsSyncTime") },
-            { value: "100%", label: t("landing.statsFree") },
-          ].map((s) => (
-            <div key={s.label}>
-              <p className="text-2xl md:text-3xl font-bold">{s.value}</p>
-              <p className={`text-sm ${dimText} mt-1`}>{s.label}</p>
-            </div>
-          ))}
+        <div className="max-w-4xl mx-auto grid grid-cols-3 gap-8 text-center">
+          <div>
+            <p className="text-lg md:text-xl font-bold">{t("landing.statsPlatforms")}</p>
+            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsPlatformsLabel")}</p>
+          </div>
+          <div>
+            <p className="text-2xl md:text-3xl font-bold">{t("landing.statsMetrics")}</p>
+            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsMetricsLabel")}</p>
+          </div>
+          <div>
+            <p className="text-2xl md:text-3xl font-bold">{t("landing.statsFree")}</p>
+            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsFreeLabel")}</p>
+          </div>
         </div>
       </section>
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          STORY SECTIONS — the emotional core of the landing page
-          ═══════════════════════════════════════════════════════════════════════ */}
 
       {/* ── Story 1: Classification analytics ────────────────────────────── */}
       <section className="py-20 px-6">
@@ -188,7 +168,6 @@ export default function LandingPage() {
             <h2 className="text-3xl font-bold mb-4">{t("landing.story1Title")}</h2>
             <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story1Text")}</p>
           </div>
-          {/* Fake UI: classification table */}
           <div className={`rounded-2xl border p-6 ${storyCard}`}>
             <div className="space-y-3">
               {[
@@ -201,7 +180,7 @@ export default function LandingPage() {
                   <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white ${r.color}`}>{r.cls}</span>
                   <div className="flex-1">
                     <div className={`h-2 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                      <div className={`h-2 rounded-full ${r.color}/70`} style={{ width: r.w, background: r.color === "bg-green-500" ? "#22c55e" : r.color === "bg-blue-500" ? "#3b82f6" : r.color === "bg-yellow-500" ? "#eab308" : "#ef4444" }} />
+                      <div className="h-2 rounded-full" style={{ width: r.w, background: r.color === "bg-green-500" ? "#22c55e" : r.color === "bg-blue-500" ? "#3b82f6" : r.color === "bg-yellow-500" ? "#eab308" : "#ef4444" }} />
                     </div>
                   </div>
                   <span className="text-sm font-medium w-12 text-right">{r.wr}</span>
@@ -227,7 +206,6 @@ export default function LandingPage() {
       {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          {/* Fake UI: rules impact */}
           <div className={`rounded-2xl border p-6 ${storyCard} order-2 md:order-1`}>
             <div className="flex items-center gap-2 mb-4">
               <span className="w-3 h-3 rounded-full bg-yellow-500" />
@@ -269,7 +247,6 @@ export default function LandingPage() {
             <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story3Text")}</p>
             <p className={`text-xs ${dimText} italic`}>{t("landing.story3Lesson")}</p>
           </div>
-          {/* Fake UI: emotion stats */}
           <div className={`rounded-2xl border p-6 ${storyCard}`}>
             <div className="space-y-4">
               <div className="flex items-center gap-3">
@@ -291,7 +268,6 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
-            {/* Mini calendar mood strip */}
             <div className={`mt-5 pt-4 border-t ${dark ? "border-white/5" : "border-gray-200"}`}>
               <div className="flex gap-1 justify-center">
                 {["&#128578;","&#128578;","&#128528;","&#128578;","&#128544;","&#128578;","&#128578;","&#128528;","&#128578;","&#128578;","&#128544;","&#128578;","&#128578;","&#128578;"].map((e, i) => (
@@ -304,8 +280,41 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ── AI Feature Section ──────────────────────────────────────────── */}
+      <section className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+          <div>
+            <h2 className="text-3xl font-bold mb-4">{t("landing.aiTitle")}</h2>
+            <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.aiSub")}</p>
+            <div className="space-y-4 mb-6">
+              {[t("landing.aiBenefit1"), t("landing.aiBenefit2"), t("landing.aiBenefit3")].map((b, i) => (
+                <div key={i} className="flex gap-3">
+                  <Sparkles size={16} className="text-violet-400 shrink-0 mt-1" />
+                  <p className={`text-sm ${featureText} leading-relaxed`}>{b}</p>
+                </div>
+              ))}
+            </div>
+            <p className={`text-xs ${dimText}`}>{t("landing.aiNote")}</p>
+          </div>
+          <div className="space-y-3">
+            <div className={`flex gap-3 p-4 rounded-xl border ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
+              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <p className="text-sm leading-relaxed">{t("landing.aiInsight1")}</p>
+            </div>
+            <div className={`flex gap-3 p-4 rounded-xl border ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
+              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <p className="text-sm leading-relaxed">{t("landing.aiInsight2")}</p>
+            </div>
+            <div className={`flex gap-3 p-4 rounded-xl border blur-[4px] opacity-40 ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
+              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <p className="text-sm leading-relaxed">{t("landing.aiInsight3")}</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* ── Demo CTA ─────────────────────────────────────────────────────── */}
-      <section className={`py-16 px-6 ${sectionBg}`}>
+      <section className="py-16 px-6">
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-2xl font-bold mb-2">{t("landing.demoCta")}</h2>
           <p className={`${mutedText} mb-6`}>{t("landing.demoCtaSub")}</p>
@@ -319,7 +328,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── Features grid ──────────────────────────────────────────────────── */}
-      <section id="features" className="py-20 px-6">
+      <section id="features" className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
@@ -340,80 +349,82 @@ export default function LandingPage() {
       </section>
 
       {/* ── Pricing ────────────────────────────────────────────────────────── */}
-      <section id="pricing" className={`py-20 px-6 ${sectionBg}`}>
+      <section id="pricing" className="py-20 px-6">
         <div className="max-w-5xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
             <p className={mutedText}>{t("landing.pricingSub")}</p>
           </div>
-          <div className="grid md:grid-cols-3 gap-6 max-w-4xl mx-auto">
-            {PRICING.map((p) => (
-              <div
-                key={p.name}
-                className={`rounded-2xl p-8 border ${
-                  p.highlighted
-                    ? "bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative"
-                    : p.badge
-                    ? `relative ${dark ? "bg-white/[0.02] border-violet-500/30" : "bg-white border-violet-300 shadow-sm"}`
-                    : `${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`
-                }`}
-              >
-                {p.badge && (
-                  <div className={`absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-xs font-medium text-white ${p.highlighted ? "bg-blue-600" : "bg-violet-600"}`}>
-                    {p.badge}
-                  </div>
-                )}
-                <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">{(p.highlighted || p.badge) && <Crown size={18} className="text-violet-400" />}{p.name}</h3>
-                <p className={`text-sm ${mutedText} mb-4`}>{p.desc}</p>
-                {"price2" in p && p.price2 ? (
-                  <div className="space-y-3 mb-6">
-                    <div className={`rounded-xl p-3 border ${dark ? "border-white/10 bg-white/[0.03]" : "border-gray-200 bg-gray-50"}`}>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-2xl font-bold">{p.price}</span>
-                        <span className={`${dimText} text-sm`}>{p.period}</span>
-                      </div>
-                      {p.sub && <p className="text-xs text-violet-400 mt-1">{p.sub}</p>}
-                    </div>
-                    <div className={`rounded-xl p-3 border ${dark ? "border-white/10 bg-white/[0.03]" : "border-gray-200 bg-gray-50"}`}>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-2xl font-bold">{p.price2}</span>
-                        <span className={`${dimText} text-sm`}>{p.period2}</span>
-                      </div>
-                      {p.sub2 && <p className="text-xs text-green-400 mt-1">{p.sub2}</p>}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-baseline gap-1 mb-6">
-                    <span className="text-4xl font-bold">{p.price}</span>
-                    <span className={`${dimText} text-sm`}>{p.period}</span>
-                  </div>
-                )}
-                <Link
-                  href="/register"
-                  className={`block w-full py-3 rounded-xl text-center text-sm font-semibold transition-colors mb-8 ${
-                    p.highlighted
-                      ? "bg-blue-600 hover:bg-blue-700 text-white"
-                      : `${dark ? "bg-white/5 hover:bg-white/10 text-gray-300" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`
-                  }`}
-                >
-                  {p.cta}
-                </Link>
-                <ul className="space-y-3">
-                  {p.features.map((f) => (
-                    <li key={f} className="flex items-start gap-3 text-sm">
-                      <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
-                      <span className={featureText}>{f}</span>
-                    </li>
-                  ))}
-                </ul>
+          <div className="grid md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+            {/* Free */}
+            <div className={`rounded-2xl p-8 border ${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`}>
+              <h3 className="text-lg font-semibold mb-1">{t("landing.planFree")}</h3>
+              <p className={`text-sm ${mutedText} mb-4`}>{t("landing.descFree")}</p>
+              <div className="flex items-baseline gap-1 mb-6">
+                <span className="text-4xl font-bold">{t("landing.priceFree")}</span>
+                <span className={`${dimText} text-sm`}>{t("landing.periodForever")}</span>
               </div>
-            ))}
+              <Link href="/register" className={`block w-full py-3 rounded-xl text-center text-sm font-semibold transition-colors mb-8 ${dark ? "bg-white/5 hover:bg-white/10 text-gray-300" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`}>
+                {t("landing.ctaGetStarted")}
+              </Link>
+              <ul className="space-y-3">
+                {[1,2,3,4,5,6].map((i) => (
+                  <li key={i} className="flex items-start gap-3 text-sm">
+                    <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
+                    <span className={featureText}>{t(`landing.pricingFeatFree${i}`)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Premium */}
+            <div className="rounded-2xl p-8 border bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative">
+              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
+                {t("landing.mostPopular")}
+              </div>
+              <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">
+                <Crown size={18} className="text-violet-400" />
+                {t("landing.planPremium")}
+              </h3>
+              <p className={`text-sm ${mutedText} mb-4`}>{t("landing.descPremium")}</p>
+
+              {/* Billing toggle */}
+              <div className={`flex rounded-lg p-0.5 mb-4 ${dark ? "bg-white/5" : "bg-gray-100"}`}>
+                {([["month", t("landing.billingMonth")], ["6mo", t("landing.billing6mo")], ["12mo", t("landing.billing12mo")]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setBillingPeriod(key)}
+                    className={`flex-1 py-1.5 rounded-md text-xs font-medium transition-colors ${billingPeriod === key ? "bg-blue-600 text-white" : `${dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"}`}`}
+                  >{label}</button>
+                ))}
+              </div>
+
+              <div className="flex items-baseline gap-1 mb-1">
+                <span className="text-4xl font-bold">{premiumPrice}</span>
+                <span className={`${dimText} text-sm`}>{premiumPeriod}</span>
+              </div>
+              {premiumSub && <p className="text-xs text-green-400 mb-5">{premiumSub}</p>}
+              {!premiumSub && <div className="mb-5" />}
+
+              <Link href="/register" className="block w-full py-3 rounded-xl text-center text-sm font-semibold transition-colors mb-8 bg-blue-600 hover:bg-blue-700 text-white">
+                {t("landing.ctaSubscribe")}
+              </Link>
+              <ul className="space-y-3">
+                {[1,2,3,4,5,6,7].map((i) => (
+                  <li key={i} className="flex items-start gap-3 text-sm">
+                    <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
+                    <span className={featureText}>{t(`landing.pricingFeatPro${i}`)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
+          <p className={`text-xs ${dimText} text-center mt-6`}>{t("landing.paymentNote")}</p>
         </div>
       </section>
 
       {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
-      <section id="faq" className="py-20 px-6">
+      <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-2xl mx-auto">
           <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
           <div className="space-y-3">
@@ -436,7 +447,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── Final CTA ──────────────────────────────────────────────────────── */}
-      <section className={`py-20 px-6 ${sectionBg}`}>
+      <section className="py-20 px-6">
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.ctaTitle")}</h2>
           <p className={`${mutedText} mb-8`}>{t("landing.ctaSub")}</p>

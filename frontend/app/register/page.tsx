@@ -29,6 +29,7 @@ declare global {
 export default function RegisterPage() {
   const googleReady = useRef(false);
   const [form, setForm] = useState({ email: "", username: "", password: "" });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [registered, setRegistered] = useState(false);
@@ -163,9 +164,22 @@ export default function RegisterPage() {
               />
             </div>
 
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-1 accent-primary"
+              />
+              <span className="text-xs text-muted-foreground">
+                {t("auth.acceptTerms")}{" "}
+                <a href="/terms" target="_blank" className="text-primary hover:underline">{t("auth.termsLink")}</a>
+              </span>
+            </label>
+
             {error && <p className="text-sm text-destructive">{error}</p>}
 
-            <Button type="submit" disabled={loading} className="w-full">
+            <Button type="submit" disabled={loading || !acceptedTerms} className="w-full">
               {loading ? t("auth.registering") : t("auth.registerBtn")}
             </Button>
           </form>
