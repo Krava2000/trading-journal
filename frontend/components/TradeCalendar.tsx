@@ -195,7 +195,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                       <div className="absolute top-1 right-1 group">
                         <Lock size={10} className="text-muted-foreground/50" />
                         <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
-                          {t("plan.required", { plan: "GOLD" })}
+                          {t("plan.required", { plan: "PRO" })}
                         </div>
                       </div>
                     )}
@@ -239,7 +239,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                     <div className="absolute top-1 right-1 group">
                       <Lock size={10} className="text-muted-foreground/50" />
                       <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
-                        {t("plan.required", { plan: "GOLD" })}
+                        {t("plan.required", { plan: "PRO" })}
                       </div>
                     </div>
                   )}

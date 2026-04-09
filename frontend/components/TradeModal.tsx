@@ -817,10 +817,10 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             <Separator className="my-4 shrink-0" />
 
             <div className="flex items-center justify-between shrink-0">
-              {readOnly ? (
+              {readOnly && !isMentorView ? (
                 <div className="flex items-center gap-2 text-muted-foreground text-sm">
                   <Lock size={14} />
-                  {t("plan.required", { plan: "GOLD" })}
+                  {t("plan.required", { plan: "PRO" })}
                 </div>
               ) : error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
