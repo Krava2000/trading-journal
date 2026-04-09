@@ -224,9 +224,6 @@ const MAPPABLE_FIELDS = [
   { key: "close_time", label: "Close Time", required: false },
   { key: "stop_loss", label: "Stop Loss", required: false },
   { key: "take_profit", label: "Take Profit", required: false },
-  { key: "notes", label: "Notes", required: false },
-  { key: "setup", label: "Setup / Strategy", required: false },
-  { key: "timeframe", label: "Timeframe", required: false },
 ];
 
 type ImportStep = "upload" | "mapping" | "done";

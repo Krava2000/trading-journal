@@ -1806,9 +1806,6 @@ _MAPPABLE_FIELDS = [
     {"key": "close_time", "label": "Close Time", "required": False},
     {"key": "stop_loss", "label": "Stop Loss", "required": False},
     {"key": "take_profit", "label": "Take Profit", "required": False},
-    {"key": "notes", "label": "Notes", "required": False},
-    {"key": "setup", "label": "Setup / Strategy", "required": False},
-    {"key": "timeframe", "label": "Timeframe", "required": False},
 ]
 
 
