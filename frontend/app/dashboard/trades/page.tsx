@@ -436,7 +436,13 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                     onChange={(e) => updateMapping(field.key, e.target.value)}
                     className="flex-1 text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground"
                   >
-                    <option value="__none__">— skip —</option>
+                    <option value="__none__">— {t("trades.importSkip") || "skip"} —</option>
+                    {field.key === "direction" && (
+                      <>
+                        <option value="__all_buy__">Buy ({t("trades.importAllRows") || "all rows"})</option>
+                        <option value="__all_sell__">Sell ({t("trades.importAllRows") || "all rows"})</option>
+                      </>
+                    )}
                     {fileHeaders.map((h) => (
                       <option key={h} value={h}>{h}</option>
                     ))}

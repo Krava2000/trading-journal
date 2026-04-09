@@ -1863,6 +1863,8 @@ async def import_mapped(
     # Build column index: our_field → column_index
     col_idx = {}
     for our_field, their_col in col_map.items():
+        if their_col.startswith("__"):  # special values like __all_buy__, __all_sell__
+            continue
         try:
             col_idx[our_field] = headers.index(their_col)
         except ValueError:
@@ -1927,7 +1929,13 @@ async def import_mapped(
             skipped += 1
             continue
 
-        direction = _direction(_cell(row, "direction"))
+        dir_val = col_map.get("direction", "")
+        if dir_val == "__all_buy__":
+            direction = "buy"
+        elif dir_val == "__all_sell__":
+            direction = "sell"
+        else:
+            direction = _direction(_cell(row, "direction"))
         exit_price = _float(row, "exit_price")
         pl = _float(row, "profit_loss")
         sl = _float(row, "stop_loss")

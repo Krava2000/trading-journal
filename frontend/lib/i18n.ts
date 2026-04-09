@@ -556,6 +556,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importLoading": "Импорт...",
     "trades.importBtn": "Импортировать",
     "trades.importMore": "Импортировать ещё",
+    "trades.importManualMapping": "Ручной маппинг",
+    "trades.importMapping": "Маппинг колонок",
+    "trades.importMappingHint": "Сопоставьте колонки из файла с полями сделок",
+    "trades.importBack": "Назад",
 
     // Analytics extra
     "analytics.confCombo": "Комбо-анализ",
@@ -1699,6 +1703,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.importLoading": "Importing...",
     "trades.importBtn": "Import",
     "trades.importMore": "Import more",
+    "trades.importManualMapping": "Manual mapping",
+    "trades.importMapping": "Column Mapping",
+    "trades.importMappingHint": "Map your file columns to trade fields",
+    "trades.importBack": "Back",
 
     // Analytics extra
     "analytics.confCombo": "Combo analysis",
