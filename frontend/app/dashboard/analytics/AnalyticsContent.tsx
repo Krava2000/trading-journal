@@ -1,13 +1,14 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useMySubscription } from "@/lib/queries";
+import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Sparkles, Lock } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Sparkles } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -24,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
-import { useMentorStore } from "@/store/mentor";
+import { useAuthStore } from "@/store/auth";
 
 type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "ai";
 type SortDir = "asc" | "desc";
@@ -1410,7 +1411,11 @@ function AnalyticsPageContent() {
                     </Table>
                   </Card>
                 ) : (
-                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byClass")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataClass")}</p></Card>
+                  <Card className="p-5 text-center text-muted-foreground">
+                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byClass")}</h3>
+                    <p className="text-sm">{t("analytics.noData")}</p>
+                    <p className="text-xs mt-1">{t("analytics.noDataClass")}</p>
+                  </Card>
                 )}
 
                 {/* By Rules */}
@@ -1455,7 +1460,11 @@ function AnalyticsPageContent() {
                     </Table>
                   </Card>
                 ) : (
-                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byRules")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataRules")}</p></Card>
+                  <Card className="p-5 text-center text-muted-foreground">
+                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byRules")}</h3>
+                    <p className="text-sm">{t("analytics.noData")}</p>
+                    <p className="text-xs mt-1">{t("analytics.noDataRules")}</p>
+                  </Card>
                 )}
 
                 {/* By Emotion */}
@@ -1486,7 +1495,11 @@ function AnalyticsPageContent() {
                     </Table>
                   </Card>
                 ) : (
-                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEmotion")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataEmotion")}</p></Card>
+                  <Card className="p-5 text-center text-muted-foreground">
+                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEmotion")}</h3>
+                    <p className="text-sm">{t("analytics.noData")}</p>
+                    <p className="text-xs mt-1">{t("analytics.noDataEmotion")}</p>
+                  </Card>
                 )}
 
                 {/* By Entry Quality */}
@@ -1517,7 +1530,11 @@ function AnalyticsPageContent() {
                     </Table>
                   </Card>
                 ) : (
-                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEntryQuality")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataEntry")}</p></Card>
+                  <Card className="p-5 text-center text-muted-foreground">
+                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEntryQuality")}</h3>
+                    <p className="text-sm">{t("analytics.noData")}</p>
+                    <p className="text-xs mt-1">{t("analytics.noDataEntry")}</p>
+                  </Card>
                 )}
 
                 {/* By Session */}
@@ -1548,7 +1565,11 @@ function AnalyticsPageContent() {
                     </Table>
                   </Card>
                 ) : (
-                  <Card className="p-5 text-center text-muted-foreground"><h3 className="font-semibold mb-1 text-foreground">{t("analytics.bySession")}</h3><p className="text-sm">{t("analytics.noData")}</p><p className="text-xs mt-1">{t("analytics.noDataSession")}</p></Card>
+                  <Card className="p-5 text-center text-muted-foreground">
+                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.bySession")}</h3>
+                    <p className="text-sm">{t("analytics.noData")}</p>
+                    <p className="text-xs mt-1">{t("analytics.noDataSession")}</p>
+                  </Card>
                 )}
               </div>
             );
@@ -1598,10 +1619,83 @@ function AnalyticsPageContent() {
   );
 }
 
-// AIAnalysisTab is defined in page.tsx (the active file) — this file may not be used.
-// Keeping a stub for compatibility.
+
 function AIAnalysisTab() {
-  return <div />;
+  const t = useT();
+  const lang = useLangStore((s) => s.lang);
+  const { data: ai, isLoading } = useAIAnalysis();
+  const generate = useGenerateAIAnalysis();
+  const { user } = useAuthStore();
+  const isDemo = user?.username?.startsWith("demo") ?? false;
+
+  const used = ai?.used_this_week ?? 0;
+  const max = ai?.max_per_week ?? 3;
+  const remaining = max - used;
+  const limitReached = remaining <= 0;
+
+  return (
+    <div className="space-y-6 pt-4">
+      <Card className="p-6">
+        <div className="flex items-start mb-4">
+          <div>
+            <h3 className="text-lg font-semibold flex items-center gap-2">
+              <Sparkles size={20} className="text-violet-400" />
+              {t("analytics.aiTitle")}
+            </h3>
+            <p className="text-sm text-muted-foreground mt-1">{t("analytics.aiSub")}</p>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="text-center py-8 text-muted-foreground animate-pulse">Loading...</div>
+        ) : (
+          <>
+            {ai?.insights && ai.insights.length > 0 && (
+              <div className="space-y-3 mb-6">
+                {ai.insights.map((insight, i) => (
+                  <div key={i} className="flex gap-3 p-4 rounded-xl bg-violet-500/5 border border-violet-500/10">
+                    <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+                    <p className="text-sm leading-relaxed">{insight}</p>
+                  </div>
+                ))}
+                {ai.generated_at && (
+                  <p className="text-xs text-muted-foreground text-right">
+                    {t("analytics.aiGeneratedAt")}: {new Date(ai.generated_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {isDemo ? null : limitReached ? (
+              <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
+            ) : (
+              <div className="space-y-2">
+                <Button
+                  onClick={() => generate.mutate(lang)}
+                  disabled={generate.isPending}
+                  className="w-full gap-2"
+                >
+                  <Sparkles size={16} />
+                  {generate.isPending ? t("analytics.aiGenerating") : t("analytics.aiGenerate")}
+                </Button>
+                {used > 0 && remaining > 0 && (
+                  <p className="text-xs text-muted-foreground text-center">
+                    {remaining === 1 ? t("analytics.aiRemaining1") : t("analytics.aiRemaining2")}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {generate.isError && (
+              <p className="text-sm text-red-400 text-center mt-2">
+                {(generate.error as any)?.response?.data?.detail || "Error"}
+              </p>
+            )}
+          </>
+        )}
+      </Card>
+    </div>
+  );
 }
 
 export default function AnalyticsPage() {
