@@ -693,7 +693,7 @@ export default function TradesPage() {
   const totalPages = data?.pages ?? 1;
   const totalCount = data?.total ?? 0;
   const { data: accounts = [] } = useAccounts();
-  const { data: symbolsData } = useSymbols();
+  const { data: symbolsData } = useSymbols(accountFilter || undefined);
   const allSymbols = symbolsData ?? [];
   const deleteMutation = useDeleteTrade();
 
@@ -1147,7 +1147,7 @@ export default function TradesPage() {
           selected={symbolFilter}
           onChange={(s) => { setSymbolFilter(s); setPage(1); }}
         />
-        <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setPage(1); }}>
+        <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setSymbolFilter(new Set()); setPage(1); }}>
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.allAccounts"); }}</SelectValue>
           </SelectTrigger>

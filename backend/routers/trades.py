@@ -43,12 +43,14 @@ _SORT_COLUMNS = {
 
 @router.get("/symbols", response_model=List[str])
 def get_symbols(
+    account_id: Optional[int] = Query(None),
     account_ids: list[int] = Depends(get_user_account_ids),
     db: Session = Depends(get_db),
 ):
-    """Return all distinct symbols across user's accounts."""
+    """Return all distinct symbols, optionally filtered by account."""
+    ids = [account_id] if account_id and account_id in account_ids else account_ids
     rows = db.query(Trade.symbol).filter(
-        Trade.account_id.in_(account_ids),
+        Trade.account_id.in_(ids),
     ).distinct().order_by(Trade.symbol).all()
     return [r[0] for r in rows]
 

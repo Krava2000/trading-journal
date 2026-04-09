@@ -54,10 +54,10 @@ export function useGenerateAIAnalysis() {
   });
 }
 
-export function useSymbols() {
+export function useSymbols(accountId?: number | string) {
   return useQuery({
-    queryKey: ["symbols"],
-    queryFn: () => api.get<string[]>("/trades/symbols").then((r) => r.data),
+    queryKey: ["symbols", accountId ?? "all"],
+    queryFn: () => api.get<string[]>(`/trades/symbols${accountId ? `?account_id=${accountId}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 2,
   });
 }
