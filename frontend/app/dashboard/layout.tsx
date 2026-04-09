@@ -7,6 +7,7 @@ import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
 import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
+import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -112,7 +113,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ];
 
   const [openInfo, setOpenInfo] = useState<string | null>(null);
-  const [showPaywall, setShowPaywall] = useState(false);
+  const { feature: paywallFeature, show: showPaywall, hide: hidePaywall } = usePaywallStore();
+
+  const hrefToPaywallFeature: Record<string, string> = {
+    "/dashboard/analytics": "analytics",
+    "/dashboard/mentor": "mentor",
+  };
 
   useRealtimeSync();
 
@@ -181,7 +187,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                       <div key={href} className="relative group">
                         {locked ? (
                           <button
-                            onClick={() => setShowPaywall(true)}
+                            onClick={() => showPaywall(hrefToPaywallFeature[href] || "default")}
                             className={`flex items-center w-full ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30 hover:text-sidebar-foreground/50 hover:bg-sidebar-accent/30 transition-colors cursor-pointer`}
                             title={collapsed ? label : undefined}
                           >
@@ -325,23 +331,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </main>
       </div>
 
-      {/* Paywall popup */}
-      {showPaywall && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setShowPaywall(false)}>
+      {/* Contextual paywall popup */}
+      {paywallFeature && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={hidePaywall}>
           <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lock size={20} className="text-primary" />
-                <h3 className="font-semibold text-lg">{t("paywall.title")}</h3>
-              </div>
-              <button onClick={() => setShowPaywall(false)} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+              <h3 className="font-semibold text-lg">{t(`paywall.${paywallFeature}.title`)}</h3>
+              <button onClick={hidePaywall} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
                 <X size={16} />
               </button>
             </div>
-            <p className="text-sm text-muted-foreground">{t("paywall.desc")}</p>
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setShowPaywall(false)}>{t("paywall.later")}</Button>
-              <Button className="flex-1" onClick={() => { setShowPaywall(false); window.location.href = "/dashboard/billing"; }}>{t("paywall.upgrade")}</Button>
+            <p className="text-sm text-muted-foreground">{t(`paywall.${paywallFeature}.desc`)}</p>
+            <div className="space-y-3">
+              <Button className="w-full" onClick={() => { hidePaywall(); window.location.href = "/dashboard/billing"; }}>{t(`paywall.${paywallFeature}.cta`)}</Button>
+              <p className="text-xs text-muted-foreground text-center">
+                <a href="/dashboard/billing" onClick={hidePaywall} className="hover:text-foreground transition-colors underline underline-offset-2">{t("paywall.annual")}</a>
+              </p>
+              <p className="text-xs text-muted-foreground/60 text-center">
+                <button onClick={hidePaywall} className="hover:text-muted-foreground transition-colors underline underline-offset-2">{t("paywall.dismiss")}</button>
+              </p>
             </div>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X } fro
 import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription } from "@/lib/queries";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { usePaywallStore } from "@/store/paywall";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -715,10 +716,10 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               </div>
               <div className="absolute inset-0 flex items-center justify-center">
-                <a href="/dashboard/billing" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary font-medium hover:bg-primary/20 transition-colors">
+                <button onClick={() => usePaywallStore.getState().show("screenshots")} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary font-medium hover:bg-primary/20 transition-colors">
                   <Lock size={12} />
                   {t("paywall.upgrade")}
-                </a>
+                </button>
               </div>
             </div>
             ) : (

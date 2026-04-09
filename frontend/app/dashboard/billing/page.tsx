@@ -105,7 +105,7 @@ export default function BillingPage() {
         </Card>
 
         {/* Premium */}
-        <Card className={`flex relative ${currentPlan !== "free" ? "border-primary" : "border-blue-500/30"}`}>
+        <Card className={`flex relative overflow-visible ${currentPlan !== "free" ? "border-primary" : "border-blue-500/30"}`}>
           {currentPlan === "free" && (
             <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
               {t("landing.mostPopular")}

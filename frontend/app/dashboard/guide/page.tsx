@@ -38,7 +38,7 @@ export default function GuidePage() {
     if (user && !user.has_viewed_tutorial) {
       api.post("/auth/me/viewed-tutorial").then(() => fetchMe()).catch(() => {});
     }
-  }, []);
+  }, [user?.has_viewed_tutorial]);
 
   return (
     <div className="max-w-3xl mx-auto py-8 px-4 space-y-6">
