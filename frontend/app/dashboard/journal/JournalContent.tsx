@@ -12,6 +12,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import UnderlineExt from "@tiptap/extension-underline";
 import ResizableImage from "@/components/ResizableImage";
 import api from "@/lib/api";
+import { useAuthStore } from "@/store/auth";
 import { Trade, Account, DailyNote } from "@/lib/types";
 import TradeModal from "@/components/TradeModal";
 import { useAccounts } from "@/lib/queries";
@@ -354,8 +355,11 @@ export default function JournalPage() {
   const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const user = useAuthStore((s) => s.user);
+  const isDemo = user?.username?.startsWith("demo");
+  const demoDate = "2026-04-07";
+  const [currentMonth, setCurrentMonth] = useState(() => isDemo ? new Date(demoDate + "T12:00:00") : new Date());
+  const [selectedDate, setSelectedDate] = useState(() => isDemo ? demoDate : format(new Date(), "yyyy-MM-dd"));
   const [secondDate, setSecondDate] = useState<string | null>(null);
   const [splitRatio, setSplitRatio] = useState(50);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -374,11 +378,11 @@ export default function JournalPage() {
   const { data: notes = [] } = useJournal(month);
   const { data: tradesData } = useTrades(undefined, undefined, 1, 1000, "open_time", "asc");
 
-  // Auto-navigate to latest entry month if current month is empty
+  // Auto-navigate to latest entry month if current month is empty (skip for demo)
   const { data: latestDate } = useLatestJournalDate();
   const didAutoNav = useRef(false);
   useEffect(() => {
-    if (didAutoNav.current || !latestDate) return;
+    if (isDemo || didAutoNav.current || !latestDate) return;
     const todayMonth = format(new Date(), "yyyy-MM");
     const latestMonth = latestDate.slice(0, 7);
     if (todayMonth !== latestMonth) {
@@ -386,7 +390,7 @@ export default function JournalPage() {
       setCurrentMonth(new Date(latestDate + "T12:00:00"));
       setSelectedDate(latestDate);
     }
-  }, [latestDate]);
+  }, [latestDate, isDemo]);
   const allTrades = tradesData?.items ?? [];
 
   const notesByDate = Object.fromEntries(notes.map((n) => [n.date, n]));

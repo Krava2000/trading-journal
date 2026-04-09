@@ -206,10 +206,10 @@ TRADE_NOTES_EN = [
      "Supply zone + liquidity sweep + FVG. Triple confirmation for short. R:R = 1:3. "
      "Perfect execution."),
 
-    # 35: BTC swing (BUY WIN)
-    ("Breakout",
-     "BTC broke consolidation. Reduced lot for overnight — learned the lesson. Closed in "
-     "the morning with good profit."),
+    # 35: BTC swing from fib 61.8% (BUY WIN) — open Fri, close Mon
+    ("Fibonacci",
+     "Swing from fib 61.8% — OB + FVG aligned with the level. "
+     "Reduced lot for the weekend. Closed Monday morning near 0.382."),
 
     # 36: Early long (BUY LOSS)
     ("Pullback",
@@ -231,14 +231,14 @@ TRADE_NOTES_EN = [
      "Spike took out the stop. Idea was right — price reversed afterward. But stop behind "
      "trendline was too tight. Accept it. Not every setup works out."),
 
-    # 40: EUR pullback long (BUY WIN)
-    ("Pullback",
-     "Pullback to former resistance = support. Fibonacci 61.8% aligned. Confident entry, "
+    # 40: EUR fib long (BUY WIN)
+    ("Fibonacci",
+     "Pullback to fib 61.8% — aligned with former resistance. Confident entry, "
      "closed before session end."),
 
     # 41: Trend short (SELL WIN)
     ("Trend continuation",
-     "Short with H1 downtrend. BOS confirmed — entered and held. Week close in profit."),
+     "Short with H1 downtrend. BOS confirmed — entered and held. Clean execution."),
 
     # 42: Open gold long
     ("Trend continuation",
@@ -247,7 +247,7 @@ TRADE_NOTES_EN = [
     # 43: Open EUR short
     ("Trend continuation",
      "Dollar strengthening. Waiting for FOMC next week — if all goes to plan, "
-     "target 1.0840."),
+     "target 1.1520."),
 ]
 
 # ── Daily journal entries (English) ────────────────────────────────────────
@@ -371,32 +371,38 @@ JOURNALS_EN = [
     # -- April 2026 --
     ("2026-04-01", 5,
      "<h2>Strong April start</h2>"
-     "<p>Two entries — two winners. Gold +$1144 (trend long), EUR +$280 (trend short).</p>"
-     "<p>Both entries by checklist. Both with H1+ trend. Calm execution.</p>"
+     "<p>Two entries — two winners. Gold +$1144 (long from demand zone), EUR +$280 (trend short).</p>"
+     "<p>Screenshot — XAUUSD long: price came into the demand zone at 4002, bounced and ran to 4017. "
+     "Stop behind structure, entry after BOS. Clean execution.</p>"
+     '<img src="/uploads/journal/demo_apr01.png" alt="XAUUSD long from demand zone" data-width="50%" data-align="center" style="max-width:100%;border-radius:8px;margin:12px 0"/>'
      "<p>Noticing: when I don't chase quantity and take only the best setups — "
      "results are consistently good.</p>"),
 
     ("2026-04-02", 5,
-     "<p>Excellent short from supply zone. Triple confirmation: "
-     "zone + liquidity sweep + FVG. Class A+, +$725.</p>"
+     "<p>XAUUSD short from supply zone — class A+, +$725.</p>"
+     "<p>Triple confirmation: supply zone + liquidity sweep above the high + FVG. "
+     "Entry at 4054, price ran to 4040. R:R = 1:3.</p>"
+     '<img src="/uploads/journal/demo_apr02.png" alt="XAUUSD short from supply zone" data-width="50%" data-align="center" style="max-width:100%;border-radius:8px;margin:12px 0"/>'
      "<p>Shorts now work as well as longs. In February I was shorting on luck, "
      "now — by system. Progress is visible.</p>"),
 
-    ("2026-04-04", 4,
-     "<p>Two entries today: gold A+ long (+$1504) and S&P short (+$96). "
-     "BTC also closed in profit from yesterday (+$375). Good day.</p>"
-     "<p>Noticed: OB + FVG + fib 61.8% = my best setup. When all three align, "
-     "win rate is nearly 100%. Recording as a template.</p>"),
+    ("2026-04-06", 4,
+     "<p>Monday — three trades closed: gold A+ long (+$1504), S&P short (+$96), "
+     "BTC swing from Friday (+$375).</p>"
+     "<p>Screenshot — BTC entry from fib 61.8% ($85,980). OB + FVG aligned with the level. "
+     "Opened Friday, held over the weekend, closed Monday morning near 0.382.</p>"
+     '<img src="/uploads/journal/demo_apr04.png" alt="BTCUSDT Fibonacci entry at 0.618" data-width="50%" data-align="center" style="max-width:100%;border-radius:8px;margin:12px 0"/>'
+     "<p>Noticed: OB + FVG + fib 61.8% = my best setup. When all three align — "
+     "win rate is nearly 100%. Recording as a template for all instruments.</p>"),
 
     ("2026-04-07", 4,
-     "<h2>Week close</h2>"
-     "<p>Gold trend short +$685, EUR long +$380. One stop on a spike (-$255).</p>"
-     "<p>Two out of three in profit — normal working day. Spike stop doesn't bother me — "
-     "trendline gave a tight stop, it happens. Accept it.</p>"
-     "<p><strong>First week of April results:</strong></p>"
-     "<ul><li>10 trades, 8 in profit = 80% WR</li>"
-     "<li>Long/short balance: both directions working</li>"
-     "<li>0 rule violations</li>"
-     "<li>Average trade class: A</li></ul>"
-     "<p>Monthly goal (WR > 70%) is being exceeded. Key — don't get complacent.</p>"),
+     "<h2>Tuesday — three entries, two winners</h2>"
+     "<p>Gold trend short +$685, EUR fib long +$380. One spike stop (-$255).</p>"
+     "<p>Screenshot — EUR long from fib 61.8% (1.1510). Pullback to former resistance aligned "
+     "with the Fibonacci level. Confident entry, closed before NY close.</p>"
+     '<img src="/uploads/journal/demo_apr07.png" alt="EURUSD Fibonacci long entry" data-width="50%" data-align="center" style="max-width:100%;border-radius:8px;margin:12px 0"/>'
+     "<p>Gold stop doesn't bother me — trendline gave a tight stop, it happens. "
+     "Two out of three in profit — normal working day.</p>"
+     "<p>April is going strong so far: 10 trades, 8 in profit (80% WR). "
+     "Key — keep trading the system and don't get complacent.</p>"),
 ]
