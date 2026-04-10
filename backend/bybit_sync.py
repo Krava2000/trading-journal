@@ -411,6 +411,12 @@ def _sync_loop():
         _force_sync_event.clear()
 
 
+def set_loop(loop: asyncio.AbstractEventLoop):
+    """Set the asyncio event loop for WebSocket notifications."""
+    global _main_loop
+    _main_loop = loop
+
+
 def start(loop: asyncio.AbstractEventLoop):
     global _main_loop, _thread, _stop_event
     _main_loop = loop

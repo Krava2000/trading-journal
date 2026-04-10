@@ -244,12 +244,9 @@ with engine.connect() as conn:
 async def lifespan(app: FastAPI):
     from . import mt5_sync, bybit_sync
     loop = asyncio.get_running_loop()
-    # Auto-sync disabled — sync happens on login + manual button
-    # mt5_sync.start(loop)
-    # bybit_sync.start(loop)
+    mt5_sync.set_loop(loop)
+    bybit_sync.set_loop(loop)
     yield
-    # mt5_sync.stop()
-    # bybit_sync.stop()
 
 
 app = FastAPI(title="DnevnikTrade API", version="1.0.0", lifespan=lifespan)

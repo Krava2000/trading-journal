@@ -89,7 +89,9 @@ def test_connect_mt5_triggers_single_sync(client, auth_headers):
         assert resp.status_code == 200
         # Thread is started, give it a moment
         import time; time.sleep(0.5)
-        mock_sync.assert_called_once_with([acc_id])
+        mock_sync.assert_called_once()
+        args, kwargs = mock_sync.call_args
+        assert args[0] == [acc_id]
 
 
 def test_connect_mt5_no_credentials(client, auth_headers):
@@ -190,11 +192,12 @@ def test_update_status_preserves_account_errors():
 
 
 def test_sync_one_raises_on_bad_login():
-    """_sync_one should raise RuntimeError when mt5.login fails."""
+    """_sync_one should raise RuntimeError when MT5 terminal can't connect."""
     from backend.mt5_sync import _sync_one
 
     mock_mt5 = MagicMock()
-    mock_mt5.login.return_value = False
+    # Both initialize attempts fail → _ensure_mt5_ready returns False
+    mock_mt5.initialize.return_value = False
     mock_mt5.last_error.return_value = (-6, "Terminal: Authorization failed")
 
     mock_account = MagicMock()
@@ -206,16 +209,19 @@ def test_sync_one_raises_on_bad_login():
 
     mock_db = MagicMock()
 
-    with patch("backend.encryption.decrypt", return_value="decrypted_pwd"):
-        with pytest.raises(RuntimeError, match="Login failed"):
+    with patch("backend.encryption.decrypt", return_value="decrypted_pwd"), \
+         patch("backend.mt5_sync._kill_mt5"):
+        with pytest.raises(RuntimeError, match="Could not connect"):
             _sync_one(mock_mt5, mock_db, mock_account, {})
 
 
 def test_sync_one_succeeds_on_good_login():
-    """_sync_one should proceed when mt5.login succeeds."""
+    """_sync_one should proceed when MT5 terminal connects and login succeeds."""
     from backend.mt5_sync import _sync_one
 
     mock_mt5 = MagicMock()
+    mock_mt5.initialize.return_value = True
+    mock_mt5.terminal_info.return_value = MagicMock(connected=True)
     mock_mt5.login.return_value = True
     mock_mt5.account_info.return_value = MagicMock(balance=10000, equity=10000)
     mock_mt5.history_deals_get.return_value = []
@@ -236,7 +242,7 @@ def test_sync_one_succeeds_on_good_login():
                     with patch("backend.mt5_sync._upload_cancelled", return_value=0):
                         result = _sync_one(mock_mt5, mock_db, mock_account, {})
     assert result == 0
-    mock_mt5.login.assert_called_once_with(12345, password="decrypted_pwd", server="TestServer")
+    mock_mt5.login.assert_called_once_with(12345, password="decrypted_pwd", server="TestServer", timeout=3000)
 
 
 # ── Feature request endpoint ────────────────────────────────────────────────

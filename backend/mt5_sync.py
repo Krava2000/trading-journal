@@ -7,7 +7,6 @@ MT5 Background Sync
 import asyncio
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("mt5_sync")
@@ -51,6 +50,12 @@ def get_status() -> dict:
     """Thread-safe read of sync_status dict."""
     with _status_lock:
         return dict(sync_status)
+
+
+def set_loop(loop: asyncio.AbstractEventLoop):
+    """Set the asyncio event loop for WebSocket notifications."""
+    global _main_loop
+    _main_loop = loop
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -265,6 +270,71 @@ def _notify(user_id: int, resource: str = "all"):
 # ── Sync one account ───────────────────────────────────────────────────────────
 
 
+def _kill_mt5():
+    """Kill MT5 terminal process."""
+    import subprocess
+    try:
+        subprocess.run(["taskkill", "/F", "/IM", "terminal64.exe", "/T"],
+                       capture_output=True, timeout=5)
+    except Exception:
+        pass
+
+
+def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) -> bool:
+    """Ensure MT5 terminal is running, connected, and logged into the right account.
+    Uses native timeout parameters. Kills and restarts terminal if stuck."""
+    import time
+
+    INIT_TIMEOUT = 3000    # ms
+    LOGIN_TIMEOUT = 3000   # ms
+
+    # Attempt 1: connect to running terminal
+    logger.info(f"[{name}] Connecting to MT5 terminal...")
+    ok = mt5.initialize(timeout=INIT_TIMEOUT)
+
+    if ok:
+        # Check if terminal is actually connected (not stuck on dialog)
+        ti = mt5.terminal_info()
+        if ti and ti.connected:
+            # Terminal is live — just login to switch account
+            logger.info(f"[{name}] Terminal connected, logging in...")
+            if mt5.login(login, password=password, server=server, timeout=LOGIN_TIMEOUT):
+                logger.info(f"[{name}] Login OK")
+                return True
+            logger.warning(f"[{name}] Login failed: {mt5.last_error()}")
+        else:
+            logger.warning(f"[{name}] Terminal not connected (dialog?), will restart")
+
+    # Attempt 2: kill terminal and restart with credentials
+    logger.info(f"[{name}] Killing MT5 terminal for clean restart...")
+    try:
+        mt5.shutdown()
+    except Exception:
+        pass
+    _kill_mt5()
+    time.sleep(2)
+
+    logger.info(f"[{name}] Starting MT5 with credentials (login={login}, server={server})...")
+    ok = mt5.initialize(login=login, password=password, server=server, timeout=5000)
+    if not ok:
+        logger.error(f"[{name}] MT5 initialize failed after restart: {mt5.last_error()}")
+        return False
+
+    # Verify connection
+    ti = mt5.terminal_info()
+    if not ti or not ti.connected:
+        logger.warning(f"[{name}] Terminal started but not connected, waiting...")
+        time.sleep(3)
+        ti = mt5.terminal_info()
+
+    if not ti or not ti.connected:
+        logger.error(f"[{name}] Terminal still not connected after restart")
+        return False
+
+    logger.info(f"[{name}] Terminal ready after restart")
+    return True
+
+
 def _sync_one(mt5, db, account, last_synced: dict) -> int:
     """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
     import time
@@ -280,44 +350,8 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     password = decrypt(account.mt5_password)
     server = account.mt5_server or ""
 
-    LOGIN_TIMEOUT = 10  # seconds
-
-    def _try_login():
-        return mt5.login(login, password=password, server=server)
-
-    for attempt in range(2):
-        logger.debug(f"[{name}] Attempting mt5.login (attempt {attempt+1}/2, timeout={LOGIN_TIMEOUT}s)")
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(_try_login)
-            try:
-                ok = future.result(timeout=LOGIN_TIMEOUT)
-            except FuturesTimeoutError:
-                logger.warning(f"[{name}] Login timed out after {LOGIN_TIMEOUT}s (attempt {attempt+1})")
-                ok = False
-            except Exception as e:
-                logger.error(f"[{name}] Login exception: {e}")
-                ok = False
-
-        if ok:
-            break
-
-        if attempt == 0:
-            # Retry: shutdown + re-initialize
-            logger.info(f"[{name}] Restarting MT5 terminal for retry...")
-            try:
-                mt5.shutdown()
-            except Exception:
-                pass
-            time.sleep(1)
-            if not mt5.initialize():
-                logger.error(f"[{name}] MT5 re-initialize failed: {mt5.last_error()}")
-                raise RuntimeError(f"Login timed out and MT5 re-initialize failed")
-
-    if not ok:
-        err = mt5.last_error()
-        logger.error(f"[{name}] Login FAILED after 2 attempts: {err} (login={login}, server={server})")
-        raise RuntimeError(f"Login failed: {err}")
-    logger.info(f"[{name}] Login OK in {time.monotonic()-t0:.1f}s")
+    if not _ensure_mt5_ready(mt5, login, password, server, name):
+        raise RuntimeError(f"Could not connect to MT5 terminal for {name}")
 
     info = mt5.account_info()
     if not info:
@@ -507,8 +541,8 @@ def start(loop: asyncio.AbstractEventLoop):
     logger.info("MT5 синк запущен")
 
 
-def sync_accounts_now(account_ids: list[int]):
-    """Sync specific accounts immediately in current thread. Used for on-login sync."""
+def sync_accounts_now(account_ids: list[int], user_id: int = 0):
+    """Sync specific accounts immediately. _ensure_mt5_ready handles terminal lifecycle."""
     try:
         import MetaTrader5 as mt5
     except ImportError:
@@ -518,50 +552,35 @@ def sync_accounts_now(account_ids: list[int]):
     from .database import SessionLocal
     from .models import Account
 
-    if not mt5.initialize():
-        # Try with known accounts
-        from .encryption import decrypt
-        db = SessionLocal()
-        try:
-            all_accs = db.query(Account).filter(
-                Account.mt5_login.isnot(None),
-                Account.mt5_password.isnot(None),
-                Account.is_active == True,
-            ).all()
-        finally:
-            db.close()
-
-        for acc in all_accs:
-            try:
-                pwd = decrypt(acc.mt5_password)
-                if mt5.initialize(login=acc.mt5_login, password=pwd, server=acc.mt5_server or ""):
-                    break
-            except Exception:
-                pass
-        else:
-            logger.warning("MT5 initialize failed, skipping sync")
-            return
-
     last_synced: dict = {}
 
-    logger.info(f"[on-login sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
-    for aid in account_ids:
+    logger.info(f"[sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
+    _update_status(state="syncing", current_account="starting...", accounts_done=0, accounts_total=len(account_ids), account_errors={})
+
+    for i, aid in enumerate(account_ids):
         db = SessionLocal()
         try:
             account = db.query(Account).filter(Account.id == aid).first()
             if not account:
-                logger.warning(f"[on-login sync] Account id={aid} not found, skipping")
+                logger.warning(f"[sync] Account id={aid} not found, skipping")
                 continue
-            _update_status(state="syncing", current_account=account.name, accounts_done=0, accounts_total=len(account_ids), account_errors={})
-            new = _sync_one(mt5, db, account, last_synced)
+            _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids))
+            _sync_one(mt5, db, account, last_synced)
+            _notify(user_id or account.user_id, "all")
         except Exception as e:
-            logger.error(f"[on-login sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
+            logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
             with _status_lock:
                 sync_status["account_errors"][aid] = str(e)
+            _notify(user_id or (account.user_id if account else 0), "accounts")
         finally:
             db.close()
 
-    logger.info(f"[on-login sync] Finished")
+    try:
+        mt5.shutdown()
+    except Exception:
+        pass
+
+    logger.info(f"[sync] Finished")
     _update_status(state="idle", current_account=None)
 
 

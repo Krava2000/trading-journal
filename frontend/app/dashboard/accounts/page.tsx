@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
@@ -142,6 +142,7 @@ export default function AccountsPage() {
 
   const [syncing, setSyncing] = useState<number | null>(null);
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
 
@@ -194,27 +195,38 @@ export default function AccountsPage() {
     try {
       await api.post("/accounts/sync-all");
       startCooldown("all");
-      pollSyncStatus(-1);
+      pollSyncStatus();
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.syncError"));
       setSyncing(null);
     }
   }
 
-  function pollSyncStatus(id: number) {
-    // Wait 3s for sync to start, then check once
-    setTimeout(async () => {
+  function pollSyncStatus() {
+    if (pollRef.current) clearInterval(pollRef.current);
+    let attempts = 0;
+    pollRef.current = setInterval(async () => {
+      attempts++;
+      if (attempts > 30) {
+        clearInterval(pollRef.current!);
+        pollRef.current = null;
+        setSyncing(null);
+        return;
+      }
       try {
         const { data } = await api.get("/accounts/sync-status");
         if (data.account_errors && Object.keys(data.account_errors).length > 0) {
           setSyncErrors(data.account_errors);
         }
+        if (data.state === "syncing") return;
       } catch { /* ignore */ }
+      clearInterval(pollRef.current!);
+      pollRef.current = null;
       setSyncing(null);
       load();
       queryClient.invalidateQueries({ queryKey: ["trades"] });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
-    }, 5000);
+    }, 2000);
   }
 
   async function connectMt5(id: number) {
@@ -224,7 +236,7 @@ export default function AccountsPage() {
     try {
       await api.post(`/accounts/${id}/connect-mt5`);
       startCooldown(String(id));
-      pollSyncStatus(id);
+      pollSyncStatus();
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.connectError"));
       setSyncing(null);
@@ -244,7 +256,7 @@ export default function AccountsPage() {
     try {
       await api.post(`/accounts/${id}/connect-${exchange}?days=${days}`);
       startCooldown(String(id));
-      pollSyncStatus(id);
+      pollSyncStatus();
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.connectError"));
       setSyncing(null);
@@ -268,7 +280,7 @@ export default function AccountsPage() {
         <div className="flex gap-2">
           {!isMentorView && <Button variant="outline" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
-            {getCooldown("all") > 0 ? `${getCooldown("all")}s` : t("accounts.syncAll")}
+            {getCooldown("all") > 0 ? `${getCooldown("all")}s` : syncing === -1 ? t("accounts.syncing") : t("accounts.syncAll")}
           </Button>}
           {!isMentorView && <Button onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
             <Plus size={16} /> {t("accounts.addAccount")}

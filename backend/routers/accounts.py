@@ -158,7 +158,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     plan = sub.plan if sub else "free"
     limit = 999 if plan in ("pro", "gold", "max") else 1
     ids = [a.id for a in accounts[:limit]]
-    threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), daemon=True).start()
+    threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), kwargs={"user_id": user.id}, daemon=True).start()
 
     # Also sync Binance accounts
     from .. import binance_sync
@@ -206,7 +206,7 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
-    threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
+    threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), kwargs={"user_id": user.id}, daemon=True).start()
     return {"ok": True, "message": "Синк запущен"}
 
 
