@@ -211,28 +211,6 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      {/* ── Danger zone ──────────────────────────────────────────────────── */}
-      <Card className="border-red-500/20">
-        <CardContent className="p-5">
-          <h2 className="text-sm font-semibold text-red-500 mb-3">{t("settings.dangerZone")}</h2>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium text-sm">{t("nav.deleteAccount")}</p>
-              <p className="text-xs text-muted-foreground">{t("settings.deleteDesc")}</p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="border-red-500/30 text-red-500 hover:bg-red-500/10"
-              onClick={handleDeleteAccount}
-              disabled={deleting}
-            >
-              <Trash2 size={14} className="mr-2" />
-              {deleting ? t("common.loading") : t("nav.deleteAccount")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }
