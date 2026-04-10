@@ -204,6 +204,7 @@ export interface AdminUser {
   plan_start: string | null;
   plan_end: string | null;
   manual_override: boolean;
+  payment_source: string | null;
 }
 
 export interface PaginatedAdminUsers {
@@ -220,6 +221,7 @@ export interface SubscriptionOut {
   status: string;
   current_period_start: string | null;
   current_period_end: string | null;
+  payment_source: string | null;
   created_at: string | null;
 }
 
