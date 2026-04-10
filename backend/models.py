@@ -304,6 +304,27 @@ class Subscription(Base):
     user = relationship("User")
 
 
+# ─── Crypto Payments ────────────────────────────────────────────────────────
+
+class CryptoPayment(Base):
+    __tablename__ = "crypto_payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)          # e.g. 129.0
+    currency = Column(String, default="USDT")       # USDT
+    network = Column(String, default="TRC-20")      # TRC-20
+    tx_hash = Column(String, unique=True, nullable=False)
+    status = Column(String, default="pending")       # pending | confirmed | rejected
+    plan = Column(String, default="pro")             # plan to activate on confirm
+    plan_duration_days = Column(Integer, default=365) # 365 for annual
+    admin_note = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User")
+
+
 # ─── Feature Requests ────────────────────────────────────────────────────────
 
 # ─── Support Tickets ────────────────────────────────────────────────────────

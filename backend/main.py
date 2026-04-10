@@ -302,6 +302,8 @@ app.include_router(admin.router)
 app.include_router(subscription.router)
 app.include_router(tickets.router)
 app.include_router(stripe_billing.router)
+from .routers import crypto_billing
+app.include_router(crypto_billing.router)
 app.include_router(mentor.router)
 from .routers import ai_analysis
 app.include_router(ai_analysis.router)

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     STRIPE_PRICE_PRO_PLUS_6: str = ""     # Pro+ 6 months ($65)
     STRIPE_PRICE_PRO_PLUS_12: str = ""    # Pro+ 12 months ($97)
     ANTHROPIC_API_KEY: str = ""            # Claude Haiku for AI trade analysis
+    CRYPTO_WALLET_ADDRESS: str = ""        # TRC-20 USDT wallet for crypto payments
+    CRYPTO_NOTIFY_EMAIL: str = ""          # Email to notify on new crypto payments
 
     model_config = {"env_file": str(ENV_FILE)}
 

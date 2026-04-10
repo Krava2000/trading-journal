@@ -464,3 +464,37 @@ export function useAdminUpdateTicketStatus() {
     },
   });
 }
+
+// ─── Crypto payments ──────────────────────────────────────────────────────
+
+export function useSubmitCryptoPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tx_hash: string) => api.post("/crypto/submit", { tx_hash }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["crypto", "my-payments"] }); },
+  });
+}
+
+export function useAdminPendingCrypto() {
+  return useQuery({
+    queryKey: ["admin", "crypto", "pending"],
+    queryFn: () => api.get("/crypto/admin/pending").then((r) => r.data as { id: number; user_id: number; username: string; email: string; amount: number; currency: string; network: string; tx_hash: string; plan: string; plan_duration_days: number; created_at: string }[]),
+  });
+}
+
+export function useAdminConfirmCrypto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (paymentId: number) => api.post(`/crypto/admin/${paymentId}/confirm`).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "crypto"] }); },
+  });
+}
+
+export function useAdminRejectCrypto() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ paymentId, note }: { paymentId: number; note: string }) =>
+      api.post(`/crypto/admin/${paymentId}/reject`, { note }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "crypto"] }); },
+  });
+}

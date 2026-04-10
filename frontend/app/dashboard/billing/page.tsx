@@ -1,12 +1,13 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CreditCard, Download, ExternalLink, Crown, Check } from "lucide-react";
+import { CreditCard, Download, ExternalLink, Crown, Check, Copy, CheckCircle, X } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useT } from "@/lib/useT";
 import { useMySubscription } from "@/lib/queries";
-import { useInvoices, useCreateCheckout, useCreatePortal } from "@/lib/queries";
+import { useInvoices, useCreateCheckout, useCreatePortal, useSubmitCryptoPayment } from "@/lib/queries";
 import api from "@/lib/api";
 
 export default function BillingPage() {
@@ -17,6 +18,28 @@ export default function BillingPage() {
   const checkout = useCreateCheckout();
   const portal = useCreatePortal();
   const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("12mo");
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [cryptoStep, setCryptoStep] = useState<"choose" | "pay">("choose");
+  const [txHash, setTxHash] = useState("");
+  const [txError, setTxError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [cryptoInfo, setCryptoInfo] = useState<{ wallet_address: string; amount: number } | null>(null);
+  const [myPayments, setMyPayments] = useState<{ id: number; tx_hash: string; status: string; admin_note?: string }[]>([]);
+  const submitCrypto = useSubmitCryptoPayment();
+
+  // Fetch crypto info only when user clicks upgrade — returns true if crypto available
+  const loadCryptoInfo = async (): Promise<boolean> => {
+    try {
+      const res = await api.get("/crypto/info");
+      setCryptoInfo(res.data);
+      const payments = await api.get("/crypto/my-payments");
+      setMyPayments(payments.data);
+      return !!res.data?.wallet_address;
+    } catch {
+      setCryptoInfo(null);
+      return false;
+    }
+  };
 
   useEffect(() => {
     api.post("/billing/sync").then(() => {
@@ -147,7 +170,11 @@ export default function BillingPage() {
             {currentPlan !== "free" ? (
               <Button disabled className="w-full mt-4">{t("billing.current")}</Button>
             ) : (
-              <Button onClick={handleUpgrade} disabled={checkout.isPending} className="w-full mt-4">
+              <Button onClick={async () => {
+                const hasCrypto = await loadCryptoInfo();
+                if (hasCrypto) { setCryptoStep("choose"); setShowPaymentModal(true); }
+                else { handleUpgrade(); }
+              }} disabled={checkout.isPending} className="w-full mt-4">
                 {t("billing.upgrade")}
               </Button>
             )}
@@ -202,6 +229,146 @@ export default function BillingPage() {
           </div>
         )}
       </div>
+      {/* Payment method modal */}
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => { setShowPaymentModal(false); setCryptoStep("choose"); }}>
+          <div className="w-[440px] max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+
+            {cryptoStep === "choose" ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-lg">{t("billing.chooseMethod")}</h3>
+                  <button onClick={() => setShowPaymentModal(false)} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {/* Card option */}
+                <button
+                  onClick={() => { setShowPaymentModal(false); handleUpgrade(); }}
+                  className="w-full text-left p-4 rounded-xl border border-border hover:border-primary/50 hover:bg-primary/5 transition-colors group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
+                      <CreditCard size={20} className="text-blue-400" />
+                    </div>
+                    <div>
+                      <p className="font-medium group-hover:text-primary transition-colors">{t("billing.payCard")}</p>
+                      <p className="text-xs text-muted-foreground">{t("billing.payCardDesc")}</p>
+                    </div>
+                  </div>
+                </button>
+
+                {/* Crypto option */}
+                {billingPeriod === "12mo" ? (
+                  <button
+                    onClick={() => setCryptoStep("pay")}
+                    className="w-full text-left p-4 rounded-xl border border-border hover:border-violet-500/50 hover:bg-violet-500/5 transition-colors group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
+                        <span className="text-violet-400 font-bold text-sm">₮</span>
+                      </div>
+                      <div>
+                        <p className="font-medium group-hover:text-violet-400 transition-colors">{t("billing.payCrypto")}</p>
+                        <p className="text-xs text-muted-foreground">{t("billing.payCryptoDesc")}</p>
+                      </div>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="w-full p-4 rounded-xl border border-border opacity-40">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                        <span className="text-muted-foreground font-bold text-sm">₮</span>
+                      </div>
+                      <div>
+                        <p className="font-medium">{t("billing.payCrypto")}</p>
+                        <p className="text-xs text-muted-foreground">{t("billing.payCryptoAnnual")}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Crypto pay step */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-lg">{t("billing.cryptoTitle")}</h3>
+                  <button onClick={() => { setShowPaymentModal(false); setCryptoStep("choose"); }} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <p className="text-sm text-muted-foreground">{t("billing.cryptoDesc", { amount: String(cryptoInfo?.amount ?? 129) })}</p>
+
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">{t("billing.cryptoWallet")}</p>
+                  <div className="flex gap-2">
+                    <code className="flex-1 px-3 py-2 rounded-lg bg-muted text-sm font-mono break-all">{cryptoInfo?.wallet_address}</code>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => { navigator.clipboard.writeText(cryptoInfo?.wallet_address ?? ""); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
+                    >
+                      {copied ? <CheckCircle size={14} className="text-green-400" /> : <Copy size={14} />}
+                    </Button>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">{t("billing.cryptoTxHash")}</p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={txHash}
+                      onChange={(e) => { setTxHash(e.target.value); setTxError(""); }}
+                      placeholder={t("billing.cryptoTxPlaceholder")}
+                      className={`font-mono text-sm ${txError ? "border-red-500" : ""}`}
+                    />
+                    <Button
+                      onClick={() => {
+                        const hash = txHash.trim();
+                        if (!/^[a-fA-F0-9]{64}$/.test(hash)) { setTxError(t("billing.cryptoInvalidHash")); return; }
+                        setTxError("");
+                        submitCrypto.mutate(hash, {
+                          onSuccess: () => { setTxHash(""); setShowPaymentModal(false); setCryptoStep("choose"); },
+                          onError: (err: any) => { setTxError(err?.response?.data?.detail || "Error"); },
+                        });
+                      }}
+                      disabled={!txHash.trim() || submitCrypto.isPending}
+                      className="shrink-0"
+                    >
+                      {t("billing.cryptoSubmit")}
+                    </Button>
+                  </div>
+                  {txError && <p className="text-xs text-red-400 mt-1">{txError}</p>}
+                </div>
+
+                {myPayments.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    {myPayments.map((p) => (
+                      <div key={p.id} className="flex items-center justify-between text-sm">
+                        <span className="font-mono text-xs text-muted-foreground">{p.tx_hash.slice(0, 12)}...{p.tx_hash.slice(-8)}</span>
+                        <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${
+                          p.status === "confirmed" ? "bg-green-500/20 text-green-400" :
+                          p.status === "rejected" ? "bg-red-500/20 text-red-400" :
+                          "bg-yellow-500/20 text-yellow-400"
+                        }`}>
+                          {p.status === "pending" ? t("billing.cryptoPending") : p.status === "confirmed" ? t("billing.cryptoConfirmed") : t("billing.cryptoRejected")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button onClick={() => setCryptoStep("choose")} className="text-xs text-muted-foreground hover:text-foreground transition-colors underline underline-offset-2">
+                  ← {t("billing.payCard")}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
