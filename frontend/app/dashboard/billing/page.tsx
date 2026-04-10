@@ -16,7 +16,7 @@ export default function BillingPage() {
   const { data: invoices = [], isLoading: loadingInvoices } = useInvoices();
   const checkout = useCreateCheckout();
   const portal = useCreatePortal();
-  const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("month");
+  const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("12mo");
 
   useEffect(() => {
     api.post("/billing/sync").then(() => {

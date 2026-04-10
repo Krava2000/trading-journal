@@ -11,7 +11,7 @@ export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [showLangPicker, setShowLangPicker] = useState(false);
   const [dark, setDark] = useState(true);
-  const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("month");
+  const [billingPeriod, setBillingPeriod] = useState<"month" | "6mo" | "12mo">("12mo");
   const t = useT();
   const { lang, setLang } = useLangStore();
 
