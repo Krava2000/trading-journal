@@ -25,6 +25,7 @@ def get_my_subscription(user: User = Depends(get_effective_user), db: Session = 
         if end < datetime.now(timezone.utc):
             sub.plan = "free"
             sub.status = "expired"
+            sub.payment_source = None  # reset so next payment source takes effect
             db.commit()
             db.refresh(sub)
     return sub
