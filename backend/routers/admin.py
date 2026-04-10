@@ -79,6 +79,7 @@ def list_users(
         d["plan_start"] = sub.current_period_start.isoformat() if sub and sub.current_period_start else None
         d["plan_end"] = sub.current_period_end.isoformat() if sub and sub.current_period_end else None
         d["manual_override"] = sub.manual_override if sub else False
+        d["payment_source"] = sub.payment_source if sub else None
         items.append(d)
 
     return {
@@ -212,6 +213,7 @@ def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = De
 
     for field, value in data.model_dump(exclude_none=True).items():
         setattr(sub, field, value)
+    sub.payment_source = "admin"
     db.commit()
     db.refresh(sub)
     return {

@@ -346,6 +346,7 @@ class SubscriptionOut(BaseModel):
     status: str
     current_period_start: Optional[datetime] = None
     current_period_end: Optional[datetime] = None
+    payment_source: Optional[str] = None
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}

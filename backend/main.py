@@ -132,6 +132,14 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration subscriptions.manual_override failed: %s", e)
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS payment_source VARCHAR"))
+        else:
+            conn.execute(text("ALTER TABLE subscriptions ADD COLUMN payment_source VARCHAR"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration subscriptions.payment_source failed: %s", e)
     # users.stripe_customer_id
     try:
         if is_postgres:

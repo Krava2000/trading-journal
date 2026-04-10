@@ -297,7 +297,8 @@ class Subscription(Base):
     status = Column(String, default="active")  # "active" | "cancelled" | "past_due"
     current_period_start = Column(DateTime(timezone=True), nullable=True)
     current_period_end = Column(DateTime(timezone=True), nullable=True)
-    manual_override = Column(Boolean, default=False)
+    manual_override = Column(Boolean, default=False)  # legacy, use payment_source
+    payment_source = Column(String, nullable=True)    # "stripe" | "crypto" | "admin" | null (legacy)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

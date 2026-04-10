@@ -211,12 +211,13 @@ def _handle_checkout_completed(session, db: Session):
 
         sub.plan = plan
         sub.status = "active"
+        sub.payment_source = "stripe"
         if sd.get("current_period_start"):
             sub.current_period_start = datetime.fromtimestamp(sd["current_period_start"], tz=timezone.utc)
         if sd.get("current_period_end"):
             sub.current_period_end = datetime.fromtimestamp(sd["current_period_end"], tz=timezone.utc)
         db.commit()
-        logger.info("Subscription activated: user=%s plan=%s", user.id, plan)
+        logger.info("Subscription activated: user=%s plan=%s source=stripe", user.id, plan)
 
 
 def _handle_subscription_updated(stripe_sub, db: Session):
@@ -236,18 +237,19 @@ def _handle_subscription_updated(stripe_sub, db: Session):
         sub = Subscription(user_id=user.id)
         db.add(sub)
 
-    if sub.manual_override:
-        logger.info("Stripe subscription updated but manual_override=True, skipping for user=%s", user.id)
+    if sub.payment_source in ("crypto", "admin"):
+        logger.info("Stripe subscription updated but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
         return
 
     sub.plan = plan
     sub.status = "active" if status == "active" else ("past_due" if status == "past_due" else "cancelled")
+    sub.payment_source = "stripe"
     if sd.get("current_period_start"):
         sub.current_period_start = datetime.fromtimestamp(sd["current_period_start"], tz=timezone.utc)
     if sd.get("current_period_end"):
         sub.current_period_end = datetime.fromtimestamp(sd["current_period_end"], tz=timezone.utc)
     db.commit()
-    logger.info("Subscription updated: user=%s plan=%s status=%s", user.id, plan, status)
+    logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, plan, status)
 
 
 def _handle_subscription_deleted(stripe_sub, db: Session):
@@ -260,8 +262,8 @@ def _handle_subscription_deleted(stripe_sub, db: Session):
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if sub:
-        if sub.manual_override:
-            logger.info("Stripe subscription deleted but manual_override=True, skipping downgrade for user=%s", user.id)
+        if sub.payment_source in ("crypto", "admin"):
+            logger.info("Stripe subscription deleted but payment_source=%s, skipping downgrade for user=%s", sub.payment_source, user.id)
             return
         sub.plan = "free"
         sub.status = "cancelled"

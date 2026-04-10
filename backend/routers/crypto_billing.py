@@ -202,7 +202,7 @@ def admin_confirm(
     sub.status = "active"
     sub.current_period_start = now
     sub.current_period_end = base + timedelta(days=payment.plan_duration_days)
-    sub.manual_override = True  # prevent Stripe webhook from overwriting
+    sub.payment_source = "crypto"
 
     # Commit plan activation FIRST — so if Stripe cancel fails, plan is still active
     db.commit()
