@@ -50,6 +50,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.logout": "Выйти",
     "nav.deleteAccount": "Удалить аккаунт",
     "nav.deleteAccountConfirm": "Вы уверены, что хотите безвозвратно удалить аккаунт? Все данные (сделки, дневник, настройки) будут потеряны навсегда. Это действие нельзя отменить.",
+    "nav.deleteAccountWord": "удалить",
 
     // Login/Register
     "auth.login": "Войти",
@@ -601,6 +602,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.save": "Сохранить",
     "modal.saving": "Сохранение...",
     "modal.cancel": "Отмена",
+    "modal.confirm": "Подтвердить",
+    "modal.typeToConfirm": "Введите {word} для подтверждения:",
     "modal.account": "Счёт",
     "modal.accountLabel": "Счёт *",
     "modal.selectAccount": "Выберите счёт",
@@ -1232,6 +1235,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.logout": "Log out",
     "nav.deleteAccount": "Delete account",
     "nav.deleteAccountConfirm": "Are you sure you want to permanently delete your account? All your data (trades, journal, settings) will be lost forever. This cannot be undone.",
+    "nav.deleteAccountWord": "delete",
 
     // Login/Register
     "auth.login": "Sign in",
@@ -1783,6 +1787,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.save": "Save",
     "modal.saving": "Saving...",
     "modal.cancel": "Cancel",
+    "modal.confirm": "Confirm",
+    "modal.typeToConfirm": "Type {word} to confirm:",
     "modal.account": "Account",
     "modal.accountLabel": "Account *",
     "modal.selectAccount": "Select account",

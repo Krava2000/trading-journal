@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
 import { ChevronDown, X, TrendingUp, TrendingDown, RefreshCw, AlertCircle, Settings, Zap, Star, StarOff } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useCurrency } from "@/lib/useCurrency";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -101,6 +102,7 @@ const modeBtn = (current: string, val: string, label: string, set: (v: string) =
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function TradingPage() {
   const t = useT();
+  const confirm = useConfirm();
   const { symbol: currSym, convert } = useCurrency();
   const [accounts, setAccounts] = useState<MT5Account[]>([]);
   const [acct, setAcct] = useState<MT5Account | null>(null);
@@ -269,12 +271,16 @@ export default function TradingPage() {
   }
 
   async function closePosition(ticket: number) {
-    if (!acct || !confirm(t("trading.confirmClose", { ticket: String(ticket) }))) return;
+    if (!acct) return;
+    const ok = await confirm({ description: t("trading.confirmClose", { ticket: String(ticket) }), variant: "destructive" });
+    if (!ok) return;
     try { await api.delete(`/trading/position/${ticket}?account_id=${acct.id}`); refreshPositions(); }
     catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
   }
   async function cancelOrder(ticket: number) {
-    if (!acct || !confirm(t("trading.confirmCancel", { ticket: String(ticket) }))) return;
+    if (!acct) return;
+    const ok = await confirm({ description: t("trading.confirmCancel", { ticket: String(ticket) }) });
+    if (!ok) return;
     try { await api.delete(`/trading/order/${ticket}?account_id=${acct.id}`); refreshPositions(); }
     catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
   }

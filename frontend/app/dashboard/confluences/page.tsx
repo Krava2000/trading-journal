@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useMentorStore } from "@/store/mentor";
 
 const COLORS = [
@@ -90,6 +91,7 @@ function ConfluenceForm({
 
 export default function ConfluencesPage() {
   const t = useT();
+  const confirm = useConfirm();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { data: confluences = [] } = useConfluences();
   const createMutation = useCreateConfluence();
@@ -107,8 +109,9 @@ export default function ConfluencesPage() {
     updateMutation.mutate({ id, data }, { onSuccess: () => setEditId(null) });
   }
 
-  function handleDelete(id: number) {
-    if (!confirm(t("confluences.confirmDelete"))) return;
+  async function handleDelete(id: number) {
+    const ok = await confirm({ description: t("confluences.confirmDelete"), variant: "destructive" });
+    if (!ok) return;
     deleteMutation.mutate(id);
   }
 

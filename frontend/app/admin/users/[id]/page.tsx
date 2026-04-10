@@ -3,6 +3,7 @@ import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
   const router = useRouter();
   const qc = useQueryClient();
   const [loading, setLoading] = useState("");
+  const confirm = useConfirm();
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["admin", "user", id],
@@ -36,7 +38,8 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
     setLoading(act);
     try {
       if (act === "delete") {
-        if (!confirm("Delete this user and all their data?")) { setLoading(""); return; }
+        const ok = await confirm({ description: "Delete this user and all their data?", variant: "destructive" });
+        if (!ok) { setLoading(""); return; }
         await api.delete(`/admin/users/${id}`);
         qc.invalidateQueries({ queryKey: ["admin"] });
         router.push("/admin/users");

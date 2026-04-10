@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -641,6 +642,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 
 export default function TradesPage() {
   const t = useT();
+  const confirm = useConfirm();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
@@ -710,7 +712,8 @@ export default function TradesPage() {
   }
 
   async function deleteTrade(id: number) {
-    if (!confirm(t("trades.confirmDelete"))) return;
+    const ok = await confirm({ description: t("trades.confirmDelete"), variant: "destructive" });
+    if (!ok) return;
     deleteMutation.mutate(id);
   }
 

@@ -12,7 +12,7 @@ from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("bybit_sync")
 
-CYCLE_INTERVAL = 300   # секунд между полными циклами (5 минут)
+CYCLE_INTERVAL = 30    # секунд между полными циклами
 DAYS_INITIAL   = 180   # глубина истории при первом запуске
 
 _stop_event        = threading.Event()

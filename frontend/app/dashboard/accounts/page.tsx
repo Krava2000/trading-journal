@@ -158,10 +158,10 @@ export default function AccountsPage() {
   }, [Object.keys(cooldowns).length]);
 
   function startCooldown(key: string) {
-    setCooldowns((prev) => ({ ...prev, [key]: 60 }));
+    setCooldowns((prev) => ({ ...prev, [key]: 30 }));
     try {
       const saved = JSON.parse(localStorage.getItem("sync_cooldowns") || "{}");
-      saved[key] = Date.now() + 60000;
+      saved[key] = Date.now() + 30000;
       localStorage.setItem("sync_cooldowns", JSON.stringify(saved));
     } catch { /* ignore */ }
   }

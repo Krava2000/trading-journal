@@ -12,7 +12,7 @@ from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("mt5_sync")
 
-CYCLE_INTERVAL = 300   # секунд между полными циклами (5 минут)
+CYCLE_INTERVAL = 30    # секунд между полными циклами
 DAYS_INITIAL   = 365   # глубина истории при первом запуске
 
 ORDER_STATE_CANCELED = 2

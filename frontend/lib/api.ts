@@ -20,7 +20,7 @@ api.interceptors.response.use(
   (res) => res,
   (err) => {
     if (typeof window !== "undefined") {
-      if (err.response?.status === 401) {
+      if (err.response?.status === 401 && !err.config?.url?.startsWith("/auth/")) {
         window.location.href = "/login";
       } else if (err.response?.status === 403 && err.response?.data?.detail === "Demo account is read-only") {
         alert("Demo account is read-only. Register to use all features.");

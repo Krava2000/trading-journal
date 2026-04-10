@@ -4,6 +4,7 @@ import { HelpCircle, Plus, Clock, MessageCircle, ChevronRight, ArrowLeft, Send, 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useMyTickets, useCreateTicket, useTicket, useSendTicketMessage, useDeleteTicketUser } from "@/lib/queries";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -149,6 +150,7 @@ export default function FeatureRequestPage() {
 
 function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => void }) {
   const t = useT();
+  const confirm = useConfirm();
   const { data: ticket, isLoading } = useTicket(ticketId);
   const sendMessage = useSendTicketMessage();
   const deleteTicket = useDeleteTicketUser();
@@ -183,7 +185,8 @@ function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => vo
           </p>
         </div>
         <Button variant="ghost" size="sm" className="shrink-0 text-destructive hover:text-destructive" onClick={async () => {
-          if (!confirm(t("ticket.deleteConfirm"))) return;
+          const ok = await confirm({ description: t("ticket.deleteConfirm"), variant: "destructive" });
+          if (!ok) return;
           await deleteTicket.mutateAsync(ticketId);
           onBack();
         }}>

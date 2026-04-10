@@ -25,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 const tt = {
   contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
@@ -45,6 +46,7 @@ export default function DashboardPage() {
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
+  const confirmDialog = useConfirm();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
 
   const a = analytics;
@@ -267,7 +269,8 @@ export default function DashboardPage() {
             input.onchange = async () => {
               const file = input.files?.[0];
               if (!file) return;
-              if (!confirm(t("overview.importConfirm"))) return;
+              const ok = await confirmDialog({ description: t("overview.importConfirm") });
+              if (!ok) return;
               try {
                 const form = new FormData();
                 form.append("file", file);

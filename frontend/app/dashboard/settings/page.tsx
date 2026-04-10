@@ -14,6 +14,7 @@ import { useThemeStore } from "@/store/theme";
 import type { AccentColor } from "@/store/theme";
 import { useLangStore } from "@/store/lang";
 import { useT } from "@/lib/useT";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import api from "@/lib/api";
 
 const CURRENCIES = [
@@ -40,6 +41,7 @@ const LANGUAGES = [
 
 export default function SettingsPage() {
   const t = useT();
+  const confirm = useConfirm();
   const { user, logout, fetchMe } = useAuthStore();
   const { theme, accent, toggleTheme, setAccent } = useThemeStore();
   const { lang, setLang } = useLangStore();
@@ -56,7 +58,12 @@ export default function SettingsPage() {
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm(t("nav.deleteAccountConfirm"))) return;
+    const ok = await confirm({
+      description: t("nav.deleteAccountConfirm"),
+      variant: "destructive",
+      requireText: t("nav.deleteAccountWord"),
+    });
+    if (!ok) return;
     setDeleting(true);
     try {
       await api.delete("/auth/me");
