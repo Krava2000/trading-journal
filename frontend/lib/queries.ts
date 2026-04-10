@@ -53,7 +53,13 @@ export function useAIAnalysis() {
 export function useGenerateAIAnalysis() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (lang: string) => api.post<AIAnalysisResult>(`/ai-analysis/generate?lang=${lang}`).then((r) => r.data),
+    mutationFn: (params: { lang: string; date_from?: string; date_to?: string; symbol?: string }) => {
+      const p = new URLSearchParams({ lang: params.lang });
+      if (params.date_from) p.set("date_from", params.date_from);
+      if (params.date_to) p.set("date_to", params.date_to);
+      if (params.symbol) p.set("symbol", params.symbol);
+      return api.post<AIAnalysisResult>(`/ai-analysis/generate?${p}`).then((r) => r.data);
+    },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["ai-analysis"] }); },
   });
 }

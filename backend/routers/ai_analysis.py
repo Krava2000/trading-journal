@@ -42,7 +42,7 @@ def _get_cached(user_id: int, db: Session) -> AIAnalysis | None:
     ).order_by(AIAnalysis.created_at.desc()).first()
 
 
-def _collect_stats(user: User, db: Session) -> dict | None:
+def _collect_stats(user: User, db: Session, *, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
     """Collect aggregated analytics for the AI prompt. Returns None if no trades."""
     from ..models import Trade, Account, Rule, TradeRuleCheck, Confluence, TradeConfluence
     from sqlalchemy import case
@@ -52,6 +52,16 @@ def _collect_stats(user: User, db: Session) -> dict | None:
         return None
 
     pnl_filter = [Trade.account_id.in_(account_ids), Trade.profit_loss.isnot(None)]
+    if date_from:
+        pnl_filter.append(Trade.open_time >= date_from)
+    if date_to:
+        pnl_filter.append(Trade.open_time <= date_to + "T23:59:59")
+    if symbol:
+        sym_list = [s.strip() for s in symbol.split(",") if s.strip()]
+        if len(sym_list) == 1:
+            pnl_filter.append(Trade.symbol == sym_list[0])
+        elif sym_list:
+            pnl_filter.append(Trade.symbol.in_(sym_list))
 
     total = db.query(func.count()).filter(*pnl_filter).scalar()
     if not total or total < 5:
@@ -199,10 +209,13 @@ def get_analysis(
 @router.post("/generate")
 def generate_analysis(
     lang: str = Query("ru"),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    symbol: str | None = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Generate a new AI analysis. Rate-limited to 2/week per user."""
+    """Generate a new AI analysis. Rate-limited to 3/week per user."""
     # Check plan
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     plan = sub.plan if sub else "free"
@@ -217,14 +230,25 @@ def generate_analysis(
     if used >= MAX_PER_WEEK:
         raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
 
-    # Collect stats
-    stats = _collect_stats(user, db)
+    # Collect stats (with optional filters)
+    stats = _collect_stats(user, db, date_from=date_from, date_to=date_to, symbol=symbol)
     if not stats:
         raise HTTPException(status_code=400, detail="Not enough trades (minimum 5)")
 
     # Check API key
     if not settings.ANTHROPIC_API_KEY:
         raise HTTPException(status_code=500, detail="AI analysis not configured")
+
+    # Add filter context to stats so AI knows the scope
+    filter_desc = []
+    if symbol:
+        filter_desc.append(f"instrument: {symbol}")
+    if date_from:
+        filter_desc.append(f"from: {date_from}")
+    if date_to:
+        filter_desc.append(f"to: {date_to}")
+    if filter_desc:
+        stats["filter"] = ", ".join(filter_desc)
 
     # Call Haiku
     try:
