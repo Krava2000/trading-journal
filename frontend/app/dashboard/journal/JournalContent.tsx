@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useCurrency } from "@/lib/useCurrency";
 import { useMentorStore } from "@/store/mentor";
+import { usePaywallStore } from "@/store/paywall";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -103,21 +104,21 @@ function DayEditor({
         class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[200px] text-gray-200",
       },
       handleDrop: (view, event, _slice, moved) => {
-        if (!isPremium) return false;
         if (moved || !event.dataTransfer?.files?.length) return false;
         const files = Array.from(event.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
         if (!files.length) return false;
         event.preventDefault();
+        if (!isPremium) { usePaywallStore.getState().show("screenshots"); return true; }
         files.forEach((file) => doUpload(file));
         return true;
       },
       handlePaste: (view, event) => {
-        if (!isPremium) return false;
         const items = event.clipboardData?.items;
         if (!items) return false;
         for (const item of Array.from(items)) {
           if (item.type.startsWith("image/")) {
             event.preventDefault();
+            if (!isPremium) { usePaywallStore.getState().show("screenshots"); return true; }
             const file = item.getAsFile();
             if (file) doUpload(file);
             return true;
@@ -173,6 +174,7 @@ function DayEditor({
   }, [editor]);
 
   function handleImageUpload() {
+    if (!isPremium) { usePaywallStore.getState().show("screenshots"); return; }
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
@@ -289,13 +291,14 @@ function DayEditor({
       {/* Editor */}
       <Card
         className={`flex-1 flex flex-col min-h-0 p-3 gap-0 relative transition-colors ${dragOver ? "ring-2 ring-primary/50 bg-primary/5" : ""}`}
-        onDragOver={(e) => { if (!isPremium) return; e.preventDefault(); setDragOver(true); }}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
-          if (!isPremium) return;
           const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+          if (!files.length) return;
+          if (!isPremium) { usePaywallStore.getState().show("screenshots"); return; }
           files.forEach((file) => doUpload(file));
         }}
       >
@@ -304,7 +307,7 @@ function DayEditor({
             <p className="text-sm text-primary font-medium">{t("journal.dropImages")}</p>
           </div>
         )}
-        <Toolbar editor={editor} onImageUpload={handleImageUpload} showImageBtn={isPremium} />
+        <Toolbar editor={editor} onImageUpload={handleImageUpload} />
         <div className="flex-1 overflow-y-auto min-h-0">
           <EditorContent editor={editor} />
         </div>
