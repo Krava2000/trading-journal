@@ -202,15 +202,16 @@ def admin_confirm(
     sub.status = "active"
     sub.current_period_start = now
     sub.current_period_end = base + timedelta(days=payment.plan_duration_days)
-    sub.manual_override = True  # prevent Stripe sync from overwriting
+    sub.manual_override = True  # prevent Stripe webhook from overwriting
+
+    # Commit plan activation FIRST — so if Stripe cancel fails, plan is still active
+    db.commit()
 
     # Cancel active Stripe subscription if exists (prevent double billing)
     stripe_cancelled = False
     user = db.query(User).filter(User.id == payment.user_id).first()
     if user and user.stripe_customer_id:
         stripe_cancelled = _cancel_stripe_subscription(user.stripe_customer_id)
-
-    db.commit()
     logger.info("Crypto payment %d confirmed for user %d — %s plan until %s (stripe_cancelled=%s)",
                 payment.id, payment.user_id, sub.plan, sub.current_period_end, stripe_cancelled)
 

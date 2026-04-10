@@ -236,6 +236,10 @@ def _handle_subscription_updated(stripe_sub, db: Session):
         sub = Subscription(user_id=user.id)
         db.add(sub)
 
+    if sub.manual_override:
+        logger.info("Stripe subscription updated but manual_override=True, skipping for user=%s", user.id)
+        return
+
     sub.plan = plan
     sub.status = "active" if status == "active" else ("past_due" if status == "past_due" else "cancelled")
     if sd.get("current_period_start"):
@@ -256,6 +260,9 @@ def _handle_subscription_deleted(stripe_sub, db: Session):
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if sub:
+        if sub.manual_override:
+            logger.info("Stripe subscription deleted but manual_override=True, skipping downgrade for user=%s", user.id)
+            return
         sub.plan = "free"
         sub.status = "cancelled"
         db.commit()
