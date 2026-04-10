@@ -1044,6 +1044,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "mentor.backToMyData": "Вернуться к своим данным",
     "guide.title": "Как эффективно вести торговый дневник",
     "guide.subtitle": "Практическое руководство, которое поможет вам превратить ведение дневника в привычку и улучшить результаты торговли.",
+    "guide.credibility": "На основе опыта в 3 000+ сделок за несколько лет активной торговли.",
 
     "guide.whyTitle": "Зачем вести торговый дневник?",
     "guide.whyP1": "Большинство трейдеров теряют деньги не из-за плохой стратегии, а из-за повторяющихся ошибок, которые они не замечают. Дневник делает эти ошибки видимыми.",
@@ -1114,9 +1115,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.mindsetL4": "Перечитывайте записи раз в неделю — паттерны станут очевидными",
     "guide.mindsetTip": "Трейдеры, которые ведут дневник регулярно, улучшают результаты не потому что узнают что-то новое, а потому что перестают повторять старые ошибки.",
 
-    "guide.ctaTitle": "Хотите увидеть пример?",
-    "guide.ctaSub": "Посмотрите демо-аккаунт — там показан идеальный дневник с реальными сделками, правилами и аналитикой.",
-    "guide.ctaBtn": "Открыть демо",
+    "guide.ctaTitle": "Готовы применить?",
+    "guide.ctaFreeSub": "На бесплатном плане вы можете вести дневник и записывать сделки. Когда накопите 30–50 сделок с сетапами и правилами — аналитика Pro покажет, какие из них работают, а какие забирают прибыль.",
+    "guide.ctaFreeBtn": "Попробовать Pro",
+    "guide.ctaFreeLink": "или посмотрите демо →",
+    "guide.ctaProSub": "У вас есть все инструменты. Начните с одной записи сегодня — откройте Дневник и зафиксируйте свой последний торговый день.",
+    "guide.ctaProBtn": "Открыть дневник",
+    "guide.ctaProLink": "или посмотрите демо для вдохновения →",
 
     // Common
     "color.blue": "Синий",
@@ -2191,6 +2196,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "mentor.backToMyData": "Back to my data",
     "guide.title": "How to Keep an Effective Trading Journal",
     "guide.subtitle": "A practical guide to help you build a journaling habit and improve your trading results.",
+    "guide.credibility": "Based on experience from 3,000+ trades over several years of active trading.",
 
     "guide.whyTitle": "Why Keep a Trading Journal?",
     "guide.whyP1": "Most traders lose money not because of a bad strategy, but because of repeating mistakes they don't notice. A journal makes those mistakes visible.",
@@ -2261,9 +2267,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.mindsetL4": "Re-read your entries once a week — patterns will become obvious",
     "guide.mindsetTip": "Traders who journal regularly improve not because they learn something new, but because they stop repeating old mistakes.",
 
-    "guide.ctaTitle": "Want to see an example?",
-    "guide.ctaSub": "Check out the demo account — it shows an ideal journal with real trades, rules, and analytics.",
-    "guide.ctaBtn": "Open Demo",
+    "guide.ctaTitle": "Ready to apply?",
+    "guide.ctaFreeSub": "On the free plan you can keep a journal and log trades. Once you have 30–50 trades with setups and rules — Pro analytics will show which ones work and which ones cost you money.",
+    "guide.ctaFreeBtn": "Try Pro",
+    "guide.ctaFreeLink": "or check out the demo →",
+    "guide.ctaProSub": "You have all the tools. Start with one entry today — open the Journal and log your latest trading day.",
+    "guide.ctaProBtn": "Open Journal",
+    "guide.ctaProLink": "or check out the demo for inspiration →",
 
     // Common
     "color.blue": "Blue",

@@ -2,7 +2,9 @@
 import { useEffect } from "react";
 import { useT } from "@/lib/useT";
 import { useAuthStore } from "@/store/auth";
+import { useMySubscription } from "@/lib/queries";
 import api from "@/lib/api";
+import Link from "next/link";
 import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight } from "lucide-react";
 
 function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
@@ -33,6 +35,8 @@ function Tip({ children }: { children: React.ReactNode }) {
 export default function GuidePage() {
   const t = useT();
   const { user, fetchMe } = useAuthStore();
+  const { data: sub } = useMySubscription();
+  const isPro = (sub?.plan || "free") !== "free";
 
   useEffect(() => {
     if (user && !user.has_viewed_tutorial) {
@@ -46,6 +50,7 @@ export default function GuidePage() {
       <div className="space-y-2">
         <h1 className="text-2xl font-bold">{t("guide.title")}</h1>
         <p className="text-foreground/60">{t("guide.subtitle")}</p>
+        <p className="text-sm text-neutral-500 italic">{t("guide.credibility")}</p>
       </div>
 
       {/* Why journal */}
@@ -164,16 +169,19 @@ export default function GuidePage() {
       {/* CTA */}
       <div className="rounded-xl border border-primary/20 bg-primary/5 p-6 text-center space-y-3">
         <p className="text-lg font-semibold">{t("guide.ctaTitle")}</p>
-        <p className="text-sm text-muted-foreground">{t("guide.ctaSub")}</p>
-        <a
-          href="/demo"
-          target="_blank"
-          rel="noopener noreferrer"
+        <p className="text-sm text-muted-foreground">{isPro ? t("guide.ctaProSub") : t("guide.ctaFreeSub")}</p>
+        <Link
+          href={isPro ? "/dashboard/journal" : "/dashboard/billing"}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
         >
-          {t("guide.ctaBtn")}
+          {isPro ? t("guide.ctaProBtn") : t("guide.ctaFreeBtn")}
           <ArrowRight size={16} />
-        </a>
+        </Link>
+        <p className="text-xs text-muted-foreground">
+          <a href="/demo" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors underline underline-offset-2">
+            {isPro ? t("guide.ctaProLink") : t("guide.ctaFreeLink")}
+          </a>
+        </p>
       </div>
     </div>
   );
