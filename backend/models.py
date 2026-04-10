@@ -130,6 +130,9 @@ class Trade(Base):
     # Binance данные
     binance_trade_id = Column(String, nullable=True, unique=True)  # ID сделки в Binance
 
+    # QUIK данные
+    quik_trade_num = Column(String, nullable=True, unique=True)  # Номер сделки в QUIK
+
     # Заметки и теги
     notes = Column(Text, nullable=True)
     setup = Column(String, nullable=True)              # Название сетапа: "Breakout", "Reversal"

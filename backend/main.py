@@ -59,6 +59,7 @@ _trade_cols = [
     ("source", "VARCHAR"),
     ("mfe", "FLOAT"),
     ("currency", "VARCHAR"),
+    ("quik_trade_num", "VARCHAR"),
 ]
 
 with engine.connect() as conn:
@@ -87,6 +88,11 @@ with engine.connect() as conn:
         except Exception as e:
             if "already exists" not in str(e).lower():
                 logger.warning("Index ix_trades_bybit_order_id failed: %s", e)
+        try:
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_trades_quik_trade_num ON trades(quik_trade_num)"))
+        except Exception as e:
+            if "already exists" not in str(e).lower():
+                logger.warning("Index ix_trades_quik_trade_num failed: %s", e)
     # Tags: add user_id column + migrate existing tags to first user
     try:
         if is_postgres:

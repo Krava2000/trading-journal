@@ -1094,6 +1094,334 @@ def _is_bybit_csv(header_row: list[str]) -> bool:
     return _BYBIT_HEADERS.issubset(lower)
 
 
+# ─── QUIK parser ─────────────────────────────────────────────────────────────
+
+_QUIK_COLUMN_MAP = {
+    "дата сделки": "date", "дата": "date",
+    "время сделки": "time", "время": "time",
+    "код инструмента": "symbol", "инструмент": "symbol", "код бумаги": "symbol",
+    "код класса": "class_code",
+    "операция": "side",
+    "цена": "price",
+    "кол-во": "quantity", "количество": "quantity",
+    "объем": "volume", "объём": "volume",
+    "комиссия": "commission", "комиссия биржи": "commission",
+    "комиссия брокера": "commission_broker",
+    "счёт": "account", "торговый счёт": "account", "тс": "account",
+    "номер сделки": "trade_num", "номер": "trade_num",
+}
+
+_QUIK_BUY = {"купля", "купить", "buy", "b", "покупка"}
+_QUIK_SELL = {"продажа", "продать", "sell", "s"}
+
+
+def _is_quik_csv(header_row: list[str]) -> bool:
+    """Check if header row contains known QUIK Russian column names."""
+    lower = {h.strip().lower() for h in header_row}
+    mapped = sum(1 for h in lower if h in _QUIK_COLUMN_MAP)
+    return mapped >= 3
+
+
+def _is_quik_lua(lines: list[str]) -> bool:
+    """Check if file is Lua 'Хранитель сделок' format (no header, 9 fields, B/S in field[5])."""
+    for line in lines[:5]:
+        parts = line.split(";")
+        if len(parts) >= 8 and parts[5].strip().upper() in ("B", "S"):
+            return True
+    return False
+
+
+def _parse_quik_date(s: str) -> datetime:
+    """Parse QUIK date formats: DD.MM.YYYY, YYYY.MM.DD, YYYY-MM-DD, YYYYMMDD."""
+    s = s.strip()
+    for fmt in ("%d.%m.%Y", "%Y.%m.%d", "%Y-%m-%d", "%Y%m%d"):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"Cannot parse QUIK date: {s}")
+
+
+def _parse_quik_time(s: str) -> tuple[int, int, int]:
+    """Parse time: HH:MM:SS or HHMMSS."""
+    s = s.strip()
+    if ":" in s:
+        parts = s.split(":")
+        return int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 0
+    if len(s) == 6:
+        return int(s[:2]), int(s[2:4]), int(s[4:6])
+    return 0, 0, 0
+
+
+def _parse_quik_side(s: str) -> str:
+    """Map QUIK operation to buy/sell."""
+    s = s.strip().lower()
+    if s in _QUIK_BUY:
+        return "buy"
+    if s in _QUIK_SELL:
+        return "sell"
+    raise ValueError(f"Unknown QUIK side: {s}")
+
+
+def _parse_quik_executions(content: bytes) -> list[dict]:
+    """Parse QUIK file into individual executions (fills)."""
+    # Decode: try UTF-8 first, then cp1251
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("cp1251", errors="replace")
+
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    if not lines:
+        return []
+
+    # Check for Lua format (no header)
+    if _is_quik_lua(lines):
+        return _parse_quik_lua_lines(lines)
+
+    # Detect delimiter: semicolon, tab, comma
+    first_line = lines[0]
+    if first_line.count(";") >= 2:
+        delimiter = ";"
+    elif first_line.count("\t") >= 2:
+        delimiter = "\t"
+    else:
+        delimiter = ","
+
+    # Parse with csv reader
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    all_rows = [r for r in reader if any(c.strip() for c in r)]
+    if not all_rows:
+        return []
+
+    # Map headers
+    header_row = all_rows[0]
+    col_map: dict[str, int] = {}
+    for i, h in enumerate(header_row):
+        key = h.strip().lower()
+        if key in _QUIK_COLUMN_MAP:
+            field = _QUIK_COLUMN_MAP[key]
+            if field not in col_map:
+                col_map[field] = i
+
+    if len(col_map) < 3:
+        return []
+
+    executions = []
+    for row in all_rows[1:]:
+        if not any(c.strip() for c in row):
+            continue
+        try:
+            ex = _parse_quik_row(row, col_map)
+            if ex:
+                executions.append(ex)
+        except (ValueError, IndexError):
+            continue
+
+    return executions
+
+
+def _parse_quik_row(row: list[str], col_map: dict[str, int]) -> dict | None:
+    """Parse a single QUIK data row into an execution dict."""
+    def _get(field: str) -> str:
+        idx = col_map.get(field)
+        if idx is not None and idx < len(row):
+            return row[idx].strip()
+        return ""
+
+    symbol = _get("symbol")
+    side_str = _get("side")
+    price_str = _get("price")
+    qty_str = _get("quantity")
+    date_str = _get("date")
+
+    if not symbol or not side_str or not price_str or not date_str:
+        return None
+
+    side = _parse_quik_side(side_str)
+    price = float(price_str.replace(",", ".").replace(" ", ""))
+    qty = float(qty_str.replace(",", ".").replace(" ", "")) if qty_str else 1.0
+
+    dt = _parse_quik_date(date_str)
+    time_str = _get("time")
+    if time_str:
+        h, m, s = _parse_quik_time(time_str)
+        dt = dt.replace(hour=h, minute=m, second=s)
+
+    commission = 0.0
+    comm_str = _get("commission")
+    if comm_str:
+        try:
+            commission += float(comm_str.replace(",", ".").replace(" ", ""))
+        except ValueError:
+            pass
+    comm_broker_str = _get("commission_broker")
+    if comm_broker_str:
+        try:
+            commission += float(comm_broker_str.replace(",", ".").replace(" ", ""))
+        except ValueError:
+            pass
+
+    trade_num = _get("trade_num")
+
+    return {
+        "symbol": symbol,
+        "side": side,
+        "price": price,
+        "quantity": qty,
+        "datetime": dt,
+        "commission": commission,
+        "trade_num": trade_num or None,
+        "class_code": _get("class_code") or None,
+    }
+
+
+def _parse_quik_lua_lines(lines: list[str]) -> list[dict]:
+    """Parse Lua 'Хранитель сделок' format: Account;SecCode;TradeNum;YYYYMMDD;HHMMSS;B/S;Lots;Price;Tooltip"""
+    executions = []
+    for line in lines:
+        parts = line.split(";")
+        if len(parts) < 8:
+            continue
+        side_raw = parts[5].strip().upper()
+        if side_raw not in ("B", "S"):
+            continue
+        try:
+            symbol = parts[1].strip()
+            trade_num = parts[2].strip()
+            dt = _parse_quik_date(parts[3].strip())
+            h, m, s = _parse_quik_time(parts[4].strip())
+            dt = dt.replace(hour=h, minute=m, second=s)
+            side = "buy" if side_raw == "B" else "sell"
+            qty = float(parts[6].strip().replace(",", "."))
+            price = float(parts[7].strip().replace(",", "."))
+            executions.append({
+                "symbol": symbol,
+                "side": side,
+                "price": price,
+                "quantity": qty,
+                "datetime": dt,
+                "commission": 0.0,
+                "trade_num": trade_num or None,
+                "class_code": None,
+            })
+        except (ValueError, IndexError):
+            continue
+    return executions
+
+
+def _group_quik_executions(executions: list[dict], account_id: int) -> list[dict]:
+    """Group QUIK executions into trades by matching buys with sells (same symbol, same date)."""
+    from collections import defaultdict
+
+    # Group by symbol + date
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for ex in executions:
+        key = (ex["symbol"], ex["datetime"].strftime("%Y-%m-%d"))
+        groups[key].append(ex)
+
+    trades = []
+    for (symbol, _date_str), fills in groups.items():
+        buys = sorted([f for f in fills if f["side"] == "buy"], key=lambda f: f["datetime"])
+        sells = sorted([f for f in fills if f["side"] == "sell"], key=lambda f: f["datetime"])
+
+        if buys and sells:
+            # Matched trade: entry = buys, exit = sells (or vice versa)
+            # Direction = side of first fill
+            if buys[0]["datetime"] <= sells[0]["datetime"]:
+                # Long: bought first, sold later
+                direction = "buy"
+                entry_fills, exit_fills = buys, sells
+            else:
+                # Short: sold first, bought later
+                direction = "sell"
+                entry_fills, exit_fills = sells, buys
+
+            entry_qty = sum(f["quantity"] for f in entry_fills)
+            exit_qty = sum(f["quantity"] for f in exit_fills)
+            entry_price = sum(f["price"] * f["quantity"] for f in entry_fills) / entry_qty if entry_qty else 0
+            exit_price = sum(f["price"] * f["quantity"] for f in exit_fills) / exit_qty if exit_qty else 0
+            total_commission = sum(f["commission"] for f in fills)
+
+            matched_qty = min(entry_qty, exit_qty)
+            if direction == "buy":
+                pnl = (exit_price - entry_price) * matched_qty
+            else:
+                pnl = (entry_price - exit_price) * matched_qty
+
+            # Collect trade_nums for dedup key
+            trade_nums = sorted(set(f["trade_num"] for f in fills if f["trade_num"]))
+            quik_key = ";".join(trade_nums) if trade_nums else None
+
+            trades.append({
+                "account_id": account_id,
+                "symbol": symbol,
+                "direction": direction,
+                "status": "closed",
+                "entry_price": round(entry_price, 6),
+                "exit_price": round(exit_price, 6),
+                "lots": matched_qty,
+                "profit_loss": round(pnl, 2),
+                "commission": round(total_commission, 2),
+                "swap": 0.0,
+                "open_time": entry_fills[0]["datetime"],
+                "close_time": exit_fills[-1]["datetime"],
+                "quik_trade_num": quik_key,
+                "source": "import",
+            })
+        else:
+            # Only buys or only sells — open position
+            side_fills = buys or sells
+            direction = side_fills[0]["side"]
+            total_qty = sum(f["quantity"] for f in side_fills)
+            avg_price = sum(f["price"] * f["quantity"] for f in side_fills) / total_qty if total_qty else 0
+            total_commission = sum(f["commission"] for f in side_fills)
+            trade_nums = sorted(set(f["trade_num"] for f in side_fills if f["trade_num"]))
+            quik_key = ";".join(trade_nums) if trade_nums else None
+
+            trades.append({
+                "account_id": account_id,
+                "symbol": symbol,
+                "direction": direction,
+                "status": "open",
+                "entry_price": round(avg_price, 6),
+                "exit_price": None,
+                "lots": total_qty,
+                "profit_loss": None,
+                "commission": round(total_commission, 2),
+                "swap": 0.0,
+                "open_time": side_fills[0]["datetime"],
+                "close_time": None,
+                "quik_trade_num": quik_key,
+                "source": "import",
+            })
+
+    return trades
+
+
+def _parse_quik_ungrouped(executions: list[dict], account_id: int) -> list[dict]:
+    """Convert individual QUIK executions into separate trade records (no grouping)."""
+    trades = []
+    for ex in executions:
+        trades.append({
+            "account_id": account_id,
+            "symbol": ex["symbol"],
+            "direction": ex["side"],
+            "status": "closed",
+            "entry_price": ex["price"],
+            "exit_price": ex["price"],
+            "lots": ex["quantity"],
+            "profit_loss": 0.0,
+            "commission": ex["commission"],
+            "swap": 0.0,
+            "open_time": ex["datetime"],
+            "close_time": ex["datetime"],
+            "quik_trade_num": ex["trade_num"],
+            "source": "import",
+        })
+    return trades
+
+
 def _extract_zip_csv(content: bytes) -> bytes | None:
     """If content is a ZIP, extract the first CSV inside it."""
     if content[:2] != b"PK":
@@ -1408,12 +1736,15 @@ async def import_csv(
         if not fname.endswith(".csv"):
             fname = "extracted.csv"
 
-    # ── Binance / Bybit CSV detection ────────────────────────────────────────
-    if fname.endswith(".csv") or csv_from_zip is not None:
+    # ── Binance / Bybit / QUIK CSV detection ────────────────────────────────
+    if fname.endswith(".csv") or fname.endswith(".txt") or csv_from_zip is not None:
         try:
             preview = content.decode("utf-8-sig")
         except UnicodeDecodeError:
-            preview = content.decode("utf-8", errors="replace")
+            try:
+                preview = content.decode("cp1251")
+            except UnicodeDecodeError:
+                preview = content.decode("utf-8", errors="replace")
         first_line = preview.split("\n", 1)[0]
         header_cols = [c.strip() for c in first_line.split(",")]
         if _is_binance_csv(header_cols):
@@ -1421,6 +1752,13 @@ async def import_csv(
             return _import_binance_csv(db, content, account_id, import_currency, offset)
         if _is_bybit_csv(header_cols):
             return _import_bybit_csv(db, content, account_id, import_currency)
+        # QUIK: try semicolon and tab headers, or Lua format
+        lines = [l.strip() for l in preview.split("\n") if l.strip()]
+        if lines:
+            semi_cols = [c.strip() for c in first_line.split(";")]
+            tab_cols = [c.strip() for c in first_line.split("\t")]
+            if _is_quik_csv(semi_cols) or _is_quik_csv(tab_cols) or _is_quik_lua(lines):
+                return _import_quik(db, content, account_id, import_currency)
 
     # ── xlsx — try Binance format first, then MT5 ──────────────────────────
     if fname.endswith(".xlsx") or fname.endswith(".xls"):
@@ -1702,6 +2040,54 @@ def _parse_bybit_csv(content: bytes, account_id: int) -> list[dict]:
 
     _log.info(f"[Bybit CSV] Parsed {len(trades)} trades from {len(closing_fills)} closing fills")
     return trades
+
+
+def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> dict:
+    """Handle QUIK terminal CSV/TXT import with dedup."""
+    from ..db_utils import upsert, count_existing
+    from ..models import Trade as TradeModel
+
+    executions = _parse_quik_executions(content)
+    if not executions:
+        raise HTTPException(status_code=400, detail="Не найдено сделок в файле QUIK")
+
+    trades = _group_quik_executions(executions, account_id)
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не удалось сгруппировать сделки QUIK")
+
+    for t in trades:
+        t["currency"] = import_currency
+
+    # Phase 1: fuzzy dedup against existing trades
+    new_trades = []
+    skipped = 0
+    for t in trades:
+        if _fuzzy_match_exists(db, account_id, t):
+            skipped += 1
+        else:
+            new_trades.append(t)
+
+    if not new_trades:
+        return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
+
+    # Phase 2: upsert by quik_trade_num (handles re-import)
+    with_key = [t for t in new_trades if t.get("quik_trade_num")]
+    without_key = [t for t in new_trades if not t.get("quik_trade_num")]
+
+    inserted = 0
+    if with_key:
+        trade_nums = [t["quik_trade_num"] for t in with_key]
+        existing = count_existing(db, TradeModel, TradeModel.quik_trade_num, trade_nums)
+        upsert(db, TradeModel, with_key, "quik_trade_num",
+               ["exit_price", "close_time", "profit_loss", "commission", "status"])
+        inserted += len(with_key) - existing
+
+    for t in without_key:
+        db.add(TradeModel(**t))
+        inserted += 1
+
+    db.commit()
+    return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
 
 
 def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
