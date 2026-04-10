@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -45,6 +45,7 @@ export default function AccountsPage() {
   const [syncDaysExchange, setSyncDaysExchange] = useState<"binance" | "bybit">("binance");
   const [syncDays, setSyncDays] = useState("30");
   const [form, setForm] = useState(emptyForm);
+  const [importFile, setImportFile] = useState<File | null>(null);
   const queryClient = useQueryClient();
 
   async function load() {
@@ -83,16 +84,34 @@ export default function AccountsPage() {
         binance_api_secret: form.binance_api_secret || null,
         binance_testnet: form.binance_testnet,
       });
-      setForm(emptyForm);
-      setShowForm(false);
-      setPlatform(null);
-      load();
       const newAcc = res.data;
       const hasMt5 = form.mt5_login && form.mt5_password;
       const hasBinance = form.binance_api_key && form.binance_api_secret;
       const hasBybit = form.bybit_api_key && form.bybit_api_secret;
+
+      // If manual account with a file — import trades immediately
+      let importMsg = "";
+      if (platform === "manual" && importFile) {
+        try {
+          const fd = new FormData();
+          fd.append("file", importFile);
+          const importRes = await api.post(`/trades/import-csv?account_id=${newAcc.id}&currency=${form.currency || "USD"}`, fd, {
+            headers: { "Content-Type": "multipart/form-data" },
+          });
+          importMsg = ` · ${importRes.data.inserted ?? 0} ${t("accounts.tradesImported")}`;
+          queryClient.invalidateQueries({ queryKey: ["trades"] });
+        } catch (err: any) {
+          importMsg = ` · ${err?.response?.data?.detail || "Import failed"}`;
+        }
+      }
+
+      setForm(emptyForm);
+      setImportFile(null);
+      setShowForm(false);
+      setPlatform(null);
+      load();
       setToast({
-        message: t("accounts.created"),
+        message: t("accounts.created") + importMsg,
         action: hasMt5 ? {
           label: t("accounts.syncNow"),
           onClick: () => { connectMt5(newAcc.id); setToast(null); },
@@ -563,6 +582,32 @@ export default function AccountsPage() {
                 </>
               )}
             </div>
+
+            {/* Import file for manual accounts */}
+            {platform === "manual" && (
+              <>
+                <Separator />
+                <div>
+                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.importTrades")}</Label>
+                  <p className="text-xs text-muted-foreground mb-2">{t("accounts.importOptional")}</p>
+                  <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 border-dashed border-border hover:border-muted-foreground cursor-pointer transition-colors text-sm text-muted-foreground">
+                    <Upload size={16} />
+                    {importFile ? importFile.name : t("accounts.importChooseFile")}
+                    <input
+                      type="file"
+                      accept=".csv,.xlsx,.xls,.txt"
+                      className="hidden"
+                      onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {importFile && (
+                    <button type="button" onClick={() => setImportFile(null)} className="text-xs text-muted-foreground hover:text-foreground mt-1 underline underline-offset-2">
+                      {t("accounts.importRemoveFile")}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
 
             {/* Platform-specific credentials */}
             {platform !== "manual" && <Separator />}
