@@ -22,7 +22,7 @@ def send_verification_email(to_email: str, token: str):
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
-            <div style="display: inline-block; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; font-weight: bold; font-size: 20px; line-height: 40px;">T</div>
+            <img src="https://dnevnik.trade/icon.svg" alt="DnevnikTrade" width="40" height="40" style="border-radius: 10px;" />
             <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">DnevnikTrade</h1>
         </div>
         <h2 style="color: #111; font-size: 20px; margin-bottom: 10px;">Verify your email</h2>
@@ -75,7 +75,7 @@ def send_reset_email(to_email: str, token: str):
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
-            <div style="display: inline-block; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(135deg, #3b82f6, #7c3aed); color: white; font-weight: bold; font-size: 20px; line-height: 40px;">T</div>
+            <img src="https://dnevnik.trade/icon.svg" alt="DnevnikTrade" width="40" height="40" style="border-radius: 10px;" />
             <h1 style="margin: 10px 0 0; font-size: 24px; color: #111;">DnevnikTrade</h1>
         </div>
         <h2 style="color: #111; font-size: 20px; margin-bottom: 10px;">Reset your password</h2>
