@@ -153,7 +153,7 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Plan</th>
                 <th className="text-center p-3">Plan Start</th>
                 <th className="text-center p-3">Plan End</th>
-                <th className="text-center p-3">Manual</th>
+                <th className="text-center p-3">Source</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
@@ -181,7 +181,16 @@ export default function AdminUsersPage() {
                     {u.plan_start ? format(new Date(u.plan_start), "dd.MM.yyyy") : "—"}
                   </td>
                   <DateCell userId={u.id} value={u.plan_end} field="current_period_end" />
-                  <ManualCell userId={u.id} value={u.manual_override} />
+                  <td className="p-3 text-center">
+                    {u.payment_source ? (
+                      <Badge className={
+                        u.payment_source === "stripe" ? "bg-purple-900/50 text-purple-400 border-transparent" :
+                        u.payment_source === "crypto" ? "bg-yellow-900/50 text-yellow-400 border-transparent" :
+                        u.payment_source === "admin" ? "bg-blue-900/50 text-blue-400 border-transparent" :
+                        "bg-muted text-muted-foreground border-transparent"
+                      }>{u.payment_source}</Badge>
+                    ) : <span className="text-muted-foreground">—</span>}
+                  </td>
                   <td className="p-3 text-right">{u.account_count}</td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>
