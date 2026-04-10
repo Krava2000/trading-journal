@@ -189,16 +189,41 @@ def admin_confirm(
         sub = Subscription(user_id=payment.user_id)
         db.add(sub)
 
+    # Extend from existing period_end if still active (don't lose remaining days)
+    base = now
+    if sub.current_period_end:
+        existing_end = sub.current_period_end
+        if existing_end.tzinfo is None:
+            existing_end = existing_end.replace(tzinfo=timezone.utc)
+        if existing_end > now:
+            base = existing_end
+
     sub.plan = payment.plan
     sub.status = "active"
     sub.current_period_start = now
-    sub.current_period_end = now + timedelta(days=payment.plan_duration_days)
+    sub.current_period_end = base + timedelta(days=payment.plan_duration_days)
     sub.manual_override = True  # prevent Stripe sync from overwriting
 
+    # Cancel active Stripe subscription if exists (prevent double billing)
+    stripe_cancelled = False
+    user = db.query(User).filter(User.id == payment.user_id).first()
+    if user and user.stripe_customer_id:
+        stripe_cancelled = _cancel_stripe_subscription(user.stripe_customer_id)
+
     db.commit()
-    logger.info("Crypto payment %d confirmed for user %d — %s plan until %s",
-                payment.id, payment.user_id, sub.plan, sub.current_period_end)
-    return {"status": "confirmed", "plan": sub.plan, "until": sub.current_period_end.isoformat()}
+    logger.info("Crypto payment %d confirmed for user %d — %s plan until %s (stripe_cancelled=%s)",
+                payment.id, payment.user_id, sub.plan, sub.current_period_end, stripe_cancelled)
+
+    # Notify user via email
+    if user:
+        _notify_user_confirmed(user, sub, stripe_cancelled)
+
+    return {
+        "status": "confirmed",
+        "plan": sub.plan,
+        "until": sub.current_period_end.isoformat(),
+        "stripe_cancelled": stripe_cancelled,
+    }
 
 
 class RejectRequest(BaseModel):
@@ -274,3 +299,68 @@ def _notify_admin(user: User, payment: CryptoPayment):
         logger.info("Crypto payment notification sent to %s", notify_email)
     except Exception as e:
         logger.warning("Failed to send crypto payment notification: %s", e)
+
+
+def _cancel_stripe_subscription(customer_id: str) -> bool:
+    """Cancel all active Stripe subscriptions for a customer."""
+    if not settings.STRIPE_SECRET_KEY:
+        return False
+    try:
+        import stripe
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        subs = stripe.Subscription.list(customer=customer_id, status="active", limit=10)
+        cancelled = False
+        for s in subs.get("data", []):
+            stripe.Subscription.cancel(s["id"])
+            logger.info("Cancelled Stripe subscription %s for customer %s", s["id"], customer_id)
+            cancelled = True
+        return cancelled
+    except Exception as e:
+        logger.warning("Failed to cancel Stripe subscription for %s: %s", customer_id, e)
+        return False
+
+
+def _notify_user_confirmed(user: User, sub: Subscription, stripe_cancelled: bool):
+    """Send email to user confirming their crypto payment was approved."""
+    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
+        return
+
+    import smtplib
+    from email.mime.text import MIMEText
+    from email.mime.multipart import MIMEMultipart
+
+    end_date = sub.current_period_end.strftime("%d.%m.%Y") if sub.current_period_end else "—"
+    stripe_note = ""
+    if stripe_cancelled:
+        stripe_note = """
+        <tr><td colspan="2" style="padding:12px 0;color:#f59e0b;font-size:13px">
+          ⚠️ Your previous Stripe subscription has been automatically cancelled to avoid double billing.
+        </td></tr>"""
+
+    html = f"""
+    <div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">
+      <h2 style="color:#22c55e">✓ Payment Confirmed</h2>
+      <p>Hi @{html_mod.escape(user.username)}, your USDT payment has been verified and your plan is now active!</p>
+      <table style="width:100%;border-collapse:collapse">
+        <tr><td style="padding:6px 0;color:#888">Plan</td><td style="padding:6px 0"><strong>{sub.plan.upper()}</strong></td></tr>
+        <tr><td style="padding:6px 0;color:#888">Active until</td><td style="padding:6px 0"><strong>{end_date}</strong></td></tr>
+        {stripe_note}
+      </table>
+      <p style="margin-top:16px;color:#888;font-size:12px">Thank you for your support!</p>
+    </div>
+    """
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"Payment confirmed — {sub.plan.upper()} until {end_date}"
+        msg["From"] = settings.SMTP_EMAIL
+        msg["To"] = user.email
+        msg.attach(MIMEText(html, "html"))
+
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+            server.starttls()
+            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
+            server.sendmail(settings.SMTP_EMAIL, user.email, msg.as_string())
+        logger.info("Confirmation email sent to %s", user.email)
+    except Exception as e:
+        logger.warning("Failed to send confirmation email to %s: %s", user.email, e)
