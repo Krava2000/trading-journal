@@ -33,7 +33,7 @@ VALID_TX_2 = "b" * 64
 class TestCryptoInfo:
     @patch("backend.config.settings.CRYPTO_WALLET_ADDRESS", "TTestWalletAddress123")
     def test_returns_wallet_info(self, client, auth_headers):
-        resp = client.get("/crypto/info", headers=auth_headers)
+        resp = client.get("/api/crypto/info", headers=auth_headers)
         assert resp.status_code == 200
         data = resp.json()
         assert data["wallet_address"] == "TTestWalletAddress123"
@@ -43,7 +43,7 @@ class TestCryptoInfo:
 
     @patch("backend.config.settings.CRYPTO_WALLET_ADDRESS", "")
     def test_not_configured(self, client, auth_headers):
-        resp = client.get("/crypto/info", headers=auth_headers)
+        resp = client.get("/api/crypto/info", headers=auth_headers)
         assert resp.status_code == 503
 
 
@@ -55,7 +55,7 @@ class TestCryptoInfo:
 class TestSubmitPayment:
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_submit_valid_tx(self, mock_notify, client, auth_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "pending"
@@ -63,25 +63,25 @@ class TestSubmitPayment:
 
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_duplicate_tx_rejected(self, mock_notify, client, auth_headers):
-        client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         assert resp.status_code == 409
 
     def test_invalid_tx_hash_short(self, client, auth_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": "abc123"}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": "abc123"}, headers=auth_headers)
         assert resp.status_code == 400
 
     def test_invalid_tx_hash_not_hex(self, client, auth_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": "g" * 64}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": "g" * 64}, headers=auth_headers)
         assert resp.status_code == 400
 
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_rate_limit(self, mock_notify, client, auth_headers):
         for i in range(3):
             tx = f"{i:064x}"
-            resp = client.post("/crypto/submit", json={"tx_hash": tx}, headers=auth_headers)
+            resp = client.post("/api/crypto/submit", json={"tx_hash": tx}, headers=auth_headers)
             assert resp.status_code == 200
-        resp = client.post("/crypto/submit", json={"tx_hash": "f" * 64}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": "f" * 64}, headers=auth_headers)
         assert resp.status_code == 429
 
 
@@ -93,8 +93,8 @@ class TestSubmitPayment:
 class TestMyPayments:
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_returns_payments(self, mock_notify, client, auth_headers):
-        client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
-        resp = client.get("/crypto/my-payments", headers=auth_headers)
+        client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.get("/api/crypto/my-payments", headers=auth_headers)
         assert resp.status_code == 200
         payments = resp.json()
         assert len(payments) == 1
@@ -102,7 +102,7 @@ class TestMyPayments:
         assert payments[0]["status"] == "pending"
 
     def test_empty_when_no_payments(self, client, auth_headers):
-        resp = client.get("/crypto/my-payments", headers=auth_headers)
+        resp = client.get("/api/crypto/my-payments", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json() == []
 
@@ -128,7 +128,7 @@ class TestAdminConfirm:
         db.close()
 
         # Admin confirms
-        resp = client.post(f"/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+        resp = client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "confirmed"
@@ -160,7 +160,7 @@ class TestAdminConfirm:
         db.close()
 
         before = datetime.now(timezone.utc)
-        client.post(f"/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+        client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
 
         db = TestSession()
         from backend.models import Subscription
@@ -171,29 +171,29 @@ class TestAdminConfirm:
 
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_double_confirm_fails(self, mock_notify, client, auth_headers, admin_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         payment_id = resp.json()["id"]
 
-        client.post(f"/crypto/admin/{payment_id}/confirm", headers=admin_headers)
-        resp = client.post(f"/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+        client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+        resp = client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
         assert resp.status_code == 400
 
     def test_confirm_nonexistent(self, client, admin_headers):
-        resp = client.post("/crypto/admin/99999/confirm", headers=admin_headers)
+        resp = client.post("/api/crypto/admin/99999/confirm", headers=admin_headers)
         assert resp.status_code == 404
 
     def test_non_admin_cannot_confirm(self, client, auth_headers):
-        resp = client.post("/crypto/admin/1/confirm", headers=auth_headers)
+        resp = client.post("/api/crypto/admin/1/confirm", headers=auth_headers)
         assert resp.status_code == 403
 
 
 class TestAdminReject:
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_reject_with_note(self, mock_notify, client, auth_headers, admin_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         payment_id = resp.json()["id"]
 
-        resp = client.post(f"/crypto/admin/{payment_id}/reject", json={"note": "Fake TX"}, headers=admin_headers)
+        resp = client.post(f"/api/crypto/admin/{payment_id}/reject", json={"note": "Fake TX"}, headers=admin_headers)
         assert resp.status_code == 200
         assert resp.json()["status"] == "rejected"
 
@@ -207,10 +207,10 @@ class TestAdminReject:
 
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_reject_does_not_change_plan(self, mock_notify, client, auth_headers, admin_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         payment_id = resp.json()["id"]
 
-        client.post(f"/crypto/admin/{payment_id}/reject", json={"note": "Bad"}, headers=admin_headers)
+        client.post(f"/api/crypto/admin/{payment_id}/reject", json={"note": "Bad"}, headers=admin_headers)
 
         # Plan should still be pro (from fixture), not changed
         db = TestSession()
@@ -233,7 +233,7 @@ class TestAdminPending:
         db.commit()
         db.close()
 
-        resp = client.get("/crypto/admin/pending", headers=admin_headers)
+        resp = client.get("/api/crypto/admin/pending", headers=admin_headers)
         assert resp.status_code == 200
         data = resp.json()
         assert len(data) == 1
@@ -241,15 +241,15 @@ class TestAdminPending:
 
     @patch("backend.routers.crypto_billing._notify_admin")
     def test_confirmed_not_in_pending(self, mock_notify, client, auth_headers, admin_headers):
-        resp = client.post("/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
         payment_id = resp.json()["id"]
-        client.post(f"/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+        client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
 
-        resp = client.get("/crypto/admin/pending", headers=admin_headers)
+        resp = client.get("/api/crypto/admin/pending", headers=admin_headers)
         assert resp.json() == []
 
     def test_non_admin_forbidden(self, client, auth_headers):
-        resp = client.get("/crypto/admin/pending", headers=auth_headers)
+        resp = client.get("/api/crypto/admin/pending", headers=auth_headers)
         assert resp.status_code == 403
 
 
@@ -269,7 +269,7 @@ class TestSubscriptionAutoExpiry:
         db.commit()
         db.close()
 
-        resp = client.get("/subscription/", headers=auth_headers)
+        resp = client.get("/api/subscription/", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["plan"] == "free"
         assert resp.json()["status"] == "expired"
@@ -284,7 +284,7 @@ class TestSubscriptionAutoExpiry:
         db.commit()
         db.close()
 
-        resp = client.get("/subscription/", headers=auth_headers)
+        resp = client.get("/api/subscription/", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["plan"] == "pro"
 
@@ -299,12 +299,12 @@ class TestSubscriptionAutoExpiry:
         db.commit()
         db.close()
 
-        resp = client.get("/subscription/", headers=auth_headers)
+        resp = client.get("/api/subscription/", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["plan"] == "pro"
 
     def test_free_plan_not_affected(self, client, auth_headers):
-        resp = client.get("/subscription/", headers=auth_headers)
+        resp = client.get("/api/subscription/", headers=auth_headers)
         # Default is pro from conftest, but let's set to free
         db = TestSession()
         from backend.models import User, Subscription
@@ -315,5 +315,5 @@ class TestSubscriptionAutoExpiry:
         db.commit()
         db.close()
 
-        resp = client.get("/subscription/", headers=auth_headers)
+        resp = client.get("/api/subscription/", headers=auth_headers)
         assert resp.json()["plan"] == "free"

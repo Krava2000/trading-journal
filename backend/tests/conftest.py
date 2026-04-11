@@ -49,7 +49,7 @@ def client():
 
 @pytest.fixture
 def registered_user(client):
-    resp = client.post("/auth/register", json={
+    resp = client.post("/api/auth/register", json={
         "email": "trader@test.com",
         "username": "trader",
         "password": "secret123",
@@ -60,7 +60,7 @@ def registered_user(client):
 
 @pytest.fixture
 def auth_headers(client, registered_user):
-    resp = client.post("/auth/login", json=registered_user)
+    resp = client.post("/api/auth/login", json=registered_user)
     assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
     token = resp.json()["access_token"]
     # Give test user max plan so account limits don't interfere with tests
@@ -79,13 +79,13 @@ def auth_headers(client, registered_user):
 
 @pytest.fixture
 def admin_headers(client):
-    resp = client.post("/auth/register", json={
+    resp = client.post("/api/auth/register", json={
         "email": "admin@test.com",
         "username": "admin",
         "password": "admin1234",
     })
     assert resp.status_code == 201, f"Admin registration failed: {resp.status_code} {resp.text}"
-    resp = client.post("/auth/login", json={
+    resp = client.post("/api/auth/login", json={
         "username": "admin",
         "password": "admin1234",
     })
@@ -103,7 +103,7 @@ def admin_headers(client):
 
 @pytest.fixture
 def account(client, auth_headers):
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Test Account",
         "initial_balance": 10000.0,
         "account_type": "real",

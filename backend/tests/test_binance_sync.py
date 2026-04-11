@@ -21,7 +21,7 @@ if "MetaTrader5" not in sys.modules:
 
 def test_create_account_with_binance(client, auth_headers):
     """Account with Binance API credentials should be created, keys encrypted."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance Futures",
         "initial_balance": 10000.0,
         "binance_api_key": "test_api_key_1234567890",
@@ -40,7 +40,7 @@ def test_create_account_with_binance(client, auth_headers):
 
 def test_create_account_binance_testnet(client, auth_headers):
     """Binance testnet flag should be stored correctly."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance Testnet",
         "initial_balance": 5000.0,
         "binance_api_key": "testnet_key_12345678",
@@ -55,7 +55,7 @@ def test_create_account_binance_testnet(client, auth_headers):
 
 def test_connect_binance_triggers_sync(client, auth_headers):
     """connect-binance should start a background sync thread."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance Sync Test",
         "initial_balance": 10000.0,
         "binance_api_key": "api_key_for_sync_test",
@@ -64,7 +64,7 @@ def test_connect_binance_triggers_sync(client, auth_headers):
     acc_id = resp.json()["id"]
 
     with patch("backend.binance_sync.sync_accounts_now") as mock_sync:
-        resp = client.post(f"/accounts/{acc_id}/connect-binance?days=30", headers=auth_headers)
+        resp = client.post(f"/api/accounts/{acc_id}/connect-binance?days=30", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
         import time; time.sleep(0.5)
@@ -73,25 +73,25 @@ def test_connect_binance_triggers_sync(client, auth_headers):
 
 def test_connect_binance_no_credentials(client, auth_headers):
     """connect-binance should fail if account has no Binance credentials."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "No Binance",
         "initial_balance": 5000.0,
     }, headers=auth_headers)
     acc_id = resp.json()["id"]
 
-    resp = client.post(f"/accounts/{acc_id}/connect-binance", headers=auth_headers)
+    resp = client.post(f"/api/accounts/{acc_id}/connect-binance", headers=auth_headers)
     assert resp.status_code == 400
 
 
 def test_connect_binance_not_found(client, auth_headers):
     """connect-binance on nonexistent account should return 404."""
-    resp = client.post("/accounts/99999/connect-binance", headers=auth_headers)
+    resp = client.post("/api/accounts/99999/connect-binance", headers=auth_headers)
     assert resp.status_code == 404
 
 
 def test_connect_binance_other_user(client, auth_headers):
     """connect-binance should not sync another user's account."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "User1 Binance",
         "initial_balance": 10000.0,
         "binance_api_key": "user1_key_12345678",
@@ -100,24 +100,24 @@ def test_connect_binance_other_user(client, auth_headers):
     acc_id = resp.json()["id"]
 
     # Register and login user 2
-    client.post("/auth/register", json={
+    client.post("/api/auth/register", json={
         "email": "binance_user2@test.com",
         "username": "binance_user2",
         "password": "pass1234",
     })
-    resp = client.post("/auth/login", json={
+    resp = client.post("/api/auth/login", json={
         "username": "binance_user2",
         "password": "pass1234",
     })
     headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
-    resp = client.post(f"/accounts/{acc_id}/connect-binance", headers=headers2)
+    resp = client.post(f"/api/accounts/{acc_id}/connect-binance", headers=headers2)
     assert resp.status_code == 404
 
 
 def test_connect_binance_days_clamped(client, auth_headers):
     """Days parameter should be clamped to 7-735 range."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance Clamp",
         "initial_balance": 10000.0,
         "binance_api_key": "clamp_key_1234567890",
@@ -127,14 +127,14 @@ def test_connect_binance_days_clamped(client, auth_headers):
 
     with patch("backend.binance_sync.sync_accounts_now") as mock_sync:
         # days=1 should be clamped to 7
-        resp = client.post(f"/accounts/{acc_id}/connect-binance?days=1", headers=auth_headers)
+        resp = client.post(f"/api/accounts/{acc_id}/connect-binance?days=1", headers=auth_headers)
         assert resp.status_code == 200
         import time; time.sleep(0.5)
         mock_sync.assert_called_once_with([acc_id], 7)
 
     with patch("backend.binance_sync.sync_accounts_now") as mock_sync:
         # days=9999 should be clamped to 735
-        resp = client.post(f"/accounts/{acc_id}/connect-binance?days=9999", headers=auth_headers)
+        resp = client.post(f"/api/accounts/{acc_id}/connect-binance?days=9999", headers=auth_headers)
         assert resp.status_code == 200
         import time; time.sleep(0.5)
         mock_sync.assert_called_once_with([acc_id], 735)
@@ -144,7 +144,7 @@ def test_connect_binance_days_clamped(client, auth_headers):
 
 def test_sync_all_includes_binance(client, auth_headers):
     """sync-all with a Binance account should return success and trigger sync."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance SyncAll",
         "initial_balance": 10000.0,
         "binance_api_key": "syncall_key_12345678",
@@ -166,7 +166,7 @@ def test_sync_all_includes_binance(client, auth_headers):
 
     # Sync-all should succeed (binance sync runs in background thread)
     with patch("backend.binance_sync.sync_accounts_now"):
-        resp = client.post("/accounts/sync-all", headers=auth_headers)
+        resp = client.post("/api/accounts/sync-all", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["ok"] is True
 
@@ -257,7 +257,7 @@ def test_match_sl_tp_picks_most_recent():
 
 def test_upload_trades_includes_sl_tp(client, auth_headers):
     """_upload_trades should store stop_loss and take_profit."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Upload SL/TP Test",
         "initial_balance": 10000.0,
     }, headers=auth_headers)
@@ -297,7 +297,7 @@ def test_upload_trades_includes_sl_tp(client, auth_headers):
 
 def test_upload_trades_upsert_updates_sl_tp(client, auth_headers):
     """Upsert should update SL/TP on re-sync."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Upsert SL/TP Test",
         "initial_balance": 10000.0,
     }, headers=auth_headers)
@@ -492,7 +492,7 @@ def test_fetch_futures_trades_filters_small_pnl():
 
 def test_binance_keys_encrypted_in_db(client, auth_headers):
     """Binance API key and secret should be encrypted in DB, not plaintext."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Encryption Test",
         "initial_balance": 10000.0,
         "binance_api_key": "plaintext_api_key_1234",
@@ -520,14 +520,14 @@ def test_binance_keys_encrypted_in_db(client, auth_headers):
 
 def test_binance_key_masked_in_response(client, auth_headers):
     """GET /accounts/ should return masked Binance API key."""
-    client.post("/accounts/", json={
+    client.post("/api/accounts/", json={
         "name": "Mask Test",
         "initial_balance": 10000.0,
         "binance_api_key": "abcd_real_key_wxyz",
         "binance_api_secret": "secret_value_here_1234",
     }, headers=auth_headers)
 
-    resp = client.get("/accounts/", headers=auth_headers)
+    resp = client.get("/api/accounts/", headers=auth_headers)
     assert resp.status_code == 200
     accounts = resp.json()
     binance_acc = [a for a in accounts if a["name"] == "Mask Test"][0]

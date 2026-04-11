@@ -68,7 +68,7 @@ def _make_xlsx(rows=BINANCE_CSV_ROWS) -> bytes:
 @pytest.fixture
 def binance_account(client, auth_headers):
     """Create a Binance-type account."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Binance Test",
         "initial_balance": 10000.0,
         "account_type": "real",
@@ -296,7 +296,7 @@ class TestImportCsvEndpoint:
     def test_import_binance_csv(self, client, auth_headers, binance_account):
         csv_bytes = _make_csv()
         resp = client.post(
-            f"/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -310,7 +310,7 @@ class TestImportCsvEndpoint:
     def test_import_binance_xlsx(self, client, auth_headers, binance_account):
         xlsx_bytes = _make_xlsx()
         resp = client.post(
-            f"/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
             files={"file": ("trades.xlsx", io.BytesIO(xlsx_bytes), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
             headers=auth_headers,
         )
@@ -323,7 +323,7 @@ class TestImportCsvEndpoint:
         csv_bytes = _make_csv()
         zip_bytes = _make_zip(csv_bytes, "Binance-Futures-Trade-History(UTC+0).csv")
         resp = client.post(
-            f"/trades/import-csv?account_id={binance_account['id']}&currency=USD",
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD",
             files={"file": ("export(UTC+0).zip", io.BytesIO(zip_bytes), "application/zip")},
             headers=auth_headers,
         )
@@ -336,7 +336,7 @@ class TestImportCsvEndpoint:
 
         # First import
         resp1 = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -344,14 +344,14 @@ class TestImportCsvEndpoint:
 
         # Second import of same file — upsert by binance_trade_id
         resp2 = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
         assert resp2.json()["imported"] == 0
 
         # Verify only 2 trades exist, not 4
-        trades_resp = client.get(f"/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
+        trades_resp = client.get(f"/api/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
         assert trades_resp.json()["total"] == 2
 
     def test_import_with_tz_offset(self, client, auth_headers, binance_account):
@@ -359,7 +359,7 @@ class TestImportCsvEndpoint:
         acc_id = binance_account["id"]
 
         resp = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=3",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=3",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -367,7 +367,7 @@ class TestImportCsvEndpoint:
         assert resp.json()["imported"] == 2
 
         # Check that times are shifted by -3 hours
-        trades_resp = client.get(f"/trades/?account_id={acc_id}&page_size=100&sort_by=open_time&sort_dir=desc", headers=auth_headers)
+        trades_resp = client.get(f"/api/trades/?account_id={acc_id}&page_size=100&sort_by=open_time&sort_dir=desc", headers=auth_headers)
         items = trades_resp.json()["items"]
         # Closing fill at 09:00 with tz_offset=3 → 06:00 UTC
         short_trade = [t for t in items if t["symbol"] == "BTCUSDT" and t["profit_loss"] == 500.0][0]
@@ -376,7 +376,7 @@ class TestImportCsvEndpoint:
     def test_source_field_set_to_import(self, client, auth_headers, binance_account):
         csv_bytes = _make_csv()
         client.post(
-            f"/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -419,7 +419,7 @@ class TestFuzzyDedup:
         # Now import CSV with same trades
         csv_bytes = _make_csv()
         resp = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -428,7 +428,7 @@ class TestFuzzyDedup:
         assert data["skipped"] == 2
 
         # Verify still only 2 trades
-        trades_resp = client.get(f"/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
+        trades_resp = client.get(f"/api/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
         assert trades_resp.json()["total"] == 2
 
     def test_fuzzy_match_allows_different_trades(self, client, auth_headers, binance_account):
@@ -451,7 +451,7 @@ class TestFuzzyDedup:
 
         csv_bytes = _make_csv()
         resp = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD&tz_offset=0",
             files={"file": ("trades.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -520,7 +520,7 @@ class TestImportSourceField:
         csv_bytes = "\n".join(rows).encode("utf-8-sig")
 
         resp = client.post(
-            f"/trades/import-csv?account_id={account['id']}&currency=USD",
+            f"/api/trades/import-csv?account_id={account['id']}&currency=USD",
             files={"file": ("report.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -564,7 +564,7 @@ def _make_bybit_csv(rows=BYBIT_CSV_ROWS) -> bytes:
 
 @pytest.fixture
 def bybit_account(client, auth_headers):
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Bybit Test",
         "initial_balance": 10000.0,
         "account_type": "real",
@@ -654,7 +654,7 @@ class TestBybitImportEndpoint:
     def test_import_bybit_csv(self, client, auth_headers, bybit_account):
         csv_bytes = _make_bybit_csv()
         resp = client.post(
-            f"/trades/import-csv?account_id={bybit_account['id']}&currency=USD",
+            f"/api/trades/import-csv?account_id={bybit_account['id']}&currency=USD",
             files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -669,20 +669,20 @@ class TestBybitImportEndpoint:
         acc_id = bybit_account["id"]
 
         resp1 = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD",
             files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
         assert resp1.json()["imported"] == 2
 
         resp2 = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD",
             files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
         assert resp2.json()["imported"] == 0
 
-        trades_resp = client.get(f"/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
+        trades_resp = client.get(f"/api/trades/?account_id={acc_id}&page_size=100", headers=auth_headers)
         assert trades_resp.json()["total"] == 2
 
     def test_fuzzy_dedup_vs_api_synced(self, client, auth_headers, bybit_account):
@@ -703,7 +703,7 @@ class TestBybitImportEndpoint:
 
         csv_bytes = _make_bybit_csv()
         resp = client.post(
-            f"/trades/import-csv?account_id={acc_id}&currency=USD",
+            f"/api/trades/import-csv?account_id={acc_id}&currency=USD",
             files={"file": ("bybit.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -755,7 +755,7 @@ class TestPreviewCsv:
     def test_preview_returns_headers_and_rows(self, client, auth_headers):
         csv_bytes = _make_custom_csv()
         resp = client.post(
-            "/trades/preview-csv",
+            "/api/trades/preview-csv",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -779,7 +779,7 @@ class TestPreviewCsv:
         buf.seek(0)
 
         resp = client.post(
-            "/trades/preview-csv",
+            "/api/trades/preview-csv",
             files={"file": ("test.xlsx", buf, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
             headers=auth_headers,
         )
@@ -788,7 +788,7 @@ class TestPreviewCsv:
 
     def test_preview_empty_file(self, client, auth_headers):
         resp = client.post(
-            "/trades/preview-csv",
+            "/api/trades/preview-csv",
             files={"file": ("empty.csv", io.BytesIO(b""), "text/csv")},
             headers=auth_headers,
         )
@@ -813,7 +813,7 @@ class TestImportMapped:
         import json
         csv_bytes = _make_custom_csv()
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -827,7 +827,7 @@ class TestImportMapped:
         import json
         csv_bytes = _make_custom_csv()
         client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -872,7 +872,7 @@ class TestImportMapped:
             "open_time": "opened",
         }
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("nodirection.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -900,7 +900,7 @@ class TestImportMapped:
             "open_time": "opened",
         }
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("nodirection.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -923,7 +923,7 @@ class TestImportMapped:
         }
         before = datetime.now(timezone.utc)
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("notime.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -949,7 +949,7 @@ class TestImportMapped:
             "open_time": "opened",
         }
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -961,7 +961,7 @@ class TestImportMapped:
         mapping = {**CUSTOM_MAPPING, "symbol": "nonexistent_column"}
         csv_bytes = _make_custom_csv()
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -975,7 +975,7 @@ class TestImportMapped:
 
         # First import
         resp1 = client.post(
-            f"/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -983,7 +983,7 @@ class TestImportMapped:
 
         # Second import — fuzzy dedup should skip all
         resp2 = client.post(
-            f"/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -995,7 +995,7 @@ class TestImportMapped:
         import json
         csv_bytes = _make_custom_csv()
         client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1017,7 +1017,7 @@ class TestImportMapped:
         csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
         mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time"}
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("dates.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1031,7 +1031,7 @@ class TestImportMapped:
         csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
         mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time", "profit_loss": "pnl"}
         resp = client.post(
-            f"/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
             files={"file": ("money.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )

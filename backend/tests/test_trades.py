@@ -16,13 +16,13 @@ TRADE_PAYLOAD = {
 @pytest.fixture
 def trade(client, auth_headers, account):
     payload = {**TRADE_PAYLOAD, "account_id": account["id"]}
-    resp = client.post("/trades/", json=payload, headers=auth_headers)
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
     return resp.json()
 
 
 def test_create_trade(client, auth_headers, account):
     payload = {**TRADE_PAYLOAD, "account_id": account["id"]}
-    resp = client.post("/trades/", json=payload, headers=auth_headers)
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
     assert resp.status_code == 201
     data = resp.json()
     assert data["symbol"] == "EURUSD"
@@ -32,61 +32,61 @@ def test_create_trade(client, auth_headers, account):
 
 
 def test_get_trades(client, auth_headers, trade):
-    resp = client.get("/trades/", headers=auth_headers)
+    resp = client.get("/api/trades/", headers=auth_headers)
     assert resp.status_code == 200
     assert len(resp.json()) >= 1
 
 
 def test_get_trades_filter_symbol(client, auth_headers, account):
     for symbol in ["EURUSD", "GBPUSD", "XAUUSD"]:
-        client.post("/trades/", json={**TRADE_PAYLOAD, "account_id": account["id"], "symbol": symbol}, headers=auth_headers)
+        client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": account["id"], "symbol": symbol}, headers=auth_headers)
 
-    resp = client.get("/trades/?symbol=EUR", headers=auth_headers)
+    resp = client.get("/api/trades/?symbol=EUR", headers=auth_headers)
     data = resp.json()
     assert all("EUR" in t["symbol"] for t in data["items"])
 
 
 def test_get_single_trade(client, auth_headers, trade):
-    resp = client.get(f"/trades/{trade['id']}", headers=auth_headers)
+    resp = client.get(f"/api/trades/{trade['id']}", headers=auth_headers)
     assert resp.status_code == 200
     assert resp.json()["id"] == trade["id"]
 
 
 def test_update_trade(client, auth_headers, trade):
-    resp = client.patch(f"/trades/{trade['id']}", json={"notes": "Good trade", "profit_loss": 75.0}, headers=auth_headers)
+    resp = client.patch(f"/api/trades/{trade['id']}", json={"notes": "Good trade", "profit_loss": 75.0}, headers=auth_headers)
     assert resp.status_code == 200
     assert resp.json()["notes"] == "Good trade"
     assert resp.json()["profit_loss"] == 75.0
 
 
 def test_delete_trade(client, auth_headers, trade):
-    resp = client.delete(f"/trades/{trade['id']}", headers=auth_headers)
+    resp = client.delete(f"/api/trades/{trade['id']}", headers=auth_headers)
     assert resp.status_code == 204
-    resp = client.get(f"/trades/{trade['id']}", headers=auth_headers)
+    resp = client.get(f"/api/trades/{trade['id']}", headers=auth_headers)
     assert resp.status_code == 404
 
 
 def test_trade_not_accessible_by_other_user(client, account, trade):
     # Register second user
-    client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
-    resp2 = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
+    client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+    resp2 = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
     headers2 = {"Authorization": f"Bearer {resp2.json()['access_token']}"}
 
-    resp = client.get(f"/trades/{trade['id']}", headers=headers2)
+    resp = client.get(f"/api/trades/{trade['id']}", headers=headers2)
     assert resp.status_code == 404
 
 
 def test_analytics_empty(client, auth_headers):
-    resp = client.get("/trades/analytics", headers=auth_headers)
+    resp = client.get("/api/trades/analytics", headers=auth_headers)
     assert resp.status_code == 200
     assert resp.json()["total_trades"] == 0
 
 
 def test_analytics_with_trades(client, auth_headers, account):
     for pl in [100.0, -50.0, 200.0]:
-        client.post("/trades/", json={**TRADE_PAYLOAD, "account_id": account["id"], "profit_loss": pl}, headers=auth_headers)
+        client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": account["id"], "profit_loss": pl}, headers=auth_headers)
 
-    resp = client.get("/trades/analytics", headers=auth_headers)
+    resp = client.get("/api/trades/analytics", headers=auth_headers)
     data = resp.json()
     assert data["total_trades"] == 3
     assert data["winning_trades"] == 2
@@ -96,10 +96,10 @@ def test_analytics_with_trades(client, auth_headers, account):
 
 def test_create_trade_with_confluences(client, auth_headers, account):
     # Create confluence first
-    c = client.post("/confluences/", json={"name": "Fibo 61.8", "color": "#3B82F6"}, headers=auth_headers).json()
+    c = client.post("/api/confluences/", json={"name": "Fibo 61.8", "color": "#3B82F6"}, headers=auth_headers).json()
 
     payload = {**TRADE_PAYLOAD, "account_id": account["id"], "confluence_ids": [c["id"]]}
-    resp = client.post("/trades/", json=payload, headers=auth_headers)
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
     assert resp.status_code == 201
     data = resp.json()
     assert len(data["confluences"]) == 1
@@ -107,13 +107,13 @@ def test_create_trade_with_confluences(client, auth_headers, account):
 
 
 def test_update_trade_confluences(client, auth_headers, account, trade):
-    c1 = client.post("/confluences/", json={"name": "Key Level", "color": "#EF4444"}, headers=auth_headers).json()
-    c2 = client.post("/confluences/", json={"name": "Trend", "color": "#10B981"}, headers=auth_headers).json()
+    c1 = client.post("/api/confluences/", json={"name": "Key Level", "color": "#EF4444"}, headers=auth_headers).json()
+    c2 = client.post("/api/confluences/", json={"name": "Trend", "color": "#10B981"}, headers=auth_headers).json()
 
-    resp = client.patch(f"/trades/{trade['id']}", json={"confluence_ids": [c1["id"], c2["id"]]}, headers=auth_headers)
+    resp = client.patch(f"/api/trades/{trade['id']}", json={"confluence_ids": [c1["id"], c2["id"]]}, headers=auth_headers)
     assert resp.status_code == 200
     assert len(resp.json()["confluences"]) == 2
 
     # Remove all confluences
-    resp = client.patch(f"/trades/{trade['id']}", json={"confluence_ids": []}, headers=auth_headers)
+    resp = client.patch(f"/api/trades/{trade['id']}", json={"confluence_ids": []}, headers=auth_headers)
     assert len(resp.json()["confluences"]) == 0

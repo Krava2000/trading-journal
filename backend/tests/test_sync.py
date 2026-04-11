@@ -20,7 +20,7 @@ if "MetaTrader5" not in sys.modules:
 
 def test_create_account_with_mt5_no_validation(client, auth_headers):
     """Account with MT5 credentials should be created without checking MT5 terminal."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "FTMO Test",
         "initial_balance": 100000.0,
         "account_type": "challenge",
@@ -39,7 +39,7 @@ def test_create_account_with_mt5_no_validation(client, auth_headers):
 
 def test_create_account_without_mt5(client, auth_headers):
     """Account without MT5 credentials should be created normally."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Manual Account",
         "initial_balance": 5000.0,
     }, headers=auth_headers)
@@ -51,7 +51,7 @@ def test_create_account_without_mt5(client, auth_headers):
 
 def test_sync_status_returns_structure(client, auth_headers):
     """Sync status should return proper structure with account_errors."""
-    resp = client.get("/accounts/sync-status", headers=auth_headers)
+    resp = client.get("/api/accounts/sync-status", headers=auth_headers)
     assert resp.status_code == 200
     data = resp.json()
     assert "state" in data
@@ -65,7 +65,7 @@ def test_sync_status_returns_structure(client, auth_headers):
 
 def test_sync_status_unauthenticated(client):
     """Sync status should reject unauthenticated requests."""
-    resp = client.get("/accounts/sync-status")
+    resp = client.get("/api/accounts/sync-status")
     assert resp.status_code in (401, 403)
 
 
@@ -74,7 +74,7 @@ def test_sync_status_unauthenticated(client):
 def test_connect_mt5_triggers_single_sync(client, auth_headers):
     """connect-mt5 should call sync_accounts_now with correct ID."""
     # Create account with MT5 credentials
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Sync Test",
         "initial_balance": 10000.0,
         "mt5_login": 12345678,
@@ -85,7 +85,7 @@ def test_connect_mt5_triggers_single_sync(client, auth_headers):
     acc_id = resp.json()["id"]
 
     with patch("backend.mt5_sync.sync_accounts_now") as mock_sync:
-        resp = client.post(f"/accounts/{acc_id}/connect-mt5", headers=auth_headers)
+        resp = client.post(f"/api/accounts/{acc_id}/connect-mt5", headers=auth_headers)
         assert resp.status_code == 200
         # Thread is started, give it a moment
         import time; time.sleep(0.5)
@@ -96,26 +96,26 @@ def test_connect_mt5_triggers_single_sync(client, auth_headers):
 
 def test_connect_mt5_no_credentials(client, auth_headers):
     """connect-mt5 should fail if account has no MT5/Bybit credentials."""
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "No MT5",
         "initial_balance": 5000.0,
     }, headers=auth_headers)
     acc_id = resp.json()["id"]
 
-    resp = client.post(f"/accounts/{acc_id}/connect-mt5", headers=auth_headers)
+    resp = client.post(f"/api/accounts/{acc_id}/connect-mt5", headers=auth_headers)
     assert resp.status_code == 400
 
 
 def test_connect_mt5_not_found(client, auth_headers):
     """connect-mt5 on nonexistent account should return 404."""
-    resp = client.post("/accounts/99999/connect-mt5", headers=auth_headers)
+    resp = client.post("/api/accounts/99999/connect-mt5", headers=auth_headers)
     assert resp.status_code == 404
 
 
 def test_connect_mt5_other_user(client, auth_headers):
     """connect-mt5 should not sync another user's account."""
     # Create account as user 1
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "User1 Acc",
         "initial_balance": 10000.0,
         "mt5_login": 11111111,
@@ -125,19 +125,19 @@ def test_connect_mt5_other_user(client, auth_headers):
     acc_id = resp.json()["id"]
 
     # Register and login user 2
-    client.post("/auth/register", json={
+    client.post("/api/auth/register", json={
         "email": "user2@test.com",
         "username": "user2",
         "password": "pass1234",
     })
-    resp = client.post("/auth/login", json={
+    resp = client.post("/api/auth/login", json={
         "username": "user2",
         "password": "pass1234",
     })
     headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
     # User 2 should not be able to sync user 1's account
-    resp = client.post(f"/accounts/{acc_id}/connect-mt5", headers=headers2)
+    resp = client.post(f"/api/accounts/{acc_id}/connect-mt5", headers=headers2)
     assert resp.status_code == 404
 
 
@@ -146,14 +146,14 @@ def test_connect_mt5_other_user(client, auth_headers):
 def test_sync_all_triggers_sync(client, auth_headers):
     """sync-all should call sync_accounts_now."""
     with patch("backend.mt5_sync.sync_accounts_now") as mock_sync:
-        resp = client.post("/accounts/sync-all", headers=auth_headers)
+        resp = client.post("/api/accounts/sync-all", headers=auth_headers)
         assert resp.status_code == 200
         # No MT5 accounts — sync not called
 
 
 def test_sync_all_unauthenticated(client):
     """sync-all should reject unauthenticated requests."""
-    resp = client.post("/accounts/sync-all")
+    resp = client.post("/api/accounts/sync-all")
     assert resp.status_code in (401, 403)
 
 
@@ -249,20 +249,20 @@ def test_sync_one_succeeds_on_good_login():
 
 def test_feature_request_requires_auth(client):
     """Feature request should reject unauthenticated requests."""
-    resp = client.post("/auth/feature-request", json={"title": "Test", "description": "Test"})
+    resp = client.post("/api/auth/feature-request", json={"title": "Test", "description": "Test"})
     assert resp.status_code in (401, 403)
 
 
 def test_feature_request_requires_title(client, auth_headers):
     """Feature request should fail without title."""
-    resp = client.post("/auth/feature-request", json={"title": "", "description": "Test"}, headers=auth_headers)
+    resp = client.post("/api/auth/feature-request", json={"title": "", "description": "Test"}, headers=auth_headers)
     assert resp.status_code == 400
 
 
 def test_feature_request_success(client, auth_headers):
     """Feature request should succeed with valid data."""
     with patch("backend.email_service.send_feature_request", return_value=True):
-        resp = client.post("/auth/feature-request", json={
+        resp = client.post("/api/auth/feature-request", json={
             "title": "Add dark mode",
             "description": "Would be great to have dark mode support",
         }, headers=auth_headers)

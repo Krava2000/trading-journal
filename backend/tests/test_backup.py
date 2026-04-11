@@ -40,17 +40,17 @@ def client():
 
 @pytest.fixture
 def auth_headers(client):
-    client.post("/auth/register", json={
+    client.post("/api/auth/register", json={
         "email": "backup@test.com", "username": "backupuser", "password": "secret1234",
     })
-    resp = client.post("/auth/login", json={"username": "backupuser", "password": "secret1234"})
+    resp = client.post("/api/auth/login", json={"username": "backupuser", "password": "secret1234"})
     assert resp.status_code == 200
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
 @pytest.fixture
 def account(client, auth_headers):
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "Backup Account", "initial_balance": 5000.0,
         "account_type": "real", "currency": "USD",
     }, headers=auth_headers)
@@ -60,7 +60,7 @@ def account(client, auth_headers):
 
 @pytest.fixture
 def trade(client, auth_headers, account):
-    resp = client.post("/trades/", json={
+    resp = client.post("/api/trades/", json={
         "account_id": account["id"], "symbol": "XAUUSD", "direction": "buy",
         "entry_price": 2000.0, "exit_price": 2050.0, "lots": 1.0,
         "profit_loss": 500.0, "status": "closed",
@@ -73,7 +73,7 @@ def trade(client, auth_headers, account):
 
 @pytest.fixture
 def confluence(client, auth_headers):
-    resp = client.post("/confluences/", json={
+    resp = client.post("/api/confluences/", json={
         "name": "Key Level", "color": "#ff0000",
     }, headers=auth_headers)
     assert resp.status_code == 201
@@ -82,7 +82,7 @@ def confluence(client, auth_headers):
 
 @pytest.fixture
 def rule(client, auth_headers):
-    resp = client.post("/rules/", json={
+    resp = client.post("/api/rules/", json={
         "name": "No revenge trades", "color": "#00ff00",
     }, headers=auth_headers)
     assert resp.status_code == 201
@@ -93,13 +93,13 @@ def rule(client, auth_headers):
 
 class TestExport:
     def test_export_returns_zip(self, client, auth_headers, account, trade):
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.headers["content-type"] == "application/zip"
         assert "attachment" in resp.headers.get("content-disposition", "")
 
     def test_export_contains_data_json(self, client, auth_headers, account, trade):
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         zf = zipfile.ZipFile(io.BytesIO(resp.content))
         assert "data.json" in zf.namelist()
         data = json.loads(zf.read("data.json"))
@@ -109,7 +109,7 @@ class TestExport:
         assert data["trades"][0]["symbol"] == "XAUUSD"
 
     def test_export_excludes_passwords(self, client, auth_headers, account):
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         data = json.loads(zipfile.ZipFile(io.BytesIO(resp.content)).read("data.json"))
         acc = data["accounts"][0]
         assert "mt5_password" not in acc
@@ -118,33 +118,33 @@ class TestExport:
 
     def test_export_includes_confluences(self, client, auth_headers, account, trade, confluence):
         # Assign confluence to trade
-        client.patch(f"/trades/{trade['id']}", json={
+        client.patch(f"/api/trades/{trade['id']}", json={
             "confluence_ids": [confluence["id"]],
         }, headers=auth_headers)
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         data = json.loads(zipfile.ZipFile(io.BytesIO(resp.content)).read("data.json"))
         assert len(data["confluences"]) == 1
         assert len(data["trade_confluences"]) == 1
 
     def test_export_includes_rules_and_checks(self, client, auth_headers, account, trade, rule):
         # Save rule check
-        client.put(f"/rules/checks/{trade['id']}", json=[
+        client.put(f"/api/rules/checks/{trade['id']}", json=[
             {"rule_id": rule["id"], "followed": True},
         ], headers=auth_headers)
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         data = json.loads(zipfile.ZipFile(io.BytesIO(resp.content)).read("data.json"))
         assert len(data["rules"]) == 1
         assert len(data["trade_rule_checks"]) == 1
 
     def test_export_empty_user(self, client, auth_headers):
-        resp = client.get("/backup/export", headers=auth_headers)
+        resp = client.get("/api/backup/export", headers=auth_headers)
         assert resp.status_code == 200
         data = json.loads(zipfile.ZipFile(io.BytesIO(resp.content)).read("data.json"))
         assert data["accounts"] == []
         assert data["trades"] == []
 
     def test_export_requires_auth(self, client):
-        resp = client.get("/backup/export")
+        resp = client.get("/api/backup/export")
         assert resp.status_code == 401
 
 
@@ -175,7 +175,7 @@ class TestImport:
             "trade_images": [],
         }
         zf = self._make_zip(data)
-        resp = client.post("/backup/import", files={"file": ("backup.zip", zf, "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", zf, "application/zip")}, headers=auth_headers)
         assert resp.status_code == 200
         summary = resp.json()
         assert summary["accounts"] == 1
@@ -188,7 +188,7 @@ class TestImport:
             "trades": [], "tags": [], "trade_tags": [], "confluences": [], "trade_confluences": [],
             "rules": [], "trade_rule_checks": [], "goals": [], "daily_notes": [], "trade_images": [],
         }
-        resp = client.post("/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
         assert resp.json()["accounts"] == 0  # skipped
 
     def test_import_skips_duplicate_trades(self, client, auth_headers, account, trade):
@@ -205,7 +205,7 @@ class TestImport:
             "tags": [], "trade_tags": [], "confluences": [], "trade_confluences": [],
             "rules": [], "trade_rule_checks": [], "goals": [], "daily_notes": [], "trade_images": [],
         }
-        resp = client.post("/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
         assert resp.json()["trades"] == 0  # skipped, already exists
 
     def test_import_skips_duplicate_rules(self, client, auth_headers, rule):
@@ -216,12 +216,12 @@ class TestImport:
             "rules": [{"id": 1, "name": "No revenge trades", "color": "#00ff00"}],
             "trade_rule_checks": [], "goals": [], "daily_notes": [], "trade_images": [],
         }
-        resp = client.post("/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
         assert resp.json()["rules"] == 0  # skipped
 
     def test_import_skips_duplicate_goals(self, client, auth_headers):
         # Create a goal first
-        client.post("/goals/", json={
+        client.post("/api/goals/", json={
             "title": "March profit", "period": "2026-03", "period_type": "monthly",
             "target_type": "profit", "target_value": 1000,
         }, headers=auth_headers)
@@ -233,7 +233,7 @@ class TestImport:
             "goals": [{"id": 1, "title": "March profit", "period": "2026-03", "period_type": "monthly", "target_type": "profit", "target_value": 1000}],
             "daily_notes": [], "trade_images": [],
         }
-        resp = client.post("/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
         assert resp.json()["goals"] == 0  # skipped
 
     def test_import_skips_duplicate_confluences(self, client, auth_headers, confluence):
@@ -244,28 +244,28 @@ class TestImport:
             "trade_confluences": [],
             "rules": [], "trade_rule_checks": [], "goals": [], "daily_notes": [], "trade_images": [],
         }
-        resp = client.post("/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", self._make_zip(data), "application/zip")}, headers=auth_headers)
         assert resp.json()["confluences"] == 0
 
     def test_import_roundtrip(self, client, auth_headers, account, trade, confluence, rule):
         """Export then import on a fresh user — data should match."""
         # Assign confluence + rule check
-        client.patch(f"/trades/{trade['id']}", json={"confluence_ids": [confluence["id"]]}, headers=auth_headers)
-        client.put(f"/rules/checks/{trade['id']}", json=[{"rule_id": rule["id"], "followed": True}], headers=auth_headers)
+        client.patch(f"/api/trades/{trade['id']}", json={"confluence_ids": [confluence["id"]]}, headers=auth_headers)
+        client.put(f"/api/rules/checks/{trade['id']}", json=[{"rule_id": rule["id"], "followed": True}], headers=auth_headers)
 
         # Export
-        export_resp = client.get("/backup/export", headers=auth_headers)
+        export_resp = client.get("/api/backup/export", headers=auth_headers)
         assert export_resp.status_code == 200
 
         # Create second user
         from fastapi.testclient import TestClient
         client2 = TestClient(app)
-        client2.post("/auth/register", json={"email": "user2@test.com", "username": "user2", "password": "secret1234"})
-        resp2 = client2.post("/auth/login", json={"username": "user2", "password": "secret1234"})
+        client2.post("/api/auth/register", json={"email": "user2@test.com", "username": "user2", "password": "secret1234"})
+        resp2 = client2.post("/api/auth/login", json={"username": "user2", "password": "secret1234"})
         headers2 = {"Authorization": f"Bearer {resp2.json()['access_token']}"}
 
         # Import into second user
-        import_resp = client2.post("/backup/import",
+        import_resp = client2.post("/api/backup/import",
             files={"file": ("backup.zip", io.BytesIO(export_resp.content), "application/zip")},
             headers=headers2,
         )
@@ -279,14 +279,14 @@ class TestImport:
         assert summary["trade_rule_checks"] == 1
 
     def test_import_rejects_non_zip(self, client, auth_headers):
-        resp = client.post("/backup/import",
+        resp = client.post("/api/backup/import",
             files={"file": ("data.txt", io.BytesIO(b"hello"), "text/plain")},
             headers=auth_headers,
         )
         assert resp.status_code == 400
 
     def test_import_requires_auth(self, client):
-        resp = client.post("/backup/import", files={"file": ("backup.zip", io.BytesIO(b""), "application/zip")})
+        resp = client.post("/api/backup/import", files={"file": ("backup.zip", io.BytesIO(b""), "application/zip")})
         assert resp.status_code == 401
 
     def test_double_import_no_duplicates(self, client, auth_headers):
@@ -312,7 +312,7 @@ class TestImport:
         zf = self._make_zip(data)
 
         # First import
-        resp1 = client.post("/backup/import", files={"file": ("backup.zip", zf, "application/zip")}, headers=auth_headers)
+        resp1 = client.post("/api/backup/import", files={"file": ("backup.zip", zf, "application/zip")}, headers=auth_headers)
         assert resp1.status_code == 200
         s1 = resp1.json()
         assert s1["trades"] == 1
@@ -320,7 +320,7 @@ class TestImport:
 
         # Second import — should skip everything
         zf2 = self._make_zip(data)
-        resp2 = client.post("/backup/import", files={"file": ("backup.zip", zf2, "application/zip")}, headers=auth_headers)
+        resp2 = client.post("/api/backup/import", files={"file": ("backup.zip", zf2, "application/zip")}, headers=auth_headers)
         assert resp2.status_code == 200
         s2 = resp2.json()
         assert s2["accounts"] == 0

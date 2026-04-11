@@ -2,7 +2,7 @@
 
 
 def test_create_tag(client, auth_headers):
-    resp = client.post("/tags/", json={
+    resp = client.post("/api/tags/", json={
         "name": "Breakout",
         "color": "#FF5733",
     }, headers=auth_headers)
@@ -14,10 +14,10 @@ def test_create_tag(client, auth_headers):
 
 
 def test_list_tags(client, auth_headers):
-    client.post("/tags/", json={"name": "Tag1", "color": "#111"}, headers=auth_headers)
-    client.post("/tags/", json={"name": "Tag2", "color": "#222"}, headers=auth_headers)
+    client.post("/api/tags/", json={"name": "Tag1", "color": "#111"}, headers=auth_headers)
+    client.post("/api/tags/", json={"name": "Tag2", "color": "#222"}, headers=auth_headers)
 
-    resp = client.get("/tags/", headers=auth_headers)
+    resp = client.get("/api/tags/", headers=auth_headers)
     assert resp.status_code == 200
     tags = resp.json()
     assert len(tags) == 2
@@ -26,27 +26,27 @@ def test_list_tags(client, auth_headers):
 
 
 def test_delete_tag(client, auth_headers):
-    resp = client.post("/tags/", json={"name": "ToDelete", "color": "#000"}, headers=auth_headers)
+    resp = client.post("/api/tags/", json={"name": "ToDelete", "color": "#000"}, headers=auth_headers)
     tag_id = resp.json()["id"]
 
-    resp = client.delete(f"/tags/{tag_id}", headers=auth_headers)
+    resp = client.delete(f"/api/tags/{tag_id}", headers=auth_headers)
     assert resp.status_code == 204
 
     # Verify it's gone
-    resp = client.get("/tags/", headers=auth_headers)
+    resp = client.get("/api/tags/", headers=auth_headers)
     assert all(t["id"] != tag_id for t in resp.json())
 
 
 def test_duplicate_tag_name_fails(client, auth_headers):
-    client.post("/tags/", json={"name": "Unique", "color": "#AAA"}, headers=auth_headers)
-    resp = client.post("/tags/", json={"name": "Unique", "color": "#BBB"}, headers=auth_headers)
+    client.post("/api/tags/", json={"name": "Unique", "color": "#AAA"}, headers=auth_headers)
+    resp = client.post("/api/tags/", json={"name": "Unique", "color": "#BBB"}, headers=auth_headers)
     assert resp.status_code == 400
     assert "already exists" in resp.json()["detail"]
 
 
 def test_tag_with_trade(client, auth_headers, account):
     # Create a tag
-    tag_resp = client.post("/tags/", json={
+    tag_resp = client.post("/api/tags/", json={
         "name": "Scalp",
         "color": "#00FF00",
     }, headers=auth_headers)
@@ -54,7 +54,7 @@ def test_tag_with_trade(client, auth_headers, account):
     tag_id = tag_resp.json()["id"]
 
     # Create a trade without tags first
-    trade_resp = client.post("/trades/", json={
+    trade_resp = client.post("/api/trades/", json={
         "account_id": account["id"],
         "symbol": "XAUUSD",
         "direction": "buy",
@@ -66,13 +66,13 @@ def test_tag_with_trade(client, auth_headers, account):
     trade_id = trade_resp.json()["id"]
 
     # Assign tag via update
-    patch_resp = client.patch(f"/trades/{trade_id}", json={
+    patch_resp = client.patch(f"/api/trades/{trade_id}", json={
         "tag_ids": [tag_id],
     }, headers=auth_headers)
     assert patch_resp.status_code == 200
 
     # Fetch the trade and verify tag is attached
-    get_resp = client.get(f"/trades/{trade_id}", headers=auth_headers)
+    get_resp = client.get(f"/api/trades/{trade_id}", headers=auth_headers)
     assert get_resp.status_code == 200
     trade = get_resp.json()
     assert len(trade["tags"]) == 1
@@ -82,10 +82,10 @@ def test_tag_with_trade(client, auth_headers, account):
 
 def test_create_trade_with_tag_ids(client, auth_headers, account):
     """Verify that POST /trades/ with tag_ids returns tags correctly."""
-    tag_resp = client.post("/tags/", json={"name": "Momentum", "color": "#F00"}, headers=auth_headers)
+    tag_resp = client.post("/api/tags/", json={"name": "Momentum", "color": "#F00"}, headers=auth_headers)
     tag_id = tag_resp.json()["id"]
 
-    resp = client.post("/trades/", json={
+    resp = client.post("/api/trades/", json={
         "account_id": account["id"],
         "symbol": "EURUSD",
         "direction": "sell",
@@ -102,11 +102,11 @@ def test_create_trade_with_tag_ids(client, auth_headers, account):
 
 
 def test_delete_nonexistent_tag(client, auth_headers):
-    resp = client.delete("/tags/99999", headers=auth_headers)
+    resp = client.delete("/api/tags/99999", headers=auth_headers)
     assert resp.status_code == 404
 
 
 def test_create_tag_default_color(client, auth_headers):
-    resp = client.post("/tags/", json={"name": "NoColor"}, headers=auth_headers)
+    resp = client.post("/api/tags/", json={"name": "NoColor"}, headers=auth_headers)
     assert resp.status_code == 201
     assert resp.json()["color"] == "#3B82F6"

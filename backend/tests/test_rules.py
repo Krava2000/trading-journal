@@ -2,7 +2,7 @@ import pytest
 
 
 def _create_rule(client, headers, name="No FOMO", color="#EF4444", order_index=0, description=None):
-    return client.post("/rules/", json={
+    return client.post("/api/rules/", json={
         "name": name,
         "description": description,
         "color": color,
@@ -24,7 +24,7 @@ class TestRulesCRUD:
         assert "created_at" in data
 
     def test_create_rule_defaults(self, client, auth_headers):
-        resp = client.post("/rules/", json={"name": "Simple rule"}, headers=auth_headers)
+        resp = client.post("/api/rules/", json={"name": "Simple rule"}, headers=auth_headers)
         assert resp.status_code == 201
         data = resp.json()
         assert data["color"] == "#3B82F6"
@@ -35,7 +35,7 @@ class TestRulesCRUD:
         _create_rule(client, auth_headers, name="Rule B", order_index=2)
         _create_rule(client, auth_headers, name="Rule A", order_index=1)
 
-        resp = client.get("/rules/", headers=auth_headers)
+        resp = client.get("/api/rules/", headers=auth_headers)
         assert resp.status_code == 200
         rules = resp.json()
         assert len(rules) == 2
@@ -45,7 +45,7 @@ class TestRulesCRUD:
     def test_update_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers, name="Old name").json()["id"]
 
-        resp = client.patch(f"/rules/{rule_id}", json={
+        resp = client.patch(f"/api/rules/{rule_id}", json={
             "name": "New name",
             "color": "#000000",
             "order_index": 5,
@@ -57,21 +57,21 @@ class TestRulesCRUD:
         assert data["order_index"] == 5
 
     def test_update_nonexistent_rule(self, client, auth_headers):
-        resp = client.patch("/rules/9999", json={"name": "x", "color": "#000", "order_index": 0}, headers=auth_headers)
+        resp = client.patch("/api/rules/9999", json={"name": "x", "color": "#000", "order_index": 0}, headers=auth_headers)
         assert resp.status_code == 404
 
     def test_delete_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers).json()["id"]
 
-        resp = client.delete(f"/rules/{rule_id}", headers=auth_headers)
+        resp = client.delete(f"/api/rules/{rule_id}", headers=auth_headers)
         assert resp.status_code == 204
 
         # Verify gone
-        rules = client.get("/rules/", headers=auth_headers).json()
+        rules = client.get("/api/rules/", headers=auth_headers).json()
         assert len(rules) == 0
 
     def test_delete_nonexistent_rule(self, client, auth_headers):
-        resp = client.delete("/rules/9999", headers=auth_headers)
+        resp = client.delete("/api/rules/9999", headers=auth_headers)
         assert resp.status_code == 404
 
 
@@ -79,7 +79,7 @@ class TestRuleChecks:
 
     @pytest.fixture
     def trade(self, client, auth_headers, account):
-        resp = client.post("/trades/", json={
+        resp = client.post("/api/trades/", json={
             "account_id": account["id"],
             "symbol": "EURUSD",
             "direction": "buy",
@@ -98,7 +98,7 @@ class TestRuleChecks:
         rule1 = _create_rule(client, auth_headers, name="Rule 1").json()
         rule2 = _create_rule(client, auth_headers, name="Rule 2").json()
 
-        resp = client.put(f"/rules/checks/{trade['id']}", json=[
+        resp = client.put(f"/api/rules/checks/{trade['id']}", json=[
             {"rule_id": rule1["id"], "followed": True},
             {"rule_id": rule2["id"], "followed": False},
         ], headers=auth_headers)
@@ -107,7 +107,7 @@ class TestRuleChecks:
         assert len(checks) == 2
 
         # GET checks
-        resp = client.get(f"/rules/checks/{trade['id']}", headers=auth_headers)
+        resp = client.get(f"/api/rules/checks/{trade['id']}", headers=auth_headers)
         assert resp.status_code == 200
         checks = resp.json()
         assert len(checks) == 2
@@ -121,12 +121,12 @@ class TestRuleChecks:
         rule = _create_rule(client, auth_headers, name="Rule").json()
 
         # First save
-        client.put(f"/rules/checks/{trade['id']}", json=[
+        client.put(f"/api/rules/checks/{trade['id']}", json=[
             {"rule_id": rule["id"], "followed": True},
         ], headers=auth_headers)
 
         # Second save — replaces
-        resp = client.put(f"/rules/checks/{trade['id']}", json=[
+        resp = client.put(f"/api/rules/checks/{trade['id']}", json=[
             {"rule_id": rule["id"], "followed": False},
         ], headers=auth_headers)
         checks = resp.json()
@@ -134,7 +134,7 @@ class TestRuleChecks:
         assert checks[0]["followed"] is False
 
     def test_checks_nonexistent_trade(self, client, auth_headers):
-        resp = client.get("/rules/checks/9999", headers=auth_headers)
+        resp = client.get("/api/rules/checks/9999", headers=auth_headers)
         assert resp.status_code == 404
 
 
@@ -144,29 +144,29 @@ class TestRuleIsolation:
         _create_rule(client, auth_headers, name="User1 Rule")
 
         # Register and login user2
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
+        client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
-        rules = client.get("/rules/", headers=headers2).json()
+        rules = client.get("/api/rules/", headers=headers2).json()
         assert len(rules) == 0
 
     def test_user2_cannot_update_user1_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers, name="User1 Rule").json()["id"]
 
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
+        client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
-        resp = client.patch(f"/rules/{rule_id}", json={"name": "Hacked", "color": "#000", "order_index": 0}, headers=headers2)
+        resp = client.patch(f"/api/rules/{rule_id}", json={"name": "Hacked", "color": "#000", "order_index": 0}, headers=headers2)
         assert resp.status_code == 404
 
     def test_user2_cannot_delete_user1_rule(self, client, auth_headers):
         rule_id = _create_rule(client, auth_headers, name="User1 Rule").json()["id"]
 
-        client.post("/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
-        resp = client.post("/auth/login", json={"username": "other", "password": "pass1234"})
+        client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
+        resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
         headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
-        resp = client.delete(f"/rules/{rule_id}", headers=headers2)
+        resp = client.delete(f"/api/rules/{rule_id}", headers=headers2)
         assert resp.status_code == 404

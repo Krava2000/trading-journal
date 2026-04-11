@@ -367,7 +367,7 @@ class TestQuikUngrouped:
 
 @pytest.fixture
 def quik_account(client, auth_headers):
-    resp = client.post("/accounts/", json={
+    resp = client.post("/api/accounts/", json={
         "name": "QUIK Account",
         "initial_balance": 100000.0,
         "account_type": "real",
@@ -380,7 +380,7 @@ class TestQuikImportEndpoint:
     def test_import_quik_standard(self, client, auth_headers, quik_account):
         content = _make_quik_csv(QUIK_STANDARD_CSV)
         resp = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik_trades.csv", content, "text/csv")},
             headers=auth_headers,
         )
@@ -394,7 +394,7 @@ class TestQuikImportEndpoint:
         """Should also work with .txt extension."""
         content = _make_quik_csv(QUIK_TAB_CSV)
         resp = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("trades.txt", content, "text/plain")},
             headers=auth_headers,
         )
@@ -406,7 +406,7 @@ class TestQuikImportEndpoint:
     def test_import_quik_lua(self, client, auth_headers, quik_account):
         content = _make_quik_csv(QUIK_LUA_CSV)
         resp = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("lua_trades.csv", content, "text/csv")},
             headers=auth_headers,
         )
@@ -418,7 +418,7 @@ class TestQuikImportEndpoint:
     def test_import_quik_cp1251(self, client, auth_headers, quik_account):
         content = _make_quik_csv(QUIK_STANDARD_CSV, encoding="cp1251")
         resp = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik.csv", content, "text/csv")},
             headers=auth_headers,
         )
@@ -432,7 +432,7 @@ class TestQuikImportEndpoint:
         content = _make_quik_csv(QUIK_STANDARD_CSV)
         # First import
         resp1 = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik.csv", content, "text/csv")},
             headers=auth_headers,
         )
@@ -440,7 +440,7 @@ class TestQuikImportEndpoint:
 
         # Second import — same file
         resp2 = client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik.csv", content, "text/csv")},
             headers=auth_headers,
         )
@@ -450,11 +450,11 @@ class TestQuikImportEndpoint:
         """Imported QUIK trades should appear in trades list."""
         content = _make_quik_csv(QUIK_STANDARD_CSV)
         client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik.csv", content, "text/csv")},
             headers=auth_headers,
         )
-        resp = client.get(f"/trades/?account_id={quik_account['id']}", headers=auth_headers)
+        resp = client.get(f"/api/trades/?account_id={quik_account['id']}", headers=auth_headers)
         assert resp.status_code == 200
         items = resp.json()["items"]
         assert len(items) == 4
@@ -465,10 +465,10 @@ class TestQuikImportEndpoint:
         """Imported trades should have the specified currency."""
         content = _make_quik_csv(QUIK_STANDARD_CSV)
         client.post(
-            f"/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
+            f"/api/trades/import-csv?account_id={quik_account['id']}&currency=RUB",
             files={"file": ("quik.csv", content, "text/csv")},
             headers=auth_headers,
         )
-        resp = client.get(f"/trades/?account_id={quik_account['id']}", headers=auth_headers)
+        resp = client.get(f"/api/trades/?account_id={quik_account['id']}", headers=auth_headers)
         for t in resp.json()["items"]:
             assert t["currency"] == "RUB"
