@@ -171,7 +171,7 @@ export default function LandingPage() {
 
       {/* ── Stats bar ──────────────────────────────────────────────────────── */}
       <section className={`border-y ${borderColor} py-12 px-6`}>
-        <div className="max-w-4xl mx-auto grid grid-cols-3 gap-8 text-center">
+        <div className="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 text-center">
           <div>
             <p className="text-lg md:text-xl font-bold">{t("landing.statsPlatforms")}</p>
             <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsPlatformsLabel")}</p>
@@ -394,7 +394,7 @@ export default function LandingPage() {
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
             <p className={`${mutedText} max-w-xl mx-auto`}>{t("landing.featuresSub")}</p>
           </div>
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
             {PRIMARY_FEATURES.map((f) => (
               <div key={f.title} className={`p-6 rounded-2xl border ${cardBg} transition-colors`}>
                 <div className={`w-10 h-10 rounded-xl ${cardIcon} flex items-center justify-center mb-4`}>
@@ -405,7 +405,7 @@ export default function LandingPage() {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
             {SECONDARY_FEATURES.map((f) => (
               <div key={f.title} className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${cardBg} transition-colors`}>
                 <f.icon size={16} className="text-blue-400 shrink-0" />
@@ -448,7 +448,7 @@ export default function LandingPage() {
           </div>
           <div className="grid md:grid-cols-2 gap-6 max-w-3xl mx-auto">
             {/* Free */}
-            <div className={`rounded-2xl p-8 border ${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`}>
+            <div className={`rounded-2xl p-5 sm:p-8 border ${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`}>
               <h3 className="text-lg font-semibold mb-1">{t("landing.planFree")}</h3>
               <p className={`text-sm ${mutedText} mb-4`}>{t("landing.descFree")}</p>
               <div className="flex items-baseline gap-1 mb-6">
@@ -469,7 +469,7 @@ export default function LandingPage() {
             </div>
 
             {/* Premium */}
-            <div className="rounded-2xl p-8 border bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative">
+            <div className="rounded-2xl p-5 sm:p-8 border bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative">
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
                 {t("landing.mostPopular")}
               </div>

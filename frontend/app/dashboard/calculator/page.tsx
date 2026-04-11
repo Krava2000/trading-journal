@@ -78,7 +78,7 @@ export default function CalculatorPage() {
   const QUICK_RISKS = ["0.5", "1", "5"];
 
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-2xl mx-auto space-y-4 sm:space-y-6">
       <div>
         <h2 className="text-xl font-bold">{t("calculator.pageTitle")}</h2>
         <p className="text-sm text-muted-foreground">{t("calculator.subtitle")}</p>

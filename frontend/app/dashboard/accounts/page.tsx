@@ -272,19 +272,19 @@ export default function AccountsPage() {
   };
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-5">
+    <div className="p-3 sm:p-6">
+      <div className="flex items-center justify-between mb-4 sm:mb-5">
         <div>
-          <h2 className="text-xl font-bold">{t("accounts.title")}</h2>
-          <p className="text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
+          <h2 className="text-lg sm:text-xl font-bold">{t("accounts.title")}</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
         <div className="flex gap-2">
-          {!isMentorView && <Button variant="outline" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
+          {!isMentorView && <Button variant="outline" size="sm" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
-            {getCooldown("all") > 0 ? `${getCooldown("all")}s` : syncing === -1 ? t("accounts.syncing") : t("accounts.syncAll")}
+            <span className="hidden sm:inline">{getCooldown("all") > 0 ? `${getCooldown("all")}s` : syncing === -1 ? t("accounts.syncing") : t("accounts.syncAll")}</span>
           </Button>}
-          {!isMentorView && <Button onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
-            <Plus size={16} /> {t("accounts.addAccount")}
+          {!isMentorView && <Button size="sm" onClick={() => setShowPicker(true)} disabled={accountLimitReached}>
+            <Plus size={16} /> <span className="hidden sm:inline">{t("accounts.addAccount")}</span>
             {accountLimitReached && <Lock size={12} className="ml-1" />}
           </Button>}
         </div>
@@ -309,7 +309,7 @@ export default function AccountsPage() {
               {section.label}
               <span className="text-xs font-normal">({section.accounts.length})</span>
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
               {section.accounts.map((acc) => {
                 const idx = accounts.indexOf(acc);
                 const isOverLimit = idx >= accountLimit;

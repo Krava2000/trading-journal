@@ -47,7 +47,7 @@ export default function SupportPage() {
   }
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4 sm:space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">{t("ticket.title")}</h2>
@@ -173,7 +173,7 @@ function TicketDetail({ ticketId, onBack }: { ticketId: number; onBack: () => vo
   const isClosed = ticket.status === "closed";
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-4">
+    <div className="p-3 sm:p-6 max-w-3xl mx-auto space-y-4">
       {/* Header */}
       <div className="flex items-start gap-3">
         <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0 mt-0.5">

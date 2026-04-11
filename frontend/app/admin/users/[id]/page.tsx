@@ -64,7 +64,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
   if (!user) return <div className="p-6 text-muted-foreground">User not found</div>;
 
   return (
-    <div className="p-6 space-y-6 max-w-3xl">
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-6 max-w-3xl">
       <Button variant="ghost" size="sm" onClick={() => router.push("/admin/users")} className="gap-2">
         <ArrowLeft size={14} /> Back to Users
       </Button>

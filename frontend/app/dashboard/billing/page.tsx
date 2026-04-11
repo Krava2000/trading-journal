@@ -71,7 +71,7 @@ export default function BillingPage() {
   const proFeatures = [1,2,3,4,5,6,7].map((i) => t(`landing.pricingFeatPro${i}`));
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-8">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-6 sm:space-y-8">
       <div>
         <h2 className="text-xl font-bold">{t("billing.title")}</h2>
         <p className="text-sm text-muted-foreground mt-1">{t("billing.subtitle")}</p>
@@ -234,7 +234,7 @@ export default function BillingPage() {
       {/* Payment method modal */}
       {showPaymentModal && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => { setShowPaymentModal(false); setCryptoStep("choose"); }}>
-          <div className="w-[440px] max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-[calc(100%-2rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-popover p-4 sm:p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
 
             {cryptoStep === "choose" ? (
               <div className="space-y-4">

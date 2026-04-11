@@ -421,28 +421,30 @@ export default function JournalPage() {
   const firstDayOfWeek = (getDay(days[0]) + 6) % 7;
 
   return (
-    <div className="p-6 flex gap-6 h-[calc(100vh-0px)] overflow-hidden">
+    <div className="p-3 sm:p-6 flex flex-col md:flex-row gap-4 md:gap-6 h-[calc(100dvh-56px)] md:h-[calc(100vh-0px)] overflow-y-auto md:overflow-hidden">
       {/* Left: calendar */}
-      <div className="w-72 flex-shrink-0 flex flex-col gap-4 overflow-y-auto">
+      <div className="w-full md:w-72 flex-shrink-0 flex flex-col gap-3 md:gap-4 md:overflow-y-auto">
         <Card size="sm" className="p-0">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-4">
+          <CardContent className="p-2 sm:p-4">
+            <div className="flex items-center justify-between mb-1 sm:mb-4">
               <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => subMonths(m, 1))}>
                 <ChevronLeft size={16} />
               </Button>
-              <span className="text-sm font-medium capitalize">{format(currentMonth, "LLLL yyyy", { locale: lang === "ru" ? ru : enUS })}</span>
+              <span className="text-xs sm:text-sm font-medium capitalize">
+                {format(currentMonth, "LLLL yyyy", { locale: lang === "ru" ? ru : enUS })}
+              </span>
               <Button variant="ghost" size="icon-xs" onClick={() => setCurrentMonth((m) => addMonths(m, 1))}>
                 <ChevronRight size={16} />
               </Button>
             </div>
 
-            <div className="grid grid-cols-7 mb-1">
+            <div className="grid grid-cols-7 mb-0.5 sm:mb-1">
               {t("journal.weekDays").split(",").map((d) => (
-                <div key={d} className="text-center text-xs text-muted-foreground/50 py-1">{d}</div>
+                <div key={d} className="text-center text-[10px] sm:text-xs text-muted-foreground/50 py-0.5 sm:py-1">{d}</div>
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-0.5 sm:gap-1">
               {Array.from({ length: firstDayOfWeek }).map((_, i) => <div key={`empty-${i}`} />)}
               {days.map((day) => {
                 const dateStr = format(day, "yyyy-MM-dd");
@@ -458,7 +460,7 @@ export default function JournalPage() {
                   <button
                     key={dateStr}
                     onClick={(e) => handleDayClick(dateStr, e)}
-                    className={`relative aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-colors ${
+                    className={`relative sm:aspect-square rounded-md sm:rounded-lg flex flex-col items-center justify-center py-1 sm:py-0 text-[11px] sm:text-xs transition-colors ${
                       isSelected
                         ? "bg-blue-600 text-white"
                         : isSecond
@@ -469,23 +471,24 @@ export default function JournalPage() {
                     }`}
                   >
                     <span>{format(day, "d")}</span>
-                    {moodEmoji && <span className="text-[10px] leading-none">{moodEmoji}</span>}
+                    {moodEmoji && <span className="text-[8px] sm:text-[10px] leading-none">{moodEmoji}</span>}
                     {hasNote && !moodEmoji && (
-                      <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-blue-400 rounded-full" />
+                      <span className="absolute bottom-0 sm:bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-blue-400 rounded-full" />
                     )}
                   </button>
                 );
               })}
             </div>
 
-            {/* Split hint */}
-            <p className="text-[10px] text-muted-foreground/50 mt-3 text-center">
+            {/* Split hint — desktop only */}
+            <p className="hidden md:block text-[10px] text-muted-foreground/50 mt-3 text-center">
               {t("journal.ctrlHint")}
             </p>
           </CardContent>
         </Card>
 
         {/* Trades for selected days */}
+        <div className="contents">
         {[...new Set([selectedDate, secondDate].filter(Boolean))].map((d) => {
           const dt = allTrades.filter((t) => {
             const td = t.open_time.slice(0, 10);
@@ -530,10 +533,11 @@ export default function JournalPage() {
             </Card>
           );
         })}
+        </div>
       </div>
 
       {/* Right: editor(s) */}
-      <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-0">
+      <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-[300px] md:min-h-0">
         <div style={{ width: secondDate ? `${splitRatio}%` : "100%" }} className="flex min-w-0">
           <DayEditor
             key={selectedDate}

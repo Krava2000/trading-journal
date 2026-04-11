@@ -116,7 +116,7 @@ export default function ConfluencesPage() {
   }
 
   return (
-    <div className="p-6 max-w-2xl">
+    <div className="p-3 sm:p-6 max-w-2xl">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-xl font-bold">{t("confluences.title")}</h2>

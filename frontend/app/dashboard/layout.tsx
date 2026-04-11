@@ -78,8 +78,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const overLimit = accounts.length > accountLimit;
   const [dismissBanner, setDismissBanner] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const { viewingStudentId, viewingStudentName, clearViewing } = useMentorStore();
   const qc = useQueryClient();
+
+  // Close mobile sidebar on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   const isPro = plan === "pro" || plan === "gold" || plan === "max";
 
@@ -151,8 +157,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <a href="/register" className="px-3 py-0.5 bg-white text-blue-700 rounded-full text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
           </div>
         )}
-        {/* Sidebar */}
-        <aside className={`${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200 ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
+
+        {/* Mobile overlay */}
+        {mobileOpen && (
+          <div className="fixed inset-0 z-[60] bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} />
+        )}
+
+        {/* Sidebar — hidden on mobile, slide-out drawer when mobileOpen */}
+        <aside className={`
+          ${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200
+          ${user?.username?.startsWith("demo") ? "pt-10" : ""}
+          fixed md:static z-[70] ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
+        `}>
           <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
             {collapsed ? (
               <Logo size={28} />
@@ -245,7 +261,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         )}
                         {openInfo === href && infoKey && (
                           <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setOpenInfo(null)}>
-                            <div className="w-96 max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                            <div className="w-[calc(100%-2rem)] max-w-sm max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-start justify-between mb-3">
                                 <div className="flex items-center gap-2">
                                   <Icon size={18} className="text-primary" />
@@ -304,9 +320,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Main content */}
         <main className={`flex-1 overflow-auto ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
+          {/* Mobile top bar */}
+          <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
+            <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
+              <PanelLeftOpen size={20} />
+            </button>
+            <Logo size={24} />
+            <span className="font-semibold text-sm">DnevnikTrade</span>
+          </div>
+          {/* Desktop collapse button */}
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="fixed top-[68px] z-50 p-1.5 rounded-md text-muted-foreground/50 hover:text-foreground hover:bg-muted transition-colors"
+            className="fixed top-[68px] z-50 p-1.5 rounded-md text-muted-foreground/50 hover:text-foreground hover:bg-muted transition-colors hidden md:block"
             style={{ left: collapsed ? 34 : 222 }}
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
@@ -339,7 +364,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Email verification blocking modal */}
       {user && !user.is_verified && !user.username?.startsWith("demo") && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60">
-          <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+          <div className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-amber-500/10 flex items-center justify-center shrink-0">
                 <Mail className="w-5 h-5 text-amber-500" />
@@ -382,7 +407,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Contextual paywall popup */}
       {paywallFeature && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={hidePaywall}>
-          <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+          <div className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-lg">{t(`paywall.${paywallFeature}.title`)}</h3>
               <button onClick={hidePaywall} className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors">

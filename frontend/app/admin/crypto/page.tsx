@@ -13,7 +13,7 @@ export default function AdminCryptoPage() {
   const [rejectNote, setRejectNote] = useState("");
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-4 sm:space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Crypto Payments</h1>
         <p className="text-sm text-muted-foreground mt-1">Pending USDT payments awaiting verification</p>

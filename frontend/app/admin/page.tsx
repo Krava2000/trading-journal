@@ -20,7 +20,7 @@ export default function AdminDashboard() {
   ];
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
       <div>
         <h2 className="text-xl font-bold">Admin Dashboard</h2>
         <p className="text-sm text-muted-foreground">Platform overview</p>

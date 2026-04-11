@@ -35,7 +35,7 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
   }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-4">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-start gap-3">
         <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0 mt-0.5">
           <ArrowLeft size={16} />
@@ -124,7 +124,7 @@ export default function AdminTicketsPage() {
   }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-4 sm:space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">Support Tickets</h2>

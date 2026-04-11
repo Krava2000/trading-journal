@@ -30,7 +30,7 @@ export default function CancelledPage() {
   );
 
   return (
-    <div className="p-6">
+    <div className="p-3 sm:p-6">
       <div className="flex items-center justify-between mb-5">
         <div>
           <h2 className="text-xl font-bold">{t("cancelled.title")}</h2>

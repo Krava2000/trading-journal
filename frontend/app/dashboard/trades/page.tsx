@@ -1118,44 +1118,49 @@ export default function TradesPage() {
   });
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-5">
+    <div className="p-3 sm:p-6">
+      <div className="flex items-center justify-between mb-4 sm:mb-5">
         <div>
-          <h2 className="text-xl font-bold">{t("trades.title")}</h2>
-          <p className="text-sm text-muted-foreground">{totalCount} {t("trades.count")}</p>
+          <h2 className="text-lg sm:text-xl font-bold">{t("trades.title")}</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground">{totalCount} {t("trades.count")}</p>
         </div>
         {!isMentorView && (
         <div className="flex gap-2">
           <Button
             variant="outline"
+            size="sm"
+            className="hidden sm:inline-flex"
             onClick={() => setShowExport(true)}
           >
             <Download size={15} /> {t("trades.export")}
           </Button>
           <Button
             variant="outline"
+            size="sm"
+            className="hidden sm:inline-flex"
             onClick={() => setShowImport(true)}
           >
             <Upload size={15} /> {t("trades.importMt5")}
           </Button>
           <Button
+            size="sm"
             onClick={() => { setEditTrade(null); setShowModal(true); }}
           >
-            <Plus size={16} /> {t("trades.add")}
+            <Plus size={16} /> <span className="hidden sm:inline">{t("trades.add")}</span>
           </Button>
         </div>
         )}
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3 mb-4 flex-wrap items-center">
+      <div className="flex gap-2 sm:gap-3 mb-4 flex-wrap items-center">
         <SymbolMultiSelect
           allSymbols={allSymbols}
           selected={symbolFilter}
           onChange={(s) => { setSymbolFilter(s); setPage(1); }}
         />
         <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setSymbolFilter(new Set()); setPage(1); }}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[140px] sm:w-[180px]">
             <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.allAccounts"); }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -1219,7 +1224,7 @@ export default function TradesPage() {
 
       {/* Table */}
       <div className="border border-border rounded-xl overflow-hidden bg-background">
-        <div className="max-h-[calc(100vh-240px)] overflow-y-auto">
+        <div className="max-h-[calc(100vh-280px)] sm:max-h-[calc(100vh-240px)] overflow-auto">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -1233,7 +1238,7 @@ export default function TradesPage() {
                       key={header.id}
                       suppressHydrationWarning
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
-                      className={`px-4 py-3 ${canSort ? "cursor-pointer hover:text-foreground" : ""} select-none transition-colors text-xs uppercase text-muted-foreground ${
+                      className={`px-2 sm:px-4 py-2 sm:py-3 ${canSort ? "cursor-pointer hover:text-foreground" : ""} select-none transition-colors text-[10px] sm:text-xs uppercase text-muted-foreground whitespace-nowrap ${
                         align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
                       } ${sortKey === colId ? "text-foreground" : ""}`}
                     >
@@ -1272,7 +1277,7 @@ export default function TradesPage() {
                       return (
                         <TableCell
                           key={cell.id}
-                          className={`px-4 py-3 ${
+                          className={`px-2 sm:px-4 py-2 sm:py-3 text-xs whitespace-nowrap ${
                             align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"
                           }`}
                         >
@@ -1290,13 +1295,13 @@ export default function TradesPage() {
       </div>
 
       {/* DataTable footer */}
-      <div className="flex items-center justify-between mt-3 px-1">
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mt-3 px-1 gap-2">
+        <p className="text-xs sm:text-sm text-muted-foreground">
           {t("trades.showing", { from: (page - 1) * pageSize + 1, to: Math.min(page * pageSize, totalCount), total: totalCount })}
         </p>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground whitespace-nowrap">{t("trades.rowsPerPage")}</span>
+            <span className="text-xs sm:text-sm text-muted-foreground whitespace-nowrap">{t("trades.rowsPerPage")}</span>
             <Select
               value={String(pageSize)}
               onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); }}
@@ -1311,7 +1316,7 @@ export default function TradesPage() {
               </SelectContent>
             </Select>
           </div>
-          <span className="text-sm text-muted-foreground whitespace-nowrap">
+          <span className="text-xs sm:text-sm text-muted-foreground whitespace-nowrap">
             {t("trades.pageOf", { page: String(page), pages: String(totalPages) })}
           </span>
           <div className="flex items-center gap-1">

@@ -132,7 +132,7 @@ function ResizableChart({
     <Card
       ref={containerRef}
       className="relative select-none p-5 pb-3"
-      style={{ width, boxSizing: "border-box" }}
+      style={{ width, maxWidth: "100%", boxSizing: "border-box" }}
       {...dragProps}
       onDragStart={(e) => {
         if (resizing.current) { e.preventDefault(); return; }
@@ -617,8 +617,8 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
         <ResponsiveContainer width="100%" height={h}>
           <AreaChart data={simulation}>
             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-            <XAxis dataKey="trade" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-            <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v: number) => `${currSym}${convert(v).toFixed(0)}`} />
+            <XAxis dataKey="trade" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
+            <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} width={45} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${currSym}${convert(v).toFixed(0)}`} />
             <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} />
             <Area type="monotone" dataKey="p5" stroke="none" fill="#ef4444" fillOpacity={0.1} name="5th %ile" />
             <Area type="monotone" dataKey="p25" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="25th %ile" />
@@ -830,15 +830,15 @@ function AnalyticsPageContent() {
 
   return (
     <>
-    <div className="p-6 space-y-6 overflow-x-auto">
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-x-auto">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-xl font-bold">{t("analytics.title")}</h2>
-          <p className="text-sm text-muted-foreground">{t("analytics.subtitle")}</p>
+          <h2 className="text-lg sm:text-xl font-bold">{t("analytics.title")}</h2>
+          <p className="text-xs sm:text-sm text-muted-foreground">{t("analytics.subtitle")}</p>
         </div>
         <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[140px] sm:w-[180px]">
             <SelectValue placeholder={t("analytics.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("analytics.allAccounts"); }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -850,7 +850,8 @@ function AnalyticsPageContent() {
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="w-full sm:w-auto overflow-x-auto" style={{ scrollbarWidth: "none" }}>
           <TabsList variant="line">
             <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
@@ -859,6 +860,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
           </TabsList>
+          </div>
           <div className="flex items-center gap-2">
             <SymbolMultiSelect
               allSymbols={allSymbols}
@@ -953,8 +955,8 @@ function AnalyticsPageContent() {
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                        <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
+                        <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
+                        <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} width={45} tickLine={false} axisLine={false} />
                         <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} formatter={(v: unknown) => [`${currSym}${convert(Number(v)).toFixed(2)}`, "Equity"]} />
                         <Area type="monotone" dataKey="equity" stroke="#3b82f6" strokeWidth={2} fill="url(#equityGrad)" dot={false} activeDot={{ r: 4 }} />
                       </AreaChart>
@@ -1170,8 +1172,8 @@ function AnalyticsPageContent() {
                         <ResponsiveContainer width="100%" height={h}>
                           <LineChart data={streakData.drawdown_series}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                            <XAxis dataKey="date" tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
+                            <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
+                            <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} width={40} tickLine={false} axisLine={false} />
                             <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} formatter={(v: unknown) => [`${v}%`, t("analytics.drawdownTooltip")]} />
                             <Line type="monotone" dataKey="dd" stroke="#ef4444" strokeWidth={2} dot={false} />
                           </LineChart>
@@ -1187,8 +1189,8 @@ function AnalyticsPageContent() {
                         <ResponsiveContainer width="100%" height={h}>
                           <BarChart data={chartData}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#9ca3af" }} />
-                            <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} />
+                            <XAxis dataKey="label" tick={{ fontSize: 9, fill: "#9ca3af" }} interval={0} tickLine={false} />
+                            <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} width={30} tickLine={false} axisLine={false} />
                             <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e5e7eb" }} />
                             <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                               {chartData.map((entry, i) => (
@@ -1293,8 +1295,8 @@ function AnalyticsPageContent() {
                     <ResponsiveContainer width="100%" height={h}>
                       <BarChart data={byHour} barSize={14} onClick={(state) => { if (state?.activeLabel) setSelectedHour(parseInt(String(state.activeLabel))); }} style={{ cursor: "pointer", outline: "none" }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                        <XAxis dataKey="hour" tick={{ fontSize: 10, fill: "#9ca3af" }} />
-                        <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={(v) => `${v}%`} />
+                        <XAxis dataKey="hour" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 9, fill: "#9ca3af" }} width={35} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
                         <Tooltip
                           cursor={{ fill: "rgba(255,255,255,0.05)" }}
                           content={({ active, payload, label }) => {

@@ -35,7 +35,9 @@ function DatePicker({
   function openCalendar() {
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect()
-      setPos({ top: rect.bottom + 4, left: rect.left })
+      const calWidth = 288 // approximate calendar width
+      const left = Math.min(rect.left, window.innerWidth - calWidth - 8)
+      setPos({ top: rect.bottom + 4, left: Math.max(8, left) })
     }
     setOpen(true)
   }

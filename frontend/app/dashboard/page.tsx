@@ -239,12 +239,12 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="p-5 space-y-4">
+    <div className="p-3 sm:p-5 space-y-4">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold">{t("overview.title")}</h2>
-          <p className="text-muted-foreground text-sm">{t("overview.subtitle")}</p>
+          <h2 className="text-lg sm:text-xl font-bold">{t("overview.title")}</h2>
+          <p className="text-muted-foreground text-xs sm:text-sm">{t("overview.subtitle")}</p>
         </div>
         {/* Export/Import temporarily disabled
         <div className="flex items-center gap-2">
@@ -290,7 +290,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Row 1: Key Stats (TradeZilla-style top cards) ──────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 sm:gap-3">
         {[
           { label: t("overview.totalPnl"), value: a ? fmt(a.total_profit_loss) : "—", sub: a ? `${a.total_trades} ${t("overview.trades")}` : undefined, positive: a ? a.total_profit_loss >= 0 : undefined },
           { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
@@ -323,7 +323,7 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Row 2: Net daily P&L | Recent trades | Account balance ──────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
         <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
 
@@ -364,8 +364,8 @@ export default function DashboardPage() {
       </div>
 
       {/* ── Row 3: Calendar + Drawdown / Time / Duration ─────────────────── */}
-      <div className="flex gap-4 items-start">
-        <div className="flex-1 min-w-0">
+      <div className="flex flex-col xl:flex-row gap-3 sm:gap-4 items-start">
+        <div className="flex-1 min-w-0 w-full">
           <TradeCalendar trades={calendarData?.items ?? []} accounts={accounts} onTradeUpdated={() => {
             qc.invalidateQueries({ queryKey: ["trades"] });
             qc.invalidateQueries({ queryKey: ["analytics"] });
@@ -391,7 +391,7 @@ export default function DashboardPage() {
       )}
 
       {/* ── Drawdown / Time perf for smaller screens ──────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 xl:hidden">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 xl:hidden">
         <ChartCard id="drawdown-sm" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
           renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
         {isPro && (
@@ -411,7 +411,7 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
             {accounts.map((acc) => {
               const balance = acc.current_balance ?? acc.initial_balance;
               const pnl = balance - acc.initial_balance;

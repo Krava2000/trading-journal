@@ -128,24 +128,24 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
   return (
     <Card className="w-full gap-0 py-0">
       {/* Header */}
-      <CardHeader className="flex-row items-center justify-between px-5 py-3 border-b border-border">
-        <div className="flex items-center gap-2">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-3 border-b border-border">
+        <div className="flex items-center gap-1 sm:gap-2">
           <Button variant="ghost" size="icon-sm" onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}>
             <ChevronLeft size={16} />
           </Button>
-          <span className="font-semibold text-sm w-36 text-center">
+          <span className="font-semibold text-xs sm:text-sm w-28 sm:w-36 text-center">
             {format(currentMonth, "LLLL yyyy", { locale: dateLocale }).replace(/^./, c => c.toUpperCase())}
           </span>
           <Button variant="ghost" size="icon-sm" onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}>
             <ChevronRight size={16} />
           </Button>
-          <Button variant="outline" size="sm" className="ml-2 rounded-full" onClick={() => setCurrentMonth(new Date())}>
+          <Button variant="outline" size="sm" className="ml-1 sm:ml-2 rounded-full text-xs" onClick={() => setCurrentMonth(new Date())}>
             {t("calendar.thisMonth")}
           </Button>
         </div>
 
-        <div className="flex items-center gap-4 text-sm">
-          <span className="text-muted-foreground">{t("calendar.monthlyStats")}:</span>
+        <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm">
+          <span className="text-muted-foreground hidden sm:inline">{t("calendar.monthlyStats")}:</span>
           <span className={`font-bold ${monthStats.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
             {formatPnl(monthStats.pnl)}
           </span>
@@ -187,29 +187,29 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                   <div
                     key={idx}
                     onClick={() => canClick && hasTrades && inMonth && setSelectedDay(stats)}
-                    className={`min-h-[90px] p-2 border-b border-r ${borderColor} ${bg} relative ${
+                    className={`min-h-[60px] sm:min-h-[90px] p-1 sm:p-2 border-b border-r ${borderColor} ${bg} relative ${
                       !inMonth ? "opacity-30" : ""
                     } ${hasTrades && inMonth && canClick ? "cursor-pointer hover:brightness-95 dark:hover:brightness-110 transition-all" : ""}`}
                   >
                     {!canClick && hasTrades && inMonth && (
-                      <div className="absolute top-1 right-1 group">
+                      <div className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 group">
                         <Lock size={10} className="text-muted-foreground/50" />
                         <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
                           {t("plan.required", { plan: "PRO" })}
                         </div>
                       </div>
                     )}
-                    <div className={`text-xs mb-1 font-medium ${isToday ? "text-blue-500" : "text-muted-foreground"}`}>
+                    <div className={`text-[10px] sm:text-xs mb-0.5 sm:mb-1 font-medium ${isToday ? "text-blue-500" : "text-muted-foreground"}`}>
                       {format(day, "d")}
                     </div>
 
                     {hasTrades && inMonth && (
-                      <div className="space-y-0.5">
-                        <div className={`text-sm font-bold ${stats.pnl >= 0 ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>
+                      <div className="space-y-0">
+                        <div className={`text-[10px] sm:text-sm font-bold leading-tight ${stats.pnl >= 0 ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>
                           {formatPnl(stats.pnl)}
                         </div>
-                        <div className="text-xs text-muted-foreground">{stats.tradeCount} trades</div>
-                        <div className={`text-xs ${stats.winRate >= 50 ? "text-green-500" : "text-red-400"}`}>
+                        <div className="text-[9px] sm:text-xs text-muted-foreground leading-tight">{stats.tradeCount} trades</div>
+                        <div className={`text-[9px] sm:text-xs leading-tight ${stats.winRate >= 50 ? "text-green-500" : "text-red-400"}`}>
                           {stats.winRate.toFixed(0)}%
                         </div>
                       </div>
@@ -221,9 +221,10 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
           </div>
 
           {/* Weekly stats sidebar */}
-          <div className="w-28 border-l border-border flex flex-col">
-            <div className="text-xs text-muted-foreground text-center py-2 border-b border-border font-medium">
-              {t("calendar.week")}
+          <div className="w-16 sm:w-28 border-l border-border flex flex-col shrink-0">
+            <div className="text-[9px] sm:text-xs text-muted-foreground text-center py-2 border-b border-border font-medium">
+              <span className="hidden sm:inline">{t("calendar.week")}</span>
+              <span className="sm:hidden">Нед.</span>
             </div>
             {weeks.map((week, i) => {
               const weekTrades = week.days.flatMap((d) => getDayStats(d).trades);
@@ -231,23 +232,26 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                 <div
                   key={i}
                   onClick={() => canClick && weekTrades.length > 0 && setSelectedWeek({ idx: i + 1, ...week, trades: weekTrades })}
-                  className={`flex-1 flex flex-col items-center justify-center p-2 border-b border-border transition-colors relative ${
+                  className={`flex-1 flex flex-col items-center justify-center p-1 sm:p-2 border-b border-border transition-colors relative ${
                     weekTrades.length > 0 && canClick ? "cursor-pointer hover:bg-muted/50" : ""
                   }`}
                 >
                   {!canClick && weekTrades.length > 0 && (
-                    <div className="absolute top-1 right-1 group">
+                    <div className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 group">
                       <Lock size={10} className="text-muted-foreground/50" />
                       <div className="hidden group-hover:block absolute right-0 top-full mt-1 z-50 px-2 py-1 rounded bg-popover border border-border text-[10px] text-muted-foreground whitespace-nowrap shadow-lg">
                         {t("plan.required", { plan: "PRO" })}
                       </div>
                     </div>
                   )}
-                  <div className="text-xs text-muted-foreground mb-1">{t("calendar.week")} {i + 1}</div>
-                  <div className={`text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
+                  <div className="text-[9px] sm:text-xs text-muted-foreground mb-0.5 sm:mb-1">
+                    <span className="hidden sm:inline">{t("calendar.week")} {i + 1}</span>
+                    <span className="sm:hidden">{i + 1}</span>
+                  </div>
+                  <div className={`text-[10px] sm:text-sm font-bold ${week.pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
                     {formatPnl(week.pnl)}
                   </div>
-                  <div className="text-xs text-muted-foreground mt-0.5">{week.tradingDays} {t("calendar.days")}</div>
+                  <div className="text-[9px] sm:text-xs text-muted-foreground mt-0.5">{week.tradingDays} {t("calendar.days")}</div>
                 </div>
               );
             })}

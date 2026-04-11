@@ -1,10 +1,10 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive } from "lucide-react";
+import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
@@ -21,6 +21,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { theme } = useThemeStore();
   const router = useRouter();
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -33,17 +34,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (user && !user.is_admin) router.push("/dashboard");
   }, [user, router]);
 
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
   if (!user || !user.is_admin) return null;
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen">
-        <div className="p-5 border-b border-sidebar-border">
-          <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-red-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold shrink-0">A</div>
-            Admin Panel
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} />
+      )}
+      <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen
+        fixed md:static z-[70] transition-transform duration-200
+        ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
+      `}>
+        <div className="p-5 border-b border-sidebar-border flex items-center justify-between">
+          <div>
+            <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-red-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold shrink-0">A</div>
+              Admin Panel
+            </h1>
+            <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>
+          </div>
+          <button className="md:hidden text-sidebar-foreground/60" onClick={() => setMobileOpen(false)}>
+            <X size={20} />
+          </button>
         </div>
         <nav className="flex-1 overflow-y-auto p-3 space-y-1">
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -67,7 +82,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </Link>
         </div>
       </aside>
-      <main className="flex-1 overflow-auto">{children}</main>
+      <main className="flex-1 overflow-auto">
+        {/* Mobile top bar */}
+        <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
+          <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
+            <Menu size={20} />
+          </button>
+          <span className="font-semibold text-sm">Admin Panel</span>
+        </div>
+        {children}
+      </main>
     </div>
   );
 }
