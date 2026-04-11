@@ -13,7 +13,9 @@ export function useRealtimeSync() {
       if (stopped) return;
 
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-      const wsUrl = apiUrl.replace(/^http/, "ws");
+      // Strip /api suffix for WebSocket — ws endpoint lives at root
+      const baseUrl = apiUrl.replace(/\/api\/?$/, "");
+      const wsUrl = baseUrl.replace(/^http/, "ws");
       // No token in URL — browser sends httpOnly cookie automatically
       const ws = new WebSocket(`${wsUrl}/ws`);
       wsRef.current = ws;

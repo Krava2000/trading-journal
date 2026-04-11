@@ -298,26 +298,31 @@ async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled error: {request.method} {request.url.path} — {exc}", exc_info=True)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
-app.include_router(auth.router)
-app.include_router(accounts.router)
-app.include_router(trades.router)
-app.include_router(tags.router)
-app.include_router(confluences.router)
-app.include_router(ws.router)
-app.include_router(trading.router)
-app.include_router(journal.router)
-app.include_router(rules.router)
-app.include_router(goals.router)
-app.include_router(backup.router)
-app.include_router(admin.router)
-app.include_router(subscription.router)
-app.include_router(tickets.router)
-app.include_router(stripe_billing.router)
+from fastapi import APIRouter as _APIRouter
+api_router = _APIRouter(prefix="/api")
+api_router.include_router(auth.router)
+api_router.include_router(accounts.router)
+api_router.include_router(trades.router)
+api_router.include_router(tags.router)
+api_router.include_router(confluences.router)
+api_router.include_router(trading.router)
+api_router.include_router(journal.router)
+api_router.include_router(rules.router)
+api_router.include_router(goals.router)
+api_router.include_router(backup.router)
+api_router.include_router(admin.router)
+api_router.include_router(subscription.router)
+api_router.include_router(tickets.router)
+api_router.include_router(stripe_billing.router)
 from .routers import crypto_billing
-app.include_router(crypto_billing.router)
-app.include_router(mentor.router)
+api_router.include_router(crypto_billing.router)
+api_router.include_router(mentor.router)
 from .routers import ai_analysis
-app.include_router(ai_analysis.router)
+api_router.include_router(ai_analysis.router)
+app.include_router(api_router)
+
+# WebSocket and internal routes stay at root (no /api prefix)
+app.include_router(ws.router)
 
 # Serve uploaded files through an authenticated endpoint (not StaticFiles)
 # to prevent unauthenticated access to user images.
@@ -325,7 +330,7 @@ from fastapi.responses import FileResponse
 from .auth import get_current_user as _get_user
 from .database import get_db as _get_db
 
-@app.get("/uploads/{file_path:path}")
+@app.get("/api/uploads/{file_path:path}")
 def serve_upload(
     file_path: str,
     request: Request,
@@ -358,7 +363,7 @@ import time as _time
 
 _rates_cache: dict = {"rates": {"USD": 1, "RUB": 90, "EUR": 0.92}, "ts": 0}
 
-@app.get("/exchange-rates")
+@app.get("/api/exchange-rates")
 async def exchange_rates():
     now = _time.time()
     if now - _rates_cache["ts"] > 86400:  # 24h
