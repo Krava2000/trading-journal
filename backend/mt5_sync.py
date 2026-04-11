@@ -300,7 +300,7 @@ def _find_mt5_exe() -> str | None:
 
 def _discover_server(server: str, name: str) -> bool:
     """Auto-discover unknown MT5 broker server by launching terminal,
-    searching for the broker in the 'Open an Account' dialog via GUI automation,
+    opening 'Open an Account' dialog via File menu, searching for broker,
     and letting MetaQuotes download the server config (.srv file)."""
     import subprocess
     import time
@@ -326,30 +326,85 @@ def _discover_server(server: str, name: str) -> bool:
     _kill_mt5()
     time.sleep(2)
 
+    user32 = ctypes.windll.user32
+
     try:
-        # Launch MT5 with /server: flag — opens "Open an Account" dialog for unknown servers
-        subprocess.Popen([exe, f"/server:{server}"])
+        # Launch MT5 normally
+        subprocess.Popen([exe])
+        logger.info(f"[{name}] Waiting for MT5 to start...")
         time.sleep(12)
 
-        # Check if "Open an Account" dialog appeared
-        user32 = ctypes.windll.user32
+        # Check if "Open an Account" dialog appeared automatically
         dialog = user32.FindWindowW(None, "Open an Account")
+
         if not dialog:
-            logger.warning(f"[{name}] 'Open an Account' dialog not found, server may already be known")
+            # Dialog didn't appear — open it via File menu
+            logger.info(f"[{name}] Opening 'Open an Account' dialog via File menu...")
+
+            # Find MT5 main window (title contains "MetaTrader" or class "MetaQuotes")
+            # Bring it to foreground by finding any visible window
+            # Use EnumWindows to find MT5 window
+            mt5_hwnd = _find_mt5_window(user32)
+            if mt5_hwnd:
+                user32.SetForegroundWindow(mt5_hwnd)
+                time.sleep(0.5)
+
+            # Alt+F to open File menu
+            pyautogui.hotkey("alt", "f")
+            time.sleep(1)
+
+            # Navigate to "Open an Account" — try pressing 'a' key
+            # (menu accelerator for "Open an Account")
+            pyautogui.press("a")
+            time.sleep(0.5)
+
+            # If that didn't work, try pressing Enter (in case 'a' selected the item)
+            # Wait for dialog
+            time.sleep(3)
+            dialog = user32.FindWindowW(None, "Open an Account")
+
+            if not dialog:
+                # Try alternative: navigate with arrow keys
+                logger.info(f"[{name}] Retrying with arrow key navigation...")
+                pyautogui.press("escape")  # close menu if still open
+                time.sleep(0.5)
+                pyautogui.hotkey("alt", "f")
+                time.sleep(1)
+                # Press down arrow several times to find "Open an Account"
+                for i in range(8):
+                    pyautogui.press("down")
+                    time.sleep(0.15)
+                    pyautogui.press("enter")
+                    time.sleep(1)
+                    dialog = user32.FindWindowW(None, "Open an Account")
+                    if dialog:
+                        break
+                    # If wrong item opened something else, escape and retry
+                    pyautogui.press("escape")
+                    time.sleep(0.3)
+                    pyautogui.hotkey("alt", "f")
+                    time.sleep(0.5)
+
+        if not dialog:
+            dialog = user32.FindWindowW(None, "Open an Account")
+
+        if not dialog:
+            logger.error(f"[{name}] Could not open 'Open an Account' dialog")
             _kill_mt5()
             time.sleep(2)
-            return True  # Server might already be known
+            return False
+
+        logger.info(f"[{name}] 'Open an Account' dialog found, searching for '{company}'...")
 
         # Bring dialog to foreground
         user32.SetForegroundWindow(dialog)
         time.sleep(0.5)
 
-        # Dialog layout: company list is focused, search field is above
-        # Shift+Tab from list → "Find your company" button → search field
+        # Navigate to search field: Shift+Tab from list → button → search field
         pyautogui.hotkey("shift", "tab")
-        time.sleep(0.3)
+        time.sleep(0.2)
         pyautogui.hotkey("shift", "tab")
-        time.sleep(0.3)
+        time.sleep(0.2)
 
         # Clear field and type company name
         pyautogui.hotkey("ctrl", "a")
@@ -364,7 +419,7 @@ def _discover_server(server: str, name: str) -> bool:
 
         # Wait for MetaQuotes directory search + server config download
         logger.info(f"[{name}] Searching MetaQuotes directory for '{company}'...")
-        time.sleep(15)
+        time.sleep(20)
 
         # Close dialog
         pyautogui.press("escape")
@@ -381,6 +436,30 @@ def _discover_server(server: str, name: str) -> bool:
         _kill_mt5()
         time.sleep(2)
         return False
+
+
+def _find_mt5_window(user32) -> int:
+    """Find the MT5 main window handle."""
+    import ctypes
+    from ctypes import wintypes
+
+    result = [0]
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_cb(hwnd, lparam):
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value
+            if "MetaTrader" in title or "terminal" in title.lower():
+                if user32.IsWindowVisible(hwnd):
+                    result[0] = hwnd
+                    return False  # stop enumeration
+        return True
+
+    user32.EnumWindows(enum_cb, 0)
+    return result[0]
 
 
 def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) -> bool:
