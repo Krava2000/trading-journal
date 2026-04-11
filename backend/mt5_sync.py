@@ -299,32 +299,87 @@ def _find_mt5_exe() -> str | None:
 
 
 def _discover_server(server: str, name: str) -> bool:
-    """Launch MT5 with /server: arg to auto-discover and download server config.
-    MT5 will query MetaQuotes directory and download .srv file for the server."""
+    """Auto-discover unknown MT5 broker server by launching terminal,
+    searching for the broker in the 'Open an Account' dialog via GUI automation,
+    and letting MetaQuotes download the server config (.srv file)."""
     import subprocess
     import time
+    import ctypes
+
+    try:
+        import pyautogui
+        pyautogui.FAILSAFE = False
+    except ImportError:
+        logger.warning(f"[{name}] pyautogui not installed — cannot auto-discover servers. "
+                       "Install with: pip install pyautogui")
+        return False
 
     exe = _find_mt5_exe()
     if not exe:
         logger.warning(f"[{name}] Cannot find terminal64.exe for server discovery")
         return False
 
-    logger.info(f"[{name}] Discovering server '{server}' via MT5 terminal...")
+    # Extract company name from server string (e.g. "Exness-MT5Trial16" → "Exness")
+    company = server.split("-")[0] if "-" in server else server
+    logger.info(f"[{name}] Discovering server '{server}' (searching for '{company}')...")
+
     _kill_mt5()
     time.sleep(2)
 
     try:
-        # Launch MT5 with /server: to trigger server discovery
-        proc = subprocess.Popen([exe, f"/server:{server}"],
-                                creationflags=0x00000010)  # CREATE_NEW_CONSOLE
-        # Wait for MT5 to discover and download server config
+        # Launch MT5 with /server: flag — opens "Open an Account" dialog for unknown servers
+        subprocess.Popen([exe, f"/server:{server}"])
+        time.sleep(12)
+
+        # Check if "Open an Account" dialog appeared
+        user32 = ctypes.windll.user32
+        dialog = user32.FindWindowW(None, "Open an Account")
+        if not dialog:
+            logger.warning(f"[{name}] 'Open an Account' dialog not found, server may already be known")
+            _kill_mt5()
+            time.sleep(2)
+            return True  # Server might already be known
+
+        # Bring dialog to foreground
+        user32.SetForegroundWindow(dialog)
+        time.sleep(0.5)
+
+        # Dialog layout: company list is focused, search field is above
+        # Shift+Tab from list → "Find your company" button → search field
+        pyautogui.hotkey("shift", "tab")
+        time.sleep(0.3)
+        pyautogui.hotkey("shift", "tab")
+        time.sleep(0.3)
+
+        # Clear field and type company name
+        pyautogui.hotkey("ctrl", "a")
+        time.sleep(0.1)
+        pyautogui.typewrite(company, interval=0.03)
+        time.sleep(0.5)
+
+        # Tab to "Find your company" button and press it
+        pyautogui.press("tab")
+        time.sleep(0.3)
+        pyautogui.press("enter")
+
+        # Wait for MetaQuotes directory search + server config download
+        logger.info(f"[{name}] Searching MetaQuotes directory for '{company}'...")
         time.sleep(15)
+
+        # Close dialog
+        pyautogui.press("escape")
+        time.sleep(2)
+
         _kill_mt5()
         time.sleep(3)
+
         logger.info(f"[{name}] Server discovery completed for '{server}'")
         return True
+
     except Exception as e:
         logger.error(f"[{name}] Server discovery failed: {e}")
+        _kill_mt5()
+        time.sleep(2)
         return False
 
 
