@@ -33,6 +33,9 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [registered, setRegistered] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState("");
+  const [checking, setChecking] = useState(false);
   const router = useRouter();
   const t = useT();
 
@@ -90,6 +93,39 @@ export default function RegisterPage() {
     }
   }
 
+  async function handleResend() {
+    setResending(true);
+    setResendMsg("");
+    try {
+      // Login first to get session, then resend
+      await api.post("/auth/login", { username: form.username, password: form.password });
+      await api.post("/auth/resend-verification");
+      setResendMsg(t("auth.verificationResent"));
+    } catch {
+      setResendMsg(t("auth.resendFailed"));
+    } finally {
+      setResending(false);
+    }
+  }
+
+  async function handleCheckVerified() {
+    setChecking(true);
+    try {
+      await api.post("/auth/login", { username: form.username, password: form.password });
+      const res = await api.get("/auth/me");
+      if (res.data.is_verified) {
+        await useAuthStore.getState().fetchMe();
+        router.push("/dashboard");
+      } else {
+        setResendMsg(t("auth.notVerifiedYet"));
+      }
+    } catch {
+      setResendMsg(t("auth.checkFailed"));
+    } finally {
+      setChecking(false);
+    }
+  }
+
   if (registered) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -104,13 +140,14 @@ export default function RegisterPage() {
               {t("auth.checkEmailSent")} <strong>{form.email}</strong>. {t("auth.checkEmailActivate")}
             </CardDescription>
           </CardHeader>
-          <CardContent className="text-center">
-            <p className="text-sm text-muted-foreground mb-4">
-              {t("auth.didntReceive")}
-            </p>
-            <Link href="/login">
-              <Button variant="outline" className="w-full">{t("auth.goToLogin")}</Button>
-            </Link>
+          <CardContent className="space-y-3">
+            <Button onClick={handleCheckVerified} disabled={checking} className="w-full">
+              {checking ? "..." : t("auth.iVerified")}
+            </Button>
+            <Button variant="outline" onClick={handleResend} disabled={resending} className="w-full">
+              {resending ? "..." : t("auth.resendEmail")}
+            </Button>
+            {resendMsg && <p className="text-sm text-center text-muted-foreground">{resendMsg}</p>}
           </CardContent>
         </Card>
       </div>

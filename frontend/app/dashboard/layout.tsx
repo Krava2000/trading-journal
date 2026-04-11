@@ -3,9 +3,10 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
+import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -113,6 +114,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ];
 
   const [openInfo, setOpenInfo] = useState<string | null>(null);
+  const [verifyResending, setVerifyResending] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState("");
   const { feature: paywallFeature, show: showPaywall, hide: hidePaywall } = usePaywallStore();
 
   const hrefToPaywallFeature: Record<string, string> = {
@@ -332,6 +335,49 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+
+      {/* Email verification blocking modal */}
+      {user && !user.is_verified && !user.username?.startsWith("demo") && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60">
+          <div className="w-96 rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-amber-500/10 flex items-center justify-center shrink-0">
+                <Mail className="w-5 h-5 text-amber-500" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-lg">{t("verify.title")}</h3>
+                <p className="text-xs text-muted-foreground">{user.email}</p>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground">{t("verify.description")}</p>
+            <div className="space-y-2">
+              <Button className="w-full" onClick={async () => {
+                await fetchMe();
+                const u = useAuthStore.getState().user;
+                if (u && !u.is_verified) setVerifyMsg(t("verify.notYet"));
+                else setVerifyMsg("");
+              }}>
+                {t("verify.iVerified")}
+              </Button>
+              <Button variant="outline" className="w-full" disabled={verifyResending} onClick={async () => {
+                setVerifyResending(true);
+                setVerifyMsg("");
+                try {
+                  await api.post("/auth/resend-verification");
+                  setVerifyMsg(t("verify.resent"));
+                } catch {
+                  setVerifyMsg(t("verify.resendFailed"));
+                } finally {
+                  setVerifyResending(false);
+                }
+              }}>
+                {verifyResending ? "..." : t("verify.resend")}
+              </Button>
+              {verifyMsg && <p className="text-sm text-center text-muted-foreground">{verifyMsg}</p>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Contextual paywall popup */}
       {paywallFeature && (

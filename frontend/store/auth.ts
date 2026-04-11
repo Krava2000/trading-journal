@@ -5,6 +5,7 @@ interface User {
   id: number;
   email: string;
   username: string;
+  is_verified: boolean;
   is_admin: boolean;
   base_currency: string;
   has_viewed_tutorial: boolean;
