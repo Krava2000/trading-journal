@@ -280,9 +280,58 @@ def _kill_mt5():
         pass
 
 
+def _find_mt5_exe() -> str | None:
+    """Find terminal64.exe path on the system."""
+    import glob
+    patterns = [
+        r"C:\Program Files\MetaTrader 5\terminal64.exe",
+        r"C:\Program Files (x86)\MetaTrader 5\terminal64.exe",
+        r"C:\Users\*\AppData\Roaming\MetaQuotes\Terminal\*\terminal64.exe",
+        r"C:\MetaTrader 5\terminal64.exe",
+        r"C:\Program Files\*MetaTrader*\terminal64.exe",
+        r"C:\Program Files (x86)\*MetaTrader*\terminal64.exe",
+    ]
+    for pattern in patterns:
+        matches = glob.glob(pattern)
+        if matches:
+            return matches[0]
+    return None
+
+
+def _discover_server(server: str, name: str) -> bool:
+    """Launch MT5 with /server: arg to auto-discover and download server config.
+    MT5 will query MetaQuotes directory and download .srv file for the server."""
+    import subprocess
+    import time
+
+    exe = _find_mt5_exe()
+    if not exe:
+        logger.warning(f"[{name}] Cannot find terminal64.exe for server discovery")
+        return False
+
+    logger.info(f"[{name}] Discovering server '{server}' via MT5 terminal...")
+    _kill_mt5()
+    time.sleep(2)
+
+    try:
+        # Launch MT5 with /server: to trigger server discovery
+        proc = subprocess.Popen([exe, f"/server:{server}"],
+                                creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        # Wait for MT5 to discover and download server config
+        time.sleep(15)
+        _kill_mt5()
+        time.sleep(3)
+        logger.info(f"[{name}] Server discovery completed for '{server}'")
+        return True
+    except Exception as e:
+        logger.error(f"[{name}] Server discovery failed: {e}")
+        return False
+
+
 def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) -> bool:
     """Ensure MT5 terminal is running, connected, and logged into the right account.
-    Uses native timeout parameters. Kills and restarts terminal if stuck."""
+    Uses native timeout parameters. Kills and restarts terminal if stuck.
+    If server is unknown, attempts auto-discovery via MetaQuotes directory."""
     import time
 
     INIT_TIMEOUT = 3000    # ms
@@ -317,8 +366,28 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
     logger.info(f"[{name}] Starting MT5 with credentials (login={login}, server={server})...")
     ok = mt5.initialize(login=login, password=password, server=server, timeout=5000)
     if not ok:
-        logger.error(f"[{name}] MT5 initialize failed after restart: {mt5.last_error()}")
-        return False
+        err = mt5.last_error()
+        logger.warning(f"[{name}] MT5 initialize failed: {err}")
+
+        # Attempt 3: server might be unknown — try auto-discovery
+        if server:
+            logger.info(f"[{name}] Attempting server auto-discovery...")
+            try:
+                mt5.shutdown()
+            except Exception:
+                pass
+            if _discover_server(server, name):
+                # Retry after discovery
+                logger.info(f"[{name}] Retrying connection after server discovery...")
+                ok = mt5.initialize(login=login, password=password, server=server, timeout=8000)
+                if not ok:
+                    logger.error(f"[{name}] MT5 still failed after discovery: {mt5.last_error()}")
+                    return False
+            else:
+                return False
+        else:
+            logger.error(f"[{name}] No server specified, cannot discover")
+            return False
 
     # Verify connection
     ti = mt5.terminal_info()
