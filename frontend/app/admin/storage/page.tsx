@@ -1,0 +1,131 @@
+"use client";
+import { useAdminStorage } from "@/lib/queries";
+import { Card, CardContent } from "@/components/ui/card";
+import { HardDrive, Image, BookOpen } from "lucide-react";
+
+interface StorageUser {
+  user_id: number;
+  username: string;
+  email: string;
+  trade_images_bytes: number;
+  trade_images_mb: number;
+  trade_images_count: number;
+}
+
+interface StorageData {
+  users: StorageUser[];
+  journal_total_bytes: number;
+  journal_total_mb: number;
+  journal_count: number;
+}
+
+function formatSize(mb: number) {
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+  if (mb >= 1) return `${mb.toFixed(2)} MB`;
+  return `${(mb * 1024).toFixed(0)} KB`;
+}
+
+export default function StoragePage() {
+  const { data, isLoading } = useAdminStorage() as { data: StorageData | undefined; isLoading: boolean };
+
+  if (isLoading) return <div className="p-8 text-muted-foreground">Loading...</div>;
+  if (!data) return <div className="p-8 text-muted-foreground">No data</div>;
+
+  const totalTradeBytes = data.users.reduce((s, u) => s + u.trade_images_bytes, 0);
+  const totalTradeMb = totalTradeBytes / (1024 * 1024);
+  const totalTradeCount = data.users.reduce((s, u) => s + u.trade_images_count, 0);
+  const grandTotalMb = totalTradeMb + data.journal_total_mb;
+
+  const usersWithImages = data.users.filter(u => u.trade_images_count > 0);
+
+  return (
+    <div className="p-8 space-y-6">
+      <h1 className="text-2xl font-bold">Storage</h1>
+
+      {/* Summary cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
+                <HardDrive className="w-5 h-5 text-blue-500" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Total</p>
+                <p className="text-2xl font-bold">{formatSize(grandTotalMb)}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-violet-500/10 flex items-center justify-center">
+                <Image className="w-5 h-5 text-violet-500" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Trade Images</p>
+                <p className="text-2xl font-bold">{formatSize(totalTradeMb)}</p>
+                <p className="text-xs text-muted-foreground">{totalTradeCount} files</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center">
+                <BookOpen className="w-5 h-5 text-amber-500" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Journal Images</p>
+                <p className="text-2xl font-bold">{formatSize(data.journal_total_mb)}</p>
+                <p className="text-xs text-muted-foreground">{data.journal_count} files</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Per-user table */}
+      <Card>
+        <CardContent className="pt-6">
+          <h2 className="text-lg font-semibold mb-4">Trade Images by User</h2>
+          {usersWithImages.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No trade images uploaded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-muted-foreground">
+                    <th className="p-3">User</th>
+                    <th className="p-3">Email</th>
+                    <th className="p-3 text-right">Files</th>
+                    <th className="p-3 text-right">Size</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usersWithImages.map((u) => (
+                    <tr key={u.user_id} className="border-b border-border/50 hover:bg-muted/30">
+                      <td className="p-3 font-medium">{u.username}</td>
+                      <td className="p-3 text-muted-foreground">{u.email}</td>
+                      <td className="p-3 text-right">{u.trade_images_count}</td>
+                      <td className="p-3 text-right font-medium">{formatSize(u.trade_images_mb)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-border font-semibold">
+                    <td className="p-3" colSpan={2}>Total</td>
+                    <td className="p-3 text-right">{totalTradeCount}</td>
+                    <td className="p-3 text-right">{formatSize(totalTradeMb)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

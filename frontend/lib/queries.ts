@@ -292,6 +292,14 @@ export function useAdminStats() {
   });
 }
 
+export function useAdminStorage() {
+  return useQuery({
+    queryKey: ["admin", "storage"],
+    queryFn: () => api.get("/admin/storage").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
 export function useAdminUsers(page = 1, search = "", pageSize = 20) {
   return useQuery({
     queryKey: ["admin", "users", page, search, pageSize],

@@ -1,13 +1,23 @@
+import os
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import User, Account, Trade, FeatureRequest, Subscription, SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal
+from ..models import User, Account, Trade, TradeImage, FeatureRequest, Subscription, SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal
 from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate
 from ..auth import require_admin
+
+UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
+JOURNAL_DIR = UPLOADS_DIR / "journal"
+
+_storage_cache: dict | None = None
+_storage_cache_time: float = 0
+STORAGE_CACHE_TTL = 300  # 5 minutes
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -326,3 +336,71 @@ def delete_ticket(ticket_id: int, admin: User = Depends(require_admin), db: Sess
         raise HTTPException(status_code=404, detail="Ticket not found")
     db.delete(ticket)
     db.commit()
+
+
+# ─── Storage ────────────────────────────────────────────────────────────────
+
+def _get_file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _calc_storage(db: Session) -> dict:
+    global _storage_cache, _storage_cache_time
+    if _storage_cache and time.time() - _storage_cache_time < STORAGE_CACHE_TTL:
+        return _storage_cache
+
+    # Trade images per user
+    rows = (
+        db.query(User.id, User.username, User.email, TradeImage.file_path)
+        .join(Account, Account.user_id == User.id)
+        .join(Trade, Trade.account_id == Account.id)
+        .join(TradeImage, TradeImage.trade_id == Trade.id)
+        .all()
+    )
+
+    user_map: dict[int, dict] = {}
+    for uid, username, email, fp in rows:
+        if uid not in user_map:
+            user_map[uid] = {"user_id": uid, "username": username, "email": email,
+                             "trade_images_bytes": 0, "trade_images_count": 0}
+        size = _get_file_size(UPLOADS_DIR / fp)
+        user_map[uid]["trade_images_bytes"] += size
+        user_map[uid]["trade_images_count"] += 1
+
+    # Include users with no images
+    all_users = db.query(User.id, User.username, User.email).all()
+    for uid, username, email in all_users:
+        if uid not in user_map:
+            user_map[uid] = {"user_id": uid, "username": username, "email": email,
+                             "trade_images_bytes": 0, "trade_images_count": 0}
+
+    # Journal images — total (not per-user, filenames are UUIDs)
+    journal_total = 0
+    journal_count = 0
+    if JOURNAL_DIR.exists():
+        for f in JOURNAL_DIR.iterdir():
+            if f.is_file():
+                journal_total += _get_file_size(f)
+                journal_count += 1
+
+    users = sorted(user_map.values(), key=lambda u: u["trade_images_bytes"], reverse=True)
+    for u in users:
+        u["trade_images_mb"] = round(u["trade_images_bytes"] / (1024 * 1024), 2)
+
+    result = {
+        "users": users,
+        "journal_total_bytes": journal_total,
+        "journal_total_mb": round(journal_total / (1024 * 1024), 2),
+        "journal_count": journal_count,
+    }
+    _storage_cache = result
+    _storage_cache_time = time.time()
+    return result
+
+
+@router.get("/storage")
+def get_storage(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return _calc_storage(db)
