@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -46,6 +46,7 @@ export default function AccountsPage() {
   const [syncDays, setSyncDays] = useState("30");
   const [form, setForm] = useState(emptyForm);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [showServerGuide, setShowServerGuide] = useState(false);
   const queryClient = useQueryClient();
 
   async function load() {
@@ -635,7 +636,15 @@ export default function AccountsPage() {
                     />
                   </div>
                   <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Server")}</Label>
+                    <div className="flex items-center justify-between mb-1">
+                      <Label className="text-xs text-muted-foreground">{t("accounts.mt5Server")}</Label>
+                      <button type="button" onClick={() => setShowServerGuide(true)}
+                        className="inline-flex items-center gap-1 text-[11px] text-amber-500 hover:text-amber-400 transition-colors"
+                      >
+                        <HelpCircle className="w-3 h-3" />
+                        {t("accounts.mt5ServerGuide")}
+                      </button>
+                    </div>
                     <Input value={form.mt5_server}
                       onChange={(e) => set("mt5_server", e.target.value)}
                       placeholder="ICMarkets-Live01"
@@ -762,6 +771,23 @@ export default function AccountsPage() {
           </div>
         </div>
       )}
+
+      {/* MT5 Server Guide Dialog */}
+      <Dialog open={showServerGuide} onOpenChange={setShowServerGuide}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t("accounts.mt5ServerGuideTitle")}</DialogTitle>
+          </DialogHeader>
+          <div className="text-sm text-muted-foreground space-y-3">
+            <p>{t("accounts.mt5ServerGuideText1")}</p>
+            <div className="rounded-lg border border-border overflow-hidden">
+              <img src="/guides/mt5-server.png" alt="MT5 server name" className="w-full" />
+            </div>
+            <p>{t("accounts.mt5ServerGuideText2")}</p>
+            <p>{t("accounts.mt5ServerGuideText3")}</p>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
