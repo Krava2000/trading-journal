@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Float, DateTime, Boolean,
+    Column, Integer, BigInteger, String, Float, DateTime, Boolean,
     ForeignKey, Text, Enum
 )
 from sqlalchemy.orm import relationship
@@ -122,7 +122,7 @@ class Trade(Base):
     close_time = Column(DateTime(timezone=True), nullable=True, index=True)
 
     # МТ5 данные
-    mt5_ticket = Column(Integer, nullable=True, unique=True)  # ID сделки в МТ5
+    mt5_ticket = Column(BigInteger, nullable=True, unique=True)  # ID сделки в МТ5
 
     # Bybit данные
     bybit_order_id = Column(String, nullable=True, unique=True)  # ID позиции в Bybit

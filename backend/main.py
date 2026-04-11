@@ -198,6 +198,12 @@ with engine.connect() as conn:
         ))
     except Exception:
         pass
+    # mt5_ticket: INTEGER → BIGINT (Bybit MT5 ticket numbers exceed int32 range)
+    if is_postgres:
+        try:
+            conn.execute(text("ALTER TABLE trades ALTER COLUMN mt5_ticket TYPE BIGINT"))
+        except Exception:
+            pass
     conn.commit()
 
 # Добавляем индексы если не существуют (для существующих БД)
