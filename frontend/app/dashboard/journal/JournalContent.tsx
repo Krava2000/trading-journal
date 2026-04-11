@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useJournal, useUpsertNote, useTrades, useMySubscription, useLatestJournalDate } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X, FileText, Pencil, RotateCcw, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
@@ -24,6 +24,7 @@ import { Separator } from "@/components/ui/separator";
 import { useCurrency } from "@/lib/useCurrency";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -62,6 +63,215 @@ function Toolbar({ editor, onImageUpload, showImageBtn = true }: { editor: Edito
   );
 }
 
+// ── Journal template ──────────────────────────────────────────────────────────
+function getJournalTemplate(lang: string): string {
+  if (lang === "ru") {
+    return `<h2>Перед торговлей</h2>
+<ul>
+<li>Какие инструменты буду смотреть сегодня?</li>
+<li>Ключевые уровни и зоны:</li>
+<li>Как я себя чувствую? Готов ли торговать?</li>
+</ul>
+<h2>Торговая сессия</h2>
+<ul>
+<li>Какие сделки открыл и почему?</li>
+<li>Вход был спокойным или импульсивным?</li>
+<li>Соблюдал ли правила?</li>
+</ul>
+<h2>Итоги дня</h2>
+<ul>
+<li>Что сделал хорошо:</li>
+<li>Что сделал плохо:</li>
+<li>Один урок на завтра:</li>
+</ul>`;
+  }
+  return `<h2>Before trading</h2>
+<ul>
+<li>Which instruments will I watch today?</li>
+<li>Key levels and zones:</li>
+<li>How am I feeling? Am I ready to trade?</li>
+</ul>
+<h2>Trading session</h2>
+<ul>
+<li>What trades did I take and why?</li>
+<li>Was the entry calm or impulsive?</li>
+<li>Did I follow my rules?</li>
+</ul>
+<h2>End of day</h2>
+<ul>
+<li>What I did well:</li>
+<li>What I did poorly:</li>
+<li>One lesson for tomorrow:</li>
+</ul>`;
+}
+
+// ── Multiple templates storage ───────────────────────────────────────────────
+type SavedTemplate = { id: string; name: string; html: string };
+const TEMPLATES_KEY = "journal-templates";
+
+function loadTemplates(): SavedTemplate[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(TEMPLATES_KEY);
+    if (!raw) {
+      // Migrate from old single-template format
+      const old = localStorage.getItem("journal-custom-template");
+      if (old) {
+        const migrated: SavedTemplate[] = [{ id: crypto.randomUUID(), name: "My template", html: old }];
+        localStorage.setItem(TEMPLATES_KEY, JSON.stringify(migrated));
+        localStorage.removeItem("journal-custom-template");
+        return migrated;
+      }
+      return [];
+    }
+    return JSON.parse(raw);
+  } catch { return []; }
+}
+
+function persistTemplates(templates: SavedTemplate[]) {
+  localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+}
+
+// ── Template Manager Modal ──────────────────────────────────────────────────
+function TemplateManagerModal({
+  open, onClose, lang, onInsert,
+}: {
+  open: boolean; onClose: () => void; lang: string; onInsert?: (html: string) => void;
+}) {
+  const t = useT();
+  const [templates, setTemplates] = useState<SavedTemplate[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  const templateEditor = useEditor({
+    immediatelyRender: false,
+    extensions: [StarterKit, UnderlineExt, Placeholder.configure({ placeholder: "..." })],
+    content: "",
+    editorProps: {
+      attributes: {
+        class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[200px] text-gray-200 px-3 py-2",
+      },
+    },
+  });
+
+  // Load templates when modal opens
+  useEffect(() => {
+    if (open) {
+      setTemplates(loadTemplates());
+      setEditingId(null);
+      setSaved(false);
+    }
+  }, [open]);
+
+  function startEdit(tpl: SavedTemplate) {
+    setEditingId(tpl.id);
+    setEditName(tpl.name);
+    setSaved(false);
+    if (templateEditor) templateEditor.commands.setContent(tpl.html);
+  }
+
+  function startNew() {
+    const id = crypto.randomUUID();
+    setEditingId(id);
+    setEditName("");
+    setSaved(false);
+    if (templateEditor) templateEditor.commands.setContent(getJournalTemplate(lang));
+  }
+
+  function handleSave() {
+    if (!templateEditor || !editingId) return;
+    const html = templateEditor.getHTML();
+    const name = editName.trim() || t("journal.templateDefaultName");
+    const updated = [...templates];
+    const idx = updated.findIndex((t) => t.id === editingId);
+    if (idx >= 0) {
+      updated[idx] = { ...updated[idx], name, html };
+    } else {
+      updated.push({ id: editingId, name, html });
+    }
+    setTemplates(updated);
+    persistTemplates(updated);
+    setEditingId(null);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }
+
+  function handleDelete(id: string) {
+    const updated = templates.filter((t) => t.id !== id);
+    setTemplates(updated);
+    persistTemplates(updated);
+    if (editingId === id) setEditingId(null);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("journal.templateManagerTitle")}</DialogTitle>
+          <p className="text-xs text-muted-foreground">{t("journal.templateManagerDesc")}</p>
+        </DialogHeader>
+
+        {editingId ? (
+          <>
+            <input
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              placeholder={t("journal.templateNamePlaceholder")}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              autoFocus
+            />
+            <div className="rounded-lg border border-border bg-card overflow-y-auto max-h-[40vh]">
+              <EditorContent editor={templateEditor} />
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" size="sm" onClick={() => setEditingId(null)} className="mr-auto">
+                {t("journal.templateBack")}
+              </Button>
+              <Button size="sm" onClick={handleSave} disabled={!editName.trim()}>
+                <Save size={14} />
+                {t("journal.templateSave")}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <div className="space-y-1.5 max-h-[40vh] overflow-y-auto">
+              {templates.length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-4">{t("journal.templateEmpty")}</p>
+              )}
+              {templates.map((tpl) => (
+                <div key={tpl.id} className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-border hover:bg-muted/50 group">
+                  <FileText size={14} className="text-muted-foreground shrink-0" />
+                  <span className="flex-1 text-sm truncate">{tpl.name}</span>
+                  {onInsert && (
+                    <Button variant="ghost" size="sm" onClick={() => { onInsert(tpl.html); onClose(); }} className="opacity-0 group-hover:opacity-100 text-xs h-7">
+                      {t("journal.templateUse")}
+                    </Button>
+                  )}
+                  <Button variant="ghost" size="icon-xs" onClick={() => startEdit(tpl)} className="opacity-0 group-hover:opacity-100">
+                    <Pencil size={12} />
+                  </Button>
+                  <Button variant="ghost" size="icon-xs" onClick={() => handleDelete(tpl.id)} className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300">
+                    <Trash2 size={12} />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={startNew} className="mr-auto">
+                <Plus size={14} />
+                {t("journal.templateNew")}
+              </Button>
+              {saved && <span className="text-xs text-green-400">{t("journal.saved")}</span>}
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ── Day Editor Panel ──────────────────────────────────────────────────────────
 function DayEditor({
   date,
@@ -85,6 +295,10 @@ function DayEditor({
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [editorEmpty, setEditorEmpty] = useState(true);
+  const [showTemplateManager, setShowTemplateManager] = useState(false);
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
   const upsert = useUpsertNote();
   const { data: _sub } = useMySubscription();
   const isPremium = (_sub?.plan || "free") !== "free";
@@ -127,7 +341,13 @@ function DayEditor({
         return false;
       },
     },
-    onUpdate: () => { if (skipAutosave.current) return; setSaved(false); triggerAutosave(); },
+    onUpdate: ({ editor: e }) => {
+      const html = e.getHTML();
+      setEditorEmpty(!html || html === "<p></p>");
+      if (skipAutosave.current) return;
+      setSaved(false);
+      triggerAutosave();
+    },
   });
 
   // Debounced autosave — 2s after last change
@@ -183,6 +403,27 @@ function DayEditor({
     input.click();
   }
 
+  function insertTemplate(html?: string) {
+    if (!editor) return;
+    editor.commands.setContent(html || getJournalTemplate(lang));
+    setEditorEmpty(false);
+    setShowTemplatePicker(false);
+    setSaved(false);
+    triggerAutosave();
+  }
+
+  // Close picker on outside click
+  useEffect(() => {
+    if (!showTemplatePicker) return;
+    function handleClick(e: MouseEvent) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setShowTemplatePicker(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showTemplatePicker]);
+
   const skipAutosave = useRef(false);
   const prevDateRef = useRef(date);
   useEffect(() => {
@@ -202,8 +443,10 @@ function DayEditor({
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     if (editor) {
       skipAutosave.current = true;
+      const c = note?.content ?? "";
+      setEditorEmpty(!c || c === "<p></p>");
       setTimeout(() => {
-        editor.commands.setContent(note?.content ?? "");
+        editor.commands.setContent(c);
         setTimeout(() => { skipAutosave.current = false; }, 50);
       }, 0);
     }
@@ -288,6 +531,68 @@ function DayEditor({
         );
       })()}
 
+      {/* Template button — shown when editor is empty */}
+      {editorEmpty && !isMentorView && (() => {
+        const userTemplates = loadTemplates();
+        const hasCustom = userTemplates.length > 0;
+        return (
+          <div className="flex-shrink-0 relative" ref={pickerRef}>
+            <div className="flex gap-2">
+              <button
+                onClick={() => hasCustom ? setShowTemplatePicker((v) => !v) : insertTemplate()}
+                className="flex-1 flex items-center gap-3 px-4 py-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary/50 transition-colors text-left"
+              >
+                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 text-primary shrink-0">
+                  <FileText size={16} />
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-medium text-foreground">{t("journal.templateBtn")}</p>
+                  <p className="text-xs text-muted-foreground">{t("journal.templateHint")}</p>
+                </div>
+                {hasCustom && <ChevronDown size={16} className={`text-muted-foreground transition-transform ${showTemplatePicker ? "rotate-180" : ""}`} />}
+              </button>
+              <button
+                onClick={() => setShowTemplateManager(true)}
+                className="flex items-center gap-2 px-3 rounded-lg border border-dashed border-border hover:border-primary/30 hover:bg-primary/5 transition-colors text-muted-foreground hover:text-foreground"
+                title={t("journal.templateManage")}
+              >
+                <Pencil size={14} />
+              </button>
+            </div>
+
+            {/* Template picker dropdown */}
+            {showTemplatePicker && (
+              <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+                <button
+                  onClick={() => insertTemplate()}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors"
+                >
+                  <FileText size={14} className="text-primary shrink-0" />
+                  <span className="text-sm">{t("journal.templateDefault")}</span>
+                </button>
+                {userTemplates.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    onClick={() => insertTemplate(tpl.html)}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors border-t border-border"
+                  >
+                    <FileText size={14} className="text-muted-foreground shrink-0" />
+                    <span className="text-sm">{tpl.name}</span>
+                  </button>
+                ))}
+                <button
+                  onClick={() => { setShowTemplatePicker(false); setShowTemplateManager(true); }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors border-t border-border text-muted-foreground"
+                >
+                  <Pencil size={14} className="shrink-0" />
+                  <span className="text-xs">{t("journal.templateManage")}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Editor */}
       <Card
         className={`flex-1 flex flex-col min-h-0 p-3 gap-0 relative transition-colors ${dragOver ? "ring-2 ring-primary/50 bg-primary/5" : ""}`}
@@ -311,7 +616,21 @@ function DayEditor({
         <div className="flex-1 overflow-y-auto min-h-0">
           <EditorContent editor={editor} />
         </div>
+        {isPremium && !isMentorView && (
+          <div className="flex items-center gap-1.5 pt-2 border-t border-border mt-1">
+            <ImagePlus size={12} className="text-muted-foreground/50" />
+            <p className="text-[11px] text-muted-foreground/50">{t("journal.screenshotHint")}</p>
+          </div>
+        )}
       </Card>
+
+      {/* Template manager modal */}
+      <TemplateManagerModal
+        open={showTemplateManager}
+        onClose={() => setShowTemplateManager(false)}
+        lang={lang}
+        onInsert={editorEmpty ? (html) => insertTemplate(html) : undefined}
+      />
     </div>
   );
 }
