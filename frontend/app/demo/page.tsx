@@ -9,7 +9,7 @@ export default function DemoRedirect() {
     (async () => {
       try {
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api/auth/demo?lang=${lang}`,
+          `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/demo?lang=${lang}`,
           { method: "POST", credentials: "include" },
         );
         if (res.ok) {
