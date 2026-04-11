@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 import uuid
 from ..database import get_db
-from ..models import DailyNote, User
+from ..models import DailyNote, JournalTemplate, User
 from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/journal", tags=["journal"])
@@ -105,3 +105,56 @@ async def upload_journal_image(
     path = UPLOADS_DIR / name
     path.write_bytes(data)
     return JSONResponse({"url": f"/uploads/journal/{name}"})
+
+
+# ── Journal Templates ────────────────────────────────────────────────────────
+
+class TemplateIn(BaseModel):
+    name: str
+    content: str
+
+class TemplateOut(BaseModel):
+    id: int
+    name: str
+    content: str
+    model_config = {"from_attributes": True}
+
+
+@router.get("/templates/list", response_model=List[TemplateOut])
+def list_templates(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return db.query(JournalTemplate).filter(JournalTemplate.user_id == user.id).order_by(JournalTemplate.created_at).all()
+
+
+@router.post("/templates", response_model=TemplateOut, status_code=201)
+def create_template(data: TemplateIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
+    count = db.query(JournalTemplate).filter(JournalTemplate.user_id == user.id).count()
+    if count >= 10:
+        raise HTTPException(status_code=400, detail="Maximum 10 templates")
+    tpl = JournalTemplate(user_id=user.id, name=data.name, content=data.content)
+    db.add(tpl)
+    db.commit()
+    db.refresh(tpl)
+    return tpl
+
+
+@router.put("/templates/{template_id}", response_model=TemplateOut)
+def update_template(template_id: int, data: TemplateIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
+    tpl = db.query(JournalTemplate).filter(JournalTemplate.id == template_id, JournalTemplate.user_id == user.id).first()
+    if not tpl:
+        raise HTTPException(status_code=404, detail="Template not found")
+    tpl.name = data.name
+    tpl.content = data.content
+    db.commit()
+    db.refresh(tpl)
+    return tpl
+
+
+@router.delete("/templates/{template_id}", status_code=204)
+def delete_template(template_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
+    tpl = db.query(JournalTemplate).filter(JournalTemplate.id == template_id, JournalTemplate.user_id == user.id).first()
+    if tpl:
+        db.delete(tpl)
+        db.commit()

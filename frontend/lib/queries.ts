@@ -181,6 +181,43 @@ export function useUpsertNote() {
   });
 }
 
+// ── Journal Templates ─────────────────────────────────────────────────────────
+type JournalTemplate = { id: number; name: string; content: string };
+
+export function useJournalTemplates() {
+  return useQuery({
+    queryKey: ["journal-templates"],
+    queryFn: () => api.get<JournalTemplate[]>("/journal/templates/list").then((r) => r.data),
+    staleTime: 1000 * 60 * 10,
+  });
+}
+
+export function useCreateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { name: string; content: string }) =>
+      api.post<JournalTemplate>("/journal/templates", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-templates"] }),
+  });
+}
+
+export function useUpdateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...data }: { id: number; name: string; content: string }) =>
+      api.put<JournalTemplate>(`/journal/templates/${id}`, data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-templates"] }),
+  });
+}
+
+export function useDeleteTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/journal/templates/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-templates"] }),
+  });
+}
+
 // ── Rules ─────────────────────────────────────────────────────────────────────
 export function useRules() {
   return useQuery({

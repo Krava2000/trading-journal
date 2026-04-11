@@ -241,6 +241,18 @@ class DailyNote(Base):
     user = relationship("User")
 
 
+class JournalTemplate(Base):
+    __tablename__ = "journal_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    content = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+
+
 # ─── Правила ──────────────────────────────────────────────────────────────────
 
 class Rule(Base):

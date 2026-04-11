@@ -2,7 +2,7 @@ import axios from "axios";
 import { useMentorStore } from "@/store/mentor";
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL,
+  baseURL: `${process.env.NEXT_PUBLIC_API_URL}/api`,
   withCredentials: true, // Send httpOnly cookies with every request
 });
 
