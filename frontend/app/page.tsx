@@ -26,15 +26,18 @@ export default function LandingPage() {
     { href: "#faq", label: t("landing.navFaq") },
   ];
 
-  const FEATURES = [
+  const PRIMARY_FEATURES = [
     { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
     { icon: BarChart3, title: t("landing.featDiscipline"), desc: t("landing.featDisciplineDesc") },
     { icon: Sparkles, title: t("landing.featAI"), desc: t("landing.featAIDesc") },
     { icon: BookOpen, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
-    { icon: Zap, title: t("landing.featCalculator"), desc: t("landing.featCalculatorDesc") },
-    { icon: Shield, title: t("landing.featRules"), desc: t("landing.featRulesDesc") },
-    { icon: Target, title: t("landing.featMentor"), desc: t("landing.featMentorDesc") },
-    { icon: Globe, title: t("landing.featMultiLang"), desc: t("landing.featMultiLangDesc") },
+  ];
+
+  const SECONDARY_FEATURES = [
+    { icon: Zap, title: t("landing.featCalculator") },
+    { icon: Shield, title: t("landing.featRules") },
+    { icon: Target, title: t("landing.featMentor") },
+    { icon: Globe, title: t("landing.featMultiLang") },
   ];
 
   const FAQ = [
@@ -227,8 +230,41 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
+      {/* ── Before / After ──────────────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-5xl mx-auto">
+          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.beforeAfterTitle")}</h2>
+          <div className="grid md:grid-cols-2 gap-6">
+            {/* Before */}
+            <div className={`rounded-2xl border p-6 ${dark ? "bg-red-500/[0.02] border-red-500/10" : "bg-red-50/50 border-red-200/50"}`}>
+              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-red-400/60" : "text-red-500/60"}`}>{t("landing.beforeLabel")}</p>
+              <div className="space-y-3">
+                {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3"), t("landing.beforeP4")].map((p, i) => (
+                  <div key={i} className="flex gap-3">
+                    <X size={16} className={`shrink-0 mt-0.5 ${dark ? "text-red-400/50" : "text-red-400/70"}`} />
+                    <p className={`text-sm ${dark ? "text-gray-400" : "text-gray-500"}`}>{p}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* After */}
+            <div className={`rounded-2xl border p-6 ${dark ? "bg-green-500/[0.03] border-green-500/15" : "bg-green-50/50 border-green-200/50 shadow-sm"}`}>
+              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-green-400/70" : "text-green-600/70"}`}>{t("landing.afterLabel")}</p>
+              <div className="space-y-3">
+                {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3"), t("landing.afterP4")].map((p, i) => (
+                  <div key={i} className="flex gap-3">
+                    <Check size={16} className="text-green-400 shrink-0 mt-0.5" />
+                    <p className={`text-sm ${dark ? "text-gray-200" : "text-gray-700"}`}>{p}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
+      <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
           <div className={`rounded-2xl border p-6 ${storyCard} order-2 md:order-1`}>
             <div className="flex items-center gap-2 mb-4">
@@ -264,7 +300,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── Story 3: Journal + emotions ──────────────────────────────────── */}
-      <section className="py-20 px-6">
+      <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
           <div>
             <h2 className="text-3xl font-bold mb-4">{t("landing.story3Title")}</h2>
@@ -305,7 +341,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── AI Feature Section ──────────────────────────────────────────── */}
-      <section className={`py-20 px-6 ${sectionBg}`}>
+      <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
           <div>
             <h2 className="text-3xl font-bold mb-4">{t("landing.aiTitle")}</h2>
@@ -338,7 +374,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── Demo CTA ─────────────────────────────────────────────────────── */}
-      <section className="py-16 px-6">
+      <section className={`py-16 px-6 ${sectionBg}`}>
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-2xl font-bold mb-2">{t("landing.demoCta")}</h2>
           <p className={`${mutedText} mb-6`}>{t("landing.demoCtaSub")}</p>
@@ -351,21 +387,52 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Features grid ──────────────────────────────────────────────────── */}
-      <section id="features" className={`py-20 px-6 ${sectionBg}`}>
+      {/* ── Features grid (4 primary + 4 compact) ─────────────────────────── */}
+      <section id="features" className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
             <p className={`${mutedText} max-w-xl mx-auto`}>{t("landing.featuresSub")}</p>
           </div>
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {FEATURES.map((f) => (
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            {PRIMARY_FEATURES.map((f) => (
               <div key={f.title} className={`p-6 rounded-2xl border ${cardBg} transition-colors`}>
                 <div className={`w-10 h-10 rounded-xl ${cardIcon} flex items-center justify-center mb-4`}>
                   <f.icon size={20} className="text-blue-400" />
                 </div>
                 <h3 className="font-semibold mb-2">{f.title}</h3>
                 <p className={`text-sm ${mutedText} leading-relaxed`}>{f.desc}</p>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {SECONDARY_FEATURES.map((f) => (
+              <div key={f.title} className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${cardBg} transition-colors`}>
+                <f.icon size={16} className="text-blue-400 shrink-0" />
+                <span className={`text-sm ${mutedText}`}>{f.title}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
+      <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-2xl mx-auto">
+          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
+          <div className="space-y-3">
+            {FAQ.map((f, i) => (
+              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
+                <button
+                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
+                  className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
+                >
+                  <span className="font-medium text-sm">{f.q}</span>
+                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
+                </button>
+                {openFaq === i && (
+                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
+                )}
               </div>
             ))}
           </div>
@@ -447,31 +514,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
-      <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
-        <div className="max-w-2xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
-          <div className="space-y-3">
-            {FAQ.map((f, i) => (
-              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
-                <button
-                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
-                >
-                  <span className="font-medium text-sm">{f.q}</span>
-                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
-                </button>
-                {openFaq === i && (
-                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── Final CTA ──────────────────────────────────────────────────────── */}
-      <section className="py-20 px-6">
+      <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.ctaTitle")}</h2>
           <p className={`${mutedText} mb-8`}>{t("landing.ctaSub")}</p>
