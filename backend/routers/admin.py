@@ -372,29 +372,61 @@ def _calc_storage(db: Session) -> dict:
 
     # Include users with no images
     all_users = db.query(User.id, User.username, User.email).all()
+    user_info = {}
     for uid, username, email in all_users:
+        user_info[uid] = (username, email)
         if uid not in user_map:
             user_map[uid] = {"user_id": uid, "username": username, "email": email,
                              "trade_images_bytes": 0, "trade_images_count": 0}
 
-    # Journal images — total (not per-user, filenames are UUIDs)
+    # Journal images per user (filename format: journal_{user_id}_{uuid}.ext)
     journal_total = 0
     journal_count = 0
+    journal_by_user: dict[int, dict] = {}
+    journal_untracked_bytes = 0
+    journal_untracked_count = 0
     if JOURNAL_DIR.exists():
         for f in JOURNAL_DIR.iterdir():
-            if f.is_file():
-                journal_total += _get_file_size(f)
-                journal_count += 1
+            if not f.is_file():
+                continue
+            size = _get_file_size(f)
+            journal_total += size
+            journal_count += 1
+            # Parse user_id from filename: journal_{user_id}_{uuid}.ext
+            parts = f.name.split("_", 2)
+            if len(parts) >= 2 and parts[0] == "journal" and parts[1].isdigit():
+                uid = int(parts[1])
+                if uid not in journal_by_user:
+                    journal_by_user[uid] = {"bytes": 0, "count": 0}
+                journal_by_user[uid]["bytes"] += size
+                journal_by_user[uid]["count"] += 1
+            else:
+                journal_untracked_bytes += size
+                journal_untracked_count += 1
 
-    users = sorted(user_map.values(), key=lambda u: u["trade_images_bytes"], reverse=True)
-    for u in users:
+    # Merge journal data into user_map
+    for uid, jdata in journal_by_user.items():
+        if uid in user_map:
+            user_map[uid]["journal_images_bytes"] = jdata["bytes"]
+            user_map[uid]["journal_images_count"] = jdata["count"]
+
+    for u in user_map.values():
+        u.setdefault("journal_images_bytes", 0)
+        u.setdefault("journal_images_count", 0)
         u["trade_images_mb"] = round(u["trade_images_bytes"] / (1024 * 1024), 2)
+        u["journal_images_mb"] = round(u["journal_images_bytes"] / (1024 * 1024), 2)
+        u["total_bytes"] = u["trade_images_bytes"] + u["journal_images_bytes"]
+        u["total_mb"] = round(u["total_bytes"] / (1024 * 1024), 2)
+
+    users = sorted(user_map.values(), key=lambda u: u["total_bytes"], reverse=True)
 
     result = {
         "users": users,
         "journal_total_bytes": journal_total,
         "journal_total_mb": round(journal_total / (1024 * 1024), 2),
         "journal_count": journal_count,
+        "journal_untracked_bytes": journal_untracked_bytes,
+        "journal_untracked_count": journal_untracked_count,
     }
     _storage_cache = result
     _storage_cache_time = time.time()

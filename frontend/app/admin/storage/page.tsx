@@ -10,6 +10,11 @@ interface StorageUser {
   trade_images_bytes: number;
   trade_images_mb: number;
   trade_images_count: number;
+  journal_images_bytes: number;
+  journal_images_mb: number;
+  journal_images_count: number;
+  total_bytes: number;
+  total_mb: number;
 }
 
 interface StorageData {
@@ -17,6 +22,8 @@ interface StorageData {
   journal_total_bytes: number;
   journal_total_mb: number;
   journal_count: number;
+  journal_untracked_bytes: number;
+  journal_untracked_count: number;
 }
 
 function formatSize(mb: number) {
@@ -36,7 +43,7 @@ export default function StoragePage() {
   const totalTradeCount = data.users.reduce((s, u) => s + u.trade_images_count, 0);
   const grandTotalMb = totalTradeMb + data.journal_total_mb;
 
-  const usersWithImages = data.users.filter(u => u.trade_images_count > 0);
+  const usersWithData = data.users.filter(u => u.total_bytes > 0);
 
   return (
     <div className="p-8 space-y-6">
@@ -80,7 +87,10 @@ export default function StoragePage() {
               <div>
                 <p className="text-sm text-muted-foreground">Journal Images</p>
                 <p className="text-2xl font-bold">{formatSize(data.journal_total_mb)}</p>
-                <p className="text-xs text-muted-foreground">{data.journal_count} files</p>
+                <p className="text-xs text-muted-foreground">
+                  {data.journal_count} files
+                  {data.journal_untracked_count > 0 && ` (${data.journal_untracked_count} untracked)`}
+                </p>
               </div>
             </div>
           </CardContent>
@@ -90,9 +100,9 @@ export default function StoragePage() {
       {/* Per-user table */}
       <Card>
         <CardContent className="pt-6">
-          <h2 className="text-lg font-semibold mb-4">Trade Images by User</h2>
-          {usersWithImages.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No trade images uploaded yet.</p>
+          <h2 className="text-lg font-semibold mb-4">Storage by User</h2>
+          {usersWithData.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No files uploaded yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -100,25 +110,36 @@ export default function StoragePage() {
                   <tr className="border-b border-border text-left text-muted-foreground">
                     <th className="p-3">User</th>
                     <th className="p-3">Email</th>
-                    <th className="p-3 text-right">Files</th>
-                    <th className="p-3 text-right">Size</th>
+                    <th className="p-3 text-right">Trade Img</th>
+                    <th className="p-3 text-right">Journal Img</th>
+                    <th className="p-3 text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {usersWithImages.map((u) => (
+                  {usersWithData.map((u) => (
                     <tr key={u.user_id} className="border-b border-border/50 hover:bg-muted/30">
                       <td className="p-3 font-medium">{u.username}</td>
                       <td className="p-3 text-muted-foreground">{u.email}</td>
-                      <td className="p-3 text-right">{u.trade_images_count}</td>
-                      <td className="p-3 text-right font-medium">{formatSize(u.trade_images_mb)}</td>
+                      <td className="p-3 text-right">
+                        {u.trade_images_count > 0
+                          ? <span>{formatSize(u.trade_images_mb)} <span className="text-muted-foreground">({u.trade_images_count})</span></span>
+                          : <span className="text-muted-foreground">—</span>}
+                      </td>
+                      <td className="p-3 text-right">
+                        {u.journal_images_count > 0
+                          ? <span>{formatSize(u.journal_images_mb)} <span className="text-muted-foreground">({u.journal_images_count})</span></span>
+                          : <span className="text-muted-foreground">—</span>}
+                      </td>
+                      <td className="p-3 text-right font-semibold">{formatSize(u.total_mb)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-border font-semibold">
                     <td className="p-3" colSpan={2}>Total</td>
-                    <td className="p-3 text-right">{totalTradeCount}</td>
                     <td className="p-3 text-right">{formatSize(totalTradeMb)}</td>
+                    <td className="p-3 text-right">{formatSize(data.journal_total_mb)}</td>
+                    <td className="p-3 text-right">{formatSize(grandTotalMb)}</td>
                   </tr>
                 </tfoot>
               </table>
