@@ -49,6 +49,7 @@ class RateLimiter:
         self._attempts[key].append(time.time())
 
 login_limiter = RateLimiter(max_attempts=5, window_seconds=300)
+register_limiter = RateLimiter(max_attempts=3, window_seconds=900)
 
 
 class EmailRateLimiter:
@@ -86,7 +87,12 @@ def _set_token_cookie(response: Response, token: str):
     )
 
 @router.post("/register", response_model=UserOut, status_code=201)
-def register(data: UserCreate, db: Session = Depends(get_db)):
+def register(data: UserCreate, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    if register_limiter.is_limited(ip):
+        raise HTTPException(status_code=429, detail="Too many registration attempts. Please try again later.")
+    register_limiter.record(ip)
+
     if db.query(User).filter(User.email == data.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
     if db.query(User).filter(User.username == data.username).first():

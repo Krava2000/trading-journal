@@ -31,6 +31,15 @@ def reset_db():
 
 
 @pytest.fixture(autouse=True)
+def reset_rate_limiters():
+    """Clear rate limiters between tests so they don't interfere."""
+    from backend.routers.auth import login_limiter, register_limiter
+    login_limiter._attempts.clear()
+    register_limiter._attempts.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def mock_emails():
     """Prevent real emails from being sent during tests."""
     with patch("backend.routers.auth.send_verification_email", return_value=True), \
