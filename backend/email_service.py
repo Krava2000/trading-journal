@@ -16,7 +16,7 @@ def send_verification_email(to_email: str, token: str):
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = "Verify your DnevnikTrade account"
-    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
     msg["To"] = to_email
 
     html = f"""
@@ -69,7 +69,7 @@ def send_reset_email(to_email: str, token: str):
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = "Reset your DnevnikTrade password"
-    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
     msg["To"] = to_email
 
     html = f"""
@@ -120,7 +120,7 @@ def send_feature_request(from_user: str, from_email: str, title: str, descriptio
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = f"[Feature Request] {title}"
-    msg["From"] = f"DnevnikTrade <{settings.SMTP_EMAIL}>"
+    msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
     msg["To"] = settings.SMTP_EMAIL
     msg["Reply-To"] = from_email
 
