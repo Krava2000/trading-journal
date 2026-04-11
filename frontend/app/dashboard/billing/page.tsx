@@ -86,9 +86,11 @@ export default function BillingPage() {
               <p className="text-2xl font-bold mt-1">
                 <span className={currentPlan !== "free" ? "text-violet-400" : ""}>{currentPlan === "free" ? "Free" : t("landing.planPremium")}</span>
               </p>
-              {sub?.current_period_end && currentPlan !== "free" && (
+              {currentPlan !== "free" && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  {t("billing.renewsOn")} {new Date(sub.current_period_end).toLocaleDateString()}
+                  {sub?.current_period_end
+                    ? `${t("billing.expiresOn")} ${new Date(sub.current_period_end).toLocaleDateString()}`
+                    : t("billing.unlimited")}
                 </p>
               )}
             </div>
