@@ -239,7 +239,7 @@ export default function LandingPage() {
             <div className={`rounded-2xl border p-6 ${dark ? "bg-red-500/[0.02] border-red-500/10" : "bg-red-50/50 border-red-200/50"}`}>
               <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-red-400/60" : "text-red-500/60"}`}>{t("landing.beforeLabel")}</p>
               <div className="space-y-3">
-                {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3"), t("landing.beforeP4")].map((p, i) => (
+                {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3")].map((p, i) => (
                   <div key={i} className="flex gap-3">
                     <X size={16} className={`shrink-0 mt-0.5 ${dark ? "text-red-400/50" : "text-red-400/70"}`} />
                     <p className={`text-sm ${dark ? "text-gray-400" : "text-gray-500"}`}>{p}</p>
@@ -251,7 +251,7 @@ export default function LandingPage() {
             <div className={`rounded-2xl border p-6 ${dark ? "bg-green-500/[0.03] border-green-500/15" : "bg-green-50/50 border-green-200/50 shadow-sm"}`}>
               <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-green-400/70" : "text-green-600/70"}`}>{t("landing.afterLabel")}</p>
               <div className="space-y-3">
-                {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3"), t("landing.afterP4")].map((p, i) => (
+                {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3")].map((p, i) => (
                   <div key={i} className="flex gap-3">
                     <Check size={16} className="text-green-400 shrink-0 mt-0.5" />
                     <p className={`text-sm ${dark ? "text-gray-200" : "text-gray-700"}`}>{p}</p>
