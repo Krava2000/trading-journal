@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/uploads/:path*",
-        destination: `${API_URL}/api/uploads/:path*`,
+        destination: `${API_URL}/uploads/:path*`,
       },
     ];
   },
