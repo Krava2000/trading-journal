@@ -214,18 +214,18 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
 
 // Mappable fields — must match backend _MAPPABLE_FIELDS
 const MAPPABLE_FIELDS = [
-  { key: "symbol", label: "Symbol", required: true },
-  { key: "direction", label: "Direction (buy/sell)", required: true },
-  { key: "entry_price", label: "Entry Price", required: true },
-  { key: "exit_price", label: "Exit Price", required: false },
-  { key: "lots", label: "Lots / Volume", required: true },
-  { key: "profit_loss", label: "Profit / Loss", required: false },
-  { key: "commission", label: "Commission", required: false },
-  { key: "swap", label: "Swap", required: false },
-  { key: "open_time", label: "Open Time", required: true },
-  { key: "close_time", label: "Close Time", required: false },
-  { key: "stop_loss", label: "Stop Loss", required: false },
-  { key: "take_profit", label: "Take Profit", required: false },
+  { key: "symbol", labelKey: "trades.fieldSymbol", required: true },
+  { key: "direction", labelKey: "trades.fieldDirection", required: true },
+  { key: "entry_price", labelKey: "trades.fieldEntryPrice", required: true },
+  { key: "exit_price", labelKey: "trades.fieldExitPrice", required: false },
+  { key: "lots", labelKey: "trades.fieldLots", required: true },
+  { key: "profit_loss", labelKey: "trades.fieldPnL", required: false },
+  { key: "commission", labelKey: "trades.fieldCommission", required: false },
+  { key: "swap", labelKey: "trades.fieldSwap", required: false },
+  { key: "open_time", labelKey: "trades.fieldOpenTime", required: true },
+  { key: "close_time", labelKey: "trades.fieldCloseTime", required: false },
+  { key: "stop_loss", labelKey: "trades.fieldStopLoss", required: false },
+  { key: "take_profit", labelKey: "trades.fieldTakeProfit", required: false },
 ];
 
 type ImportStep = "upload" | "mapping" | "done";
@@ -346,7 +346,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     // Check required fields
     const missing = MAPPABLE_FIELDS.filter((f) => f.required && !mapping[f.key]);
     if (missing.length) {
-      setError(`Map required fields: ${missing.map((f) => f.label).join(", ")}`);
+      setError(`${t("trades.importMapMissing")}: ${missing.map((f) => t(f.labelKey)).join(", ")}`);
       return;
     }
     setLoading(true);
@@ -428,7 +428,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
               {MAPPABLE_FIELDS.map((field) => (
                 <div key={field.key} className="flex items-center gap-2">
                   <span className={`text-xs w-28 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                    {field.label}{field.required ? " *" : ""}
+                    {t(field.labelKey)}{field.required ? " *" : ""}
                   </span>
                   <select
                     value={mapping[field.key] || "__none__"}
@@ -458,7 +458,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             </div>
 
             <p className="text-[10px] text-muted-foreground">
-              {t("trades.importMappingStatus")}: {mappedCount} ({requiredMapped}/{requiredTotal} required)
+              {t("trades.importMappingStatus")}: {mappedCount} ({requiredMapped}/{requiredTotal} {t("trades.importRequired")})
             </p>
 
             {error && (
