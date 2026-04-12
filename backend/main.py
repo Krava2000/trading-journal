@@ -325,6 +325,8 @@ api_router.include_router(crypto_billing.router)
 api_router.include_router(mentor.router)
 from .routers import ai_analysis
 api_router.include_router(ai_analysis.router)
+from .routers import emotions
+api_router.include_router(emotions.router)
 app.include_router(api_router)
 
 # WebSocket and internal routes stay at root (no /api prefix)

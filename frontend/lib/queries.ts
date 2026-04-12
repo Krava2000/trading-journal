@@ -218,6 +218,34 @@ export function useDeleteTemplate() {
   });
 }
 
+// ── Custom Emotions ──────────────────────────────────────────────────────────
+type CustomEmotion = { id: number; name: string };
+
+export function useCustomEmotions() {
+  return useQuery({
+    queryKey: ["custom-emotions"],
+    queryFn: () => api.get<CustomEmotion[]>("/emotions/").then((r) => r.data),
+    staleTime: 1000 * 60 * 10,
+  });
+}
+
+export function useCreateEmotion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) =>
+      api.post<CustomEmotion>("/emotions/", { name }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["custom-emotions"] }),
+  });
+}
+
+export function useDeleteEmotion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/emotions/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["custom-emotions"] }),
+  });
+}
+
 // ── Rules ─────────────────────────────────────────────────────────────────────
 export function useRules() {
   return useQuery({

@@ -2,8 +2,8 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
-import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription } from "@/lib/queries";
+import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus } from "lucide-react";
+import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { usePaywallStore } from "@/store/paywall";
@@ -184,6 +184,35 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const { data: allRules = [] } = useRules();
   const { data: existingChecks = [] } = useRuleChecks(trade?.id ?? 0);
   const saveChecks = useSaveRuleChecks(trade?.id ?? 0);
+  const { data: customEmotions = [] } = useCustomEmotions();
+  const createEmotion = useCreateEmotion();
+  const deleteEmotion = useDeleteEmotion();
+  const [showEmotionDropdown, setShowEmotionDropdown] = useState(false);
+  const [newEmotionInput, setNewEmotionInput] = useState("");
+  const [addingEmotion, setAddingEmotion] = useState(false);
+  const emotionRef = useRef<HTMLDivElement>(null);
+
+  const defaultEmotions = [
+    t("modal.emotionCalm"),
+    t("modal.emotionFomo"),
+    t("modal.emotionTilt"),
+    t("modal.emotionFear"),
+    t("modal.emotionGreed"),
+  ];
+  const allEmotions = [...defaultEmotions, ...customEmotions.map((e) => e.name)];
+
+  // Close emotion dropdown on outside click
+  useEffect(() => {
+    if (!showEmotionDropdown) return;
+    function handleClick(e: MouseEvent) {
+      if (emotionRef.current && !emotionRef.current.contains(e.target as Node)) {
+        setShowEmotionDropdown(false);
+        setAddingEmotion(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showEmotionDropdown]);
 
   // Rule checks: map rule_id -> followed (true/false/undefined=not checked)
   const [ruleChecks, setRuleChecks] = useState<Record<number, boolean>>({});
@@ -495,11 +524,110 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               </div>
 
               {/* Эмоции */}
-              <div className="col-span-4">
+              <div className="col-span-4 relative" ref={emotionRef}>
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.emotion")}</Label>
-                <Input value={form.emotion} onChange={(e) => set("emotion", e.target.value)}
-                  placeholder={t("modal.emotionPlaceholder")}
-                />
+                <button
+                  type="button"
+                  onClick={() => !readOnly && setShowEmotionDropdown((v) => !v)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-sm text-left transition-colors ${
+                    form.emotion ? "text-foreground" : "text-muted-foreground"
+                  } ${showEmotionDropdown ? "border-primary ring-1 ring-primary" : "border-border"} bg-card`}
+                >
+                  <span className="truncate">{form.emotion || t("modal.emotionPlaceholder")}</span>
+                  <ChevronDown size={14} className={`shrink-0 ml-2 transition-transform ${showEmotionDropdown ? "rotate-180" : ""}`} />
+                </button>
+                {form.emotion && !readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => set("emotion", "")}
+                    className="absolute right-8 top-[29px] text-muted-foreground hover:text-foreground"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+                {showEmotionDropdown && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-border bg-popover shadow-lg overflow-hidden max-h-[220px] overflow-y-auto">
+                    {allEmotions.map((emo) => {
+                      const isCustom = customEmotions.some((c) => c.name === emo);
+                      return (
+                        <div key={emo} className="flex items-center group">
+                          <button
+                            type="button"
+                            onClick={() => { set("emotion", emo); setShowEmotionDropdown(false); }}
+                            className={`flex-1 text-left px-3 py-2 text-sm hover:bg-muted/50 transition-colors ${
+                              form.emotion === emo ? "text-primary font-medium" : ""
+                            }`}
+                          >
+                            {emo}
+                          </button>
+                          {isCustom && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const custom = customEmotions.find((c) => c.name === emo);
+                                if (custom) await deleteEmotion.mutateAsync(custom.id).catch(() => {});
+                                if (form.emotion === emo) set("emotion", "");
+                              }}
+                              className="opacity-0 group-hover:opacity-100 px-2 text-red-400 hover:text-red-300"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {/* Add new */}
+                    {addingEmotion ? (
+                      <div className="flex items-center gap-1 px-2 py-1.5 border-t border-border">
+                        <Input
+                          value={newEmotionInput}
+                          onChange={(e) => setNewEmotionInput(e.target.value)}
+                          placeholder={t("modal.emotionAddPlaceholder")}
+                          className="h-7 text-sm"
+                          autoFocus
+                          onKeyDown={async (e) => {
+                            if (e.key === "Enter" && newEmotionInput.trim()) {
+                              e.preventDefault();
+                              const name = newEmotionInput.trim();
+                              await createEmotion.mutateAsync(name).catch(() => {});
+                              set("emotion", name);
+                              setNewEmotionInput("");
+                              setAddingEmotion(false);
+                              setShowEmotionDropdown(false);
+                            }
+                            if (e.key === "Escape") { setAddingEmotion(false); setNewEmotionInput(""); }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2"
+                          disabled={!newEmotionInput.trim() || createEmotion.isPending}
+                          onClick={async () => {
+                            const name = newEmotionInput.trim();
+                            if (!name) return;
+                            await createEmotion.mutateAsync(name).catch(() => {});
+                            set("emotion", name);
+                            setNewEmotionInput("");
+                            setAddingEmotion(false);
+                            setShowEmotionDropdown(false);
+                          }}
+                        >
+                          <Plus size={12} />
+                        </Button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddingEmotion(true)}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted/50 transition-colors border-t border-border"
+                      >
+                        <Plus size={12} />
+                        {t("modal.emotionAddNew")}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Оценка исполнения */}

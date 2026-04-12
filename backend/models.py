@@ -241,6 +241,16 @@ class DailyNote(Base):
     user = relationship("User")
 
 
+class CustomEmotion(Base):
+    __tablename__ = "custom_emotions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+
+    user = relationship("User")
+
+
 class JournalTemplate(Base):
     __tablename__ = "journal_templates"
 
