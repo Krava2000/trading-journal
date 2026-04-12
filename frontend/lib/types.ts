@@ -199,6 +199,7 @@ export interface AdminUser {
   is_admin: boolean;
   created_at: string;
   account_count: number;
+  account_platforms?: Array<"mt5" | "binance" | "bybit" | "ctrader" | "manual">;
   trade_count: number;
   plan: string;
   plan_start: string | null;

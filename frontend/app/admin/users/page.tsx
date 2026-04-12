@@ -191,7 +191,42 @@ export default function AdminUsersPage() {
                       }>{u.payment_source}</Badge>
                     ) : <span className="text-muted-foreground">—</span>}
                   </td>
-                  <td className="p-3 text-right">{u.account_count}</td>
+                  <td className="p-3">
+                    <div className="flex items-center justify-end gap-1 flex-wrap">
+                      {(u.account_platforms ?? []).length === 0 ? (
+                        <span className="text-muted-foreground">0</span>
+                      ) : (
+                        <>
+                          <span className="text-xs text-muted-foreground mr-1">{u.account_count}</span>
+                          {(() => {
+                            // Collapse duplicates and count per platform so the
+                            // admin sees "MT5×2 Binance" instead of three badges
+                            // when a user has two MT5 accounts plus a Binance.
+                            const counts = (u.account_platforms ?? []).reduce<Record<string, number>>((acc, p) => {
+                              acc[p] = (acc[p] ?? 0) + 1;
+                              return acc;
+                            }, {});
+                            const STYLE: Record<string, string> = {
+                              mt5: "bg-blue-900/50 text-blue-300 border-transparent",
+                              binance: "bg-yellow-900/50 text-yellow-300 border-transparent",
+                              bybit: "bg-orange-900/50 text-orange-300 border-transparent",
+                              ctrader: "bg-sky-900/50 text-sky-300 border-transparent",
+                              manual: "bg-muted text-muted-foreground border-transparent",
+                            };
+                            const LABEL: Record<string, string> = {
+                              mt5: "MT5", binance: "Binance", bybit: "Bybit",
+                              ctrader: "cTrader", manual: "Manual",
+                            };
+                            return Object.entries(counts).map(([p, n]) => (
+                              <Badge key={p} className={`${STYLE[p] ?? STYLE.manual} text-[10px] px-1.5`}>
+                                {LABEL[p] ?? p}{n > 1 ? `×${n}` : ""}
+                              </Badge>
+                            ));
+                          })()}
+                        </>
+                      )}
+                    </div>
+                  </td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>
                 </tr>

@@ -79,11 +79,27 @@ def list_users(
 
     items = []
     for u in users:
-        acc_count = db.query(Account).filter(Account.user_id == u.id).count()
+        accs = db.query(Account).filter(Account.user_id == u.id).all()
         trade_count = db.query(Trade).join(Account).filter(Account.user_id == u.id).count()
         sub = db.query(Subscription).filter(Subscription.user_id == u.id).first()
         d = UserAdminOut.model_validate(u).model_dump()
-        d["account_count"] = acc_count
+        d["account_count"] = len(accs)
+        # Platform breakdown so the admin table can show badges rather than
+        # just a bare count. Detection mirrors the rules used in the regular
+        # accounts UI (keys present → connected to that platform).
+        platforms = []
+        for a in accs:
+            if a.mt5_login:
+                platforms.append("mt5")
+            elif a.binance_api_key:
+                platforms.append("binance")
+            elif a.bybit_api_key:
+                platforms.append("bybit")
+            elif a.ctrader_account_id:
+                platforms.append("ctrader")
+            else:
+                platforms.append("manual")
+        d["account_platforms"] = platforms
         d["trade_count"] = trade_count
         d["plan"] = sub.plan if sub else "free"
         d["plan_start"] = sub.current_period_start.isoformat() if sub and sub.current_period_start else None
