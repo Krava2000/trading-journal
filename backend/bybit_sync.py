@@ -204,20 +204,32 @@ def _match_sl_tp(trade: dict, orders: list):
     close_ms = int(trade["close_time"].timestamp() * 1000)
     sl = None
     tp = None
+    matched_orders = []
+
     for o in reversed(orders):
         if o["matched"]:
             continue
         if o["time"] > close_ms + 60000:
             continue
+
+        # Take SL if we need it and order has it
         if o.get("sl") and sl is None:
             sl = o["sl"]
+            matched_orders.append(o)
+
+        # Take TP if we need it and order has it
         if o.get("tp") and tp is None:
             tp = o["tp"]
+            if o not in matched_orders:
+                matched_orders.append(o)
+
+        # Found both — done
         if sl is not None and tp is not None:
-            o["matched"] = True
             break
-        if sl is not None or tp is not None:
-            o["matched"] = True
+
+    # Mark all used orders as matched
+    for o in matched_orders:
+        o["matched"] = True
 
     return sl, tp
 

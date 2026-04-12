@@ -72,12 +72,25 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
     trades = []
 
     try:
-        # 1. Get income history (PnL entries) to know which symbols had activity
-        income = client.futures_income_history(
-            incomeType="REALIZED_PNL",
-            startTime=start_ms,
-            limit=1000,
-        )
+        # 1. Get income history (PnL entries) with pagination to know which symbols had activity
+        income = []
+        cursor_time = start_ms
+        while True:
+            batch = client.futures_income_history(
+                incomeType="REALIZED_PNL",
+                startTime=cursor_time,
+                limit=1000,
+            )
+            if not batch:
+                break
+            income.extend(batch)
+            if len(batch) < 1000:
+                break
+            # Move cursor to last item's time + 1ms to avoid duplicates
+            cursor_time = int(batch[-1]["time"]) + 1
+            if cursor_time >= int(datetime.now(timezone.utc).timestamp() * 1000):
+                break
+
         symbols = set()
         for item in income:
             if item.get("symbol"):
@@ -87,14 +100,26 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
         if not symbols:
             return trades
 
-        # 2. Get commissions
+        # 2. Get commissions (with pagination)
         comm_map: dict[str, float] = {}
         try:
-            commissions = client.futures_income_history(
-                incomeType="COMMISSION",
-                startTime=start_ms,
-                limit=1000,
-            )
+            commissions = []
+            cursor_time = start_ms
+            while True:
+                batch = client.futures_income_history(
+                    incomeType="COMMISSION",
+                    startTime=cursor_time,
+                    limit=1000,
+                )
+                if not batch:
+                    break
+                commissions.extend(batch)
+                if len(batch) < 1000:
+                    break
+                cursor_time = int(batch[-1]["time"]) + 1
+                if cursor_time >= int(datetime.now(timezone.utc).timestamp() * 1000):
+                    break
+
             for c in commissions:
                 sym = c.get("symbol", "")
                 ts = int(c["time"])
@@ -182,24 +207,35 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                     chunk_start = chunk_end
                     continue
                 try:
-                    orders = client.futures_get_all_orders(
-                        symbol=symbol,
-                        startTime=chunk_start,
-                        endTime=chunk_end,
-                        limit=500,
-                    )
-                    for o in orders:
-                        otype = o.get("origType") or o.get("type", "")
-                        if otype in ("STOP_MARKET", "TAKE_PROFIT_MARKET"):
-                            stop_price = float(o.get("stopPrice", 0))
-                            if stop_price > 0:
-                                symbol_orders.append({
-                                    "type": otype,
-                                    "stopPrice": stop_price,
-                                    "side": o["side"],
-                                    "time": int(o["time"]),
-                                    "matched": False,
-                                })
+                    # Paginate through orders using orderId
+                    last_order_id = None
+                    while True:
+                        params = {
+                            "symbol": symbol,
+                            "startTime": chunk_start,
+                            "endTime": chunk_end,
+                            "limit": 500,
+                        }
+                        if last_order_id:
+                            params["orderId"] = last_order_id + 1
+                        orders = client.futures_get_all_orders(**params)
+                        if not orders:
+                            break
+                        for o in orders:
+                            otype = o.get("origType") or o.get("type", "")
+                            if otype in ("STOP_MARKET", "TAKE_PROFIT_MARKET"):
+                                stop_price = float(o.get("stopPrice", 0))
+                                if stop_price > 0:
+                                    symbol_orders.append({
+                                        "type": otype,
+                                        "stopPrice": stop_price,
+                                        "side": o["side"],
+                                        "time": int(o["time"]),
+                                        "matched": False,
+                                    })
+                        if len(orders) < 500:
+                            break
+                        last_order_id = int(orders[-1]["orderId"])
                 except Exception as e:
                     logger.warning(f"[Futures] Failed to fetch orders for {symbol} chunk: {e}")
                 chunk_start = chunk_end
@@ -246,10 +282,14 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 else:
                     entry_price = 0
             else:
+                # No trade details available — can't determine direction from PnL alone
+                # (a losing long and winning short both have opposite PnL signs)
+                # Default to "buy" — will be corrected if user edits manually
                 exit_price = 0
                 entry_price = 0
                 lots = 0
-                direction = "buy" if g["pnl"] > 0 else "sell"
+                direction = "buy"
+                logger.warning(f"[Futures] No trade details for {g['symbol']} at {ts_dt}, defaulting direction to 'buy'")
 
             # Match SL/TP orders to this trade
             stop_loss, take_profit = _match_sl_tp(
