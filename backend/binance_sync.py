@@ -288,11 +288,13 @@ def _fetch_closed_trades(client, date_from: datetime) -> list:
 def _upload_trades(db, account_id: int, trades: list) -> int:
     """Upsert trades by binance_trade_id."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, count_existing
+    from .db_utils import upsert, get_account_user_id
+    from sqlalchemy import and_
 
     if not trades:
         return 0
 
+    user_id = get_account_user_id(db, account_id)
     rows = []
     for t in trades:
         trade_id = t.get("binance_trade_id")
@@ -300,6 +302,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             continue
         rows.append({
             "account_id": account_id,
+            "user_id": user_id,
             "symbol": t["symbol"],
             "direction": TradeDirection(t["direction"]),
             "status": TradeStatus(t["status"]),
@@ -320,8 +323,13 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         return 0
 
     trade_ids = [r["binance_trade_id"] for r in rows]
-    existing = count_existing(db, Trade, Trade.binance_trade_id, trade_ids)
-    upsert(db, Trade, rows, "binance_trade_id", ["status", "exit_price", "close_time", "profit_loss", "commission", "stop_loss", "take_profit"])
+    existing = (
+        db.query(Trade)
+        .filter(and_(Trade.user_id == user_id, Trade.binance_trade_id.in_(trade_ids)))
+        .count()
+    )
+    upsert(db, Trade, rows, ["user_id", "binance_trade_id"],
+           ["status", "exit_price", "close_time", "profit_loss", "commission", "stop_loss", "take_profit"])
     db.commit()
     return len(rows) - existing
 

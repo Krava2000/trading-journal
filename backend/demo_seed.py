@@ -705,6 +705,7 @@ def seed_demo_user(db: Session, lang: str = "ru"):
 
         trade = Trade(
             account_id=account.id,
+            user_id=account.user_id,
             symbol=symbol,
             direction=TradeDirection(direction),
             status=TradeStatus(status),

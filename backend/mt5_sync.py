@@ -139,12 +139,15 @@ def _group_deals(deals) -> tuple:
 def _upload_trades(db, account_id: int, trades: list) -> int:
     """Upsert трейдов. При конфликте по mt5_ticket обновляет данные закрытия."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, count_existing
+    from .db_utils import upsert, get_account_user_id
+    from sqlalchemy import and_
     if not trades:
         return 0
+    user_id = get_account_user_id(db, account_id)
     rows = [
         {
             "account_id": account_id,
+            "user_id": user_id,
             "symbol": t["symbol"],
             "direction": TradeDirection(t["direction"]),
             "status": TradeStatus(t["status"]),
@@ -165,8 +168,13 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
     if not rows:
         return 0
     tickets = [r["mt5_ticket"] for r in rows]
-    existing = count_existing(db, Trade, Trade.mt5_ticket, tickets)
-    upsert(db, Trade, rows, "mt5_ticket", ["status", "exit_price", "close_time", "profit_loss", "commission", "swap", "stop_loss", "take_profit"])
+    existing = (
+        db.query(Trade)
+        .filter(and_(Trade.user_id == user_id, Trade.mt5_ticket.in_(tickets)))
+        .count()
+    )
+    upsert(db, Trade, rows, ["user_id", "mt5_ticket"],
+           ["status", "exit_price", "close_time", "profit_loss", "commission", "swap", "stop_loss", "take_profit"])
     db.commit()
     return len(rows) - existing
 
@@ -226,12 +234,14 @@ def _get_cancelled_orders(mt5, date_from: datetime) -> list:
 
 def _upload_cancelled(db, account_id: int, orders: list) -> int:
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import insert_ignore
+    from .db_utils import insert_ignore, get_account_user_id
     if not orders:
         return 0
+    user_id = get_account_user_id(db, account_id)
     rows = [
         {
             "account_id": account_id,
+            "user_id": user_id,
             "symbol": o["symbol"],
             "direction": TradeDirection(o["direction"]),
             "status": TradeStatus.cancelled,
@@ -252,7 +262,7 @@ def _upload_cancelled(db, account_id: int, orders: list) -> int:
     ]
     if not rows:
         return 0
-    count = insert_ignore(db, Trade, rows, "mt5_ticket")
+    count = insert_ignore(db, Trade, rows, ["user_id", "mt5_ticket"])
     db.commit()
     return count
 

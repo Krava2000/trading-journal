@@ -132,7 +132,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
     trade_data = data.model_dump(exclude={"tag_ids", "confluence_ids"})
-    trade = Trade(**trade_data)
+    trade = Trade(**trade_data, user_id=user.id)
     db.add(trade)
     db.flush()
 
@@ -1663,11 +1663,12 @@ def _parse_binance_csv(content: bytes, account_id: int, tz_offset: int = 0) -> l
     return trades
 
 
-def _fuzzy_match_exists(db, account_id: int, trade: dict) -> bool:
-    """
-    Check if a similar trade already exists (synced via API).
+def _fuzzy_match_exists(db, user_id: int, trade: dict) -> bool:
+    """Check if a similar trade already exists anywhere under the same user.
 
-    Match criteria: same account + symbol + close_time ±120s + P&L within 5% or $1.
+    Dedup is user-scoped (not account-scoped): re-importing the same file
+    against a different account of the same user must not duplicate. Match
+    criteria: symbol + close_time ±120s + P&L within 5% or $1.
     """
     close_time = trade["close_time"]
     pnl = trade["profit_loss"]
@@ -1676,7 +1677,7 @@ def _fuzzy_match_exists(db, account_id: int, trade: dict) -> bool:
     existing = (
         db.query(Trade)
         .filter(
-            Trade.account_id == account_id,
+            Trade.user_id == user_id,
             Trade.symbol == trade["symbol"],
             Trade.close_time >= close_time - window,
             Trade.close_time <= close_time + window,
@@ -1750,17 +1751,25 @@ async def import_csv(
         trades = _parse_xlsx_mt5(content, account_id)
         if not trades:
             raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
+        from ..db_utils import upsert, count_existing, get_account_user_id
+        from ..models import Trade as TradeModel
+        user_id = get_account_user_id(db, account_id)
         for t in trades:
             t["currency"] = import_currency
+            t["user_id"] = user_id
             t.setdefault("source", "import")
-        from ..db_utils import upsert, count_existing
-        from ..models import Trade as TradeModel
         with_ticket = [t for t in trades if t.get("mt5_ticket")]
         without_ticket = [t for t in trades if not t.get("mt5_ticket")]
         inserted = 0
         if with_ticket:
-            existing = count_existing(db, TradeModel, TradeModel.mt5_ticket, [t["mt5_ticket"] for t in with_ticket])
-            upsert(db, TradeModel, with_ticket, "mt5_ticket",
+            from sqlalchemy import and_
+            existing = (
+                db.query(TradeModel)
+                .filter(and_(TradeModel.user_id == user_id,
+                             TradeModel.mt5_ticket.in_([t["mt5_ticket"] for t in with_ticket])))
+                .count()
+            )
+            upsert(db, TradeModel, with_ticket, ["user_id", "mt5_ticket"],
                    ["exit_price", "close_time", "profit_loss", "commission", "swap", "status"])
             inserted += len(with_ticket) - existing
         for t in without_ticket:
@@ -1820,12 +1829,14 @@ async def import_csv(
     if not trades:
         raise HTTPException(status_code=400, detail="Не удалось распознать заголовки. Поддерживаются форматы MT5: HTML отчёт и XML (Excel).")
 
+    from ..db_utils import upsert, insert_ignore, get_account_user_id
+    from ..models import Trade as TradeModel
+    user_id = get_account_user_id(db, account_id)
+
     for t in trades:
         t["currency"] = import_currency
+        t["user_id"] = user_id
         t.setdefault("source", "import")
-
-    from ..db_utils import upsert, insert_ignore
-    from ..models import Trade as TradeModel
 
     # Separate trades with and without mt5_ticket
     with_ticket = [t for t in trades if t.get("mt5_ticket")]
@@ -1833,9 +1844,14 @@ async def import_csv(
 
     inserted = 0
     if with_ticket:
-        from ..db_utils import count_existing
-        existing = count_existing(db, TradeModel, TradeModel.mt5_ticket, [t["mt5_ticket"] for t in with_ticket])
-        upsert(db, TradeModel, with_ticket, "mt5_ticket",
+        from sqlalchemy import and_
+        existing = (
+            db.query(TradeModel)
+            .filter(and_(TradeModel.user_id == user_id,
+                         TradeModel.mt5_ticket.in_([t["mt5_ticket"] for t in with_ticket])))
+            .count()
+        )
+        upsert(db, TradeModel, with_ticket, ["user_id", "mt5_ticket"],
                ["exit_price", "close_time", "profit_loss", "commission", "swap", "status"])
         inserted += len(with_ticket) - existing
 
@@ -1850,21 +1866,24 @@ async def import_csv(
 
 def _import_binance_csv(db, content: bytes, account_id: int, import_currency: str, tz_offset: int = 0) -> dict:
     """Handle Binance Futures CSV import with dedup."""
-    from ..db_utils import upsert, count_existing
+    from ..db_utils import upsert, get_account_user_id
     from ..models import Trade as TradeModel
+    from sqlalchemy import and_
 
     trades = _parse_binance_csv(content, account_id, tz_offset)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Binance")
 
+    user_id = get_account_user_id(db, account_id)
     for t in trades:
         t["currency"] = import_currency
+        t["user_id"] = user_id
 
     # Phase 1: filter out trades that fuzzy-match existing API-synced trades
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, account_id, t):
+        if _fuzzy_match_exists(db, user_id, t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -1872,10 +1891,16 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
     if not new_trades:
         return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
 
-    # Phase 2: upsert by binance_trade_id (handles re-import of same CSV)
+    # Phase 2: upsert by (user_id, binance_trade_id) — same ticket across two
+    # of the user's accounts won't duplicate, and different users are isolated.
     trade_ids = [t["binance_trade_id"] for t in new_trades]
-    existing = count_existing(db, TradeModel, TradeModel.binance_trade_id, trade_ids)
-    upsert(db, TradeModel, new_trades, "binance_trade_id",
+    existing = (
+        db.query(TradeModel)
+        .filter(and_(TradeModel.user_id == user_id,
+                     TradeModel.binance_trade_id.in_(trade_ids)))
+        .count()
+    )
+    upsert(db, TradeModel, new_trades, ["user_id", "binance_trade_id"],
            ["exit_price", "close_time", "profit_loss", "commission", "status"])
     db.commit()
 
@@ -2033,8 +2058,9 @@ def _parse_bybit_csv(content: bytes, account_id: int) -> list[dict]:
 
 def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> dict:
     """Handle QUIK terminal CSV/TXT import with dedup."""
-    from ..db_utils import upsert, count_existing
+    from ..db_utils import upsert, get_account_user_id
     from ..models import Trade as TradeModel
+    from sqlalchemy import and_
 
     executions = _parse_quik_executions(content)
     if not executions:
@@ -2044,14 +2070,16 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
     if not trades:
         raise HTTPException(status_code=400, detail="Не удалось сгруппировать сделки QUIK")
 
+    user_id = get_account_user_id(db, account_id)
     for t in trades:
         t["currency"] = import_currency
+        t["user_id"] = user_id
 
-    # Phase 1: fuzzy dedup against existing trades
+    # Phase 1: fuzzy dedup against existing trades (user-scoped)
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, account_id, t):
+        if _fuzzy_match_exists(db, user_id, t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -2059,15 +2087,20 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
     if not new_trades:
         return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
 
-    # Phase 2: upsert by quik_trade_num (handles re-import)
+    # Phase 2: upsert by (user_id, quik_trade_num)
     with_key = [t for t in new_trades if t.get("quik_trade_num")]
     without_key = [t for t in new_trades if not t.get("quik_trade_num")]
 
     inserted = 0
     if with_key:
         trade_nums = [t["quik_trade_num"] for t in with_key]
-        existing = count_existing(db, TradeModel, TradeModel.quik_trade_num, trade_nums)
-        upsert(db, TradeModel, with_key, "quik_trade_num",
+        existing = (
+            db.query(TradeModel)
+            .filter(and_(TradeModel.user_id == user_id,
+                         TradeModel.quik_trade_num.in_(trade_nums)))
+            .count()
+        )
+        upsert(db, TradeModel, with_key, ["user_id", "quik_trade_num"],
                ["exit_price", "close_time", "profit_loss", "commission", "status"])
         inserted += len(with_key) - existing
 
@@ -2081,21 +2114,24 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
 
 def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
     """Handle Bybit UM Transaction Log CSV import with dedup."""
-    from ..db_utils import upsert, count_existing
+    from ..db_utils import upsert, get_account_user_id
     from ..models import Trade as TradeModel
+    from sqlalchemy import and_
 
     trades = _parse_bybit_csv(content, account_id)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Bybit")
 
+    user_id = get_account_user_id(db, account_id)
     for t in trades:
         t["currency"] = import_currency
+        t["user_id"] = user_id
 
-    # Phase 1: fuzzy dedup against existing API-synced trades
+    # Phase 1: fuzzy dedup against existing API-synced trades (user-scoped)
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, account_id, t):
+        if _fuzzy_match_exists(db, user_id, t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -2103,10 +2139,15 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
     if not new_trades:
         return {"ok": True, "imported": 0, "total": len(trades), "skipped": skipped}
 
-    # Phase 2: upsert by bybit_order_id (handles re-import of same CSV)
+    # Phase 2: upsert by (user_id, bybit_order_id)
     order_ids = [t["bybit_order_id"] for t in new_trades]
-    existing = count_existing(db, TradeModel, TradeModel.bybit_order_id, order_ids)
-    upsert(db, TradeModel, new_trades, "bybit_order_id",
+    existing = (
+        db.query(TradeModel)
+        .filter(and_(TradeModel.user_id == user_id,
+                     TradeModel.bybit_order_id.in_(order_ids)))
+        .count()
+    )
+    upsert(db, TradeModel, new_trades, ["user_id", "bybit_order_id"],
            ["exit_price", "close_time", "profit_loss", "commission", "status"])
     db.commit()
 
@@ -2223,6 +2264,9 @@ _MAPPABLE_FIELDS = [
     {"key": "close_time", "label": "Close Time", "required": False},
     {"key": "stop_loss", "label": "Stop Loss", "required": False},
     {"key": "take_profit", "label": "Take Profit", "required": False},
+    # Optional broker/exchange trade ID. When mapped, enables exact dedup on
+    # re-import (upsert by (user_id, external_id)) instead of fuzzy matching.
+    {"key": "external_id", "label": "Trade ID", "required": False},
 ]
 
 
@@ -2389,6 +2433,7 @@ async def import_mapped(
 
         trades.append({
             "account_id": account_id,
+            "user_id": user.id,
             "symbol": symbol,
             "direction": TradeDirection(direction),
             "status": TradeStatus(status),
@@ -2407,28 +2452,51 @@ async def import_mapped(
             "notes": _cell(row, "notes"),
             "setup": _cell(row, "setup"),
             "timeframe": _cell(row, "timeframe"),
+            "external_id": _cell(row, "external_id"),
         })
 
     if not trades:
         raise HTTPException(status_code=400, detail=f"No valid trades found ({skipped} rows skipped due to missing data)")
 
-    # Dedup: fuzzy match against existing trades
-    new_trades = []
+    # Split by whether external_id is present. Trades with an ID get exact
+    # upsert semantics — re-importing the same file produces zero new rows.
+    # Trades without still use the fuzzy (close_time + P&L) heuristic.
+    from ..db_utils import upsert as _upsert
+    from sqlalchemy import and_
+
+    with_ext = [t for t in trades if t.get("external_id")]
+    without_ext = [t for t in trades if not t.get("external_id")]
+
+    imported = 0
+    if with_ext:
+        ext_ids = [t["external_id"] for t in with_ext]
+        existing = (
+            db.query(TradeModel)
+            .filter(and_(TradeModel.user_id == user.id,
+                         TradeModel.external_id.in_(ext_ids)))
+            .count()
+        )
+        _upsert(db, TradeModel, with_ext, ["user_id", "external_id"],
+                ["exit_price", "close_time", "profit_loss", "commission",
+                 "swap", "status", "stop_loss", "take_profit"])
+        imported += len(with_ext) - existing
+
     dedup_skipped = 0
-    for t in trades:
-        if t.get("close_time") and _fuzzy_match_exists(db, account_id, t):
+    for t in without_ext:
+        if t.get("close_time") and _fuzzy_match_exists(db, user.id, t):
             dedup_skipped += 1
-        else:
-            new_trades.append(t)
-
-    if not new_trades:
-        return {"ok": True, "imported": 0, "total": len(trades), "skipped": dedup_skipped + skipped, "parse_skipped": skipped}
-
-    for t in new_trades:
+            continue
         db.add(TradeModel(**t))
-    db.commit()
+        imported += 1
 
-    return {"ok": True, "imported": len(new_trades), "total": len(trades), "skipped": dedup_skipped, "parse_skipped": skipped}
+    db.commit()
+    return {
+        "ok": True,
+        "imported": imported,
+        "total": len(trades),
+        "skipped": dedup_skipped,
+        "parse_skipped": skipped,
+    }
 
 
 # ── Trade Images ───────────────────────────────────────────────────────────────

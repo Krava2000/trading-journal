@@ -60,6 +60,10 @@ _trade_cols = [
     ("mfe", "FLOAT"),
     ("currency", "VARCHAR"),
     ("quik_trade_num", "VARCHAR"),
+    # Denormalized user_id for per-user dedup scope + external_id for
+    # manual-mapping imports from unsupported brokers.
+    ("user_id", "INTEGER"),
+    ("external_id", "VARCHAR"),
 ]
 
 with engine.connect() as conn:
@@ -204,6 +208,64 @@ with engine.connect() as conn:
             conn.execute(text("ALTER TABLE trades ALTER COLUMN mt5_ticket TYPE BIGINT"))
         except Exception:
             pass
+
+    # ── Per-user dedup migration ──────────────────────────────────────────────
+    # Backfill trades.user_id from accounts.user_id, drop the old global
+    # UNIQUE constraints on exchange ID columns (they would reject legitimate
+    # cross-user trades that happen to share a broker ticket), and replace
+    # them with (user_id, <id>) composites. NULL values remain distinct in
+    # both Postgres and SQLite so un-synced rows don't collide.
+    try:
+        conn.execute(text(
+            "UPDATE trades SET user_id = (SELECT user_id FROM accounts WHERE accounts.id = trades.account_id) "
+            "WHERE user_id IS NULL"
+        ))
+    except Exception as e:
+        logger.warning("Backfill trades.user_id failed: %s", e)
+
+    if is_postgres:
+        # Drop legacy global uniques (both auto-named column constraints and
+        # the explicit indexes created in earlier migration passes).
+        for name in (
+            "trades_mt5_ticket_key",
+            "trades_bybit_order_id_key",
+            "trades_binance_trade_id_key",
+            "trades_quik_trade_num_key",
+        ):
+            try:
+                conn.execute(text(f"ALTER TABLE trades DROP CONSTRAINT IF EXISTS {name}"))
+            except Exception as e:
+                logger.warning("Drop constraint %s failed: %s", name, e)
+        for idx in (
+            "uq_trades_binance_trade_id",
+            "ix_trades_bybit_order_id",
+            "ix_trades_quik_trade_num",
+        ):
+            try:
+                conn.execute(text(f"DROP INDEX IF EXISTS {idx}"))
+            except Exception as e:
+                logger.warning("Drop index %s failed: %s", idx, e)
+    else:
+        # SQLite: drop the legacy unique indexes created in the old branch above.
+        for idx in ("ix_trades_bybit_order_id", "ix_trades_quik_trade_num"):
+            try:
+                conn.execute(text(f"DROP INDEX IF EXISTS {idx}"))
+            except Exception:
+                pass
+
+    # New composite uniques (same DDL on both dialects).
+    for name, cols in [
+        ("uq_trades_user_mt5_ticket",       "user_id, mt5_ticket"),
+        ("uq_trades_user_bybit_order_id",   "user_id, bybit_order_id"),
+        ("uq_trades_user_binance_trade_id", "user_id, binance_trade_id"),
+        ("uq_trades_user_quik_trade_num",   "user_id, quik_trade_num"),
+        ("uq_trades_user_external_id",      "user_id, external_id"),
+    ]:
+        try:
+            conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON trades({cols})"))
+        except Exception as e:
+            logger.warning("Create unique index %s failed: %s", name, e)
+
     conn.commit()
 
 # Добавляем индексы если не существуют (для существующих БД)
@@ -237,12 +299,6 @@ with engine.connect() as conn:
         except Exception as e:
             if "already exists" not in str(e).lower():
                 logger.warning("Index %s failed: %s", idx_name, e)
-    # Unique constraint for binance_trade_id
-    try:
-        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_trades_binance_trade_id ON trades(binance_trade_id)"))
-    except Exception as e:
-        if "already exists" not in str(e).lower():
-            logger.warning("Unique index binance_trade_id failed: %s", e)
     conn.commit()
 
 

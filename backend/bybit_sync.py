@@ -225,11 +225,13 @@ def _match_sl_tp(trade: dict, orders: list):
 def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
     """Upsert trades by bybit_order_id."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, count_existing
+    from .db_utils import upsert, get_account_user_id
+    from sqlalchemy import and_
 
     if not trades:
         return 0
 
+    user_id = get_account_user_id(db, account_id)
     rows = []
     for t in trades:
         order_id = t.get("bybit_order_id")
@@ -237,6 +239,7 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
             continue
         rows.append({
             "account_id": account_id,
+            "user_id": user_id,
             "symbol": t["symbol"],
             "direction": TradeDirection(t["direction"]),
             "status": TradeStatus(t["status"]),
@@ -257,8 +260,12 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
         return 0
 
     order_ids = [r["bybit_order_id"] for r in rows]
-    existing = count_existing(db, Trade, Trade.bybit_order_id, order_ids)
-    upsert(db, Trade, rows, "bybit_order_id", [
+    existing = (
+        db.query(Trade)
+        .filter(and_(Trade.user_id == user_id, Trade.bybit_order_id.in_(order_ids)))
+        .count()
+    )
+    upsert(db, Trade, rows, ["user_id", "bybit_order_id"], [
         "status", "exit_price", "close_time", "profit_loss",
         "commission", "stop_loss", "take_profit",
     ])

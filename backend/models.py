@@ -1,6 +1,6 @@
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, DateTime, Boolean,
-    ForeignKey, Text, Enum
+    ForeignKey, Text, Enum, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -96,6 +96,10 @@ class Trade(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     account_id = Column(Integer, ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Denormalized — copy of accounts.user_id. Scopes dedup to a user so two
+    # users can hold the same exchange ticket, and one user's trade imported
+    # to two of their own accounts still dedups. Always populated on insert.
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
 
     # Основные данные сделки
     symbol = Column(String, nullable=False, index=True)
@@ -121,17 +125,16 @@ class Trade(Base):
     open_time = Column(DateTime(timezone=True), nullable=False, index=True)
     close_time = Column(DateTime(timezone=True), nullable=True, index=True)
 
-    # МТ5 данные
-    mt5_ticket = Column(BigInteger, nullable=True, unique=True)  # ID сделки в МТ5
-
-    # Bybit данные
-    bybit_order_id = Column(String, nullable=True, unique=True)  # ID позиции в Bybit
-
-    # Binance данные
-    binance_trade_id = Column(String, nullable=True, unique=True)  # ID сделки в Binance
-
-    # QUIK данные
-    quik_trade_num = Column(String, nullable=True, unique=True)  # Номер сделки в QUIK
+    # Exchange-specific IDs. Uniqueness is enforced composite with user_id
+    # via __table_args__ (see below), NOT at the column level — two users can
+    # legitimately hold the same broker ticket.
+    mt5_ticket = Column(BigInteger, nullable=True)       # MT5 deal/position ticket
+    bybit_order_id = Column(String, nullable=True)       # Bybit order ID
+    binance_trade_id = Column(String, nullable=True)     # Binance trade ID
+    quik_trade_num = Column(String, nullable=True)       # QUIK trade num
+    # User-supplied ID column for imports from brokers we don't natively
+    # support (mapped manually via the column-mapping UI).
+    external_id = Column(String, nullable=True, index=True)
 
     # Заметки и теги
     notes = Column(Text, nullable=True)
@@ -157,6 +160,17 @@ class Trade(Base):
     images = relationship("TradeImage", back_populates="trade", cascade="all, delete-orphan")
     confluences = relationship("TradeConfluence", back_populates="trade", cascade="all, delete-orphan")
     rule_checks = relationship("TradeRuleCheck", back_populates="trade", cascade="all, delete-orphan")
+
+    # Composite uniques scoped to user_id. In both Postgres and SQLite, NULLs
+    # are treated as distinct, so rows with NULL exchange IDs never collide —
+    # only two rows with the same (user_id, ticket) do.
+    __table_args__ = (
+        UniqueConstraint("user_id", "mt5_ticket",       name="uq_trades_user_mt5_ticket"),
+        UniqueConstraint("user_id", "bybit_order_id",   name="uq_trades_user_bybit_order_id"),
+        UniqueConstraint("user_id", "binance_trade_id", name="uq_trades_user_binance_trade_id"),
+        UniqueConstraint("user_id", "quik_trade_num",   name="uq_trades_user_quik_trade_num"),
+        UniqueConstraint("user_id", "external_id",      name="uq_trades_user_external_id"),
+    )
 
 
 # ─── Теги ─────────────────────────────────────────────────────────────────────

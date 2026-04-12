@@ -247,6 +247,7 @@ const MAPPABLE_FIELDS = [
   { key: "close_time", labelKey: "trades.fieldCloseTime", required: false },
   { key: "stop_loss", labelKey: "trades.fieldStopLoss", required: false },
   { key: "take_profit", labelKey: "trades.fieldTakeProfit", required: false },
+  { key: "external_id", labelKey: "trades.fieldExternalId", required: false },
 ];
 
 type ImportStep = "upload" | "mapping" | "done";

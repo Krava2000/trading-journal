@@ -376,9 +376,9 @@ async def import_backup(
                     continue
 
             # Filter to only valid Trade columns
-            valid_cols = {c.name for c in Trade.__table__.columns} - {"id", "account_id", "created_at", "updated_at"}
+            valid_cols = {c.name for c in Trade.__table__.columns} - {"id", "account_id", "user_id", "created_at", "updated_at"}
             trade_data = {k: v for k, v in trade_data.items() if k in valid_cols}
-            trade = Trade(account_id=new_account_id, **trade_data)
+            trade = Trade(account_id=new_account_id, user_id=user_id, **trade_data)
             db.add(trade)
             db.flush()
             if old_id is not None:

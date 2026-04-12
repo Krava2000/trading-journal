@@ -413,9 +413,12 @@ class TestFuzzyDedup:
         db = TestSession()
         from backend.models import Trade, TradeDirection, TradeStatus
 
-        # Insert trades as if synced by API (different binance_trade_id format)
+        # Insert trades as if synced by API (different binance_trade_id format).
+        # Must set user_id so user-scoped fuzzy dedup can find them.
+        from backend.models import Account
+        owner_id = db.query(Account.user_id).filter(Account.id == acc_id).scalar()
         db.add(Trade(
-            account_id=acc_id, symbol="BTCUSDT", direction=TradeDirection.sell,
+            account_id=acc_id, user_id=owner_id, symbol="BTCUSDT", direction=TradeDirection.sell,
             status=TradeStatus.closed, entry_price=74000, exit_price=73500,
             lots=1.0, profit_loss=500.0, commission=36.75,
             open_time=datetime(2026, 3, 16, 6, 0, tzinfo=timezone.utc),
@@ -423,7 +426,7 @@ class TestFuzzyDedup:
             binance_trade_id="f_inc_api_12345",
         ))
         db.add(Trade(
-            account_id=acc_id, symbol="ETHUSDT", direction=TradeDirection.buy,
+            account_id=acc_id, user_id=owner_id, symbol="ETHUSDT", direction=TradeDirection.buy,
             status=TradeStatus.closed, entry_price=2000, exit_price=2100,
             lots=5.0, profit_loss=500.0, commission=5.25,
             open_time=datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc),
@@ -455,8 +458,10 @@ class TestFuzzyDedup:
         from backend.models import Trade, TradeDirection, TradeStatus
 
         # Only a BTC trade exists from API
+        from backend.models import Account
+        owner_id = db.query(Account.user_id).filter(Account.id == acc_id).scalar()
         db.add(Trade(
-            account_id=acc_id, symbol="BTCUSDT", direction=TradeDirection.sell,
+            account_id=acc_id, user_id=owner_id, symbol="BTCUSDT", direction=TradeDirection.sell,
             status=TradeStatus.closed, entry_price=74000, exit_price=73500,
             lots=1.0, profit_loss=500.0, commission=36.75,
             open_time=datetime(2026, 3, 16, 6, 0, tzinfo=timezone.utc),
@@ -483,8 +488,9 @@ class TestFuzzyDedup:
         from backend.models import Trade, TradeDirection, TradeStatus
 
         db = TestSession()
+        # user_id=999 — the fuzzy-match arg is now a user_id (was account_id).
         db.add(Trade(
-            account_id=999, symbol="BTCUSDT", direction=TradeDirection.sell,
+            account_id=999, user_id=999, symbol="BTCUSDT", direction=TradeDirection.sell,
             status=TradeStatus.closed, entry_price=74000, exit_price=73500,
             lots=1.0, profit_loss=500.0, commission=10,
             open_time=datetime(2026, 3, 16, 6, 0, tzinfo=timezone.utc),
@@ -707,8 +713,10 @@ class TestBybitImportEndpoint:
         db = TestSession()
         from backend.models import Trade, TradeDirection, TradeStatus
 
+        from backend.models import Account
+        owner_id = db.query(Account.user_id).filter(Account.id == acc_id).scalar()
         db.add(Trade(
-            account_id=acc_id, symbol="BTCUSDT", direction=TradeDirection.sell,
+            account_id=acc_id, user_id=owner_id, symbol="BTCUSDT", direction=TradeDirection.sell,
             status=TradeStatus.closed, entry_price=74000, exit_price=73500,
             lots=1.0, profit_loss=500.0, commission=40.30,
             open_time=datetime(2026, 3, 10, 10, 0, tzinfo=timezone.utc),
@@ -1249,6 +1257,105 @@ class TestImportMapped:
         trades = db.query(Trade).filter(Trade.account_id == account["id"]).all()
         for t in trades:
             assert t.lots == pytest.approx(1.0)
+        db.close()
+
+    def test_external_id_upsert_on_reimport(self, client, auth_headers, account):
+        """Mapping a column as external_id makes re-import idempotent."""
+        import json
+        header = "sym,side,entry,vol,time,order_id"
+        rows = [
+            "XAUUSD,buy,2350,0.5,2026-03-10 10:00:00,ORD-001",
+            "EURUSD,sell,1.10,1.0,2026-03-11 10:00:00,ORD-002",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {
+            "symbol": "sym", "direction": "side", "entry_price": "entry",
+            "lots": "vol", "open_time": "time", "external_id": "order_id",
+        }
+        dv = json.dumps({"buy": "buy", "sell": "sell"})
+        url = (f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+               f"&mapping={json.dumps(mapping)}&direction_values={dv}")
+        first = client.post(url, files={"file": ("a.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=auth_headers)
+        assert first.status_code == 200
+        assert first.json()["imported"] == 2
+        second = client.post(url, files={"file": ("a.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=auth_headers)
+        assert second.json()["imported"] == 0
+        db = TestSession()
+        from backend.models import Trade
+        assert db.query(Trade).filter(Trade.account_id == account["id"]).count() == 2
+        db.close()
+
+    def test_bug_scenario_1_same_user_two_accounts(self, client, auth_headers):
+        """Re-importing the same file to a different account of the same user
+        must not duplicate — this is the documented per-user dedup scope."""
+        import json
+        acc_a = client.post("/api/accounts/", json={"name": "A", "initial_balance": 1000, "account_type": "real", "currency": "USD"}, headers=auth_headers).json()
+        acc_b = client.post("/api/accounts/", json={"name": "B", "initial_balance": 1000, "account_type": "real", "currency": "USD"}, headers=auth_headers).json()
+        header = "sym,side,entry,vol,time,order_id"
+        rows = ["BTCUSDT,buy,70000,0.1,2026-03-10 10:00:00,BX-42"]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "side", "entry_price": "entry", "lots": "vol", "open_time": "time", "external_id": "order_id"}
+        dv = json.dumps({"buy": "buy"})
+        r1 = client.post(
+            f"/api/trades/import-mapped?account_id={acc_a['id']}&currency=USD&mapping={json.dumps(mapping)}&direction_values={dv}",
+            files={"file": ("f.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=auth_headers)
+        assert r1.json()["imported"] == 1
+        r2 = client.post(
+            f"/api/trades/import-mapped?account_id={acc_b['id']}&currency=USD&mapping={json.dumps(mapping)}&direction_values={dv}",
+            files={"file": ("f.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=auth_headers)
+        assert r2.json()["imported"] == 0  # user-scoped dedup kicks in
+        db = TestSession()
+        from backend.models import Trade
+        assert db.query(Trade).count() == 1
+        db.close()
+
+    def test_bug_scenario_2_two_users_same_ticket(self):
+        """Two different users must be able to hold the same exchange ticket —
+        previously blocked by a globally-UNIQUE mt5_ticket column."""
+        import json
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        from backend.models import User, Subscription
+
+        def _setup(username, email):
+            c = TestClient(app)  # fresh cookie jar per user
+            c.post("/api/auth/register", json={"email": email, "username": username, "password": "secret123"})
+            resp = c.post("/api/auth/login", json={"username": username, "password": "secret123"})
+            token = resp.json()["access_token"]
+            h = {"Authorization": f"Bearer {token}"}
+            db = TestSession()
+            u = db.query(User).filter(User.username == username).first()
+            sub = db.query(Subscription).filter(Subscription.user_id == u.id).first()
+            if sub:
+                sub.plan = "pro"
+            else:
+                db.add(Subscription(user_id=u.id, plan="pro", status="active"))
+            db.commit()
+            db.close()
+            acc_resp = c.post("/api/accounts/", json={"name": username, "initial_balance": 1000, "account_type": "real", "currency": "USD"}, headers=h)
+            assert acc_resp.status_code == 201, acc_resp.text
+            return c, h, acc_resp.json()
+
+        c1, h1, acc1 = _setup("alice", "alice@test.com")
+        c2, h2, acc2 = _setup("bob", "bob@test.com")
+        header = "sym,side,entry,vol,time,order_id"
+        rows = ["BTCUSDT,buy,70000,0.1,2026-03-10 10:00:00,SHARED-123"]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "side", "entry_price": "entry", "lots": "vol", "open_time": "time", "external_id": "order_id"}
+        dv = json.dumps({"buy": "buy"})
+        r1 = c1.post(
+            f"/api/trades/import-mapped?account_id={acc1['id']}&currency=USD&mapping={json.dumps(mapping)}&direction_values={dv}",
+            files={"file": ("f.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=h1)
+        assert r1.status_code == 200, r1.text
+        assert r1.json()["imported"] == 1
+        r2 = c2.post(
+            f"/api/trades/import-mapped?account_id={acc2['id']}&currency=USD&mapping={json.dumps(mapping)}&direction_values={dv}",
+            files={"file": ("f.csv", io.BytesIO(csv_bytes), "text/csv")}, headers=h2)
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["imported"] == 1  # different user, same ticket → must coexist
+        db = TestSession()
+        from backend.models import Trade
+        assert db.query(Trade).count() == 2
         db.close()
 
     def test_invalid_direction_values_side(self, client, auth_headers, account):

@@ -90,7 +90,7 @@ taskkill //F //IM node.exe //T
 ### Models (`backend/models.py`)
 - **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/RUB/EUR)
 - **Account** — MT5/Bybit/Binance credentials (encrypted), prop firm tracking (max_drawdown, profit_target)
-- **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Dedup keys: `mt5_ticket`, `bybit_order_id`, `binance_trade_id` (all unique)
+- **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Denormalized `user_id` for per-user dedup scope. Dedup IDs: `mt5_ticket`, `bybit_order_id`, `binance_trade_id`, `quik_trade_num`, `external_id` (user-mapped for unsupported brokers) — each unique per `(user_id, id)` so two users can hold the same broker ticket, and one user re-importing to two of their own accounts still dedups
 - **Tag** / **TradeTag** — User-scoped tags for trades
 - **Confluence** / **TradeConfluence** — Named trade setups with colors
 - **TradeImage** — Screenshots attached to trades

@@ -629,6 +629,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.fieldCloseTime": "Время закрытия",
     "trades.fieldStopLoss": "Stop Loss",
     "trades.fieldTakeProfit": "Take Profit",
+    "trades.fieldExternalId": "ID сделки",
 
     // Analytics extra
     "analytics.confCombo": "Комбо-анализ",
@@ -1903,6 +1904,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.fieldCloseTime": "Close Time",
     "trades.fieldStopLoss": "Stop Loss",
     "trades.fieldTakeProfit": "Take Profit",
+    "trades.fieldExternalId": "Trade ID",
 
     // Analytics extra
     "analytics.confCombo": "Combo analysis",

@@ -168,6 +168,7 @@ class TradeCreate(BaseModel):
     status_class: Optional[str] = None
     source: Optional[str] = None
     mt5_ticket: Optional[int] = None
+    external_id: Optional[str] = None
     tag_ids: Optional[List[int]] = []
     confluence_ids: Optional[List[int]] = []
 
@@ -247,6 +248,7 @@ class TradeOut(BaseModel):
     status_class: Optional[str]
     source: Optional[str]
     mt5_ticket: Optional[int]
+    external_id: Optional[str] = None
     created_at: datetime
     tags: List[TagOut] = []
     confluences: List[ConfluenceOut] = []
