@@ -64,6 +64,7 @@ taskkill //F //IM node.exe //T
 - `email_service.py` — Email verification sender (Gmail SMTP)
 - `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes, goals
 - `db_backup.py` — Daily DB backup daemon: at local midnight dumps the DB (`pg_dump -Fc` for Postgres, file copy for SQLite) into `settings.BACKUP_DIR` and prunes files older than `settings.BACKUP_KEEP_DAYS`. Catch-up dump runs on startup when the latest is >24h old. `pg_dump` must be on PATH or override via `PG_DUMP_PATH`
+- `gdrive_backup.py` — Optional offsite mirror. When `GDRIVE_BACKUP_ENABLED=true` + a service-account JSON is configured, every successful local dump is also uploaded to Drive folder `GDRIVE_FOLDER_ID` via the Google Drive API, and dumps older than `GDRIVE_KEEP_DAYS` are pruned on Drive too. Fire-and-forget — Drive failures never block the local backup cycle
 
 #### Sync engines
 - `mt5_sync.py` — Background thread (5-min cycle): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination
@@ -176,7 +177,7 @@ taskkill //F //IM node.exe //T
 **Plans**: `free` (1 account, limited features) and `pro` (unlimited). Subscription managed via Stripe or manual override. `PlanGate` component gates premium features on frontend.
 
 ### Environment files
-- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `PG_DUMP_PATH`, `CTRADER_ENABLED`, `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_REDIRECT_URI`, `CTRADER_HOST_TYPE`
+- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `PG_DUMP_PATH`, `GDRIVE_BACKUP_ENABLED`, `GDRIVE_SERVICE_ACCOUNT_JSON`, `GDRIVE_FOLDER_ID`, `GDRIVE_KEEP_DAYS`, `CTRADER_ENABLED`, `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_REDIRECT_URI`, `CTRADER_HOST_TYPE`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
 ### Security

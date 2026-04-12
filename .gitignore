@@ -60,3 +60,9 @@ Thumbs.db
 # Automatic DB backups (pg_dump / SQLite copies)
 backups/
 backend/backups/
+
+# Google service-account JSON keys (never commit — live outside the repo)
+*-iam.gserviceaccount.com*.json
+*service-account*.json
+gdrive-*.json
+dnevnik-db-backups-*.json

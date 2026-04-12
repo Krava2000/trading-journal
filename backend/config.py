@@ -38,6 +38,26 @@ class Settings(BaseSettings):
     BACKUP_KEEP_DAYS: int = 5              # Older dumps are deleted after each run
     PG_DUMP_PATH: str = "pg_dump"          # Override if pg_dump.exe isn't on PATH
 
+    # ── Offsite backup to Google Drive (optional) ─────────────────────────
+    # When enabled, every successful local dump is also uploaded to a Drive
+    # folder shared with the service account, giving us a restore path even
+    # if the VPS disk is lost. Local retention stays short; Drive holds
+    # longer history (GDRIVE_KEEP_DAYS). All params must be set for it to
+    # activate — otherwise it logs once and stays quiet.
+    GDRIVE_BACKUP_ENABLED: bool = False
+    GDRIVE_FOLDER_ID: str = ""             # Destination folder ID (from Drive URL)
+    GDRIVE_KEEP_DAYS: int = 30             # Retention on Drive, in days
+    # OAuth 2.0 installed-app credentials. Uploads are owned by the user who
+    # ran the one-time auth script, which counts against their 15 GB Gmail
+    # Drive quota. Use this for personal Gmail — service accounts can't own
+    # files on non-Workspace Drives.
+    GDRIVE_OAUTH_CLIENT_ID: str = ""
+    GDRIVE_OAUTH_CLIENT_SECRET: str = ""
+    GDRIVE_OAUTH_REFRESH_TOKEN: str = ""
+    # Legacy: service-account path. Kept for Shared Drive users (Workspace).
+    # Used only when OAuth creds above are not set.
+    GDRIVE_SERVICE_ACCOUNT_JSON: str = ""
+
     # ── cTrader Open API integration ──────────────────────────────────────
     # Spotware OAuth 2.0 + protobuf TCP. Server-to-server, no terminal needed.
     # Feature-flagged — keep OFF until Spotware app registration is complete

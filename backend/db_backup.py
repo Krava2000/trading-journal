@@ -159,6 +159,16 @@ def _latest_backup_mtime(backup_dir: Path) -> float | None:
 
 # ── Scheduler thread ───────────────────────────────────────────────────────────
 
+def _mirror_to_gdrive_safe(local_path: Path) -> None:
+    """Invoke the Google Drive mirror if it's configured. Separate helper
+    so a crash there can't nuke the scheduler loop."""
+    try:
+        from . import gdrive_backup
+        gdrive_backup.mirror_to_gdrive(local_path)
+    except Exception:
+        logger.exception("Drive mirror failed for %s", local_path)
+
+
 def _seconds_until_next_midnight(now: datetime | None = None) -> float:
     """Seconds from ``now`` (local time) to the next 00:00."""
     now = now or datetime.now()
@@ -188,8 +198,10 @@ def start_backup_thread(stop_event: threading.Event | None = None) -> threading.
         if latest is None or (time.time() - latest) > 23 * 3600:
             logger.info("Running catch-up backup on startup")
             try:
-                make_backup(backup_dir, db_url, pg_dump)
+                path = make_backup(backup_dir, db_url, pg_dump)
                 cleanup_old_backups(backup_dir, keep_days)
+                if path is not None:
+                    _mirror_to_gdrive_safe(path)
             except Exception:
                 logger.exception("Startup catch-up backup failed")
 
@@ -199,10 +211,12 @@ def start_backup_thread(stop_event: threading.Event | None = None) -> threading.
             if stop.wait(wait_s):
                 break
             try:
-                make_backup(backup_dir, db_url, pg_dump)
+                path = make_backup(backup_dir, db_url, pg_dump)
                 deleted = cleanup_old_backups(backup_dir, keep_days)
                 if deleted:
                     logger.info("Pruned %d old backup(s)", deleted)
+                if path is not None:
+                    _mirror_to_gdrive_safe(path)
             except Exception:
                 logger.exception("Scheduled backup failed")
 
