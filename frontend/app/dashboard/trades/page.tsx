@@ -291,6 +291,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
   const [sampleRows, setSampleRows] = useState<string[][]>([]);
   const [uniqueValues, setUniqueValues] = useState<string[][]>([]);
   const [uniqueValuesTruncated, setUniqueValuesTruncated] = useState<boolean[]>([]);
+  const [uniqueValuesHasDuplicates, setUniqueValuesHasDuplicates] = useState<boolean[]>([]);
   const [rowCount, setRowCount] = useState(0);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   // True when we land in the mapping step because auto-detect failed, not
@@ -309,6 +310,17 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     if (idx < 0) return [];
     return uniqueValues[idx] ?? [];
   }, [mapping.direction, fileHeaders, uniqueValues]);
+
+  // True when user mapped external_id to a column whose values aren't unique
+  // per row — almost always means they picked Order ID instead of Trade ID,
+  // which would silently merge different fills together on upsert.
+  const externalIdHasDuplicates = useMemo(() => {
+    const header = mapping.external_id;
+    if (!header || header.startsWith("__")) return false;
+    const idx = fileHeaders.indexOf(header);
+    if (idx < 0) return false;
+    return uniqueValuesHasDuplicates[idx] ?? false;
+  }, [mapping.external_id, fileHeaders, uniqueValuesHasDuplicates]);
 
   const directionColTruncated = useMemo(() => {
     const header = mapping.direction;
@@ -397,11 +409,12 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       const res = await api.post("/trades/preview-csv", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { headers, sample_rows, row_count, unique_values, unique_values_truncated } = res.data;
+      const { headers, sample_rows, row_count, unique_values, unique_values_truncated, unique_values_has_duplicates } = res.data;
       setFileHeaders(headers);
       setSampleRows(sample_rows);
       setUniqueValues(unique_values ?? []);
       setUniqueValuesTruncated(unique_values_truncated ?? []);
+      setUniqueValuesHasDuplicates(unique_values_has_duplicates ?? []);
       setRowCount(row_count);
       // Auto-map by matching names
       const autoMap: Record<string, string> = {};
@@ -492,6 +505,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             <p className="text-xs text-muted-foreground">
               {t("trades.importMappingHint") || `Found ${fileHeaders.length} columns, ${rowCount} rows. Map your file columns to trade fields.`}
             </p>
+            {!mapping.external_id && (
+              <p className="text-[11px] text-blue-300/90 bg-blue-500/10 border border-blue-500/20 rounded px-2 py-1.5">
+                {t("trades.importExternalIdTip")}
+              </p>
+            )}
 
             {/* Sample data preview */}
             {sampleRows.length > 0 && (
@@ -520,36 +538,49 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             {/* Mapping selectors */}
             <div className="grid grid-cols-2 gap-2">
               {MAPPABLE_FIELDS.map((field) => (
-                <div key={field.key} className="flex items-center gap-2">
-                  <span className={`text-xs w-28 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                    {t(field.labelKey)}{field.required ? " *" : ""}
-                  </span>
-                  <select
-                    value={mapping[field.key] || "__none__"}
-                    onChange={(e) => updateMapping(field.key, e.target.value)}
-                    className="flex-1 text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground"
-                  >
-                    <option value="__none__">— {t("trades.importSkip") || "skip"} —</option>
-                    {field.key === "direction" && (
-                      <>
-                        <option value="__all_buy__">Buy ({t("trades.importAllRows")})</option>
-                        <option value="__all_sell__">Sell ({t("trades.importAllRows")})</option>
-                      </>
-                    )}
-                    {field.key === "open_time" && (
-                      <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
-                    )}
-                    {field.key === "lots" && (
-                      <option value="__all_one__">{t("trades.importAllOne")}</option>
-                    )}
-                    {fileHeaders.filter((h) => {
-                      if (!h) return false; // skip empty headers
-                      const usedBy = Object.entries(mapping).find(([, v]) => v === h);
-                      return !usedBy || usedBy[0] === field.key;
-                    }).map((h, i) => (
-                      <option key={`${h}-${i}`} value={h}>{h}</option>
-                    ))}
-                  </select>
+                <div key={field.key} className={field.key === "external_id" ? "col-span-2 space-y-1" : ""}>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs w-28 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                      {t(field.labelKey)}{field.required ? " *" : ""}
+                    </span>
+                    <select
+                      value={mapping[field.key] || "__none__"}
+                      onChange={(e) => updateMapping(field.key, e.target.value)}
+                      className="flex-1 text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground"
+                    >
+                      <option value="__none__">— {t("trades.importSkip") || "skip"} —</option>
+                      {field.key === "direction" && (
+                        <>
+                          <option value="__all_buy__">Buy ({t("trades.importAllRows")})</option>
+                          <option value="__all_sell__">Sell ({t("trades.importAllRows")})</option>
+                        </>
+                      )}
+                      {field.key === "open_time" && (
+                        <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
+                      )}
+                      {field.key === "lots" && (
+                        <option value="__all_one__">{t("trades.importAllOne")}</option>
+                      )}
+                      {fileHeaders.filter((h) => {
+                        if (!h) return false;
+                        const usedBy = Object.entries(mapping).find(([, v]) => v === h);
+                        return !usedBy || usedBy[0] === field.key;
+                      }).map((h, i) => (
+                        <option key={`${h}-${i}`} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {field.key === "external_id" && mapping.external_id && (
+                    <p className="text-[11px] text-muted-foreground pl-[7.5rem]">
+                      {t("trades.importExternalIdHint")}
+                    </p>
+                  )}
+                  {field.key === "external_id" && externalIdHasDuplicates && (
+                    <div className="flex items-start gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 ml-[7.5rem]">
+                      <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                      <span>{t("trades.importExternalIdDuplicates")}</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

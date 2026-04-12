@@ -2211,19 +2211,21 @@ async def preview_csv(
     sample = data_rows[:5]  # first 5 data rows for preview
     total = len(data_rows)
 
-    # Up to 5 distinct non-empty values per column (case-insensitive dedup,
-    # original casing preserved). Used by the mapping UI to offer value-level
-    # mapping for enum-like columns (e.g. direction: "Long" → buy).
-    # `unique_values_truncated[i]` is True when the column has more distinct
-    # values than shown — the UI warns the user that the picked column is
-    # probably not enum-like.
+    # For each column we return up to 5 distinct non-empty values (preview for
+    # enum-like columns like `direction`), plus two flags that let the UI:
+    #   - warn when a column is clearly not enum-like (truncated),
+    #   - warn when a column has repeated values — relevant for Trade ID
+    #     mapping, where Order ID repeats across fills and would silently
+    #     merge rows via the composite unique index.
+    # Case-insensitive dedup, original casing of the first occurrence wins.
     _UNIQUE_CAP = 5
     unique_values: list[list[str]] = []
     unique_values_truncated: list[bool] = []
+    unique_values_has_duplicates: list[bool] = []
     for col_i in range(len(headers)):
         seen: set[str] = set()
-        values: list[str] = []
-        truncated = False
+        preview_values: list[str] = []
+        has_duplicates = False
         for row in data_rows:
             if col_i >= len(row):
                 continue
@@ -2232,14 +2234,14 @@ async def preview_csv(
                 continue
             key = v.lower()
             if key in seen:
+                has_duplicates = True
                 continue
-            if len(values) >= _UNIQUE_CAP:
-                truncated = True
-                break
             seen.add(key)
-            values.append(v)
-        unique_values.append(values)
-        unique_values_truncated.append(truncated)
+            if len(preview_values) < _UNIQUE_CAP:
+                preview_values.append(v)
+        unique_values.append(preview_values)
+        unique_values_truncated.append(len(seen) > _UNIQUE_CAP)
+        unique_values_has_duplicates.append(has_duplicates)
 
     return {
         "headers": headers,
@@ -2247,6 +2249,7 @@ async def preview_csv(
         "row_count": total,
         "unique_values": unique_values,
         "unique_values_truncated": unique_values_truncated,
+        "unique_values_has_duplicates": unique_values_has_duplicates,
     }
 
 

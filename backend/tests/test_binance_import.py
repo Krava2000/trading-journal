@@ -848,6 +848,32 @@ class TestPreviewCsv:
         size_idx = data["headers"].index("size")
         assert data["unique_values_truncated"][size_idx] is False
 
+    def test_preview_flags_duplicate_values(self, client, auth_headers):
+        """has_duplicates is True when any row repeats a value already seen.
+
+        Used by the UI to warn users who map Order ID (repeats across fills)
+        as the trade-level external_id.
+        """
+        header = "order_id,trade_id,entry,time"
+        # order_id repeats (simulating two fills of the same order),
+        # trade_id is unique per row.
+        rows = [
+            "ORD-1,T-1,100,2026-03-10 10:00:00",
+            "ORD-1,T-2,100,2026-03-10 10:00:01",
+            "ORD-2,T-3,101,2026-03-10 10:00:02",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("fills.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        data = resp.json()
+        order_idx = data["headers"].index("order_id")
+        trade_idx = data["headers"].index("trade_id")
+        assert data["unique_values_has_duplicates"][order_idx] is True
+        assert data["unique_values_has_duplicates"][trade_idx] is False
+
     def test_preview_unique_values_case_insensitive_dedup(self, client, auth_headers):
         header = "side,entry,size,opened"
         rows = [
