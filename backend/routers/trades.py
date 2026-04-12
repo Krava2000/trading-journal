@@ -1812,6 +1812,14 @@ async def import_csv(
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
 
+    # Drop rows that lack any of the NOT NULL columns — otherwise the INSERT
+    # blows up with a 500 and the frontend can't recover. If this leaves zero
+    # rows, surface a 400 so the UI can fall back to manual column mapping.
+    required = ("symbol", "direction", "entry_price", "lots", "open_time")
+    trades = [t for t in trades if all(t.get(k) is not None for k in required)]
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не удалось распознать заголовки. Поддерживаются форматы MT5: HTML отчёт и XML (Excel).")
+
     for t in trades:
         t["currency"] = import_currency
         t.setdefault("source", "import")

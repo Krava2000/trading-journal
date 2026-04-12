@@ -273,6 +273,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       setStep("upload");
       setResult(null);
       setError("");
+      setAutoFallback(false);
     }
   }, [open, accounts.length]);
 
@@ -291,6 +292,9 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
   const [uniqueValuesTruncated, setUniqueValuesTruncated] = useState<boolean[]>([]);
   const [rowCount, setRowCount] = useState(0);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  // True when we land in the mapping step because auto-detect failed, not
+  // because the user clicked "Ручной маппинг" themselves.
+  const [autoFallback, setAutoFallback] = useState(false);
   // Per-value buy/sell assignment for the direction column. Keys are the raw
   // cell values exactly as returned by /preview-csv (original casing preserved).
   const [directionValues, setDirectionValues] = useState<Record<string, "buy" | "sell">>({});
@@ -361,10 +365,17 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       setStep("done");
       onDone();
     } catch (e: unknown) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? "";
-      // If auto-detect failed, suggest manual mapping
-      if (detail.includes("заголовки") || detail.includes("Не найдено сделок") || detail.includes("headers")) {
+      const err = e as { response?: { data?: { detail?: string }; status?: number } };
+      const detail = err?.response?.data?.detail ?? "";
+      const status = err?.response?.status;
+      // Hard-block errors that manual mapping can't recover from — show as-is.
+      const blockers = ["too large", "ZIP", "Empty file", "Файл пустой", "not found", "permission"];
+      const isBlocker = blockers.some((b) => detail.toLowerCase().includes(b.toLowerCase()));
+      // Any other 400 means auto-detect couldn't parse the file; fall through
+      // to the manual column mapper so the user still gets a way to import.
+      if (status === 400 && !isBlocker) {
         setError("");
+        setAutoFallback(true);
         handlePreview();
       } else {
         setError(detail || t("trades.importError"));
@@ -471,6 +482,12 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             <DialogTitle>{t("trades.importMapping") || "Column Mapping"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 overflow-y-auto flex-1">
+            {autoFallback && (
+              <div className="flex items-start gap-2 text-sm text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                <span>{t("trades.importAutoFallback")}</span>
+              </div>
+            )}
             <p className="text-xs text-muted-foreground">
               {t("trades.importMappingHint") || `Found ${fileHeaders.length} columns, ${rowCount} rows. Map your file columns to trade fields.`}
             </p>
@@ -706,7 +723,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             {result ? t("trades.importClose") : t("trades.importCancel")}
           </Button>
           {file && !result && (
-            <Button variant="outline" onClick={handlePreview} disabled={loading}>
+            <Button variant="outline" onClick={() => { setAutoFallback(false); handlePreview(); }} disabled={loading}>
               {t("trades.importManualMapping") || "Manual mapping"}
             </Button>
           )}
