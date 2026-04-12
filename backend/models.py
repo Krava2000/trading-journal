@@ -85,6 +85,18 @@ class Account(Base):
     binance_api_secret = Column(String, nullable=True)
     binance_testnet = Column(Boolean, default=False)
 
+    # cTrader Open API (OAuth 2.0 + protobuf). Access/refresh tokens are
+    # Fernet-encrypted the same way as Bybit/Binance keys. `ctrader_account_id`
+    # is Spotware's numeric ctidTraderAccountId (one DB row per trading account
+    # under the OAuth session). `needs_reauth` is flipped to True when a token
+    # refresh fails — the sync loop skips the account until the user reconnects.
+    ctrader_account_id = Column(BigInteger, nullable=True)
+    ctrader_access_token = Column(String, nullable=True)
+    ctrader_refresh_token = Column(String, nullable=True)
+    ctrader_token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    ctrader_broker_name = Column(String, nullable=True)
+    ctrader_needs_reauth = Column(Boolean, default=False)
+
     owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 
@@ -132,6 +144,7 @@ class Trade(Base):
     bybit_order_id = Column(String, nullable=True)       # Bybit order ID
     binance_trade_id = Column(String, nullable=True)     # Binance trade ID
     quik_trade_num = Column(String, nullable=True)       # QUIK trade num
+    ctrader_deal_id = Column(String, nullable=True)      # cTrader deal ID (closing deal)
     # User-supplied ID column for imports from brokers we don't natively
     # support (mapped manually via the column-mapping UI).
     external_id = Column(String, nullable=True, index=True)
@@ -169,6 +182,7 @@ class Trade(Base):
         UniqueConstraint("user_id", "bybit_order_id",   name="uq_trades_user_bybit_order_id"),
         UniqueConstraint("user_id", "binance_trade_id", name="uq_trades_user_binance_trade_id"),
         UniqueConstraint("user_id", "quik_trade_num",   name="uq_trades_user_quik_trade_num"),
+        UniqueConstraint("user_id", "ctrader_deal_id",  name="uq_trades_user_ctrader_deal_id"),
         UniqueConstraint("user_id", "external_id",      name="uq_trades_user_external_id"),
     )
 

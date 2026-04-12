@@ -97,6 +97,10 @@ class AccountOut(BaseModel):
     binance_api_key: Optional[str] = None
     binance_testnet: bool = False
     # binance_api_secret намеренно не возвращается
+    # cTrader — tokens are never exposed; only account metadata + state.
+    ctrader_account_id: Optional[int] = None
+    ctrader_broker_name: Optional[str] = None
+    ctrader_needs_reauth: bool = False
     created_at: datetime
     trade_count: int = 0
 
@@ -248,6 +252,7 @@ class TradeOut(BaseModel):
     status_class: Optional[str]
     source: Optional[str]
     mt5_ticket: Optional[int]
+    ctrader_deal_id: Optional[str] = None
     external_id: Optional[str] = None
     created_at: datetime
     tags: List[TagOut] = []

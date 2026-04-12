@@ -1,0 +1,311 @@
+"""FastAPI endpoints for the cTrader OAuth flow.
+
+Thin HTTP layer over ``backend/ctrader_oauth.py`` — this file shouldn't host
+business logic beyond orchestrating the three-hop flow:
+
+    1. POST /api/accounts/ctrader/authorize     → returns Spotware URL + state
+    2. GET  /api/accounts/ctrader/callback      → consumes state, exchanges
+                                                  code for tokens, lists
+                                                  accounts, returns an HTML
+                                                  page that postMessages the
+                                                  result back to window.opener
+    3. POST /api/accounts/ctrader/link          → persists chosen account(s)
+
+Token handling lives in ``ctrader_oauth.py``. Encryption lives in
+``encryption.py``. This file just wires it up.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from .. import ctrader_oauth as oauth
+from ..auth import check_not_demo, get_current_user
+from ..config import settings
+from ..database import get_db
+from ..encryption import encrypt
+from ..models import Account, User
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/accounts/ctrader", tags=["accounts-ctrader"])
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _require_enabled() -> None:
+    if not settings.CTRADER_ENABLED:
+        raise HTTPException(status_code=404, detail="cTrader integration disabled")
+    if not settings.CTRADER_CLIENT_ID or not settings.CTRADER_CLIENT_SECRET:
+        raise HTTPException(
+            status_code=503,
+            detail="cTrader OAuth is not configured on this server",
+        )
+
+
+def _callback_html(payload: dict) -> str:
+    """HTML page that posts the OAuth result back to window.opener and closes.
+
+    The page is served directly from the callback redirect, so it runs in the
+    Spotware-returned context. Using ``postMessage`` with ``'*'`` is fine here —
+    the payload never contains raw tokens, only a short-lived handshake state
+    plus broker/account metadata that we're about to POST back anyway.
+    """
+    safe = json.dumps(payload).replace("</", "<\\/")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>cTrader connected</title></head>
+<body style="font-family:system-ui;background:#0a0a0a;color:#eee;padding:2rem;">
+<p>Connecting to cTrader...</p>
+<script>
+  const payload = {safe};
+  try {{
+    if (window.opener) {{
+      window.opener.postMessage({{ kind: 'ctrader', payload }}, '*');
+    }}
+  }} catch (e) {{ console.error(e); }}
+  setTimeout(() => window.close(), 400);
+</script>
+</body></html>"""
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+class AuthorizeOut(BaseModel):
+    authorize_url: str
+    state: str
+
+
+class LinkAccountIn(BaseModel):
+    state: str = Field(..., description="State returned by the callback; one-shot.")
+    ctrader_account_ids: list[int] = Field(..., min_length=1)
+    # Per-account name overrides, keyed by ctidTraderAccountId
+    name_overrides: dict[int, str] = Field(default_factory=dict)
+
+
+class LinkAccountOut(BaseModel):
+    account_ids: list[int]  # our internal Account.id values
+
+
+# ── Temporary handshake store ─────────────────────────────────────────────────
+# After the callback exchanges code→tokens we need to hold the tokens briefly
+# until the user picks which trading accounts to link. Reusing the OAuth state
+# store would be clean — but we also need to carry the token bundle + the list
+# of accounts, so we use a second, similarly-scoped dict keyed by a fresh
+# "link state" token and gated by a 10-min TTL.
+
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+@dataclass
+class _Handshake:
+    user_id: int
+    access_token: str
+    refresh_token: str
+    expires_at: datetime
+    accounts: list[dict]
+    created_at: float
+
+
+_handshake_lock = threading.Lock()
+_handshake_store: dict[str, _Handshake] = {}
+_HANDSHAKE_TTL_SECONDS = 10 * 60
+
+
+def _prune_handshakes() -> None:
+    cutoff = time.time() - _HANDSHAKE_TTL_SECONDS
+    with _handshake_lock:
+        for k in [k for k, v in _handshake_store.items() if v.created_at < cutoff]:
+            _handshake_store.pop(k, None)
+
+
+def _put_handshake(handshake: _Handshake) -> str:
+    _prune_handshakes()
+    import secrets as _secrets
+    token = _secrets.token_urlsafe(32)
+    with _handshake_lock:
+        _handshake_store[token] = handshake
+    return token
+
+
+def _take_handshake(token: str) -> Optional[_Handshake]:
+    _prune_handshakes()
+    with _handshake_lock:
+        return _handshake_store.pop(token, None)
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.post("/authorize", response_model=AuthorizeOut)
+def authorize(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the Spotware authorize URL for the frontend to open in a popup.
+
+    Mints a random single-use state bound to this user — the callback won't
+    accept a code without a matching state, and the state expires after 10 min.
+    """
+    _require_enabled()
+    check_not_demo(user)
+    state = oauth.issue_state(user.id)
+    return AuthorizeOut(authorize_url=oauth.build_authorize_url(state), state=state)
+
+
+@router.get("/callback", response_class=HTMLResponse)
+def callback(
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+    error_description: Optional[str] = Query(None),
+):
+    """Spotware-invoked redirect handler.
+
+    This endpoint is not authenticated via our session: Spotware is the caller,
+    not the user's browser directly. Identity is rebound through the ``state``
+    token we issued in ``/authorize`` — it maps back to the user_id.
+
+    On success, we exchange the code for tokens, list accounts, stash them
+    under a short-lived ``link_state``, and return a tiny HTML page that pipes
+    the result back to the original tab via ``window.postMessage``.
+    """
+    _require_enabled()
+
+    if error:
+        return HTMLResponse(_callback_html({
+            "ok": False, "error": f"{error}: {error_description or ''}",
+        }))
+    if not code or not state:
+        return HTMLResponse(_callback_html({"ok": False, "error": "Missing code or state"}))
+
+    user_id = oauth.consume_state(state)
+    if user_id is None:
+        return HTMLResponse(_callback_html({"ok": False, "error": "State expired or invalid"}))
+
+    try:
+        bundle = oauth.exchange_code(code)
+    except oauth.OAuthError as e:
+        logger.exception("Token exchange failed")
+        return HTMLResponse(_callback_html({"ok": False, "error": str(e)}))
+
+    try:
+        accounts = oauth.list_trading_accounts(bundle.access_token)
+    except oauth.OAuthError as e:
+        logger.exception("Listing accounts failed")
+        return HTMLResponse(_callback_html({"ok": False, "error": str(e)}))
+
+    link_state = _put_handshake(_Handshake(
+        user_id=user_id,
+        access_token=bundle.access_token,
+        refresh_token=bundle.refresh_token,
+        expires_at=bundle.expires_at,
+        accounts=accounts,
+        created_at=time.time(),
+    ))
+
+    # Never return tokens to the frontend — it only needs the picker data.
+    picker = [{
+        "ctrader_account_id": a.get("accountId") or a.get("traderLogin") or a.get("login"),
+        "broker_name": a.get("brokerTitle") or a.get("brokerName") or a.get("broker"),
+        "account_number": a.get("accountNumber") or a.get("traderLogin") or a.get("login"),
+        "live": bool(a.get("live")),
+        "balance": a.get("balance"),
+        "currency": a.get("depositCurrency") or a.get("currency"),
+    } for a in accounts]
+
+    return HTMLResponse(_callback_html({
+        "ok": True,
+        "link_state": link_state,
+        "accounts": picker,
+    }))
+
+
+@router.post("/link", response_model=LinkAccountOut)
+def link_accounts(
+    body: LinkAccountIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Persist the cTrader accounts the user picked in the frontend modal."""
+    _require_enabled()
+    check_not_demo(user)
+    handshake = _take_handshake(body.state)
+    if handshake is None:
+        raise HTTPException(status_code=400, detail="Link state expired or unknown")
+    if handshake.user_id != user.id:
+        # Paranoia — the state was issued for a different user. Never leak.
+        raise HTTPException(status_code=400, detail="State does not belong to this user")
+
+    # Map the picked ctidTraderAccountIds to their corresponding Spotware payload
+    by_id = {}
+    for a in handshake.accounts:
+        aid = a.get("accountId") or a.get("traderLogin") or a.get("login")
+        if aid is not None:
+            by_id[int(aid)] = a
+
+    created: list[int] = []
+    access_enc = encrypt(handshake.access_token)
+    refresh_enc = encrypt(handshake.refresh_token)
+
+    for ctid in body.ctrader_account_ids:
+        info = by_id.get(int(ctid))
+        if not info:
+            raise HTTPException(status_code=400, detail=f"Account {ctid} not in handshake")
+        # If the user reconnects the same ctidTraderAccountId, update in place
+        # instead of creating a duplicate row. This is how we handle reauth.
+        existing = (
+            db.query(Account)
+            .filter(Account.user_id == user.id, Account.ctrader_account_id == ctid)
+            .first()
+        )
+        display_name = body.name_overrides.get(ctid) or (
+            f"cTrader {info.get('brokerTitle') or info.get('brokerName') or ''} "
+            f"#{info.get('accountNumber') or ctid}"
+        ).strip()
+        broker = info.get("brokerTitle") or info.get("brokerName") or info.get("broker")
+        currency = info.get("depositCurrency") or info.get("currency") or "USD"
+        balance = info.get("balance")
+        if isinstance(balance, (int, float)) and balance > 10_000_000:
+            # Spotware historically returned balance * 100 as an int (cents).
+            # Treat "unreasonably huge" numbers as cents to avoid showing 100M.
+            balance = balance / 100
+
+        if existing:
+            existing.ctrader_access_token = access_enc
+            existing.ctrader_refresh_token = refresh_enc
+            existing.ctrader_token_expires_at = handshake.expires_at
+            existing.ctrader_broker_name = broker
+            existing.ctrader_needs_reauth = False
+            if existing.name is None or existing.name.startswith("cTrader "):
+                existing.name = display_name
+            created.append(existing.id)
+            continue
+
+        acc = Account(
+            user_id=user.id,
+            name=display_name,
+            broker=broker,
+            currency=currency,
+            initial_balance=float(balance) if balance is not None else 0.0,
+            ctrader_account_id=ctid,
+            ctrader_access_token=access_enc,
+            ctrader_refresh_token=refresh_enc,
+            ctrader_token_expires_at=handshake.expires_at,
+            ctrader_broker_name=broker,
+            ctrader_needs_reauth=False,
+        )
+        db.add(acc)
+        db.flush()
+        created.append(acc.id)
+
+    db.commit()
+    logger.info("Linked %d cTrader account(s) for user_id=%s", len(created), user.id)
+    return LinkAccountOut(account_ids=created)

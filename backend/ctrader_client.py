@@ -1,0 +1,321 @@
+"""Synchronous facade over ``ctrader-open-api`` (Twisted) for use from
+our sync-thread background workers.
+
+Why wrap it. ``ctrader-open-api`` is fully event-driven — callbacks fire on
+the Twisted reactor thread. Our sync modules (``mt5_sync``, ``bybit_sync`` …)
+are plain OS threads that expect blocking call semantics. This file bridges
+the two: one process-wide reactor thread is started lazily, and every
+request is dispatched via :func:`twisted.internet.threads.blockingCallFromThread`
+so callers see clean synchronous APIs.
+
+Each :class:`CTraderClient` owns one TCP connection, performs application +
+account auth on ``__enter__``, and tears down on ``__exit__``. A short-lived
+connection per sync cycle is fine for v1; we can switch to a pooled
+long-lived one later if protocol overhead becomes meaningful.
+
+Tests mock this class wholesale — the sync engine depends on the interface,
+not the protobuf internals. The protocol-level smoke test happens against a
+real IC Markets cTrader demo account (see plans/ctrader_integration.md §9).
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Optional
+
+from .config import settings
+
+logger = logging.getLogger(__name__)
+
+# Imports guarded so that importing ``ctrader_sync`` during tests doesn't
+# require Twisted if the test doesn't actually touch the client. If the
+# feature is disabled, the sync module short-circuits before reaching here.
+_TWISTED_LAZY: Optional[dict] = None
+
+
+def _lazy_imports() -> dict:
+    """Late-import Twisted/protobuf so module import stays cheap and
+    test-friendly. Returns a dict of the symbols we need."""
+    global _TWISTED_LAZY
+    if _TWISTED_LAZY is not None:
+        return _TWISTED_LAZY
+
+    from ctrader_open_api import Client, EndPoints, Protobuf, TcpProtocol
+    from ctrader_open_api.messages import OpenApiMessages_pb2 as pb
+    from ctrader_open_api.messages import OpenApiCommonMessages_pb2 as pb_common
+    from twisted.internet import reactor, threads
+
+    _TWISTED_LAZY = {
+        "Client": Client,
+        "EndPoints": EndPoints,
+        "Protobuf": Protobuf,
+        "TcpProtocol": TcpProtocol,
+        "pb": pb,
+        "pb_common": pb_common,
+        "reactor": reactor,
+        "threads": threads,
+    }
+    return _TWISTED_LAZY
+
+
+# ── Reactor-in-a-thread singleton ─────────────────────────────────────────────
+
+_reactor_lock = threading.Lock()
+_reactor_thread: Optional[threading.Thread] = None
+
+
+def _ensure_reactor_running() -> None:
+    """Start the Twisted reactor in a dedicated daemon thread if it isn't
+    already running. Idempotent — repeated calls are a no-op.
+
+    Twisted's default reactor is a process-wide singleton, so we guard
+    startup with a lock to avoid the "already running" race.
+    """
+    global _reactor_thread
+    with _reactor_lock:
+        if _reactor_thread is not None and _reactor_thread.is_alive():
+            return
+        lazy = _lazy_imports()
+        reactor = lazy["reactor"]
+        if reactor.running:
+            return
+
+        def _run() -> None:
+            # installSignalHandlers=False — we're not the main thread, Twisted
+            # will refuse otherwise.
+            reactor.run(installSignalHandlers=False)
+
+        _reactor_thread = threading.Thread(target=_run, daemon=True, name="twisted-reactor")
+        _reactor_thread.start()
+
+
+# ── Data records ─────────────────────────────────────────────────────────────
+
+@dataclass
+class DealRecord:
+    """Subset of cTrader's ProtoOADeal that the sync engine needs.
+
+    We flatten protobuf to a plain dataclass so tests can build synthetic
+    deals without importing the Spotware package.
+    """
+    deal_id: str
+    position_id: str
+    order_id: str
+    symbol_id: int
+    trade_side: str              # "BUY" or "SELL"
+    volume: int                  # units (divide by 100 for lots on most symbols)
+    filled_volume: int
+    execution_price: float
+    commission: float            # in account currency, signed
+    gross_profit: float          # closing deals only
+    swap: float                  # from closePositionDetail
+    balance_after: float         # from closePositionDetail
+    created_timestamp_ms: int
+    close_position_entry_price: Optional[float]  # None on opening deals
+    close_position_lots: Optional[int]
+
+
+# ── Client ────────────────────────────────────────────────────────────────────
+
+class CTraderClient:
+    """Synchronous wrapper around one Spotware protobuf connection.
+
+    Construct with an OAuth access token (short-lived; caller must refresh
+    first if needed), a ``ctidTraderAccountId``, and the host type. Use as a
+    context manager — entry performs app auth + account auth, exit drops the
+    connection.
+
+    Calls block via :func:`blockingCallFromThread`. Default per-request
+    timeout is 30 s; pass a different value to the methods if needed.
+    """
+
+    def __init__(self, access_token: str, account_id: int, host_type: Optional[str] = None):
+        self.access_token = access_token
+        self.account_id = int(account_id)
+        self.host_type = (host_type or settings.CTRADER_HOST_TYPE or "live").lower()
+        self._client = None
+        self._connected_evt = threading.Event()
+        self._symbols_cache: Optional[dict[int, str]] = None
+
+    # Context-manager plumbing ────────────────────────────────────────────────
+
+    def __enter__(self) -> "CTraderClient":
+        _ensure_reactor_running()
+        lazy = _lazy_imports()
+        EndPoints = lazy["EndPoints"]
+        TcpProtocol = lazy["TcpProtocol"]
+        Client = lazy["Client"]
+
+        host = (EndPoints.PROTOBUF_LIVE_HOST if self.host_type == "live"
+                else EndPoints.PROTOBUF_DEMO_HOST)
+        self._client = Client(host, EndPoints.PROTOBUF_PORT, TcpProtocol)
+        self._client.setConnectedCallback(self._on_connected)
+        self._client.setDisconnectedCallback(self._on_disconnected)
+        self._client.setMessageReceivedCallback(lambda c, msg: None)
+
+        # startService kicks off the TCP+TLS handshake on the reactor thread
+        lazy["reactor"].callFromThread(self._client.startService)
+        if not self._connected_evt.wait(timeout=20):
+            raise CTraderError("Timed out connecting to cTrader Open API")
+
+        self._app_auth()
+        self._account_auth()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        lazy = _lazy_imports()
+        if self._client is not None:
+            try:
+                lazy["reactor"].callFromThread(self._client.stopService)
+            except Exception:
+                logger.debug("stopService failed during __exit__", exc_info=True)
+        self._client = None
+
+    # Reactor callbacks ───────────────────────────────────────────────────────
+
+    def _on_connected(self, client) -> None:
+        self._connected_evt.set()
+
+    def _on_disconnected(self, client, reason) -> None:
+        logger.info("cTrader connection closed: %s", getattr(reason, "getErrorMessage", lambda: reason)())
+
+    # Private: blocking send ──────────────────────────────────────────────────
+
+    def _send(self, message, timeout: float = 30.0):
+        """Dispatch a protobuf message on the reactor thread and block until
+        the Deferred fires. Returns the response message."""
+        lazy = _lazy_imports()
+        reactor = lazy["reactor"]
+        threads = lazy["threads"]
+        if self._client is None:
+            raise CTraderError("Client is not connected")
+        try:
+            return threads.blockingCallFromThread(
+                reactor,
+                lambda: self._client.send(message, responseTimeoutInSeconds=int(timeout)),
+            )
+        except Exception as e:
+            raise CTraderError(f"Spotware request failed: {e}") from e
+
+    # Auth sequence ───────────────────────────────────────────────────────────
+
+    def _app_auth(self) -> None:
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOAApplicationAuthReq()
+        req.clientId = settings.CTRADER_CLIENT_ID
+        req.clientSecret = settings.CTRADER_CLIENT_SECRET
+        self._send(req)
+
+    def _account_auth(self) -> None:
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOAAccountAuthReq()
+        req.ctidTraderAccountId = self.account_id
+        req.accessToken = self.access_token
+        self._send(req)
+
+    # Public API ──────────────────────────────────────────────────────────────
+
+    def list_symbols(self) -> dict[int, str]:
+        """Return ``{symbolId: symbolName}`` for this trading account.
+
+        Cached on the instance — Spotware returns hundreds of symbols and the
+        mapping is stable for the lifetime of a connection.
+        """
+        if self._symbols_cache is not None:
+            return self._symbols_cache
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOASymbolsListReq()
+        req.ctidTraderAccountId = self.account_id
+        resp_bytes = self._send(req)
+        resp = pb.ProtoOASymbolsListRes()
+        resp.ParseFromString(_payload_bytes(resp_bytes))
+        self._symbols_cache = {s.symbolId: s.symbolName for s in resp.symbol}
+        return self._symbols_cache
+
+    def list_deals(self, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
+        """Fetch deals filled between ``from_ts`` and ``to_ts`` (both UTC).
+
+        Spotware caps a single response around 1000 deals; for longer ranges
+        we window down by halving recursively. Most users' 5-minute delta
+        will be under the cap in a single call.
+        """
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOADealListReq()
+        req.ctidTraderAccountId = self.account_id
+        req.fromTimestamp = int(from_ts.timestamp() * 1000)
+        req.toTimestamp = int(to_ts.timestamp() * 1000)
+        resp_bytes = self._send(req)
+        resp = pb.ProtoOADealListRes()
+        resp.ParseFromString(_payload_bytes(resp_bytes))
+        if resp.hasMore:
+            # Split the window at the midpoint and recurse. Protects against
+            # the ~1000-deal cap for long backfills.
+            mid = from_ts + (to_ts - from_ts) / 2
+            return self.list_deals(from_ts, mid) + self.list_deals(mid, to_ts)
+        return [_to_record(d) for d in resp.deal]
+
+    def account_info(self) -> dict:
+        """Return ``{balance, equity, leverage, currency, broker}`` for the
+        authenticated account."""
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOATraderReq()
+        req.ctidTraderAccountId = self.account_id
+        resp_bytes = self._send(req)
+        resp = pb.ProtoOATraderRes()
+        resp.ParseFromString(_payload_bytes(resp_bytes))
+        tr = resp.trader
+        return {
+            "balance": tr.balance / 100,   # Spotware stores cents
+            "leverage": tr.leverageInCents / 100,
+            "currency": tr.depositAssetId,
+            "broker": getattr(tr, "brokerName", None),
+        }
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+class CTraderError(RuntimeError):
+    """Transport- or protocol-level error talking to the Spotware API."""
+
+
+def _payload_bytes(resp) -> bytes:
+    """``ctrader-open-api`` sometimes returns the raw payload, sometimes a
+    ProtoMessage wrapper. Normalize so downstream ParseFromString works."""
+    if hasattr(resp, "payload"):
+        return resp.payload
+    if isinstance(resp, (bytes, bytearray)):
+        return bytes(resp)
+    if hasattr(resp, "SerializeToString"):
+        return resp.SerializeToString()
+    return bytes(resp)
+
+
+def _to_record(d) -> DealRecord:
+    """Flatten a Spotware ``ProtoOADeal`` into our ``DealRecord``.
+
+    Closing deals carry a ``closePositionDetail`` sub-message with the entry
+    price, swap and balance-after — we surface those so the sync engine can
+    reconstruct P&L without re-querying.
+    """
+    cpd = getattr(d, "closePositionDetail", None)
+    has_close = cpd is not None and d.HasField("closePositionDetail") if hasattr(d, "HasField") else cpd is not None
+    side = "BUY" if int(getattr(d, "tradeSide", 1)) == 1 else "SELL"
+    return DealRecord(
+        deal_id=str(d.dealId),
+        position_id=str(d.positionId),
+        order_id=str(d.orderId),
+        symbol_id=int(d.symbolId),
+        trade_side=side,
+        volume=int(d.volume),
+        filled_volume=int(getattr(d, "filledVolume", d.volume) or 0),
+        execution_price=float(getattr(d, "executionPrice", 0.0) or 0.0),
+        commission=float(getattr(d, "commission", 0.0) or 0.0),
+        gross_profit=float(getattr(cpd, "grossProfit", 0.0)) if has_close else 0.0,
+        swap=float(getattr(cpd, "swap", 0.0)) if has_close else 0.0,
+        balance_after=float(getattr(cpd, "balance", 0.0)) if has_close else 0.0,
+        created_timestamp_ms=int(getattr(d, "createTimestamp", 0) or 0),
+        close_position_entry_price=float(getattr(cpd, "entryPrice", 0.0)) if has_close else None,
+        close_position_lots=int(getattr(cpd, "closedVolume", 0)) if has_close else None,
+    )

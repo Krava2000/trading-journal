@@ -39,7 +39,30 @@ export default function AccountsPage() {
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [showPicker, setShowPicker] = useState(false);
-  const [platform, setPlatform] = useState<"mt5" | "binance" | "bybit" | "manual" | null>(null);
+  const [platform, setPlatform] = useState<"mt5" | "binance" | "bybit" | "ctrader" | "manual" | null>(null);
+  // cTrader integration is pending Spotware KYC review (app status = Submitted).
+  // Until it's Active, hide the entry point in the picker via an env flag so
+  // public users don't see an option that errors out on click. Local dev sets
+  // NEXT_PUBLIC_CTRADER_ENABLED=true in .env.local; prod leaves it unset.
+  const ctraderUiEnabled = process.env.NEXT_PUBLIC_CTRADER_ENABLED === "true";
+  // cTrader OAuth state. `ctraderPicker` carries the list returned from the
+  // callback plus the link_state handshake token; showing the modal lets
+  // the user pick which trading accounts to import.
+  type CtraderPickerAccount = {
+    ctrader_account_id: number;
+    broker_name?: string;
+    account_number?: string | number;
+    live?: boolean;
+    balance?: number;
+    currency?: string;
+  };
+  const [ctraderPicker, setCtraderPicker] = useState<{
+    link_state: string;
+    accounts: CtraderPickerAccount[];
+  } | null>(null);
+  const [ctraderSelected, setCtraderSelected] = useState<Set<number>>(new Set());
+  const [ctraderBusy, setCtraderBusy] = useState(false);
+  const [ctraderError, setCtraderError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showSyncDays, setShowSyncDays] = useState<number | null>(null); // account id for exchange sync days picker
   const [syncDaysExchange, setSyncDaysExchange] = useState<"binance" | "bybit">("binance");
@@ -57,6 +80,75 @@ export default function AccountsPage() {
   }
 
   useEffect(() => { load(); }, []);
+
+  // cTrader OAuth popup → postMessage handshake. The callback HTML page
+  // posts { kind: 'ctrader', payload } to this window after Spotware bounces
+  // the user back. We trust only our own origin (same-origin by construction:
+  // both the popup and this page live under the same domain).
+  useEffect(() => {
+    function onMessage(ev: MessageEvent) {
+      if (ev.origin !== window.location.origin) return;
+      const data: unknown = ev.data;
+      if (!data || typeof data !== "object" || (data as { kind?: string }).kind !== "ctrader") return;
+      const payload = (data as { payload?: { ok?: boolean; error?: string; link_state?: string; accounts?: unknown } }).payload ?? {};
+      if (!payload.ok) {
+        setCtraderError(payload.error || t("accounts.ctraderOauthFailed"));
+        return;
+      }
+      const accs = (payload.accounts ?? []) as CtraderPickerAccount[];
+      if (!payload.link_state || accs.length === 0) {
+        setCtraderError(t("accounts.ctraderNoAccounts"));
+        return;
+      }
+      setCtraderError("");
+      setCtraderSelected(new Set(accs.map((a) => a.ctrader_account_id)));
+      setCtraderPicker({ link_state: payload.link_state, accounts: accs });
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+    // Intentionally exclude t/ctraderPicker: we only want a stable listener.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function openCtraderConnect() {
+    setCtraderError("");
+    try {
+      const res = await api.post<{ authorize_url: string }>("/accounts/ctrader/authorize");
+      // Centered popup so it doesn't get lost behind the main window.
+      const w = 600, h = 720;
+      const left = Math.max(0, window.screenX + (window.outerWidth - w) / 2);
+      const top = Math.max(0, window.screenY + (window.outerHeight - h) / 2);
+      window.open(
+        res.data.authorize_url, "ctrader-oauth",
+        `width=${w},height=${h},left=${left},top=${top}`,
+      );
+    } catch (e) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+        || t("accounts.ctraderOauthFailed");
+      setCtraderError(msg);
+    }
+  }
+
+  async function handleCtraderLink() {
+    if (!ctraderPicker || ctraderSelected.size === 0) return;
+    setCtraderBusy(true);
+    setCtraderError("");
+    try {
+      await api.post("/accounts/ctrader/link", {
+        state: ctraderPicker.link_state,
+        ctrader_account_ids: Array.from(ctraderSelected),
+      });
+      setCtraderPicker(null);
+      setCtraderSelected(new Set());
+      await load();
+    } catch (e) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+        || t("accounts.ctraderLinkFailed");
+      setCtraderError(msg);
+    } finally {
+      setCtraderBusy(false);
+    }
+  }
 
   const plan = sub?.plan || "free";
   const isPro = plan === "pro" || plan === "gold" || plan === "max";
@@ -515,7 +607,7 @@ export default function AccountsPage() {
               {t("accounts.autoSyncChoose")}
             </DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-3 gap-3 py-2">
+          <div className={`grid gap-3 py-2 ${ctraderUiEnabled ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"}`}>
             <button
               onClick={() => { setPlatform("mt5"); setShowAutoSyncPicker(false); setShowForm(true); }}
               className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
@@ -552,7 +644,85 @@ export default function AccountsPage() {
               <span className="font-semibold text-sm">Bybit</span>
               <span className="text-[11px] text-muted-foreground text-center">{t("accounts.bybitDesc")}</span>
             </button>
+            {ctraderUiEnabled && (
+              <button
+                onClick={() => { setPlatform("ctrader"); setShowAutoSyncPicker(false); openCtraderConnect(); }}
+                className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-sky-500 hover:bg-muted/50 transition-all cursor-pointer"
+              >
+                <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
+                  <rect width="48" height="48" rx="12" fill="#0ea5e9" fillOpacity="0.12"/>
+                  <text x="24" y="30" textAnchor="middle" fill="#38bdf8" fontSize="13" fontWeight="700" fontFamily="system-ui">cT</text>
+                </svg>
+                <span className="font-semibold text-sm">cTrader</span>
+                <span className="text-[11px] text-muted-foreground text-center">{t("accounts.ctraderDesc")}</span>
+              </button>
+            )}
           </div>
+          {ctraderError && (
+            <p className="text-xs text-red-400 mt-2 text-center">{ctraderError}</p>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* cTrader account picker — opens after OAuth popup succeeds and the
+          user has at least one cTrader trading account under their login. */}
+      <Dialog open={!!ctraderPicker} onOpenChange={(open) => { if (!open) setCtraderPicker(null); }}>
+        <DialogContent className="sm:max-w-lg" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>{t("accounts.ctraderPickerTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground mb-2">
+            {t("accounts.ctraderPickerHint")}
+          </p>
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {ctraderPicker?.accounts.map((a) => {
+              const checked = ctraderSelected.has(a.ctrader_account_id);
+              return (
+                <label
+                  key={a.ctrader_account_id}
+                  className={`flex items-center gap-3 rounded-lg border px-3 py-2 cursor-pointer transition ${checked ? "border-primary bg-primary/5" : "border-border hover:border-muted-foreground/40"}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => setCtraderSelected((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(a.ctrader_account_id)) next.delete(a.ctrader_account_id);
+                      else next.add(a.ctrader_account_id);
+                      return next;
+                    })}
+                    className="size-4 accent-primary"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium truncate">
+                      {a.broker_name || "cTrader"}{" "}
+                      <span className="text-muted-foreground font-normal">#{a.account_number ?? a.ctrader_account_id}</span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground flex items-center gap-2">
+                      <span>{a.live ? t("accounts.ctraderLive") : t("accounts.ctraderDemo")}</span>
+                      {typeof a.balance === "number" && (
+                        <span>• {a.balance.toLocaleString()} {a.currency ?? ""}</span>
+                      )}
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+          {ctraderError && (
+            <p className="text-xs text-red-400">{ctraderError}</p>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setCtraderPicker(null)}>
+              {t("accounts.cancel")}
+            </Button>
+            <Button
+              onClick={handleCtraderLink}
+              disabled={ctraderBusy || ctraderSelected.size === 0}
+            >
+              {ctraderBusy ? t("accounts.linking") : t("accounts.linkCtrader")}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

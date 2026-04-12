@@ -44,6 +44,13 @@ _account_cols = [
     ("binance_api_key", "VARCHAR"),
     ("binance_api_secret", "VARCHAR"),
     ("binance_testnet", "BOOLEAN DEFAULT FALSE"),
+    # cTrader Open API (OAuth) — tokens are Fernet-encrypted before storage.
+    ("ctrader_account_id", "BIGINT"),
+    ("ctrader_access_token", "VARCHAR"),
+    ("ctrader_refresh_token", "VARCHAR"),
+    ("ctrader_token_expires_at", "TIMESTAMPTZ"),
+    ("ctrader_broker_name", "VARCHAR"),
+    ("ctrader_needs_reauth", "BOOLEAN DEFAULT FALSE"),
 ]
 _trade_cols = [
     ("bybit_order_id", "VARCHAR"),
@@ -60,6 +67,7 @@ _trade_cols = [
     ("mfe", "FLOAT"),
     ("currency", "VARCHAR"),
     ("quik_trade_num", "VARCHAR"),
+    ("ctrader_deal_id", "VARCHAR"),
     # Denormalized user_id for per-user dedup scope + external_id for
     # manual-mapping imports from unsupported brokers.
     ("user_id", "INTEGER"),
@@ -259,6 +267,7 @@ with engine.connect() as conn:
         ("uq_trades_user_bybit_order_id",   "user_id, bybit_order_id"),
         ("uq_trades_user_binance_trade_id", "user_id, binance_trade_id"),
         ("uq_trades_user_quik_trade_num",   "user_id, quik_trade_num"),
+        ("uq_trades_user_ctrader_deal_id",  "user_id, ctrader_deal_id"),
         ("uq_trades_user_external_id",      "user_id, external_id"),
     ]:
         try:
@@ -304,11 +313,13 @@ with engine.connect() as conn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync
     loop = asyncio.get_running_loop()
     mt5_sync.set_loop(loop)
     bybit_sync.set_loop(loop)
+    ctrader_sync.set_loop(loop)
     db_backup.start_backup_thread()
+    ctrader_sync.start_sync_loop()
     yield
 
 
@@ -384,6 +395,8 @@ from .routers import ai_analysis
 api_router.include_router(ai_analysis.router)
 from .routers import emotions
 api_router.include_router(emotions.router)
+from .routers import ctrader_oauth as ctrader_oauth_router
+api_router.include_router(ctrader_oauth_router.router)
 app.include_router(api_router)
 
 # WebSocket and internal routes stay at root (no /api prefix)

@@ -52,7 +52,7 @@ taskkill //F //IM node.exe //T
 ### Backend structure (`backend/`)
 
 #### Core
-- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, `binance_sync`, and `db_backup` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, `binance_sync`, `ctrader_sync`, and `db_backup` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
 - `models.py` — SQLAlchemy ORM (see Models section below)
 - `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
 - `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID
@@ -69,6 +69,7 @@ taskkill //F //IM node.exe //T
 - `mt5_sync.py` — Background thread (5-min cycle): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination
 - `bybit_sync.py` — Background thread (5-min cycle): Bybit Exchange REST API (USDM futures), closed PnL history, commission tracking, on-demand sync
 - `binance_sync.py` — Background thread: Binance Futures API, income-based trade reconstruction, SL/TP order matching, dedup by `binance_trade_id`
+- `ctrader_sync.py` / `ctrader_client.py` / `ctrader_oauth.py` — cTrader Open API integration. OAuth 2.0 + protobuf over TCP/TLS (server-to-server, no terminal). Sync thread polls every `CTRADER_SYNC_INTERVAL_MINUTES`, pulls deals, groups closing deals (each fill = one `Trade` by `ctrader_deal_id`), upserts per-user. Tokens are Fernet-encrypted; refresh tokens rotate on each use. Feature-flagged via `CTRADER_ENABLED` — default off until a Spotware app is registered and `CTRADER_CLIENT_ID/SECRET` are in `.env`
 
 #### Routers (`backend/routers/`)
 - `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`), plan-based account limits
@@ -90,8 +91,8 @@ taskkill //F //IM node.exe //T
 
 ### Models (`backend/models.py`)
 - **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/RUB/EUR)
-- **Account** — MT5/Bybit/Binance credentials (encrypted), prop firm tracking (max_drawdown, profit_target)
-- **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Denormalized `user_id` for per-user dedup scope. Dedup IDs: `mt5_ticket`, `bybit_order_id`, `binance_trade_id`, `quik_trade_num`, `external_id` (user-mapped for unsupported brokers) — each unique per `(user_id, id)` so two users can hold the same broker ticket, and one user re-importing to two of their own accounts still dedups
+- **Account** — MT5/Bybit/Binance credentials (encrypted), cTrader OAuth tokens (access + refresh, encrypted) with `ctrader_account_id` + `ctrader_needs_reauth` flag, prop firm tracking (max_drawdown, profit_target)
+- **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Denormalized `user_id` for per-user dedup scope. Dedup IDs: `mt5_ticket`, `bybit_order_id`, `binance_trade_id`, `quik_trade_num`, `ctrader_deal_id`, `external_id` (user-mapped for unsupported brokers) — each unique per `(user_id, id)` so two users can hold the same broker ticket, and one user re-importing to two of their own accounts still dedups
 - **Tag** / **TradeTag** — User-scoped tags for trades
 - **Confluence** / **TradeConfluence** — Named trade setups with colors
 - **TradeImage** — Screenshots attached to trades
@@ -175,7 +176,7 @@ taskkill //F //IM node.exe //T
 **Plans**: `free` (1 account, limited features) and `pro` (unlimited). Subscription managed via Stripe or manual override. `PlanGate` component gates premium features on frontend.
 
 ### Environment files
-- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `PG_DUMP_PATH`
+- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `PG_DUMP_PATH`, `CTRADER_ENABLED`, `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_REDIRECT_URI`, `CTRADER_HOST_TYPE`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
 ### Security

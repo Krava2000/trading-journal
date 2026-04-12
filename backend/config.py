@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     BACKUP_KEEP_DAYS: int = 5              # Older dumps are deleted after each run
     PG_DUMP_PATH: str = "pg_dump"          # Override if pg_dump.exe isn't on PATH
 
+    # ── cTrader Open API integration ──────────────────────────────────────
+    # Spotware OAuth 2.0 + protobuf TCP. Server-to-server, no terminal needed.
+    # Feature-flagged — keep OFF until Spotware app registration is complete
+    # and credentials land in the local / prod .env files.
+    CTRADER_ENABLED: bool = False
+    CTRADER_CLIENT_ID: str = ""
+    CTRADER_CLIENT_SECRET: str = ""
+    CTRADER_REDIRECT_URI: str = "http://localhost:8000/api/accounts/ctrader/callback"
+    CTRADER_HOST_TYPE: str = "live"         # "live" or "demo" — picks protobuf host
+    CTRADER_SYNC_INTERVAL_MINUTES: int = 5
+
     model_config = {"env_file": str(ENV_FILE)}
 
 settings = Settings()
