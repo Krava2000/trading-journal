@@ -3,7 +3,6 @@ import csv
 import io
 import uuid
 import shutil
-import zipfile
 import logging
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
@@ -1422,20 +1421,6 @@ def _parse_quik_ungrouped(executions: list[dict], account_id: int) -> list[dict]
     return trades
 
 
-def _extract_zip_csv(content: bytes) -> bytes | None:
-    """If content is a ZIP, extract the first CSV inside it."""
-    if content[:2] != b"PK":
-        return None
-    try:
-        with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
-            if csv_names:
-                return zf.read(csv_names[0])
-    except zipfile.BadZipFile:
-        pass
-    return None
-
-
 def _parse_binance_time(s: str, tz_offset_hours: int = 0) -> datetime:
     """Parse Binance time format and convert to UTC.
 
@@ -1719,25 +1704,21 @@ async def import_csv(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Импорт сделок из MT5 (xlsx/HTML/XML/CSV) или Binance Futures (CSV/ZIP)."""
+    """Импорт сделок из MT5 (xlsx/HTML/XML/CSV) или Binance/Bybit Futures (CSV)."""
     check_not_demo(user)
     account = _check_account(account_id, user, db)
     import_currency = currency or account.currency or "USD"
 
     content = await file.read()
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     original_fname = file.filename or ""
     fname = original_fname.lower()
-
-    # ── ZIP: extract CSV inside ───────────────────────────────────────────────
-    csv_from_zip = _extract_zip_csv(content)
-    if csv_from_zip is not None:
-        content = csv_from_zip
-        # Keep original ZIP filename for timezone extraction
-        if not fname.endswith(".csv"):
-            fname = "extracted.csv"
+    if fname.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="ZIP files are not supported. Please upload CSV or XLSX.")
 
     # ── Binance / Bybit / QUIK CSV detection ────────────────────────────────
-    if fname.endswith(".csv") or fname.endswith(".txt") or csv_from_zip is not None:
+    if fname.endswith(".csv") or fname.endswith(".txt"):
         try:
             preview = content.decode("utf-8-sig")
         except UnicodeDecodeError:
@@ -2158,7 +2139,11 @@ async def preview_csv(
 ):
     """Parse file headers and return sample rows for manual column mapping."""
     content = await file.read()
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     fname = (file.filename or "").lower()
+    if fname.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="ZIP files are not supported. Please upload CSV or XLSX.")
 
     rows = _read_file_rows(content, fname)
     if not rows:
@@ -2229,7 +2214,11 @@ async def import_mapped(
             raise HTTPException(status_code=400, detail=f"Missing required mapping: {f['label']}")
 
     content = await file.read()
+    if len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     fname = (file.filename or "").lower()
+    if fname.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="ZIP files are not supported. Please upload CSV or XLSX.")
     rows = _read_file_rows(content, fname)
     if not rows:
         raise HTTPException(status_code=400, detail="Empty file")

@@ -152,24 +152,52 @@ class TestBinanceFeeParser:
         assert _parse_binance_fee("  ") == 0.0
 
 
-class TestZipExtraction:
-    def test_extract_csv_from_zip(self):
-        from backend.routers.trades import _extract_zip_csv
-        csv_data = b"header1,header2\nval1,val2"
-        zip_bytes = _make_zip(csv_data)
-        result = _extract_zip_csv(zip_bytes)
-        assert result == csv_data
+class TestZipRejected:
+    """ZIP uploads must be rejected on all import endpoints."""
 
-    def test_not_a_zip(self):
-        from backend.routers.trades import _extract_zip_csv
-        assert _extract_zip_csv(b"just some text") is None
+    def test_import_csv_rejects_zip(self, client, auth_headers, binance_account):
+        zip_bytes = _make_zip(_make_csv(), "trades.csv")
+        resp = client.post(
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD",
+            files={"file": ("export.zip", io.BytesIO(zip_bytes), "application/zip")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "ZIP" in resp.json()["detail"]
 
-    def test_zip_without_csv(self):
-        from backend.routers.trades import _extract_zip_csv
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("readme.txt", "hello")
-        assert _extract_zip_csv(buf.getvalue()) is None
+    def test_preview_csv_rejects_zip(self, client, auth_headers):
+        zip_bytes = _make_zip(_make_csv(), "trades.csv")
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("export.zip", io.BytesIO(zip_bytes), "application/zip")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "ZIP" in resp.json()["detail"]
+
+
+class TestImportSizeLimit:
+    """Uploads above 10MB must be rejected with 400."""
+
+    def test_import_csv_rejects_oversize(self, client, auth_headers, binance_account):
+        big = b"a" * (10 * 1024 * 1024 + 1)
+        resp = client.post(
+            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD",
+            files={"file": ("big.csv", io.BytesIO(big), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "too large" in resp.json()["detail"].lower()
+
+    def test_preview_csv_rejects_oversize(self, client, auth_headers):
+        big = b"a" * (10 * 1024 * 1024 + 1)
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("big.csv", io.BytesIO(big), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "too large" in resp.json()["detail"].lower()
 
 
 class TestBinanceXlsxExtraction:
@@ -318,17 +346,6 @@ class TestImportCsvEndpoint:
         data = resp.json()
         assert data["ok"] is True
         assert data["imported"] == 2
-
-    def test_import_binance_zip(self, client, auth_headers, binance_account):
-        csv_bytes = _make_csv()
-        zip_bytes = _make_zip(csv_bytes, "Binance-Futures-Trade-History(UTC+0).csv")
-        resp = client.post(
-            f"/api/trades/import-csv?account_id={binance_account['id']}&currency=USD",
-            files={"file": ("export(UTC+0).zip", io.BytesIO(zip_bytes), "application/zip")},
-            headers=auth_headers,
-        )
-        assert resp.status_code == 200
-        assert resp.json()["imported"] == 2
 
     def test_reimport_same_csv_no_duplicates(self, client, auth_headers, binance_account):
         csv_bytes = _make_csv()
