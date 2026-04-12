@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -47,6 +47,8 @@ export default function AccountsPage() {
   const [form, setForm] = useState(emptyForm);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [showServerGuide, setShowServerGuide] = useState(false);
+  const [showAutoSyncPicker, setShowAutoSyncPicker] = useState(false);
+  const [importSuccess, setImportSuccess] = useState<{ name: string; count: number } | null>(null);
   const queryClient = useQueryClient();
 
   async function load() {
@@ -90,8 +92,9 @@ export default function AccountsPage() {
       const hasBinance = form.binance_api_key && form.binance_api_secret;
       const hasBybit = form.bybit_api_key && form.bybit_api_secret;
 
-      // If manual account with a file — import trades immediately
-      let importMsg = "";
+      // If file import account — import trades immediately
+      let importCount = 0;
+      let importError = "";
       if (platform === "manual" && importFile) {
         try {
           const fd = new FormData();
@@ -99,32 +102,40 @@ export default function AccountsPage() {
           const importRes = await api.post(`/trades/import-csv?account_id=${newAcc.id}&currency=${form.currency || "USD"}`, fd, {
             headers: { "Content-Type": "multipart/form-data" },
           });
-          importMsg = ` · ${importRes.data.inserted ?? 0} ${t("accounts.tradesImported")}`;
+          importCount = importRes.data.imported ?? 0;
           queryClient.invalidateQueries({ queryKey: ["trades"] });
         } catch (err: any) {
-          importMsg = ` · ${err?.response?.data?.detail || "Import failed"}`;
+          importError = err?.response?.data?.detail || "Import failed";
         }
       }
 
+      const accName = form.name;
+      const hadFile = !!importFile;
       setForm(emptyForm);
       setImportFile(null);
       setShowForm(false);
       setPlatform(null);
       load();
-      setToast({
-        message: t("accounts.created") + importMsg,
-        action: hasMt5 ? {
-          label: t("accounts.syncNow"),
-          onClick: () => { connectMt5(newAcc.id); setToast(null); },
-        } : hasBinance ? {
-          label: t("accounts.syncNow"),
-          onClick: () => { connectExchangePrompt(newAcc.id, "binance"); setToast(null); },
-        } : hasBybit ? {
-          label: t("accounts.syncNow"),
-          onClick: () => { connectExchangePrompt(newAcc.id, "bybit"); setToast(null); },
-        } : undefined,
-      });
-      setTimeout(() => setToast(null), 8000);
+
+      // Show import success dialog for file imports, toast for others
+      if (platform === "manual" && hadFile && !importError) {
+        setImportSuccess({ name: accName, count: importCount });
+      } else {
+        setToast({
+          message: t("accounts.created") + (importError ? ` · ${importError}` : ""),
+          action: hasMt5 ? {
+            label: t("accounts.syncNow"),
+            onClick: () => { connectMt5(newAcc.id); setToast(null); },
+          } : hasBinance ? {
+            label: t("accounts.syncNow"),
+            onClick: () => { connectExchangePrompt(newAcc.id, "binance"); setToast(null); },
+          } : hasBybit ? {
+            label: t("accounts.syncNow"),
+            onClick: () => { connectExchangePrompt(newAcc.id, "bybit"); setToast(null); },
+          } : undefined,
+        });
+        setTimeout(() => setToast(null), 8000);
+      }
     } catch (e: any) {
       alert(e?.response?.data?.detail || t("accounts.errorCreate"));
     }
@@ -290,7 +301,49 @@ export default function AccountsPage() {
         </div>
       </div>
 
+      {/* Empty state — two equal boxes */}
+      {accounts.length === 0 && !isMentorView && (
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <div className="max-w-2xl w-full">
+            <div className="text-center mb-8">
+              <h3 className="text-xl font-bold mb-2">{t("accounts.emptyTitle")}</h3>
+              <p className="text-sm text-muted-foreground">{t("accounts.emptySubtitle")}</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* File import */}
+              <button
+                onClick={() => { setPlatform("manual"); setShowForm(true); }}
+                className="relative flex flex-col items-center gap-4 p-8 rounded-2xl border border-border hover:border-green-500/50 hover:bg-green-500/5 transition-all cursor-pointer text-center"
+              >
+                <Badge className="absolute -top-2.5 right-4 bg-green-600 text-white border-0 text-[10px]">{t("accounts.fileImportRecommended")}</Badge>
+                <div className="w-14 h-14 rounded-xl bg-green-500/10 flex items-center justify-center">
+                  <FileUp size={28} className="text-green-500" />
+                </div>
+                <div>
+                  <p className="font-semibold text-base mb-1">{t("accounts.fileImportTitle")}</p>
+                  <p className="text-xs text-muted-foreground">{t("accounts.fileImportDesc")}</p>
+                </div>
+              </button>
+              {/* Auto-sync */}
+              <button
+                onClick={() => setShowAutoSyncPicker(true)}
+                className="flex flex-col items-center gap-4 p-8 rounded-2xl border border-border hover:border-blue-500/50 hover:bg-blue-500/5 transition-all cursor-pointer text-center"
+              >
+                <div className="w-14 h-14 rounded-xl bg-blue-500/10 flex items-center justify-center">
+                  <Zap size={28} className="text-blue-500" />
+                </div>
+                <div>
+                  <p className="font-semibold text-base mb-1">{t("accounts.autoSyncTitle")}</p>
+                  <p className="text-xs text-muted-foreground">{t("accounts.autoSyncDesc")}</p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {(() => {
+        if (accounts.length === 0) return null;
         const mt5Accounts = accounts.filter(a => a.mt5_login);
         const binanceAccounts = accounts.filter(a => (a as any).binance_api_key);
         const bybitAccounts = accounts.filter(a => (a as any).bybit_api_key && !a.mt5_login);
@@ -412,39 +465,73 @@ export default function AccountsPage() {
       })()}
 
       {/* Platform picker */}
+      {/* Platform picker — two-tier: file import (dominant) + auto-sync */}
       <Dialog open={showPicker} onOpenChange={setShowPicker}>
-        <DialogContent className="sm:max-w-2xl" showCloseButton>
+        <DialogContent className="sm:max-w-lg" showCloseButton>
           <DialogHeader>
             <DialogTitle>{t("accounts.choosePlatform")}</DialogTitle>
           </DialogHeader>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4">
+          <div className="space-y-3 py-2">
+            {/* File import — primary option */}
             <button
               onClick={() => { setPlatform("manual"); setShowPicker(false); setShowForm(true); }}
-              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-green-500 hover:bg-muted/50 transition-all cursor-pointer"
+              className="relative w-full flex items-center gap-4 p-5 rounded-xl border-2 border-dashed border-green-500/30 bg-green-500/5 hover:border-green-500/60 hover:bg-green-500/10 transition-all cursor-pointer text-left"
             >
-              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
-                <rect width="48" height="48" rx="12" fill="#22c55e" fillOpacity="0.1"/>
-                <text x="24" y="30" textAnchor="middle" fill="#22c55e" fontSize="20" fontWeight="700" fontFamily="system-ui">+</text>
-              </svg>
-              <span className="font-semibold text-sm">{t("accounts.manualTitle")}</span>
-              <span className="text-xs text-muted-foreground text-center">{t("accounts.manualDesc")}</span>
+              <Badge className="absolute -top-2.5 right-4 bg-green-600 text-white border-0 text-[10px]">{t("accounts.fileImportRecommended")}</Badge>
+              <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center shrink-0">
+                <FileUp size={24} className="text-green-500" />
+              </div>
+              <div>
+                <p className="font-semibold text-sm mb-0.5">{t("accounts.fileImportTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("accounts.fileImportDesc")}</p>
+              </div>
             </button>
+
+            {/* Auto-sync — secondary */}
             <button
-              onClick={() => { setPlatform("mt5"); setShowPicker(false); setShowForm(true); }}
-              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
+              onClick={() => { setShowPicker(false); setShowAutoSyncPicker(true); }}
+              className="w-full flex items-center gap-4 p-4 rounded-xl border border-border hover:border-blue-500/30 hover:bg-blue-500/5 transition-all cursor-pointer text-left"
             >
-              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
+                <Zap size={20} className="text-blue-500" />
+              </div>
+              <div>
+                <p className="font-medium text-sm mb-0.5">{t("accounts.autoSyncTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("accounts.autoSyncDesc")}</p>
+              </div>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Auto-sync broker picker */}
+      <Dialog open={showAutoSyncPicker} onOpenChange={setShowAutoSyncPicker}>
+        <DialogContent className="sm:max-w-lg" showCloseButton>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <button onClick={() => { setShowAutoSyncPicker(false); setShowPicker(true); }} className="text-muted-foreground hover:text-foreground">
+                <ArrowLeft size={18} />
+              </button>
+              {t("accounts.autoSyncChoose")}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-3 gap-3 py-2">
+            <button
+              onClick={() => { setPlatform("mt5"); setShowAutoSyncPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
+            >
+              <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
                 <rect width="48" height="48" rx="12" fill="#2563eb" fillOpacity="0.1"/>
                 <text x="24" y="30" textAnchor="middle" fill="#3b82f6" fontSize="16" fontWeight="700" fontFamily="system-ui">MT5</text>
               </svg>
               <span className="font-semibold text-sm">MetaTrader 5</span>
-              <span className="text-xs text-muted-foreground text-center">{t("accounts.mt5Desc")}</span>
+              <span className="text-[11px] text-muted-foreground text-center">{t("accounts.mt5Desc")}</span>
             </button>
             <button
-              onClick={() => { setPlatform("binance"); setShowPicker(false); setShowForm(true); }}
-              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-yellow-500 hover:bg-muted/50 transition-all cursor-pointer"
+              onClick={() => { setPlatform("binance"); setShowAutoSyncPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-yellow-500 hover:bg-muted/50 transition-all cursor-pointer"
             >
-              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+              <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
                 <rect width="48" height="48" rx="12" fill="#1e2026"/>
                 <g transform="translate(9,9) scale(0.012)">
                   <path fill="#f3ba2f" d="M764.48,1050.52,1250,565l485.75,485.73,282.5-282.5L1250,0,482,768l282.49,282.5M0,1250,282.51,967.45,565,1249.94,282.49,1532.45Zm764.48,199.51L1250,1935l485.74-485.72,282.65,282.35-.14.15L1250,2500,482,1732l-.4-.4,282.91-282.12M1935,1250.12l282.51-282.51L2500,1250.1,2217.5,1532.61Z"/>
@@ -452,18 +539,18 @@ export default function AccountsPage() {
                 </g>
               </svg>
               <span className="font-semibold text-sm">Binance</span>
-              <span className="text-xs text-muted-foreground text-center">{t("accounts.binanceDesc")}</span>
+              <span className="text-[11px] text-muted-foreground text-center">{t("accounts.binanceDesc")}</span>
             </button>
             <button
-              onClick={() => { setPlatform("bybit"); setShowPicker(false); setShowForm(true); }}
-              className="flex flex-col items-center gap-3 p-6 rounded-xl border border-border hover:border-orange-500 hover:bg-muted/50 transition-all cursor-pointer"
+              onClick={() => { setPlatform("bybit"); setShowAutoSyncPicker(false); setShowForm(true); }}
+              className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-orange-500 hover:bg-muted/50 transition-all cursor-pointer"
             >
-              <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+              <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
                 <rect width="48" height="48" rx="12" fill="#1a1a2e"/>
                 <text x="24" y="28" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="800" fontFamily="system-ui" letterSpacing="0.5">BYB<tspan fill="#f7a600" dy="-2">I</tspan><tspan dy="2">T</tspan></text>
               </svg>
               <span className="font-semibold text-sm">Bybit</span>
-              <span className="text-xs text-muted-foreground text-center">{t("accounts.bybitDesc")}</span>
+              <span className="text-[11px] text-muted-foreground text-center">{t("accounts.bybitDesc")}</span>
             </button>
           </div>
         </DialogContent>
@@ -514,30 +601,13 @@ export default function AccountsPage() {
 
           <form onSubmit={handleSubmit} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2">
+              <div className={platform === "manual" ? "col-span-1" : "col-span-2"}>
                 <Label className="text-xs text-muted-foreground mb-1">{t("accounts.nameLabel")}</Label>
                 <Input value={form.name} onChange={(e) => set("name", e.target.value)}
                   placeholder={t("accounts.namePlaceholder")}
                   required
                 />
               </div>
-
-              {(platform === "mt5" || platform === "manual") && (
-                <div>
-                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.accountType")}</Label>
-                  <Select value={form.account_type} onValueChange={(v) => set("account_type", v ?? "real")}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="real" label="Real">Real</SelectItem>
-                      <SelectItem value="demo" label="Demo">Demo</SelectItem>
-                      <SelectItem value="challenge" label="Challenge">Challenge</SelectItem>
-                      <SelectItem value="funded" label="Funded">Funded</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
 
               <div>
                 <Label className="text-xs text-muted-foreground mb-1">{t("accounts.currency")}</Label>
@@ -553,73 +623,27 @@ export default function AccountsPage() {
                   </SelectContent>
                 </Select>
               </div>
-
-              {(platform === "mt5" || platform === "manual") && (
-                <>
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.broker")}</Label>
-                    <Input value={form.broker} onChange={(e) => set("broker", e.target.value)}
-                      placeholder={t("accounts.brokerPlaceholder")}
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.initialBalance")}</Label>
-                    <Input type="number" value={form.initial_balance} onChange={(e) => set("initial_balance", e.target.value)}
-                      placeholder={platform === "manual" ? "10000" : t("accounts.initialBalanceAuto")}
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.propFirm")}</Label>
-                    <Input value={form.prop_firm} onChange={(e) => set("prop_firm", e.target.value)}
-                      placeholder={t("accounts.propFirmPlaceholder")}
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.maxDrawdown")}</Label>
-                    <Input type="number" step="0.1" value={form.max_drawdown}
-                      onChange={(e) => set("max_drawdown", e.target.value)}
-                      placeholder="10"
-                    />
-                  </div>
-
-                  <div>
-                    <Label className="text-xs text-muted-foreground mb-1">{t("accounts.profitTarget")}</Label>
-                    <Input type="number" step="0.1" value={form.profit_target}
-                      onChange={(e) => set("profit_target", e.target.value)}
-                      placeholder="10"
-                    />
-                  </div>
-                </>
-              )}
             </div>
 
-            {/* Import file for manual accounts */}
+            {/* Import file for file-import accounts */}
             {platform === "manual" && (
-              <>
-                <Separator />
-                <div>
-                  <Label className="text-xs text-muted-foreground mb-1">{t("accounts.importTrades")}</Label>
-                  <p className="text-xs text-muted-foreground mb-2">{t("accounts.importOptional")}</p>
-                  <label className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 border-dashed border-border hover:border-muted-foreground cursor-pointer transition-colors text-sm text-muted-foreground">
-                    <Upload size={16} />
-                    {importFile ? importFile.name : t("accounts.importChooseFile")}
-                    <input
-                      type="file"
-                      accept=".csv,.xlsx,.xls,.txt"
-                      className="hidden"
-                      onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-                    />
-                  </label>
-                  {importFile && (
-                    <button type="button" onClick={() => setImportFile(null)} className="text-xs text-muted-foreground hover:text-foreground mt-1 underline underline-offset-2">
-                      {t("accounts.importRemoveFile")}
-                    </button>
-                  )}
-                </div>
-              </>
+              <div>
+                <label className="flex items-center justify-center gap-2 px-4 py-4 rounded-lg border-2 border-dashed border-border hover:border-green-500/50 cursor-pointer transition-colors text-sm text-muted-foreground">
+                  <Upload size={16} />
+                  {importFile ? importFile.name : t("accounts.importChooseFile")}
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    className="hidden"
+                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                {importFile && (
+                  <button type="button" onClick={() => setImportFile(null)} className="text-xs text-muted-foreground hover:text-foreground mt-1 underline underline-offset-2">
+                    {t("accounts.importRemoveFile")}
+                  </button>
+                )}
+              </div>
             )}
 
             {/* Platform-specific credentials */}
@@ -712,6 +736,29 @@ export default function AccountsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Import success dialog */}
+      <Dialog open={importSuccess !== null} onOpenChange={() => setImportSuccess(null)}>
+        <DialogContent className="sm:max-w-sm" showCloseButton>
+          <div className="flex flex-col items-center text-center py-4 gap-4">
+            <div className="w-14 h-14 rounded-full bg-green-500/10 flex items-center justify-center">
+              <CheckCircle2 size={28} className="text-green-500" />
+            </div>
+            <div>
+              <h3 className="text-lg font-semibold mb-1">{t("accounts.importSuccessTitle")}</h3>
+              <p className="text-sm text-muted-foreground">
+                {t("accounts.importSuccessMessage", { name: importSuccess?.name ?? "", count: String(importSuccess?.count ?? 0) })}
+              </p>
+            </div>
+            <div className="rounded-lg bg-muted/50 border border-border px-4 py-3 text-xs text-muted-foreground text-left">
+              {t("accounts.importSuccessHint")}
+            </div>
+            <Button onClick={() => setImportSuccess(null)} className="w-full">
+              {t("accounts.importSuccessOk")}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
