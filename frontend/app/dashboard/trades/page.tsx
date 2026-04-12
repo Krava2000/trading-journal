@@ -1,7 +1,7 @@
 "use client";
 import { useState, useMemo, memo, useRef, useEffect } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useCurrency } from "@/lib/useCurrency";
 import { useMentorStore } from "@/store/mentor";
@@ -235,19 +236,19 @@ function guessDirection(value: string): "buy" | "sell" | null {
 
 // Mappable fields — must match backend _MAPPABLE_FIELDS
 const MAPPABLE_FIELDS = [
-  { key: "symbol", labelKey: "trades.fieldSymbol", required: true },
-  { key: "direction", labelKey: "trades.fieldDirection", required: true },
-  { key: "entry_price", labelKey: "trades.fieldEntryPrice", required: true },
-  { key: "exit_price", labelKey: "trades.fieldExitPrice", required: false },
-  { key: "lots", labelKey: "trades.fieldLots", required: true },
-  { key: "profit_loss", labelKey: "trades.fieldPnL", required: false },
-  { key: "commission", labelKey: "trades.fieldCommission", required: false },
-  { key: "swap", labelKey: "trades.fieldSwap", required: false },
-  { key: "open_time", labelKey: "trades.fieldOpenTime", required: true },
-  { key: "close_time", labelKey: "trades.fieldCloseTime", required: false },
-  { key: "stop_loss", labelKey: "trades.fieldStopLoss", required: false },
-  { key: "take_profit", labelKey: "trades.fieldTakeProfit", required: false },
-  { key: "external_id", labelKey: "trades.fieldExternalId", required: false },
+  { key: "symbol", labelKey: "trades.fieldSymbol", hintKey: "trades.hintSymbol", required: true },
+  { key: "direction", labelKey: "trades.fieldDirection", hintKey: "trades.hintDirection", required: true },
+  { key: "entry_price", labelKey: "trades.fieldEntryPrice", hintKey: "trades.hintEntryPrice", required: true },
+  { key: "exit_price", labelKey: "trades.fieldExitPrice", hintKey: "trades.hintExitPrice", required: false },
+  { key: "lots", labelKey: "trades.fieldLots", hintKey: "trades.hintLots", required: true },
+  { key: "profit_loss", labelKey: "trades.fieldPnL", hintKey: "trades.hintPnL", required: false },
+  { key: "commission", labelKey: "trades.fieldCommission", hintKey: "trades.hintCommission", required: false },
+  { key: "swap", labelKey: "trades.fieldSwap", hintKey: "trades.hintSwap", required: false },
+  { key: "open_time", labelKey: "trades.fieldOpenTime", hintKey: "trades.hintOpenTime", required: true },
+  { key: "close_time", labelKey: "trades.fieldCloseTime", hintKey: "trades.hintCloseTime", required: false },
+  { key: "stop_loss", labelKey: "trades.fieldStopLoss", hintKey: "trades.hintStopLoss", required: false },
+  { key: "take_profit", labelKey: "trades.fieldTakeProfit", hintKey: "trades.hintTakeProfit", required: false },
+  { key: "external_id", labelKey: "trades.fieldExternalId", hintKey: "trades.hintExternalId", required: false },
 ];
 
 type ImportStep = "upload" | "mapping" | "done";
@@ -490,6 +491,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
     const requiredMapped = MAPPABLE_FIELDS.filter((f) => f.required && mapping[f.key]).length;
     const requiredTotal = MAPPABLE_FIELDS.filter((f) => f.required).length;
     return (
+      <TooltipProvider delay={120}>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col">
           <DialogHeader>
@@ -540,8 +542,17 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
               {MAPPABLE_FIELDS.map((field) => (
                 <div key={field.key} className={field.key === "external_id" ? "col-span-2 space-y-1" : ""}>
                   <div className="flex items-center gap-2">
-                    <span className={`text-xs w-28 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                    <span className={`text-xs w-32 shrink-0 ${field.required ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                       {t(field.labelKey)}{field.required ? " *" : ""}
+                      <Tooltip>
+                        <TooltipTrigger
+                          className="ml-1 align-middle text-muted-foreground/60 hover:text-foreground transition-colors"
+                          aria-label={t(field.labelKey)}
+                        >
+                          <HelpCircle size={12} />
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t(field.hintKey)}</TooltipContent>
+                      </Tooltip>
                     </span>
                     <select
                       value={mapping[field.key] || "__none__"}
@@ -571,12 +582,12 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                     </select>
                   </div>
                   {field.key === "external_id" && mapping.external_id && (
-                    <p className="text-[11px] text-muted-foreground pl-[7.5rem]">
+                    <p className="text-[11px] text-muted-foreground pl-[8.5rem]">
                       {t("trades.importExternalIdHint")}
                     </p>
                   )}
                   {field.key === "external_id" && externalIdHasDuplicates && (
-                    <div className="flex items-start gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 ml-[7.5rem]">
+                    <div className="flex items-start gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 ml-[8.5rem]">
                       <AlertCircle size={13} className="mt-0.5 shrink-0" />
                       <span>{t("trades.importExternalIdDuplicates")}</span>
                     </div>
@@ -649,6 +660,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </TooltipProvider>
     );
   }
 
