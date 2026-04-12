@@ -253,31 +253,33 @@ const MAPPABLE_FIELDS = [
 
 type ImportStep = "upload" | "mapping" | "done";
 
-function ImportModal({ accounts, open, onOpenChange, onDone }: {
+function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }: {
   accounts: { id: number; name: string; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
+  // When set, the modal opens with this account preselected — used by the
+  // ?openImport=N redirect from the accounts page after a format-not-
+  // recognized auto-import failure.
+  initialAccountId?: string;
 }) {
   const t = useT();
   const { enabled: singleMode, accountId: activeAccountId } = useActiveAccount();
-  const defaultId = singleMode && activeAccountId
-    ? activeAccountId.toString()
-    : (accounts[0]?.id?.toString() ?? "");
+  const defaultId = initialAccountId
+    || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
   const [accountId, setAccountId] = useState(defaultId);
 
   useEffect(() => {
     if (open) {
-      const id = singleMode && activeAccountId
-        ? activeAccountId.toString()
-        : (accounts[0]?.id?.toString() ?? "");
+      const id = initialAccountId
+        || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
       setAccountId(id);
       setStep("upload");
       setResult(null);
       setError("");
       setAutoFallback(false);
     }
-  }, [open, accounts.length]);
+  }, [open, accounts.length, initialAccountId]);
 
   const [importCurrency, setImportCurrency] = useState("USD");
   const [tzOffset, setTzOffset] = useState("auto");
@@ -832,6 +834,7 @@ export default function TradesPage() {
   const [showModal, setShowModal] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [importForAccountId, setImportForAccountId] = useState<string | undefined>(undefined);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(15);
@@ -845,6 +848,24 @@ export default function TradesPage() {
   useEffect(() => {
     setVisibleCols(loadVisibleColumns());
     setColsLoaded(true);
+  }, []);
+
+  // Accounts page redirects here with ?openImport=N when auto-import fails
+  // on a newly-created manual account — so the user can finish via the
+  // column mapper without losing the account they just created. We peel
+  // the param off the URL after consuming it so reloads don't keep
+  // re-opening the modal.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get("openImport");
+    if (!v) return;
+    setImportForAccountId(v);
+    setShowImport(true);
+    params.delete("openImport");
+    const clean = params.toString();
+    const url = window.location.pathname + (clean ? `?${clean}` : "");
+    window.history.replaceState({}, "", url);
   }, []);
   const [showColPicker, setShowColPicker] = useState(false);
   const colPickerRef = useRef<HTMLDivElement>(null);
@@ -1528,8 +1549,9 @@ export default function TradesPage() {
       <ImportModal
         accounts={accounts}
         open={showImport}
-        onOpenChange={setShowImport}
+        onOpenChange={(v) => { setShowImport(v); if (!v) setImportForAccountId(undefined); }}
         onDone={load}
+        initialAccountId={importForAccountId}
       />
 
       {showModal && (

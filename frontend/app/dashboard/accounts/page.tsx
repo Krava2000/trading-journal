@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
@@ -72,7 +73,12 @@ export default function AccountsPage() {
   const [showServerGuide, setShowServerGuide] = useState(false);
   const [showAutoSyncPicker, setShowAutoSyncPicker] = useState(false);
   const [importSuccess, setImportSuccess] = useState<{ name: string; count: number } | null>(null);
+  // Set when auto-import fails because the parser couldn't recognize the
+  // file format. We offer the user the manual column mapper instead of
+  // leaving them with an empty account.
+  const [mappingFallback, setMappingFallback] = useState<{ accountId: number; accountName: string } | null>(null);
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   async function load() {
     const res = await api.get<Account[]>("/accounts/");
@@ -187,6 +193,7 @@ export default function AccountsPage() {
       // If file import account — import trades immediately
       let importCount = 0;
       let importError = "";
+      let importErrorStatus = 0;
       if (platform === "manual" && importFile) {
         try {
           const fd = new FormData();
@@ -198,16 +205,37 @@ export default function AccountsPage() {
           queryClient.invalidateQueries({ queryKey: ["trades"] });
         } catch (err: any) {
           importError = err?.response?.data?.detail || "Import failed";
+          importErrorStatus = err?.response?.status ?? 0;
         }
       }
 
       const accName = form.name;
       const hadFile = !!importFile;
+      // If the CSV/XLSX wasn't recognized, route the user to the trades-page
+      // manual column mapper so they can finish what they started. Hard
+      // blockers (too-large / ZIP / empty) show as a plain toast — those
+      // aren't fixable via column mapping.
+      const lowerErr = importError.toLowerCase();
+      const isFormatError =
+        platform === "manual" &&
+        hadFile &&
+        importErrorStatus === 400 &&
+        !lowerErr.includes("too large") &&
+        !lowerErr.includes("zip") &&
+        !lowerErr.includes("empty") &&
+        !lowerErr.includes("пустой");
+
       setForm(emptyForm);
       setImportFile(null);
       setShowForm(false);
       setPlatform(null);
       load();
+
+      if (isFormatError) {
+        // Offer the manual mapper for this newly-created account
+        setMappingFallback({ accountId: newAcc.id, accountName: accName });
+        return;
+      }
 
       // Show import success dialog for file imports, toast for others
       if (platform === "manual" && hadFile && !importError) {
@@ -906,6 +934,45 @@ export default function AccountsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Format-not-recognized fallback: route to the trades-page mapper */}
+      <Dialog
+        open={mappingFallback !== null}
+        onOpenChange={(open) => { if (!open) setMappingFallback(null); }}
+      >
+        <DialogContent className="sm:max-w-sm" showCloseButton>
+          <div className="flex flex-col items-center text-center py-4 gap-4">
+            <div className="w-14 h-14 rounded-full bg-amber-500/10 flex items-center justify-center">
+              <HelpCircle size={28} className="text-amber-400" />
+            </div>
+            <div>
+              <h3 className="text-lg font-semibold mb-1">{t("accounts.mappingFallbackTitle")}</h3>
+              <p className="text-sm text-muted-foreground">
+                {t("accounts.mappingFallbackDesc", { name: mappingFallback?.accountName ?? "" })}
+              </p>
+            </div>
+            <div className="flex gap-2 w-full">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setMappingFallback(null)}
+              >
+                {t("accounts.cancel")}
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={() => {
+                  const id = mappingFallback?.accountId;
+                  setMappingFallback(null);
+                  if (id) router.push(`/dashboard/trades?openImport=${id}`);
+                }}
+              >
+                {t("accounts.mappingFallbackOpen")}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
