@@ -46,7 +46,13 @@ class TestEnabled:
         assert gdrive_backup._is_enabled() is False
 
     def test_missing_sa_file_returns_none(self, monkeypatch):
+        """SA fallback path fails cleanly when the file is gone. Disable
+        OAuth creds explicitly so this test exercises the SA branch even
+        when the dev environment has OAuth configured."""
         monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_BACKUP_ENABLED", True)
+        monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_OAUTH_CLIENT_ID", "")
+        monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_OAUTH_CLIENT_SECRET", "")
+        monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_OAUTH_REFRESH_TOKEN", "")
         monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_SERVICE_ACCOUNT_JSON",
                             "C:/definitely/not/there.json")
         monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_FOLDER_ID", "X")
@@ -75,7 +81,10 @@ class TestUploadFile:
         assert call_kwargs["body"]["parents"] == ["FOLDER_ID"]
         assert call_kwargs["body"]["name"] == local.name
 
-    def test_upload_returns_none_when_disabled(self, tmp_path):
+    def test_upload_returns_none_when_disabled(self, tmp_path, monkeypatch):
+        """Explicit disable overrides anything that might already be
+        configured in the dev environment."""
+        monkeypatch.setattr(gdrive_backup.settings, "GDRIVE_BACKUP_ENABLED", False)
         local = tmp_path / "x.dump"
         local.write_bytes(b"x")
         assert gdrive_backup.upload_file(local) is None
@@ -134,6 +143,20 @@ class TestCleanup:
         assert deleted == 1  # only the sqlite backup
         deleted_id = service.files.return_value.delete.call_args.kwargs["fileId"]
         assert deleted_id == files[1]["id"]
+
+    def test_uploads_zip_is_pruned_too(self, enabled_settings):
+        """uploads_*.zip snapshots should be retention-targeted so the
+        Drive folder doesn't accumulate forever while DB dumps are."""
+        files = [
+            _drive_file("uploads_2025-01-01_000000.zip", age_days=200),
+            _drive_file("uploads_2026-04-10_000000.zip", age_days=3),
+            _drive_file("random-photo.zip", age_days=200),  # not ours — ignored
+        ]
+        service = self._service_with_files(files)
+        with patch.object(gdrive_backup, "_get_service", return_value=service):
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=30)
+        assert deleted == 1
+        assert service.files.return_value.delete.call_args.kwargs["fileId"] == files[0]["id"]
 
     def test_disabled_cleanup_is_noop(self):
         """With feature off, cleanup must not make any Drive calls."""

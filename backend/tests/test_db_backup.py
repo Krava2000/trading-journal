@@ -158,6 +158,52 @@ class TestSecondsUntilNextMidnight:
         assert 58 <= s <= 62
 
 
+class TestMakeUploadsBackup:
+    def test_zips_uploads_tree(self, tmp_path):
+        """The uploads tree should land in a single zip in backup_dir,
+        preserving relative paths so restore is portable."""
+        uploads = tmp_path / "uploads"
+        (uploads / "journal").mkdir(parents=True)
+        (uploads / "journal" / "img1.png").write_bytes(b"png-bytes")
+        (uploads / "trade_42").mkdir()
+        (uploads / "trade_42" / "screenshot.jpg").write_bytes(b"jpg-bytes")
+
+        backup_dir = tmp_path / "backups"
+        result = db_backup.make_uploads_backup(backup_dir, uploads)
+        assert result is not None
+        assert result.parent == backup_dir
+        assert result.suffix == ".zip"
+        assert result.name.startswith("uploads_")
+
+        import zipfile
+        with zipfile.ZipFile(result) as zf:
+            names = set(zf.namelist())
+        # Forward slashes are how zipfile stores paths on all platforms
+        assert "journal/img1.png" in names
+        assert "trade_42/screenshot.jpg" in names
+
+    def test_missing_uploads_returns_none(self, tmp_path):
+        """Nothing to back up → return None quietly rather than creating
+        an empty archive that cleanup would prune anyway."""
+        result = db_backup.make_uploads_backup(tmp_path / "backups", tmp_path / "nope")
+        assert result is None
+
+    def test_empty_uploads_returns_none(self, tmp_path):
+        empty = tmp_path / "uploads"
+        empty.mkdir()
+        assert db_backup.make_uploads_backup(tmp_path / "backups", empty) is None
+
+    def test_atomic_tmp_rename_leaves_no_tmp_on_success(self, tmp_path):
+        """A finished run must leave only the .zip, no stray .tmp."""
+        uploads = tmp_path / "uploads"
+        uploads.mkdir()
+        (uploads / "a.txt").write_text("x")
+        backup_dir = tmp_path / "backups"
+        db_backup.make_uploads_backup(backup_dir, uploads)
+        tmps = list(backup_dir.glob("*.tmp"))
+        assert tmps == []
+
+
 class TestLatestBackupMtime:
     def test_empty_dir_returns_none(self, tmp_path):
         assert db_backup._latest_backup_mtime(tmp_path) is None

@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse, unquote
@@ -115,9 +116,53 @@ def make_backup(backup_dir: Path, db_url: str, pg_dump: str = "pg_dump") -> Path
     return final
 
 
+# ── Uploads snapshot ──────────────────────────────────────────────────────────
+
+def make_uploads_backup(backup_dir: Path, uploads_dir: Path) -> Path | None:
+    """Zip the user-uploads tree (screenshots, journal images) alongside
+    each DB dump. Returns the archive path, or None if the source is
+    missing or empty.
+
+    Images are already compressed (jpg/png), so we use ZIP_STORED — the
+    archive is just a container, not a compressor. Keeps CPU low and the
+    resulting file size very close to the raw bytes.
+
+    Written atomically via a .tmp rename, same pattern as the DB dump.
+    """
+    if not uploads_dir.exists():
+        logger.info("Uploads dir missing, skipping uploads backup: %s", uploads_dir)
+        return None
+    # Probe quickly — no point archiving an empty tree
+    has_content = any(p.is_file() for p in uploads_dir.rglob("*"))
+    if not has_content:
+        logger.info("Uploads dir empty, skipping uploads backup")
+        return None
+
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    final = backup_dir / f"uploads_{_timestamp()}.zip"
+    tmp = final.with_suffix(final.suffix + ".tmp")
+    try:
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+            for path in uploads_dir.rglob("*"):
+                if path.is_file():
+                    # Store paths relative to uploads_dir so the archive is
+                    # portable and doesn't leak absolute server paths.
+                    zf.write(path, path.relative_to(uploads_dir))
+    except Exception as e:
+        logger.warning("Uploads zip failed: %s", e)
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        return None
+    tmp.replace(final)
+    logger.info("Uploads backup created: %s (%.1f MB)", final, final.stat().st_size / 1e6)
+    return final
+
+
 # ── Retention ─────────────────────────────────────────────────────────────────
 
-_BACKUP_EXTENSIONS = (".dump", ".db")
+# Extensions we recognize as our own backups. Anything else in the dir is
+# left alone by retention so a human-dropped file never gets nuked.
+_BACKUP_EXTENSIONS = (".dump", ".db", ".zip")
 
 
 def cleanup_old_backups(backup_dir: Path, keep_days: int) -> int:
@@ -189,7 +234,29 @@ def start_backup_thread(stop_event: threading.Event | None = None) -> threading.
     db_url = settings.DATABASE_URL
     keep_days = settings.BACKUP_KEEP_DAYS
     pg_dump = settings.PG_DUMP_PATH
+    uploads_dir = Path(__file__).parent / "uploads"
     stop = stop_event or threading.Event()
+
+    def _run_cycle(phase: str) -> None:
+        """One DB dump + one uploads snapshot + local/drive retention.
+
+        Phased into catch-up and nightly branches so they can share this
+        body without drifting apart.
+        """
+        try:
+            db_path = make_backup(backup_dir, db_url, pg_dump)
+            uploads_path = make_uploads_backup(backup_dir, uploads_dir)
+            deleted = cleanup_old_backups(backup_dir, keep_days)
+            if deleted:
+                logger.info("Pruned %d old backup file(s)", deleted)
+            # Mirror both to Drive — fire independently so a failure on one
+            # doesn't block the other.
+            if db_path is not None:
+                _mirror_to_gdrive_safe(db_path)
+            if uploads_path is not None:
+                _mirror_to_gdrive_safe(uploads_path)
+        except Exception:
+            logger.exception("%s backup failed", phase)
 
     def _loop():
         # Catch-up: if we haven't backed up in the last 24h, do it now so that
@@ -197,28 +264,14 @@ def start_backup_thread(stop_event: threading.Event | None = None) -> threading.
         latest = _latest_backup_mtime(backup_dir)
         if latest is None or (time.time() - latest) > 23 * 3600:
             logger.info("Running catch-up backup on startup")
-            try:
-                path = make_backup(backup_dir, db_url, pg_dump)
-                cleanup_old_backups(backup_dir, keep_days)
-                if path is not None:
-                    _mirror_to_gdrive_safe(path)
-            except Exception:
-                logger.exception("Startup catch-up backup failed")
+            _run_cycle("Startup catch-up")
 
         while not stop.is_set():
             wait_s = _seconds_until_next_midnight()
             logger.info("Next DB backup in %.1f h", wait_s / 3600)
             if stop.wait(wait_s):
                 break
-            try:
-                path = make_backup(backup_dir, db_url, pg_dump)
-                deleted = cleanup_old_backups(backup_dir, keep_days)
-                if deleted:
-                    logger.info("Pruned %d old backup(s)", deleted)
-                if path is not None:
-                    _mirror_to_gdrive_safe(path)
-            except Exception:
-                logger.exception("Scheduled backup failed")
+            _run_cycle("Scheduled")
 
     t = threading.Thread(target=_loop, daemon=True, name="db-backup")
     t.start()

@@ -159,9 +159,19 @@ def list_backups(service=None) -> list[dict]:
 
 def _is_backup_file(name: str) -> bool:
     """Only touch files we could plausibly have written ourselves — protects
-    against nuking unrelated files a human dropped in the folder."""
+    against nuking unrelated files a human dropped in the folder.
+
+    Covers: pg_dump outputs (trading_journal_*.dump), SQLite copies
+    (sqlite_*.db) and uploads snapshots (uploads_*.zip).
+    """
     lower = name.lower()
-    return lower.endswith(".dump") or (lower.startswith("sqlite_") and lower.endswith(".db"))
+    if lower.endswith(".dump"):
+        return True
+    if lower.startswith("sqlite_") and lower.endswith(".db"):
+        return True
+    if lower.startswith("uploads_") and lower.endswith(".zip"):
+        return True
+    return False
 
 
 def cleanup_old_backups(keep_days: int) -> int:
