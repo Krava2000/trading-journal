@@ -375,6 +375,7 @@ export default function LandingPage() {
 
       {/* ── Demo CTA ─────────────────────────────────────────────────────── */}
       <section className={`py-16 px-6 ${sectionBg}`}>
+        <div id="features" className="-mt-32 pt-32" />
         <div className="max-w-3xl mx-auto text-center">
           <h2 className="text-2xl font-bold mb-2">{t("landing.demoCta")}</h2>
           <p className={`${mutedText} mb-6`}>{t("landing.demoCtaSub")}</p>
@@ -388,7 +389,7 @@ export default function LandingPage() {
       </section>
 
       {/* ── Features grid (4 primary + 4 compact) ─────────────────────────── */}
-      <section id="features" className="py-20 px-6">
+      <section className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
@@ -410,29 +411,6 @@ export default function LandingPage() {
               <div key={f.title} className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${cardBg} transition-colors`}>
                 <f.icon size={16} className="text-blue-400 shrink-0" />
                 <span className={`text-sm ${mutedText}`}>{f.title}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
-      <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
-        <div className="max-w-2xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
-          <div className="space-y-3">
-            {FAQ.map((f, i) => (
-              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
-                <button
-                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
-                >
-                  <span className="font-medium text-sm">{f.q}</span>
-                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
-                </button>
-                {openFaq === i && (
-                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
-                )}
               </div>
             ))}
           </div>
@@ -511,6 +489,29 @@ export default function LandingPage() {
             </div>
           </div>
           <p className={`text-xs ${dimText} text-center mt-6`}>{t("landing.paymentNote")}</p>
+        </div>
+      </section>
+
+      {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
+      <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-2xl mx-auto">
+          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
+          <div className="space-y-3">
+            {FAQ.map((f, i) => (
+              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
+                <button
+                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
+                  className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
+                >
+                  <span className="font-medium text-sm">{f.q}</span>
+                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
+                </button>
+                {openFaq === i && (
+                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
