@@ -5,7 +5,7 @@ import { useAuthStore } from "@/store/auth";
 import { useMySubscription } from "@/lib/queries";
 import api from "@/lib/api";
 import Link from "next/link";
-import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight } from "lucide-react";
+import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight, Eye } from "lucide-react";
 
 function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
   return (
@@ -166,22 +166,52 @@ export default function GuidePage() {
         <Tip>{t("guide.mindsetTip")}</Tip>
       </Section>
 
-      {/* CTA */}
-      <div className="rounded-xl border border-primary/20 bg-primary/5 p-6 text-center space-y-3">
-        <p className="text-lg font-semibold">{t("guide.ctaTitle")}</p>
-        <p className="text-sm text-muted-foreground">{isPro ? t("guide.ctaProSub") : t("guide.ctaFreeSub")}</p>
-        <Link
-          href={isPro ? "/dashboard/journal" : "/dashboard/billing"}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
-        >
-          {isPro ? t("guide.ctaProBtn") : t("guide.ctaFreeBtn")}
-          <ArrowRight size={16} />
-        </Link>
-        <p className="text-xs text-muted-foreground">
-          <a href="/demo" target="_blank" rel="noopener noreferrer" className="hover:text-foreground transition-colors underline underline-offset-2">
-            {isPro ? t("guide.ctaProLink") : t("guide.ctaFreeLink")}
-          </a>
-        </p>
+      {/* CTA — two cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {/* Left: See demo example */}
+        <div className="rounded-xl border border-border bg-card p-6 space-y-3">
+          <div className="flex items-center justify-center gap-2">
+            <Eye size={18} className="text-muted-foreground" />
+            <p className="text-lg font-semibold">{t("guide.demoTitle")}</p>
+          </div>
+          <p className="text-sm text-muted-foreground text-center">{t("guide.demoSub")}</p>
+          <ul className="text-sm text-muted-foreground space-y-1.5 pl-1">
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{t("guide.demoL1")}</li>
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{t("guide.demoL2")}</li>
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{t("guide.demoL3")}</li>
+          </ul>
+          <div className="text-center">
+            <a
+              href="/demo"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors"
+            >
+              {t("guide.demoBtn")}
+              <ArrowRight size={16} />
+            </a>
+          </div>
+        </div>
+
+        {/* Right: Start / Upgrade */}
+        <div className="rounded-xl border border-primary/20 bg-gradient-to-b from-primary/10 to-primary/5 p-6 space-y-3">
+          <p className="text-lg font-semibold text-center">{t("guide.ctaTitle")}</p>
+          <p className="text-sm text-muted-foreground text-center">{isPro ? t("guide.ctaProSub") : t("guide.ctaFreeSub")}</p>
+          <ul className="text-sm text-muted-foreground space-y-1.5 pl-1">
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{isPro ? t("guide.ctaProL1") : t("guide.ctaFreeL1")}</li>
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{isPro ? t("guide.ctaProL2") : t("guide.ctaFreeL2")}</li>
+            <li className="flex items-start gap-2"><span className="text-primary mt-0.5">•</span>{isPro ? t("guide.ctaProL3") : t("guide.ctaFreeL3")}</li>
+          </ul>
+          <div className="text-center">
+            <Link
+              href={isPro ? "/dashboard/journal" : "/dashboard/billing"}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity shadow-lg shadow-primary/20"
+            >
+              {isPro ? t("guide.ctaProBtn") : t("guide.ctaFreeBtn")}
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
   );
