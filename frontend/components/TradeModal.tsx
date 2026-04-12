@@ -533,18 +533,19 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                     form.emotion ? "text-foreground" : "text-muted-foreground"
                   } ${showEmotionDropdown ? "border-primary ring-1 ring-primary" : "border-border"} bg-card`}
                 >
-                  <span className="truncate">{form.emotion || t("modal.emotionPlaceholder")}</span>
-                  <ChevronDown size={14} className={`shrink-0 ml-2 transition-transform ${showEmotionDropdown ? "rotate-180" : ""}`} />
+                  <span className="flex-1 truncate">{form.emotion || t("modal.emotionPlaceholder")}</span>
+                  {form.emotion && !readOnly ? (
+                    <span
+                      role="button"
+                      onClick={(e) => { e.stopPropagation(); set("emotion", ""); }}
+                      className="shrink-0 ml-1 p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={12} />
+                    </span>
+                  ) : (
+                    <ChevronDown size={14} className={`shrink-0 ml-2 transition-transform ${showEmotionDropdown ? "rotate-180" : ""}`} />
+                  )}
                 </button>
-                {form.emotion && !readOnly && (
-                  <button
-                    type="button"
-                    onClick={() => set("emotion", "")}
-                    className="absolute right-8 top-[29px] text-muted-foreground hover:text-foreground"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
                 {showEmotionDropdown && (
                   <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-border bg-popover shadow-lg overflow-hidden max-h-[220px] overflow-y-auto">
                     {allEmotions.map((emo) => {
