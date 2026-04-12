@@ -23,6 +23,43 @@ STORAGE_CACHE_TTL = 300  # 5 minutes
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
+@router.get("/stats/active-users")
+def get_active_users_series(
+    days: int = 14,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Daily distinct-user activity over the last ``days`` days.
+
+    "Active" here = user who had at least one trade created or touched that
+    day (`Trade.created_at` or `Trade.updated_at`). Missing days are filled
+    with 0 so the frontend chart has a dense x-axis.
+    """
+    days = max(1, min(days, 60))
+    end = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start = end - timedelta(days=days - 1)
+
+    # Count distinct users with any trade touched per day. One query per
+    # day is cheap for <=60 days and avoids a SQL dialect-specific
+    # date_trunc that would make the query Postgres-only.
+    series: list[dict] = []
+    for i in range(days):
+        day_start = start + timedelta(days=i)
+        day_end = day_start + timedelta(days=1)
+        count = (
+            db.query(func.count(func.distinct(Trade.user_id)))
+            .filter(
+                Trade.user_id.isnot(None),
+                ((Trade.created_at >= day_start) & (Trade.created_at < day_end))
+                | ((Trade.updated_at >= day_start) & (Trade.updated_at < day_end)),
+            )
+            .scalar()
+            or 0
+        )
+        series.append({"date": day_start.date().isoformat(), "count": int(count)})
+    return {"series": series, "days": days}
+
+
 @router.get("/stats")
 def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
