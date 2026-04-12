@@ -44,8 +44,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {mobileOpen && (
         <div className="fixed inset-0 z-[60] bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} />
       )}
-      <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen
-        fixed md:static z-[70] transition-transform duration-200
+      <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen
+        fixed md:static inset-y-0 left-0 z-[70] transition-transform duration-200
         ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
       `}>
         <div className="p-5 border-b border-sidebar-border flex items-center justify-between">

@@ -165,9 +165,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Sidebar — hidden on mobile, slide-out drawer when mobileOpen */}
         <aside className={`
-          ${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transition-all duration-200
+          ${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen transition-all duration-200
           ${user?.username?.startsWith("demo") ? "pt-10" : ""}
-          fixed md:static z-[70] ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
+          fixed md:static inset-y-0 left-0 z-[70] ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
         `}>
           <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
             {collapsed ? (
