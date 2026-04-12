@@ -468,7 +468,7 @@ def test_fetch_futures_trades_no_sl_tp():
 
 
 def test_fetch_futures_trades_filters_small_pnl():
-    """Trades with abs(PnL) < 1.0 should be filtered out (funding fee noise)."""
+    """Trades with abs(PnL) < 0.01 should be filtered out (funding fee noise)."""
     from backend.binance_sync import _fetch_futures_trades
 
     mock_client = MagicMock()
@@ -476,7 +476,7 @@ def test_fetch_futures_trades_filters_small_pnl():
 
     mock_client.futures_income_history.side_effect = lambda **kw: {
         "REALIZED_PNL": [
-            {"symbol": "BTCUSDT", "income": "0.50", "time": ts_close, "tranId": "3001"},  # too small
+            {"symbol": "BTCUSDT", "income": "0.005", "time": ts_close, "tranId": "3001"},  # below $0.01 threshold
         ],
         "COMMISSION": [],
     }.get(kw.get("incomeType"), [])

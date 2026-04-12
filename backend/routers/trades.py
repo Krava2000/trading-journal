@@ -1489,12 +1489,29 @@ def _extract_tz_offset(filename: str) -> int:
 
 
 def _parse_binance_fee(fee_str: str) -> float:
-    """Parse fee like '13.84473360 BNFCR' → 13.84."""
+    """Parse fee like '13.84 USDT' or '0.012 BNB' → USD value.
+
+    Stablecoins (USDT, USDC, BUSD, FDUSD) and BNFCR (voucher) are used as-is.
+    BNB is converted using a rough estimate (~$600) since we don't have historical prices.
+    """
     if not fee_str or not fee_str.strip():
         return 0.0
     parts = fee_str.strip().split()
     try:
-        return float(parts[0])
+        amount = float(parts[0])
+        currency = parts[1].upper() if len(parts) > 1 else "USDT"
+
+        # Stablecoins and Binance credits — use directly
+        if currency in ("USDT", "USDC", "BUSD", "FDUSD", "BNFCR"):
+            return amount
+
+        # BNB — approximate conversion (rough estimate, better than raw BNB amount)
+        if currency == "BNB":
+            return amount * 600  # ~$600 per BNB as rough estimate
+
+        # Unknown currency — use raw value with warning
+        _log.debug(f"Unknown fee currency '{currency}', using raw value: {amount}")
+        return amount
     except (ValueError, IndexError):
         return 0.0
 
@@ -1647,8 +1664,8 @@ def _parse_binance_csv(content: bytes, account_id: int, tz_offset: int = 0) -> l
             "symbol": symbol,
             "direction": TradeDirection(direction),
             "status": TradeStatus.closed,
-            "entry_price": round(entry_price, 2),
-            "exit_price": round(exit_price, 2),
+            "entry_price": round(entry_price, 8),
+            "exit_price": round(exit_price, 8),
             "lots": round(total_qty, 8),
             "profit_loss": round(total_pnl, 2),
             "commission": round(total_fee, 2),
@@ -1689,7 +1706,8 @@ def _fuzzy_match_exists(db, user_id: int, trade: dict) -> bool:
         if ex.profit_loss is None:
             continue
         diff = abs(ex.profit_loss - pnl)
-        threshold = max(1.0, abs(pnl) * 0.05)
+        # Use 5% of the LARGER P&L to avoid matching $0 with $0.50
+        threshold = max(1.0, max(abs(pnl), abs(ex.profit_loss)) * 0.05)
         if diff <= threshold:
             return True
 
@@ -2040,8 +2058,8 @@ def _parse_bybit_csv(content: bytes, account_id: int) -> list[dict]:
             "symbol": symbol,
             "direction": TradeDirection(direction),
             "status": TradeStatus.closed,
-            "entry_price": round(entry_price, 2),
-            "exit_price": round(exit_price, 2),
+            "entry_price": round(entry_price, 8),
+            "exit_price": round(exit_price, 8),
             "lots": round(total_qty, 8),
             "profit_loss": round(total_pnl, 2),
             "commission": round(total_fee, 2),
