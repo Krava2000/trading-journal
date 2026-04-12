@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""            # Claude Haiku for AI trade analysis
     CRYPTO_WALLET_ADDRESS: str = ""        # TRC-20 USDT wallet for crypto payments
     CRYPTO_NOTIFY_EMAIL: str = ""          # Email to notify on new crypto payments
+    SUPPORT_NOTIFY_EMAIL: str = ""         # Email to notify on new support tickets (falls back to CRYPTO_NOTIFY_EMAIL)
 
     # ── Automatic daily DB backup ─────────────────────────────────────────
     BACKUP_ENABLED: bool = True

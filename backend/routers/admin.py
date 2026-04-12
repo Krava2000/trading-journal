@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
 from ..models import User, Account, Trade, TradeImage, FeatureRequest, Subscription, SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal
 from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate
@@ -330,6 +331,30 @@ def admin_reply(ticket_id: int, data: TicketMessageCreate, admin: User = Depends
         "status": ticket.status,
         "message_id": msg.id,
     }
+
+
+@router.post("/tickets/{ticket_id}/notify-user")
+def notify_user_of_reply(
+    ticket_id: int,
+    lang: str = "ru",
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Email the ticket owner that we've replied. Admin-triggered (not
+    automatic on every reply) so batched answers don't spam the user.
+
+    ``lang`` is the language for the email body — passed as a query param
+    from the admin UI dropdown. Defaults to Russian for backwards-compat
+    with older clients that don't send it.
+    """
+    from .tickets import notify_user_ticket_reply
+    ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if not ticket.user or not ticket.user.email:
+        raise HTTPException(status_code=400, detail="Ticket owner has no email on file")
+    notify_user_ticket_reply(ticket.user, ticket, settings.APP_URL, lang=lang)
+    return {"ok": True, "notified": ticket.user.email, "lang": lang}
 
 
 @router.patch("/tickets/{ticket_id}/status")

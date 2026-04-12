@@ -1,17 +1,128 @@
+import html as html_mod
+import logging
+import smtplib
 from datetime import datetime, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 
+from ..config import settings
 from ..database import get_db
 from ..models import SupportTicket, TicketMessage, User
 from ..schemas import TicketCreate, TicketMessageCreate, TicketOut, TicketListItem
 from ..auth import get_current_user, check_not_demo
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
 MAX_OPEN_PER_CATEGORY = 3
+
+
+def _smtp_from() -> str:
+    """Branded From header — Gmail SMTP login stays internal, info@
+    domain address shows to recipients."""
+    return settings.SMTP_FROM or settings.SMTP_EMAIL
+
+
+def _send_mail(to: str, subject: str, html_body: str) -> None:
+    """Fire-and-forget SMTP send. Failures log a warning and swallow the
+    exception — ticket creation shouldn't roll back just because email is
+    down."""
+    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD or not to:
+        logger.info("Ticket email skipped — SMTP not configured or no recipient")
+        return
+    from_addr = _smtp_from()
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"DnevnikTrade <{from_addr}>"
+        msg["To"] = to
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+            server.starttls()
+            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
+            server.sendmail(from_addr, to, msg.as_string())
+        logger.info("Ticket email sent to %s", to)
+    except Exception as e:
+        logger.warning("Failed to send ticket email to %s: %s", to, e)
+
+
+def notify_admin_new_ticket(user: User, ticket: SupportTicket, first_message: str) -> None:
+    """Notify the support inbox that a new ticket was opened.
+
+    Recipient falls back from SUPPORT_NOTIFY_EMAIL to CRYPTO_NOTIFY_EMAIL
+    so solo operators don't have to set two identical env vars.
+    """
+    to = settings.SUPPORT_NOTIFY_EMAIL or settings.CRYPTO_NOTIFY_EMAIL
+    if not to:
+        return
+    safe_user = html_mod.escape(user.username or "")
+    safe_email = html_mod.escape(user.email or "")
+    safe_subject = html_mod.escape(ticket.subject)
+    safe_body = html_mod.escape(first_message).replace("\n", "<br>")
+    html = f"""
+    <div style="font-family:system-ui;max-width:560px;margin:0 auto;padding:24px;color:#222">
+      <h2 style="margin:0 0 12px">New support ticket #{ticket.id}</h2>
+      <table style="width:100%;border-collapse:collapse;font-size:14px">
+        <tr><td style="padding:6px 0;color:#888;width:110px">User</td><td style="padding:6px 0"><strong>@{safe_user}</strong> ({safe_email})</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Category</td><td style="padding:6px 0">{html_mod.escape(ticket.category or 'support')}</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Subject</td><td style="padding:6px 0">{safe_subject}</td></tr>
+      </table>
+      <div style="margin-top:16px;padding:12px;background:#f5f5f5;border-radius:8px;font-size:13px">
+        {safe_body}
+      </div>
+      <p style="color:#888;font-size:12px;margin-top:16px">Reply in DnevnikTrade Admin Panel.</p>
+    </div>
+    """
+    _send_mail(to, f"[Support] {ticket.subject}", html)
+
+
+_REPLY_COPY = {
+    "ru": {
+        "subject": "Ответ на ваш тикет: {subject}",
+        "heading": "Мы ответили на ваш тикет",
+        "body": "Здравствуйте! Мы ответили на ваше обращение «<strong>{subject}</strong>». Откройте раздел поддержки, чтобы прочитать ответ и, при необходимости, задать уточняющий вопрос.",
+        "cta": "Открыть тикет",
+        "footer": "DnevnikTrade Support",
+    },
+    "en": {
+        "subject": "Reply to your ticket: {subject}",
+        "heading": "We've replied to your ticket",
+        "body": "Hi! We've replied to your request about «<strong>{subject}</strong>». Open the support section to read our answer and, if needed, ask a follow-up.",
+        "cta": "Open ticket",
+        "footer": "DnevnikTrade Support",
+    },
+}
+
+
+def notify_user_ticket_reply(user: User, ticket: SupportTicket, app_url: str, lang: str = "ru") -> None:
+    """Tell the user that we've answered their ticket. Called from the
+    admin `notify-user` button rather than automatically on every reply so
+    admins can batch replies without spamming.
+
+    ``lang`` selects the RU or EN template; unknown codes fall back to RU.
+    """
+    if not user.email:
+        return
+    copy = _REPLY_COPY.get(lang.lower() if lang else "ru", _REPLY_COPY["ru"])
+    safe_subject = html_mod.escape(ticket.subject)
+    link = f"{app_url.rstrip('/')}/dashboard/support"
+    body_html = copy["body"].format(subject=safe_subject)
+    html = f"""
+    <div style="font-family:system-ui;max-width:560px;margin:0 auto;padding:24px;color:#222">
+      <h2 style="margin:0 0 12px">{copy["heading"]}</h2>
+      <p style="font-size:14px;color:#444;line-height:1.55">{body_html}</p>
+      <p style="margin-top:18px">
+        <a href="{link}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">{copy["cta"]}</a>
+      </p>
+      <p style="color:#888;font-size:12px;margin-top:16px">{copy["footer"]}</p>
+    </div>
+    """
+    _send_mail(user.email, copy["subject"].format(subject=ticket.subject), html)
 
 
 def _is_unread(ticket: SupportTicket) -> bool:
@@ -92,6 +203,14 @@ def create_ticket(data: TicketCreate, db: Session = Depends(get_db), user: User 
     db.add(msg)
     db.commit()
     db.refresh(ticket)
+
+    # Email the support inbox so new tickets don't sit unseen. Runs after
+    # commit so a mail failure never rolls back the ticket.
+    try:
+        notify_admin_new_ticket(user, ticket, data.message)
+    except Exception as e:
+        logger.warning("notify_admin_new_ticket failed: %s", e)
+
     return ticket
 
 

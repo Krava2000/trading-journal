@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
-import { MessageCircle, Clock, Send, ArrowLeft, User, Shield, ChevronDown } from "lucide-react";
+import { MessageCircle, Clock, Send, ArrowLeft, User, Shield, ChevronDown, Mail, CheckCircle2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAdminTickets, useAdminTicketDetail, useAdminReplyTicket, useAdminUpdateTicketStatus } from "@/lib/queries";
+import api from "@/lib/api";
 
 const STATUS_COLORS: Record<string, string> = {
   open: "bg-blue-500/20 text-blue-400",
@@ -19,11 +20,36 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
   const { data: detail, isLoading } = useAdminTicketDetail(ticketId);
   const replyMut = useAdminReplyTicket();
   const statusMut = useAdminUpdateTicketStatus();
+  // Two UI states for the notify-user button: loading (in flight) and a
+  // green "sent" flash for a couple of seconds after success so the admin
+  // has visible confirmation without a toast system.
+  const [notifyLoading, setNotifyLoading] = useState(false);
+  const [notifySent, setNotifySent] = useState(false);
+  const [notifyError, setNotifyError] = useState("");
+  // Admin picks the language for the notification email. Default Russian
+  // because most of our users are RU-speakers; admin flips to EN for the
+  // handful of English tickets.
+  const [notifyLang, setNotifyLang] = useState<"ru" | "en">("ru");
 
   const handleReply = async () => {
     if (!reply.trim()) return;
     await replyMut.mutateAsync({ ticketId, body: reply.trim() });
     setReply("");
+  };
+
+  const handleNotify = async () => {
+    setNotifyLoading(true);
+    setNotifyError("");
+    try {
+      await api.post(`/admin/tickets/${ticketId}/notify-user?lang=${notifyLang}`);
+      setNotifySent(true);
+      setTimeout(() => setNotifySent(false), 3500);
+    } catch (e) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? "Failed to notify";
+      setNotifyError(msg);
+    } finally {
+      setNotifyLoading(false);
+    }
   };
 
   const handleStatusChange = async (status: string) => {
@@ -109,6 +135,33 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
         <Button onClick={handleReply} disabled={replyMut.isPending || !reply.trim()} size="sm" className="shrink-0 h-10">
           <Send size={16} />
         </Button>
+      </div>
+
+      <div className="flex items-center gap-2 text-xs">
+        <select
+          value={notifyLang}
+          onChange={(e) => setNotifyLang(e.target.value as "ru" | "en")}
+          disabled={notifyLoading || notifySent}
+          className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+          title="Language of the email to the user"
+        >
+          <option value="ru">RU</option>
+          <option value="en">EN</option>
+        </select>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleNotify}
+          disabled={notifyLoading || notifySent}
+          className="h-8"
+        >
+          {notifySent ? (
+            <><CheckCircle2 size={13} className="text-green-400" /> Sent</>
+          ) : (
+            <><Mail size={13} /> {notifyLoading ? "Sending..." : "Email user about reply"}</>
+          )}
+        </Button>
+        {notifyError && <span className="text-red-400">{notifyError}</span>}
       </div>
     </div>
   );
