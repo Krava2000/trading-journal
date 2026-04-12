@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     CRYPTO_WALLET_ADDRESS: str = ""        # TRC-20 USDT wallet for crypto payments
     CRYPTO_NOTIFY_EMAIL: str = ""          # Email to notify on new crypto payments
 
+    # ── Automatic daily DB backup ─────────────────────────────────────────
+    BACKUP_ENABLED: bool = True
+    BACKUP_DIR: str = "backups"            # Relative to project root (or absolute)
+    BACKUP_KEEP_DAYS: int = 5              # Older dumps are deleted after each run
+    PG_DUMP_PATH: str = "pg_dump"          # Override if pg_dump.exe isn't on PATH
+
     model_config = {"env_file": str(ENV_FILE)}
 
 settings = Settings()

@@ -52,7 +52,7 @@ taskkill //F //IM node.exe //T
 ### Backend structure (`backend/`)
 
 #### Core
-- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, and `binance_sync` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, `binance_sync`, and `db_backup` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
 - `models.py` — SQLAlchemy ORM (see Models section below)
 - `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
 - `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID
@@ -63,6 +63,7 @@ taskkill //F //IM node.exe //T
 - `ws_manager.py` — Per-user WebSocket connection registry + broadcast
 - `email_service.py` — Email verification sender (Gmail SMTP)
 - `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes, goals
+- `db_backup.py` — Daily DB backup daemon: at local midnight dumps the DB (`pg_dump -Fc` for Postgres, file copy for SQLite) into `settings.BACKUP_DIR` and prunes files older than `settings.BACKUP_KEEP_DAYS`. Catch-up dump runs on startup when the latest is >24h old. `pg_dump` must be on PATH or override via `PG_DUMP_PATH`
 
 #### Sync engines
 - `mt5_sync.py` — Background thread (5-min cycle): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination
@@ -174,7 +175,7 @@ taskkill //F //IM node.exe //T
 **Plans**: `free` (1 account, limited features) and `pro` (unlimited). Subscription managed via Stripe or manual override. `PlanGate` component gates premium features on frontend.
 
 ### Environment files
-- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`
+- `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `PG_DUMP_PATH`
 - `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
 
 ### Security

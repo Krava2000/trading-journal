@@ -304,10 +304,11 @@ with engine.connect() as conn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync
+    from . import mt5_sync, bybit_sync, db_backup
     loop = asyncio.get_running_loop()
     mt5_sync.set_loop(loop)
     bybit_sync.set_loop(loop)
+    db_backup.start_backup_thread()
     yield
 
 

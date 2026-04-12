@@ -56,3 +56,7 @@ Thumbs.db
 
 # Claude Code harness
 .claude/
+
+# Automatic DB backups (pg_dump / SQLite copies)
+backups/
+backend/backups/
