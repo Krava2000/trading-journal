@@ -803,6 +803,63 @@ class TestPreviewCsv:
         assert resp.status_code == 200
         assert "sym" in resp.json()["headers"]
 
+    def test_preview_returns_unique_values(self, client, auth_headers):
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        data = resp.json()
+        assert "unique_values" in data
+        headers = data["headers"]
+        uniques = data["unique_values"]
+        assert len(uniques) == len(headers)
+        side_idx = headers.index("side")
+        # CSV has both "buy" and "sell" in side column
+        assert set(uniques[side_idx]) == {"buy", "sell"}
+
+    def test_preview_unique_values_capped_at_five(self, client, auth_headers):
+        # 7 distinct tickers should be capped to the first 5 encountered and
+        # flagged as truncated so the UI can warn the user.
+        header = "ticker,entry,size,opened"
+        rows = [
+            f"SYM{i},100,1,2026-03-10 10:00:00" for i in range(7)
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("many.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        data = resp.json()
+        ticker_idx = data["headers"].index("ticker")
+        assert len(data["unique_values"][ticker_idx]) == 5
+        assert data["unique_values_truncated"][ticker_idx] is True
+        # A column with only 2 values must not be flagged as truncated.
+        size_idx = data["headers"].index("size")
+        assert data["unique_values_truncated"][size_idx] is False
+
+    def test_preview_unique_values_case_insensitive_dedup(self, client, auth_headers):
+        header = "side,entry,size,opened"
+        rows = [
+            "Buy,100,1,2026-03-10 10:00:00",
+            "BUY,101,1,2026-03-10 11:00:00",
+            "sell,102,1,2026-03-10 12:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        resp = client.post(
+            "/api/trades/preview-csv",
+            files={"file": ("mixed.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        uniques = resp.json()["unique_values"]
+        side_idx = resp.json()["headers"].index("side")
+        # Only 2 uniques after case-insensitive dedup; first-seen casing preserved
+        assert len(uniques[side_idx]) == 2
+        assert uniques[side_idx][0] == "Buy"
+        assert uniques[side_idx][1] == "sell"
+
     def test_preview_empty_file(self, client, auth_headers):
         resp = client.post(
             "/api/trades/preview-csv",
@@ -825,12 +882,17 @@ class TestMappableFields:
         assert len(required) == 5
 
 
+_CUSTOM_DIR_VALUES = {"buy": "buy", "sell": "sell"}
+
+
 class TestImportMapped:
     def test_basic_mapped_import(self, client, auth_headers, account):
         import json
         csv_bytes = _make_custom_csv()
         resp = client.post(
-            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(CUSTOM_MAPPING)}"
+            f"&direction_values={json.dumps(_CUSTOM_DIR_VALUES)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -844,7 +906,9 @@ class TestImportMapped:
         import json
         csv_bytes = _make_custom_csv()
         client.post(
-            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(CUSTOM_MAPPING)}"
+            f"&direction_values={json.dumps(_CUSTOM_DIR_VALUES)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -990,9 +1054,10 @@ class TestImportMapped:
         csv_bytes = _make_custom_csv()
         acc_id = account["id"]
 
+        dv = json.dumps(_CUSTOM_DIR_VALUES)
         # First import
         resp1 = client.post(
-            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}&direction_values={dv}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1000,7 +1065,7 @@ class TestImportMapped:
 
         # Second import — fuzzy dedup should skip all
         resp2 = client.post(
-            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={acc_id}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}&direction_values={dv}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1012,7 +1077,9 @@ class TestImportMapped:
         import json
         csv_bytes = _make_custom_csv()
         client.post(
-            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(CUSTOM_MAPPING)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(CUSTOM_MAPPING)}"
+            f"&direction_values={json.dumps(_CUSTOM_DIR_VALUES)}",
             files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1034,7 +1101,9 @@ class TestImportMapped:
         csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
         mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time"}
         resp = client.post(
-            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps({'buy': 'buy'})}",
             files={"file": ("dates.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1048,7 +1117,9 @@ class TestImportMapped:
         csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
         mapping = {"symbol": "sym", "direction": "dir", "entry_price": "price", "lots": "vol", "open_time": "time", "profit_loss": "pnl"}
         resp = client.post(
-            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD&mapping={json.dumps(mapping)}",
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps({'buy': 'buy'})}",
             files={"file": ("money.csv", io.BytesIO(csv_bytes), "text/csv")},
             headers=auth_headers,
         )
@@ -1059,3 +1130,137 @@ class TestImportMapped:
         assert t.entry_price == pytest.approx(2350.0)
         assert t.profit_loss == pytest.approx(1250.0)
         db.close()
+
+    def test_custom_direction_values_long_short(self, client, auth_headers, account):
+        """User-defined mapping: 'Long' → buy, 'Short' → sell."""
+        import json
+        header = "sym,position,entry,vol,time"
+        rows = [
+            "XAUUSD,Long,2350,0.5,2026-03-10 10:00:00",
+            "EURUSD,Short,1.10,1.0,2026-03-11 10:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "position", "entry_price": "entry", "lots": "vol", "open_time": "time"}
+        dir_values = {"Long": "buy", "Short": "sell"}
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps(dir_values)}",
+            files={"file": ("pos.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).order_by(Trade.open_time.asc()).all()
+        assert trades[0].direction.value == "buy"
+        assert trades[1].direction.value == "sell"
+        db.close()
+
+    def test_direction_values_case_insensitive(self, client, auth_headers, account):
+        """'BUY' in CSV should match 'buy' key in dir_values regardless of casing."""
+        import json
+        header = "sym,side,entry,vol,time"
+        rows = [
+            "XAUUSD,BUY,2350,0.5,2026-03-10 10:00:00",
+            "EURUSD,Sell,1.10,1.0,2026-03-11 10:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "side", "entry_price": "entry", "lots": "vol", "open_time": "time"}
+        # Keys in dir_values match the original casing shown to the user; lookup
+        # is case-insensitive so "BUY" in the file matches "buy" in the map.
+        dir_values = {"buy": "buy", "sell": "sell"}
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps(dir_values)}",
+            files={"file": ("mixed.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+
+    def test_unmapped_direction_value_is_skipped(self, client, auth_headers, account):
+        """Rows whose direction value isn't in the user map are skipped, not misclassified."""
+        import json
+        header = "sym,side,entry,vol,time"
+        rows = [
+            "XAUUSD,купить,2350,0.5,2026-03-10 10:00:00",
+            "EURUSD,продать,1.10,1.0,2026-03-11 10:00:00",
+            # 'держать' isn't mapped → row must be skipped, not silently imported as buy
+            "BTCUSDT,держать,70000,0.1,2026-03-12 09:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {"symbol": "sym", "direction": "side", "entry_price": "entry", "lots": "vol", "open_time": "time"}
+        dir_values = {"купить": "buy", "продать": "sell"}
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps(dir_values)}",
+            files={"file": ("ru.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["imported"] == 2
+        assert data["parse_skipped"] == 1
+
+    def test_invalid_direction_values_json(self, client, auth_headers, account):
+        import json
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(CUSTOM_MAPPING)}"
+            f"&direction_values=not-json",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "direction_values" in resp.json()["detail"]
+
+    def test_lots_all_one(self, client, auth_headers, account):
+        """The '__all_one__' sentinel forces lots=1.0 for every imported row."""
+        import json
+        header = "sym,dir,price,time"
+        rows = [
+            "XAUUSD,buy,2350,2026-03-10 10:00:00",
+            "EURUSD,buy,1.10,2026-03-11 10:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {
+            "symbol": "sym",
+            "direction": "dir",
+            "entry_price": "price",
+            "lots": "__all_one__",
+            "open_time": "time",
+        }
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps({'buy': 'buy'})}",
+            files={"file": ("nolots.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+        db = TestSession()
+        from backend.models import Trade
+        trades = db.query(Trade).filter(Trade.account_id == account["id"]).all()
+        for t in trades:
+            assert t.lots == pytest.approx(1.0)
+        db.close()
+
+    def test_invalid_direction_values_side(self, client, auth_headers, account):
+        """Values other than 'buy'/'sell' must be rejected at the API boundary."""
+        import json
+        csv_bytes = _make_custom_csv()
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(CUSTOM_MAPPING)}"
+            f"&direction_values={json.dumps({'buy': 'hold'})}",
+            files={"file": ("custom.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 400
+        assert "buy" in resp.json()["detail"]

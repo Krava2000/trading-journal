@@ -2162,7 +2162,43 @@ async def preview_csv(
     sample = data_rows[:5]  # first 5 data rows for preview
     total = len(data_rows)
 
-    return {"headers": headers, "sample_rows": sample, "row_count": total}
+    # Up to 5 distinct non-empty values per column (case-insensitive dedup,
+    # original casing preserved). Used by the mapping UI to offer value-level
+    # mapping for enum-like columns (e.g. direction: "Long" → buy).
+    # `unique_values_truncated[i]` is True when the column has more distinct
+    # values than shown — the UI warns the user that the picked column is
+    # probably not enum-like.
+    _UNIQUE_CAP = 5
+    unique_values: list[list[str]] = []
+    unique_values_truncated: list[bool] = []
+    for col_i in range(len(headers)):
+        seen: set[str] = set()
+        values: list[str] = []
+        truncated = False
+        for row in data_rows:
+            if col_i >= len(row):
+                continue
+            v = row[col_i].strip()
+            if not v:
+                continue
+            key = v.lower()
+            if key in seen:
+                continue
+            if len(values) >= _UNIQUE_CAP:
+                truncated = True
+                break
+            seen.add(key)
+            values.append(v)
+        unique_values.append(values)
+        unique_values_truncated.append(truncated)
+
+    return {
+        "headers": headers,
+        "sample_rows": sample,
+        "row_count": total,
+        "unique_values": unique_values,
+        "unique_values_truncated": unique_values_truncated,
+    }
 
 
 # Mappable trade fields with user-friendly labels
@@ -2194,10 +2230,17 @@ async def import_mapped(
     currency: str = "USD",
     file: UploadFile = File(...),
     mapping: str = "{}",
+    direction_values: str = "{}",
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Import trades using a user-defined column mapping."""
+    """Import trades using a user-defined column mapping.
+
+    ``direction_values`` is a JSON map ``{raw_value: "buy"|"sell"}`` applied
+    case-insensitively when ``direction`` is mapped to a column. Required
+    whenever direction is mapped to a real column — every distinct value in
+    that column must appear here, otherwise the row is rejected.
+    """
     import json as _json
     check_not_demo(user)
     account = _check_account(account_id, user, db)
@@ -2207,6 +2250,16 @@ async def import_mapped(
         col_map = _json.loads(mapping)  # {our_field: "their_column_name"}
     except _json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid mapping JSON")
+
+    try:
+        raw_dir_values = _json.loads(direction_values)
+    except _json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid direction_values JSON")
+    dir_value_map: dict[str, str] = {}
+    for k, v in raw_dir_values.items():
+        if v not in ("buy", "sell"):
+            raise HTTPException(status_code=400, detail=f"direction_values must map to 'buy' or 'sell', got {v!r}")
+        dir_value_map[str(k).strip().lower()] = v
 
     # Validate required fields
     for f in _MAPPABLE_FIELDS:
@@ -2278,13 +2331,13 @@ async def import_mapped(
                 continue
         return None
 
-    def _direction(v):
-        if not v:
-            return "buy"
-        v = v.strip().lower()
-        if v in ("sell", "short", "s", "продажа"):
-            return "sell"
-        return "buy"
+    def _direction_from_column(raw: str | None) -> str | None:
+        """Resolve a direction column cell via the user-supplied value map.
+        Returns 'buy'/'sell' or None if the value is missing or unmapped —
+        in which case the row should be skipped."""
+        if not raw:
+            return None
+        return dir_value_map.get(raw.strip().lower())
 
     from ..models import Trade as TradeModel, TradeDirection, TradeStatus
 
@@ -2296,7 +2349,7 @@ async def import_mapped(
 
         symbol = _cell(row, "symbol")
         entry = _float(row, "entry_price")
-        lots = _float(row, "lots")
+        lots = 1.0 if col_map.get("lots") == "__all_one__" else _float(row, "lots")
         if col_map.get("open_time") == "__now__":
             open_time = datetime.now(timezone.utc)
         else:
@@ -2312,7 +2365,10 @@ async def import_mapped(
         elif dir_val == "__all_sell__":
             direction = "sell"
         else:
-            direction = _direction(_cell(row, "direction"))
+            direction = _direction_from_column(_cell(row, "direction"))
+            if direction is None:
+                skipped += 1
+                continue
         exit_price = _float(row, "exit_price")
         pl = _float(row, "profit_loss")
         sl = _float(row, "stop_loss")

@@ -212,6 +212,27 @@ function ExportModal({ accountId, symbol, showCancelled, open, onOpenChange }: {
   );
 }
 
+// Known direction synonyms → auto-fills the buy/sell picker so the user only
+// has to resolve unusual values. Case-insensitive; includes RU/EN variants.
+const DIRECTION_SYNONYMS: Record<string, "buy" | "sell"> = {
+  buy: "buy", b: "buy", long: "buy", l: "buy", "1": "buy", bull: "buy",
+  bullish: "buy", "buy open": "buy", "open buy": "buy",
+  покупка: "buy", купить: "buy", куплю: "buy", лонг: "buy",
+  sell: "sell", s: "sell", short: "sell", "-1": "sell", bear: "sell",
+  bearish: "sell", "sell open": "sell", "open sell": "sell",
+  продажа: "sell", продать: "sell", продам: "sell", шорт: "sell",
+};
+
+function guessDirection(value: string): "buy" | "sell" | null {
+  const v = value.trim().toLowerCase();
+  if (!v) return null;
+  if (DIRECTION_SYNONYMS[v]) return DIRECTION_SYNONYMS[v];
+  // Substring fallback for composites like "Buy Market", "Close Short"
+  if (/\b(buy|long|bull)\b/i.test(v) || /покуп|купить|лонг/i.test(v)) return "buy";
+  if (/\b(sell|short|bear)\b/i.test(v) || /продаж|продать|шорт/i.test(v)) return "sell";
+  return null;
+}
+
 // Mappable fields — must match backend _MAPPABLE_FIELDS
 const MAPPABLE_FIELDS = [
   { key: "symbol", labelKey: "trades.fieldSymbol", required: true },
@@ -266,8 +287,56 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
   // Mapping state
   const [fileHeaders, setFileHeaders] = useState<string[]>([]);
   const [sampleRows, setSampleRows] = useState<string[][]>([]);
+  const [uniqueValues, setUniqueValues] = useState<string[][]>([]);
+  const [uniqueValuesTruncated, setUniqueValuesTruncated] = useState<boolean[]>([]);
   const [rowCount, setRowCount] = useState(0);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  // Per-value buy/sell assignment for the direction column. Keys are the raw
+  // cell values exactly as returned by /preview-csv (original casing preserved).
+  const [directionValues, setDirectionValues] = useState<Record<string, "buy" | "sell">>({});
+
+  // Unique values of the column currently mapped to `direction` (if any).
+  // Empty array if direction is unset, using a sentinel, or the column is absent.
+  const directionColValues: string[] = useMemo(() => {
+    const header = mapping.direction;
+    if (!header || header.startsWith("__")) return [];
+    const idx = fileHeaders.indexOf(header);
+    if (idx < 0) return [];
+    return uniqueValues[idx] ?? [];
+  }, [mapping.direction, fileHeaders, uniqueValues]);
+
+  const directionColTruncated = useMemo(() => {
+    const header = mapping.direction;
+    if (!header || header.startsWith("__")) return false;
+    const idx = fileHeaders.indexOf(header);
+    if (idx < 0) return false;
+    return uniqueValuesTruncated[idx] ?? false;
+  }, [mapping.direction, fileHeaders, uniqueValuesTruncated]);
+
+  // Whenever the user changes the direction column, reset the value-map and
+  // pre-fill known synonyms. Values that don't resolve stay unset — the user
+  // must pick buy/sell explicitly before import is allowed.
+  useEffect(() => {
+    if (directionColValues.length === 0) {
+      setDirectionValues({});
+      return;
+    }
+    setDirectionValues((prev) => {
+      const next: Record<string, "buy" | "sell"> = {};
+      for (const v of directionColValues) {
+        next[v] = prev[v] ?? guessDirection(v) ?? ("" as "buy" | "sell");
+      }
+      // Drop sentinels so they are treated as unset
+      for (const k of Object.keys(next)) {
+        if (next[k] !== "buy" && next[k] !== "sell") delete next[k];
+      }
+      return next;
+    });
+  }, [directionColValues]);
+
+  const directionValuesComplete =
+    directionColValues.length === 0 ||
+    directionColValues.every((v) => directionValues[v] === "buy" || directionValues[v] === "sell");
 
   const selectedAccount = accounts.find((a) => String(a.id) === accountId);
   const isBinanceAccount = !!selectedAccount?.binance_api_key;
@@ -316,9 +385,11 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       const res = await api.post("/trades/preview-csv", form, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { headers, sample_rows, row_count } = res.data;
+      const { headers, sample_rows, row_count, unique_values, unique_values_truncated } = res.data;
       setFileHeaders(headers);
       setSampleRows(sample_rows);
+      setUniqueValues(unique_values ?? []);
+      setUniqueValuesTruncated(unique_values_truncated ?? []);
       setRowCount(row_count);
       // Auto-map by matching names
       const autoMap: Record<string, string> = {};
@@ -349,14 +420,19 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
       setError(`${t("trades.importMapMissing")}: ${missing.map((f) => t(f.labelKey)).join(", ")}`);
       return;
     }
+    if (!directionValuesComplete) {
+      setError(t("trades.importDirectionValuesMissing"));
+      return;
+    }
     setLoading(true);
     setError("");
     setResult(null);
     try {
       const form = new FormData();
       form.append("file", file);
+      const dirValuesParam = encodeURIComponent(JSON.stringify(directionValues));
       const res = await api.post(
-        `/trades/import-mapped?account_id=${accountId}&currency=${importCurrency}&mapping=${encodeURIComponent(JSON.stringify(mapping))}`,
+        `/trades/import-mapped?account_id=${accountId}&currency=${importCurrency}&mapping=${encodeURIComponent(JSON.stringify(mapping))}&direction_values=${dirValuesParam}`,
         form,
         { headers: { "Content-Type": "multipart/form-data" } },
       );
@@ -445,6 +521,9 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                     {field.key === "open_time" && (
                       <option value="__now__">{t("trades.importNow") || "Now (current time)"}</option>
                     )}
+                    {field.key === "lots" && (
+                      <option value="__all_one__">{t("trades.importAllOne")}</option>
+                    )}
                     {fileHeaders.filter((h) => {
                       if (!h) return false; // skip empty headers
                       const usedBy = Object.entries(mapping).find(([, v]) => v === h);
@@ -456,6 +535,47 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
                 </div>
               ))}
             </div>
+
+            {directionColValues.length > 0 && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                <div className="text-xs font-medium">{t("trades.importDirectionValues")}</div>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("trades.importDirectionValuesHint")}
+                </p>
+                {directionColTruncated && (
+                  <div className="flex items-start gap-2 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5">
+                    <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                    <span>{t("trades.importDirectionTooManyValues")}</span>
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  {directionColValues.map((val) => (
+                    <div key={val} className="flex items-center gap-2">
+                      <code className="text-xs bg-card border border-border rounded px-2 py-1 flex-1 truncate">{val}</code>
+                      <span className="text-xs text-muted-foreground">→</span>
+                      <div className="flex gap-1">
+                        {(["buy", "sell"] as const).map((side) => (
+                          <button
+                            key={side}
+                            type="button"
+                            onClick={() => setDirectionValues((p) => ({ ...p, [val]: side }))}
+                            className={`text-xs px-2.5 py-1 rounded border transition ${
+                              directionValues[val] === side
+                                ? side === "buy"
+                                  ? "bg-green-500/20 border-green-500/50 text-green-300"
+                                  : "bg-red-500/20 border-red-500/50 text-red-300"
+                                : "border-border text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {side === "buy" ? "Buy" : "Sell"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <p className="text-[10px] text-muted-foreground">
               {t("trades.importMappingStatus")}: {mappedCount} ({requiredMapped}/{requiredTotal} {t("trades.importRequired")})
@@ -473,7 +593,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone }: {
             </Button>
             <Button
               onClick={handleMappedImport}
-              disabled={loading || requiredMapped < requiredTotal}
+              disabled={loading || requiredMapped < requiredTotal || !directionValuesComplete}
             >
               <Upload size={15} /> {loading ? t("trades.importLoading") : `${t("trades.importBtn")} (${rowCount})`}
             </Button>
