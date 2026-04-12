@@ -97,26 +97,20 @@ export default function LandingPage() {
             <Link href="/register" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm font-medium text-white transition-colors">
               {t("landing.getStartedFree")}
             </Link>
-            <div className="relative">
-              <button
-                onClick={() => setShowLangPicker((v) => !v)}
-                className={`text-xs font-medium px-2.5 py-1.5 rounded-lg border ${dark ? "border-white/10 hover:bg-white/10 text-gray-300" : "border-gray-300 hover:bg-gray-100 text-gray-600"} transition-colors`}
-              >
-                {lang === "ru" ? "RU" : "EN"}
-              </button>
-              {showLangPicker && (
-                <div className={`absolute top-full right-0 mt-1 rounded-lg border backdrop-blur-md shadow-xl p-1 ${dark ? "border-white/10 bg-black/80" : "border-gray-300 bg-white/95"}`}>
-                  {([["en", "English"], ["ru", "Русский"]] as const).map(([code, label]) => (
-                    <button
-                      key={code}
-                      onClick={() => { setLang(code); setShowLangPicker(false); }}
-                      className={`block w-full text-left px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors ${lang === code ? "text-blue-400 font-semibold" : dark ? "text-gray-300 hover:bg-white/10" : "text-gray-600 hover:bg-gray-100"}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
+            <div className={`inline-flex rounded-lg border p-0.5 ${dark ? "border-white/10 bg-white/5" : "border-gray-300 bg-gray-100"}`}>
+              {(["en", "ru"] as const).map((code) => (
+                <button
+                  key={code}
+                  onClick={() => setLang(code)}
+                  className={`text-xs font-medium px-2.5 py-1 rounded-md transition-colors ${
+                    lang === code
+                      ? dark ? "bg-white/10 text-white" : "bg-white text-gray-900 shadow-sm"
+                      : dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"
+                  }`}
+                >
+                  {code.toUpperCase()}
+                </button>
+              ))}
             </div>
           </div>
           <button className="md:hidden" onClick={() => setMobileMenu(!mobileMenu)}>
