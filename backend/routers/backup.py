@@ -329,7 +329,10 @@ async def import_backup(
             for dt_field in ("open_time", "close_time"):
                 trade_data[dt_field] = _parse_dt(trade_data.get(dt_field))
 
-            # Skip trades that already exist for THIS user's accounts
+            # Skip trades that already exist for THIS user's accounts.
+            # Uniqueness is now scoped per user, so there is no need to null
+            # out IDs that collide with other users — such collisions no
+            # longer happen at the DB level.
             user_account_ids = list(account_map.values())
             mt5_ticket = trade_data.get("mt5_ticket")
             if mt5_ticket is not None:
@@ -341,10 +344,6 @@ async def import_backup(
                     if old_id is not None:
                         trade_map[old_id] = existing.id
                     continue
-                # Clear mt5_ticket if it conflicts with another user's trade (unique constraint)
-                global_dup = db.query(Trade).filter(Trade.mt5_ticket == mt5_ticket).first()
-                if global_dup:
-                    trade_data["mt5_ticket"] = None
 
             bybit_order_id = trade_data.get("bybit_order_id")
             if bybit_order_id is not None:
@@ -356,9 +355,6 @@ async def import_backup(
                     if old_id is not None:
                         trade_map[old_id] = existing.id
                     continue
-                global_dup = db.query(Trade).filter(Trade.bybit_order_id == bybit_order_id).first()
-                if global_dup:
-                    trade_data["bybit_order_id"] = None
 
             # Skip trades that match by symbol + open_time + entry_price + lots (manual duplicates)
             open_time = trade_data.get("open_time")

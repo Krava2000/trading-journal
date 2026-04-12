@@ -179,8 +179,13 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
     return len(rows) - existing
 
 
-def _apply_close_updates(db, updates: list) -> int:
-    """Обновляет open-трейды которые теперь закрыты (только ENTRY_OUT в окне синка)."""
+def _apply_close_updates(db, account_id: int, updates: list) -> int:
+    """Обновляет open-трейды которые теперь закрыты (только ENTRY_OUT в окне синка).
+
+    Scoped to the synced account — mt5_ticket is no longer globally unique
+    (only unique per (user_id, ticket)), so without the account filter this
+    could match another user's trade with the same ticket.
+    """
     from .models import Trade, TradeStatus
     from sqlalchemy import func as sa_func
     if not updates:
@@ -189,7 +194,9 @@ def _apply_close_updates(db, updates: list) -> int:
     for u in updates:
         n = (
             db.query(Trade)
-            .filter(Trade.mt5_ticket == u["mt5_ticket"], Trade.status == TradeStatus.open)
+            .filter(Trade.account_id == account_id,
+                    Trade.mt5_ticket == u["mt5_ticket"],
+                    Trade.status == TradeStatus.open)
             .update({
                 "status": TradeStatus.closed,
                 "exit_price": u["exit_price"],
@@ -412,7 +419,7 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     logger.info(f"[{name}] Grouped: new_trades={len(trades)}, close_updates={len(close_updates)}")
 
     new_trades = _upload_trades(db, account.id, trades)
-    new_trades += _apply_close_updates(db, close_updates)
+    new_trades += _apply_close_updates(db, account.id, close_updates)
 
     cancelled = _get_cancelled_orders(mt5, date_from)
     new_cancelled = _upload_cancelled(db, account.id, cancelled)
