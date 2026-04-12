@@ -23,6 +23,9 @@ export default function BillingPage() {
   const [txHash, setTxHash] = useState("");
   const [txError, setTxError] = useState("");
   const [copied, setCopied] = useState(false);
+  // Shown after a successful tx hash submission so the user knows we got it
+  // and manual confirmation is pending — instead of silently closing the modal.
+  const [cryptoSubmittedModal, setCryptoSubmittedModal] = useState(false);
   const [cryptoInfo, setCryptoInfo] = useState<{ wallet_address: string; amount: number } | null>(null);
   const [myPayments, setMyPayments] = useState<{ id: number; tx_hash: string; status: string; admin_note?: string }[]>([]);
   const submitCrypto = useSubmitCryptoPayment();
@@ -333,7 +336,12 @@ export default function BillingPage() {
                         if (!/^[a-fA-F0-9]{64}$/.test(hash)) { setTxError(t("billing.cryptoInvalidHash")); return; }
                         setTxError("");
                         submitCrypto.mutate(hash, {
-                          onSuccess: () => { setTxHash(""); setShowPaymentModal(false); setCryptoStep("choose"); },
+                          onSuccess: () => {
+                            setTxHash("");
+                            setShowPaymentModal(false);
+                            setCryptoStep("choose");
+                            setCryptoSubmittedModal(true);
+                          },
                           onError: (err: any) => { setTxError(err?.response?.data?.detail || "Error"); },
                         });
                       }}
@@ -368,6 +376,24 @@ export default function BillingPage() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Success confirmation after the user submits their TX hash. Manual
+          review is required (admin gets email + has to confirm in panel),
+          so tell the user plainly we received it and will check ASAP. */}
+      {cryptoSubmittedModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setCryptoSubmittedModal(false)}>
+          <div className="w-[calc(100%-2rem)] max-w-md rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-col items-center text-center space-y-3">
+              <CheckCircle size={48} className="text-green-400" />
+              <h3 className="font-semibold text-lg">{t("billing.cryptoSubmittedTitle")}</h3>
+              <p className="text-sm text-muted-foreground">{t("billing.cryptoSubmittedDesc")}</p>
+              <Button onClick={() => setCryptoSubmittedModal(false)} className="w-full mt-2">
+                {t("billing.cryptoSubmittedClose")}
+              </Button>
+            </div>
           </div>
         </div>
       )}

@@ -287,16 +287,19 @@ def _notify_admin(user: User, payment: CryptoPayment):
     """
 
     try:
+        # From header uses SMTP_FROM (info@dnevnik.trade) if set; Gmail
+        # SMTP_EMAIL is just the login used for auth.
+        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = settings.SMTP_EMAIL
+        msg["From"] = f"DnevnikTrade <{from_addr}>"
         msg["To"] = notify_email
         msg.attach(MIMEText(html, "html"))
 
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
             server.starttls()
             server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_EMAIL, notify_email, msg.as_string())
+            server.sendmail(from_addr, notify_email, msg.as_string())
         logger.info("Crypto payment notification sent to %s", notify_email)
     except Exception as e:
         logger.warning("Failed to send crypto payment notification: %s", e)
@@ -352,16 +355,19 @@ def _notify_user_confirmed(user: User, sub: Subscription, stripe_cancelled: bool
     """
 
     try:
+        # From header uses SMTP_FROM (info@dnevnik.trade) if set; Gmail
+        # SMTP_EMAIL is just the login used for auth.
+        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
         msg = MIMEMultipart("alternative")
         msg["Subject"] = f"Payment confirmed — {sub.plan.upper()} until {end_date}"
-        msg["From"] = settings.SMTP_EMAIL
+        msg["From"] = f"DnevnikTrade <{from_addr}>"
         msg["To"] = user.email
         msg.attach(MIMEText(html, "html"))
 
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
             server.starttls()
             server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_EMAIL, user.email, msg.as_string())
+            server.sendmail(from_addr, user.email, msg.as_string())
         logger.info("Confirmation email sent to %s", user.email)
     except Exception as e:
         logger.warning("Failed to send confirmation email to %s: %s", user.email, e)
