@@ -260,12 +260,14 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
 
         # 5. Build final trades from pnl_groups enriched with trade_details + SL/TP
         for key, g in pnl_groups.items():
-            if abs(g["pnl"]) < 1.0:
+            # Skip only truly zero PnL (rounding artifacts), keep all real trades including micro-scalps
+            if abs(g["pnl"]) < 0.01:
                 continue
             ts_dt = datetime.fromtimestamp(g["ts"] / 1000, tz=timezone.utc)
             commission = comm_map.get(key, 0)
             details = trade_details.get(key)
 
+            needs_review = False
             if details:
                 exit_price = details["price"]
                 lots = round(details["qty"], 6)
@@ -284,11 +286,12 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             else:
                 # No trade details available — can't determine direction from PnL alone
                 # (a losing long and winning short both have opposite PnL signs)
-                # Default to "buy" — will be corrected if user edits manually
+                # Default to "buy" and flag for user review
                 exit_price = 0
                 entry_price = 0
                 lots = 0
                 direction = "buy"
+                needs_review = True
                 logger.warning(f"[Futures] No trade details for {g['symbol']} at {ts_dt}, defaulting direction to 'buy'")
 
             # Match SL/TP orders to this trade
@@ -296,7 +299,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 g["symbol"], g["ts"], direction, sl_tp_orders.get(g["symbol"], [])
             )
 
-            trades.append({
+            trade_data = {
                 "symbol": g["symbol"],
                 "direction": direction,
                 "status": "closed",
@@ -311,7 +314,10 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 "open_time": ts_dt,
                 "close_time": ts_dt,
                 "binance_trade_id": f"f_inc_{g['tran_id']}",
-            })
+            }
+            if needs_review:
+                trade_data["notes"] = "[Auto-sync] Direction unknown - please verify"
+            trades.append(trade_data)
 
     except Exception as e:
         logger.error(f"[Futures] Failed to fetch trades: {e}", exc_info=True)
@@ -340,7 +346,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         trade_id = t.get("binance_trade_id")
         if not trade_id:
             continue
-        rows.append({
+        row = {
             "account_id": account_id,
             "user_id": user_id,
             "symbol": t["symbol"],
@@ -357,7 +363,10 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "binance_trade_id": trade_id,
-        })
+        }
+        if t.get("notes"):
+            row["notes"] = t["notes"]
+        rows.append(row)
 
     if not rows:
         return 0
