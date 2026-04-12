@@ -45,7 +45,9 @@ def mock_emails():
     with patch("backend.routers.auth.send_verification_email", return_value=True), \
          patch("backend.email_service.send_verification_email", return_value=True), \
          patch("backend.email_service.send_reset_email", return_value=True), \
-         patch("backend.email_service.send_feature_request", return_value=True):
+         patch("backend.email_service.send_feature_request", return_value=True), \
+         patch("backend.routers.tickets._send_mail"), \
+         patch("smtplib.SMTP"):  # Block any direct SMTP usage
         yield
 
 

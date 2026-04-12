@@ -10,8 +10,27 @@ from . import models
 from .config import settings
 from .logging_config import setup_logging
 from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing, mentor
+import re
 
 setup_logging()
+
+# ── SQL Identifier Validation ─────────────────────────────────────────────────
+# Prevent potential SQL injection in migration DDL statements by validating
+# that column/table/index names contain only safe characters.
+_SAFE_SQL_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$", re.IGNORECASE)
+_SAFE_SQL_COLS = re.compile(r"^[a-z_][a-z0-9_, ]*$", re.IGNORECASE)
+
+def _validate_identifier(name: str) -> str:
+    """Validate SQL identifier (table/column/index name)."""
+    if not _SAFE_SQL_IDENTIFIER.match(name):
+        raise ValueError(f"Invalid SQL identifier: {name}")
+    return name
+
+def _validate_col_list(cols: str) -> str:
+    """Validate comma-separated column list for index creation."""
+    if not _SAFE_SQL_COLS.match(cols):
+        raise ValueError(f"Invalid column list: {cols}")
+    return cols
 logger = logging.getLogger(__name__)
 
 UPLOADS_DIR = Path(__file__).parent / "uploads"
@@ -77,6 +96,7 @@ _trade_cols = [
 with engine.connect() as conn:
     for col, col_type in _account_cols:
         try:
+            _validate_identifier(col)
             if is_postgres:
                 conn.execute(text(f"ALTER TABLE accounts ADD COLUMN IF NOT EXISTS {col} {col_type}"))
             else:
@@ -86,6 +106,7 @@ with engine.connect() as conn:
                 logger.warning("Migration accounts.%s failed: %s", col, e)
     for col, col_type in _trade_cols:
         try:
+            _validate_identifier(col)
             if is_postgres:
                 conn.execute(text(f"ALTER TABLE trades ADD COLUMN IF NOT EXISTS {col} {col_type}"))
             else:

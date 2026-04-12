@@ -115,11 +115,37 @@ def list_users(
     total = query.count()
     users = query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
 
+    if not users:
+        return {"items": [], "total": total, "page": page, "pages": 0}
+
+    # Batch fetch to avoid N+1 queries (was: 3 queries per user in loop)
+    user_ids = [u.id for u in users]
+
+    # All accounts for these users in one query
+    all_accounts = db.query(Account).filter(Account.user_id.in_(user_ids)).all()
+    accounts_by_user: dict[int, list] = {uid: [] for uid in user_ids}
+    for a in all_accounts:
+        accounts_by_user[a.user_id].append(a)
+
+    # Trade counts per user in one query
+    trade_counts = (
+        db.query(Account.user_id, func.count(Trade.id))
+        .join(Trade, Trade.account_id == Account.id)
+        .filter(Account.user_id.in_(user_ids))
+        .group_by(Account.user_id)
+        .all()
+    )
+    trade_count_by_user = {uid: cnt for uid, cnt in trade_counts}
+
+    # All subscriptions for these users in one query
+    all_subs = db.query(Subscription).filter(Subscription.user_id.in_(user_ids)).all()
+    sub_by_user = {s.user_id: s for s in all_subs}
+
     items = []
     for u in users:
-        accs = db.query(Account).filter(Account.user_id == u.id).all()
-        trade_count = db.query(Trade).join(Account).filter(Account.user_id == u.id).count()
-        sub = db.query(Subscription).filter(Subscription.user_id == u.id).first()
+        accs = accounts_by_user.get(u.id, [])
+        trade_count = trade_count_by_user.get(u.id, 0)
+        sub = sub_by_user.get(u.id)
         d = UserAdminOut.model_validate(u).model_dump()
         d["account_count"] = len(accs)
         # Platform breakdown so the admin table can show badges rather than

@@ -26,11 +26,15 @@ def encrypt(value: str | None) -> str | None:
 
 
 def decrypt(value: str | None) -> str | None:
-    """Расшифровывает строку. None → None."""
+    """Расшифровывает строку. None → None.
+
+    Legacy unencrypted values (pre-Fernet) are returned as-is.
+    Fernet tokens always start with 'gAAAAA' (base64 version byte).
+    """
     if value is None:
         return None
-    try:
-        return _get_fernet().decrypt(value.encode()).decode()
-    except Exception:
-        # Если значение ещё не зашифровано (legacy plain text) — вернуть как есть
+    # Fernet tokens start with 'gAAAAA' — if it doesn't, assume legacy plaintext
+    if not value.startswith("gAAAAA"):
         return value
+    # Looks like Fernet — decrypt or raise on failure (don't mask real errors)
+    return _get_fernet().decrypt(value.encode()).decode()

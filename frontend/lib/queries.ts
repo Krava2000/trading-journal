@@ -23,6 +23,7 @@ export const KEYS = {
   rules: () => ["rules", _sid()],
   ruleChecks: (tradeId: number) => ["rule-checks", _sid(), tradeId],
   goals: () => ["goals", _sid()],
+  aiAnalysis: () => ["ai-analysis", _sid()],
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ export interface AIAnalysisResult {
 
 export function useAIAnalysis() {
   return useQuery({
-    queryKey: ["ai-analysis"],
+    queryKey: KEYS.aiAnalysis(),
     queryFn: () => api.get<AIAnalysisResult>("/ai-analysis/").then((r) => r.data),
     staleTime: 1000 * 60 * 5,
   });
@@ -60,7 +61,7 @@ export function useGenerateAIAnalysis() {
       if (params.symbol) p.set("symbol", params.symbol);
       return api.post<AIAnalysisResult>(`/ai-analysis/generate?${p}`).then((r) => r.data);
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["ai-analysis"] }); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiAnalysis() }); },
   });
 }
 

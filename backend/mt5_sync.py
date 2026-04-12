@@ -25,7 +25,8 @@ ORDER_TYPE_NAMES = {
 
 _stop_event        = threading.Event()
 _force_sync_event  = threading.Event()   # немедленный запуск цикла
-_sync_account_id: int | None = None      # if set, sync only this account
+_sync_queue: set[int] = set()            # account IDs to sync (empty = sync all)
+_sync_queue_lock   = threading.Lock()    # protects _sync_queue read/write
 _main_loop: asyncio.AbstractEventLoop | None = None
 _thread: threading.Thread | None = None
 _status_lock       = threading.Lock()
@@ -494,9 +495,11 @@ def _sync_loop():
                     _force_sync_event.clear()
                     continue
 
-        global _sync_account_id
-        target_id = _sync_account_id
-        _sync_account_id = None
+        # Drain the queue atomically — multiple users may have requested
+        # different accounts; we sync all of them in this cycle.
+        with _sync_queue_lock:
+            target_ids = set(_sync_queue)  # copy
+            _sync_queue.clear()
 
         db = SessionLocal()
         try:
@@ -505,8 +508,8 @@ def _sync_loop():
                 Account.mt5_password.isnot(None),
                 Account.is_active == True,
             )
-            if target_id:
-                q = q.filter(Account.id == target_id)
+            if target_ids:
+                q = q.filter(Account.id.in_(target_ids))
             accounts = q.order_by(Account.id.asc()).all()
         finally:
             db.close()
@@ -603,16 +606,26 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
 
 def force_sync():
     """Немедленно запускает следующий цикл синка всех аккаунтов."""
-    global _sync_account_id
-    _sync_account_id = None
+    with _sync_queue_lock:
+        _sync_queue.clear()  # empty queue = sync all
     _force_sync_event.set()
 
 
 def force_sync_account(account_id: int):
-    """Немедленно запускает синк одного конкретного аккаунта."""
-    global _sync_account_id
-    _sync_account_id = account_id
+    """Добавляет аккаунт в очередь на синк и будит sync loop.
+
+    Несколько вызовов с разными account_id накапливаются в очереди —
+    все они будут обработаны в следующем цикле.
+    """
+    with _sync_queue_lock:
+        _sync_queue.add(account_id)
     _force_sync_event.set()
+
+
+def get_sync_queue() -> set[int]:
+    """Returns a copy of the current sync queue (for testing/debugging)."""
+    with _sync_queue_lock:
+        return set(_sync_queue)
 
 
 def stop():

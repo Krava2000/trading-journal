@@ -35,6 +35,9 @@ jest.mock("@/lib/queries", () => ({
   useRules: () => ({ data: [] }),
   useRuleChecks: () => ({ data: [] }),
   useSaveRuleChecks: () => ({ mutateAsync: jest.fn() }),
+  useCustomEmotions: () => ({ data: [] }),
+  useCreateEmotion: () => ({ mutateAsync: jest.fn() }),
+  useDeleteEmotion: () => ({ mutateAsync: jest.fn() }),
 }));
 
 const mockAccounts: Account[] = [

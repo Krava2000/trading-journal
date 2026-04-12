@@ -159,20 +159,21 @@ def test_sync_all_unauthenticated(client):
 
 # ── MT5 sync internal functions ─────────────────────────────────────────────
 
-def test_force_sync_account_sets_target_id():
-    """force_sync_account should set _sync_account_id."""
+def test_force_sync_account_adds_to_queue():
+    """force_sync_account should add account to _sync_queue."""
     from backend import mt5_sync
-    mt5_sync._sync_account_id = None
+    with mt5_sync._sync_queue_lock:
+        mt5_sync._sync_queue.clear()
     mt5_sync.force_sync_account(42)
-    assert mt5_sync._sync_account_id == 42
+    assert 42 in mt5_sync.get_sync_queue()
 
 
-def test_force_sync_clears_target_id():
-    """force_sync (all) should clear _sync_account_id."""
+def test_force_sync_clears_queue():
+    """force_sync (all) should clear _sync_queue."""
     from backend import mt5_sync
-    mt5_sync._sync_account_id = 42
+    mt5_sync.force_sync_account(42)
     mt5_sync.force_sync()
-    assert mt5_sync._sync_account_id is None
+    assert len(mt5_sync.get_sync_queue()) == 0
 
 
 def test_sync_status_has_account_errors_field():
