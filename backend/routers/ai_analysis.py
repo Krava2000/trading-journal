@@ -90,17 +90,6 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
         "avg_loss": round(float(row.avg_loss or 0), 0),
     }
 
-    # By classification
-    class_rows = db.query(
-        Trade.classification,
-        func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-    ).filter(*pnl_filter, Trade.classification.isnot(None)).group_by(Trade.classification).all()
-
-    if class_rows:
-        stats["by_class"] = {r.classification: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1), "pnl": round(float(r.pnl or 0), 0)} for r in class_rows}
-
     # By rule compliance
     rule_rows = db.query(
         Rule.name, TradeRuleCheck.followed,
