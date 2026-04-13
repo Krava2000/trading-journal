@@ -152,14 +152,16 @@ def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
     cur_sym = currency_symbols.get(currency, "$")
 
     lang_instruction = (
-        "Отвечай ТОЛЬКО на русском языке." if lang == "ru"
+        "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
         else "Respond ONLY in English."
     )
 
-    system = f"""You are an expert trading coach analyzing a trader's statistics.
-Give exactly 3-5 specific, actionable insights based on the data.
-Each insight should be 1-2 sentences with concrete numbers from the data.
-All monetary values are in {currency} ({cur_sym}). Use {cur_sym} when referencing amounts.
+    system = f"""You are an expert trading coach giving personal advice to a trader based on their data.
+Give exactly 3-5 specific, actionable insights. For each insight:
+- Start with what the data shows (use concrete numbers)
+- Then explain WHY it matters and WHAT to do about it
+- Be direct and personal — speak as a coach, not a report generator
+Each insight should be 2-3 sentences. Use concrete {currency} ({cur_sym}) amounts.
 No generic advice like "keep a journal" or "manage risk" — only data-driven observations.
 No introductions, no conclusions, no numbering — just the insights separated by newlines.
 {lang_instruction}"""
@@ -169,7 +171,7 @@ No introductions, no conclusions, no numbering — just the insights separated b
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
-        max_tokens=600,
+        max_tokens=1000,
         system=system,
         messages=[{"role": "user", "content": user_msg}],
     )

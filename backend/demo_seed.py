@@ -433,24 +433,24 @@ _RULE_CHECKS = {
     0: {0: True, 2: True, 3: True, 5: True, 8: True, 9: True, 10: True,
         11: True, 12: True, 13: True, 16: True, 17: True, 18: True,
         21: True, 22: True, 24: True, 25: True, 27: True, 28: True,
-        29: True, 32: True, 33: True, 34: True, 35: True, 37: True,
+        29: True, 30: True, 32: True, 33: True, 34: True, 35: True, 37: True,
         38: True, 40: True, 41: True, 7: True},
-    # 1: Не более 1% риска — broken on revenge & big position trades
-    1: {0: True, 2: True, 3: True, 5: True, 10: True, 11: True, 13: True,
-        16: True, 18: True, 21: True, 24: True, 27: True, 28: True,
-        29: True, 32: True, 33: True, 34: True, 38: True, 40: True, 41: True,
+    # 1: Не более 1% риска — broken on revenge & big positions; some losses followed
+    1: {0: True, 2: True, 3: True, 5: True, 9: True, 10: True, 11: True, 13: True,
+        16: True, 18: True, 21: True, 23: True, 24: True, 27: True, 28: True,
+        29: True, 30: True, 32: True, 33: True, 34: True, 36: True, 38: True, 40: True, 41: True,
         7: False, 15: False, 20: False, 31: False},
     # 2: Не торговать после 2 убытков — broken on revenge
     2: {7: False,  10: True, 16: True, 27: True, 32: True, 38: True},
-    # 3: Торговать только по тренду H1+ — broken on counter-trend
-    3: {0: True, 2: True, 3: True, 5: True, 10: True, 11: True, 13: True,
-        16: True, 18: True, 21: True, 24: True, 27: True, 28: True,
-        29: True, 32: True, 33: True, 34: True, 38: True, 40: True, 41: True,
-        4: False, 7: False, 20: False, 31: False},
-    # 4: Ждать подтверждение входа — broken on early entries
-    4: {0: True, 3: True, 5: True, 10: True, 11: True, 16: True, 18: True,
-        21: True, 24: True, 27: True, 29: True, 32: True, 34: True, 38: True,
-        1: False, 6: False, 14: False, 15: False, 26: False},
+    # 3: Торговать только по тренду H1+ — broken on counter-trend; some losses followed, some wins broke
+    3: {0: True, 2: True, 3: True, 5: True, 9: True, 10: True, 11: True, 13: True,
+        16: True, 18: True, 21: True, 23: True, 24: True, 27: True, 28: True,
+        29: True, 30: True, 32: True, 33: True, 34: True, 36: True, 38: True, 40: True, 41: True,
+        4: False, 7: False, 8: False, 20: False, 31: False},
+    # 4: Ждать подтверждение входа — broken on early entries; some wins entered without full confirm
+    4: {0: True, 3: True, 5: True, 9: True, 10: True, 11: True, 16: True, 18: True,
+        21: True, 24: True, 27: True, 29: True, 30: True, 32: True, 34: True, 36: True, 38: True,
+        1: False, 6: False, 14: False, 15: False, 22: False, 25: False, 26: False},
     # 5: Не торговать на новостях — broken on FOMC
     5: {13: True, 28: True, 33: True,  19: False},
 }
@@ -776,19 +776,19 @@ def seed_demo_user(db: Session, lang: str = "ru"):
     import json as _json
     if is_en:
         demo_insights = [
-            "Your A+ trades have 87% win rate and generate the bulk of your profits, but you only take them 30% of the time. Filtering out B and C setups would have saved you ~$3,500 in losses.",
-            "When you break the '1% risk' rule, your average loss is $680 vs $85 when following it. This single rule protects ~$2,400/month.",
-            "London session (71% WR, +$8,200) significantly outperforms New York (52% WR, +$1,100). Consider reducing NY trading volume.",
-            "Your 'exact' entries have 85% WR vs 'early' entries at 28% WR. Waiting for confirmation is your highest-ROI habit.",
-            "Trading while calm yields 72% WR (+$8,400) vs frustrated at 35% WR (-$2,100). After 2 losses, your new 1-hour break rule is clearly working in March and April.",
+            "Your entry confirmation rule gives you 82.4% win rate when followed vs 28.6% when broken — that's a $1,169 difference in average result per trade. You broke this rule in 7 trades and lost $314 on average, while following it gave you +$855. Stop entering on the first signal and wait for a second confirmation on the chart — this is your main competitive edge.",
+            "Four trades with risk above 1% per position gave you 100% losses totaling $3,796 (average -$949 per trade). When following this rule, your win rate jumps to 83.3% with +$700 average. Adjust your position sizing now — even a small overexposure turns a profitable trend into a drain.",
+            "Trading with the H1+ trend works perfectly for you: 83.3% wins when following vs 20% when going against. In five counter-trend trades you lost $2,630 ($526 average), while 24 trend-following trades gave +$16,800. Stop looking for counter-trends — your skills only work on strong trends.",
+            "Your emotional state directly determines your results: when confident and focused you win every trade, but in anger, anxiety and impatience your win rate is 0%. Four impatient trades cost you $2,276, five frustrated trades — $2,351. Set a rule: if you feel anger, anxiety or impatience — close the terminal and exit the session.",
+            "London session gives you only 57.1% wins with $10,188 profit, but that's due to volume (28 trades). New York is your gold mine: 78.6% wins, $2,522 profit on 14 trades. Focus your main trading on the New York session and limit London activity to only high-precision entry points.",
         ]
     else:
         demo_insights = [
-            "Ваши сделки класса A+ имеют 87% винрейт и приносят основную прибыль, но вы берёте их только в 30% случаев. Отказ от сетапов B и C сэкономил бы ~$3,500 на убытках.",
-            "Когда вы нарушаете правило «1% риска», средний убыток составляет $680 против $85 при соблюдении. Одно это правило защищает ~$2,400/месяц.",
-            "Лондонская сессия (71% WR, +$8,200) значительно превосходит Нью-Йорк (52% WR, +$1,100). Рассмотрите сокращение объёма торговли на NY.",
-            "Ваши «точные» входы имеют 85% WR против «ранних» входов с 28% WR. Ожидание подтверждения — ваша самая прибыльная привычка.",
-            "Торговля в спокойном состоянии даёт 72% WR (+$8,400) против раздражения с 35% WR (-$2,100). Правило паузы после 2 убытков явно работает в марте и апреле.",
+            "Правило ожидания подтверждения входа дает вам winrate 82.4% при соблюдении против 28.6% при нарушении — это разница в $1,169 среднего результата на сделку. Вы нарушали это правило в 7 сделках и потеряли $314 в среднем на каждой, в то время как соблюдение дало вам +$855. Переставайте входить по первому сигналу и ждите второго подтверждения на графике — это ваше главное конкурентное преимущество.",
+            "Четыре сделки с риском более 1% на позицию дали вам убыток 100% и потерю $3,796 в сумме (в среднем -$949 за сделку). При соблюдении этого правила ваш winrate поднимается на 83.3% и вы зарабатываете в среднем +$700. Скорректируйте размер позиции прямо сейчас — даже небольшой перекос в положении превращает прибыльный тренд в слив.",
+            "Торговля по тренду H1+ работает для вас идеально: 83.3% побед при соблюдении против 20% при нарушении. В пяти сделках против тренда вы потеряли $2,630 ($526 в среднем), а 24 сделки по тренду дали +$16,800. Перестаньте искать контр-тренды — ваши навыки работают только на сильных трендах.",
+            "Эмоциональное состояние напрямую определяет ваши результаты: в состоянии уверенности вы выигрываете все сделки, а в гневе, беспокойстве и нетерпении у вас winrate 0%. Четыре сделки в состоянии нетерпения обошлись вам в $2,276 потерь, пять сделок в раздражении — в $2,351. Заведите правило: если вы испытываете гнев, тревогу или нетерпение — закрывайте терминал и выходите из сессии.",
+            "Лондонская сессия дает вам только 57.1% побед при средней прибыли $10,188, но это за счет объема (28 сделок). Нью-йоркская сессия — это ваша золотая жила: 78.6% побед, $2,522 прибыли при 14 сделках. Сконцентрируйте основную торговлю на нью-йоркской сессии и ограничьте активность в Лондоне только высокоточными точками входа.",
         ]
     db.add(AIAnalysis(
         user_id=user.id,
