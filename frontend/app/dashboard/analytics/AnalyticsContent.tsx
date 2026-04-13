@@ -1013,15 +1013,15 @@ function AnalyticsPageContent() {
                   <p className="text-xs text-muted-foreground/60 italic py-2">{t("analytics.gradeNoData")}</p>
                 ) : (() => {
                   const grades = analytics.trade_grades;
-                  const best = grades.find((g) => g.grade === "A+");
+                  const aPlusItems = grades.filter((g) => g.grade === "A+");
                   const aItems = grades.filter((g) => g.grade === "A");
                   const bItems = grades.filter((g) => g.grade === "B");
                   const cItems = grades.filter((g) => g.grade === "C");
                   return (
                     <div className="space-y-2">
-                      {/* A+ hero or empty message */}
-                      {best ? (
-                        <div className="flex items-center gap-4 rounded-lg border border-green-500/30 bg-green-500/5 px-4 py-3">
+                      {/* A+ hero(s) or empty message */}
+                      {aPlusItems.length > 0 ? aPlusItems.map((best) => (
+                        <div key={best.combo} className="flex items-center gap-4 rounded-lg border border-green-500/30 bg-green-500/5 px-4 py-3">
                           <span className="px-2 py-0.5 rounded bg-green-600 text-white text-xs font-bold shrink-0">A+</span>
                           <span className="text-sm font-semibold">{best.combo}</span>
                           <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
@@ -1030,7 +1030,7 @@ function AnalyticsPageContent() {
                             <span className={`font-medium ${best.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(best.total_pnl)}</span>
                           </div>
                         </div>
-                      ) : (
+                      )) : (
                         <div className="rounded-lg border border-border bg-card px-4 py-3">
                           <div className="flex items-center gap-3">
                             <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-bold shrink-0">A+</span>

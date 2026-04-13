@@ -52,10 +52,12 @@ function ConfluenceForm({
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("confluences.descLabel")}</Label>
-            <Input
+            <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t("confluences.descPlaceholder")}
+              rows={3}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-card text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary resize-y"
             />
           </div>
           <div>
@@ -156,7 +158,7 @@ export default function ConfluencesPage() {
                   <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.color }} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{c.name}</p>
-                    {c.description && <p className="text-xs text-muted-foreground truncate">{c.description}</p>}
+                    {c.description && <p className="text-xs text-muted-foreground whitespace-pre-line">{c.description}</p>}
                   </div>
                   {!isMentorView && (
                   <div className="flex gap-1">

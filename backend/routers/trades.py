@@ -366,13 +366,15 @@ def get_analytics(
             "grade": "",
         })
 
-    # Rank by profit_factor desc, assign threshold-based grades
-    # A+ = #1 if PF >= 1.5, A = PF >= 1.5, B = PF 1.0-1.5, C = PF < 1.0
-    combo_stats_raw.sort(key=lambda x: x["profit_factor"], reverse=True)
-    for idx, cs in enumerate(combo_stats_raw):
+    # Rank by profit_factor desc, tiebreak by trade count desc
+    # A+ = single best (highest PF, most trades if tied), A = PF >= 1.5, B = PF 1.0-1.5, C = PF < 1.0
+    combo_stats_raw.sort(key=lambda x: (x["profit_factor"], x["count"]), reverse=True)
+    a_plus_assigned = False
+    for cs in combo_stats_raw:
         pf = cs["profit_factor"]
-        if idx == 0 and pf >= 1.5:
+        if not a_plus_assigned and pf >= 1.5:
             cs["grade"] = "A+"
+            a_plus_assigned = True
         elif pf >= 1.5:
             cs["grade"] = "A"
         elif pf >= 1.0:
