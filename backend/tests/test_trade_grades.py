@@ -1,6 +1,4 @@
-"""Tests for auto trade grades (confluence combo grading in analytics)."""
-
-import pytest
+"""Tests for auto trade grades (threshold-based: A+ PF>=1.5 #1, A PF>=1.5, B PF 1.0-1.5, C PF<1.0)."""
 
 TRADE_BASE = {
     "symbol": "EURUSD",
@@ -37,90 +35,107 @@ def _create_trade(client, auth_headers, account_id, profit_loss, confluence_ids=
     return resp.json()
 
 
-def test_grades_returned_in_analytics(client, auth_headers, account):
-    """Two combos with 6+ trades each; the one with higher PF gets A+."""
-    conf_a = _create_confluence(client, auth_headers, "FVG")
-    conf_b = _create_confluence(client, auth_headers, "OrderBlock", "#EF4444")
+def test_threshold_grading(client, auth_headers, account):
+    """A+ = #1 with PF>=1.5, A = PF>=1.5, B = PF 1.0-1.5, C = PF<1.0."""
+    good = _create_confluence(client, auth_headers, "GoodSetup")
+    ok = _create_confluence(client, auth_headers, "OkSetup")
+    bad = _create_confluence(client, auth_headers, "BadSetup")
 
-    # Combo A: 5 wins (+100) and 1 loss (-50) -> PF = 500/50 = 10.0
-    for _ in range(5):
-        _create_trade(client, auth_headers, account["id"], 100.0, [conf_a["id"]])
-    _create_trade(client, auth_headers, account["id"], -50.0, [conf_a["id"]])
+    # GoodSetup: 3 wins, 0 losses → PF 99 → A+
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 100.0, [good["id"]])
 
-    # Combo B: 3 wins (+80) and 3 losses (-90) -> PF = 240/270 = 0.89
-    for _ in range(3):
-        _create_trade(client, auth_headers, account["id"], 80.0, [conf_b["id"]])
-    for _ in range(3):
-        _create_trade(client, auth_headers, account["id"], -90.0, [conf_b["id"]])
+    # OkSetup: 2 wins, 2 losses → PF = 100/80 = 1.25 → B
+    for _ in range(2):
+        _create_trade(client, auth_headers, account["id"], 50.0, [ok["id"]])
+    for _ in range(2):
+        _create_trade(client, auth_headers, account["id"], -40.0, [ok["id"]])
+    _create_trade(client, auth_headers, account["id"], -1.0, [ok["id"]])
+
+    # BadSetup: 1 win, 2 losses → PF < 1.0 → C
+    _create_trade(client, auth_headers, account["id"], 30.0, [bad["id"]])
+    _create_trade(client, auth_headers, account["id"], -50.0, [bad["id"]])
+    _create_trade(client, auth_headers, account["id"], -40.0, [bad["id"]])
 
     resp = client.get("/api/trades/analytics", headers=auth_headers)
     assert resp.status_code == 200
-    data = resp.json()
+    grades = resp.json()["trade_grades"]
 
-    grades = data["trade_grades"]
-    assert len(grades) == 2
-
-    # First entry (sorted by PF desc) should be FVG with A+
-    best = grades[0]
-    assert best["combo"] == "FVG"
-    assert best["grade"] == "A+"
-    assert best["count"] == 6
-    assert best["wins"] == 5
-    assert best["losses"] == 1
-    assert best["profit_factor"] == 10.0
-
-    # Check all expected fields exist on second entry
-    second = grades[1]
-    assert second["combo"] == "OrderBlock"
-    assert second["grade"] in ("A", "B", "C")
-    for key in ("count", "wins", "losses", "win_rate", "total_pnl", "avg_pnl", "profit_factor"):
-        assert key in second
+    grade_map = {g["combo"]: g["grade"] for g in grades}
+    assert grade_map["GoodSetup"] == "A+"
+    assert grade_map["OkSetup"] == "B"
+    assert grade_map["BadSetup"] == "C"
 
 
-def test_grades_require_min_5_trades(client, auth_headers, account):
-    """Combos with fewer than 5 trades should not appear in grades."""
-    conf = _create_confluence(client, auth_headers, "BOS")
+def test_all_profitable_no_c(client, auth_headers, account):
+    """When all setups have PF >= 1.0, no C grades should appear."""
+    s1 = _create_confluence(client, auth_headers, "Setup1")
+    s2 = _create_confluence(client, auth_headers, "Setup2")
 
-    for _ in range(4):
+    # Both profitable with PF > 1.5
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 100.0, [s1["id"]])
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 80.0, [s2["id"]])
+
+    resp = client.get("/api/trades/analytics", headers=auth_headers)
+    grades = resp.json()["trade_grades"]
+    c_grades = [g for g in grades if g["grade"] == "C"]
+    assert len(c_grades) == 0
+
+
+def test_individual_and_combo_both_graded(client, auth_headers, account):
+    """Individual setups AND combos both appear in grades."""
+    fvg = _create_confluence(client, auth_headers, "FVG")
+    ob = _create_confluence(client, auth_headers, "OrderBlock")
+
+    # 3 trades with FVG only
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 100.0, [fvg["id"]])
+
+    # 3 trades with FVG + OrderBlock combo
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 200.0, [fvg["id"], ob["id"]])
+
+    resp = client.get("/api/trades/analytics", headers=auth_headers)
+    grades = resp.json()["trade_grades"]
+    combos = {g["combo"] for g in grades}
+
+    assert "FVG" in combos          # FVG counted across all 6 trades
+    assert "OrderBlock" in combos   # OrderBlock counted in 3 combo trades
+    assert "FVG + OrderBlock" in combos  # combo entry
+
+    fvg_grade = next(g for g in grades if g["combo"] == "FVG")
+    assert fvg_grade["count"] == 6  # 3 solo + 3 combo
+
+
+def test_require_min_3_trades(client, auth_headers, account):
+    """Setups with fewer than 3 trades don't appear."""
+    conf = _create_confluence(client, auth_headers, "TooFew")
+    for _ in range(2):
         _create_trade(client, auth_headers, account["id"], 100.0, [conf["id"]])
 
     resp = client.get("/api/trades/analytics", headers=auth_headers)
-    assert resp.status_code == 200
     assert resp.json()["trade_grades"] == []
 
 
-def test_untagged_trades_excluded(client, auth_headers, account):
-    """Trades without confluences should not produce any grade entries."""
-    for _ in range(6):
+def test_untagged_excluded(client, auth_headers, account):
+    """Trades without confluences produce no grades."""
+    for _ in range(5):
         _create_trade(client, auth_headers, account["id"], 100.0)
 
     resp = client.get("/api/trades/analytics", headers=auth_headers)
-    assert resp.status_code == 200
     assert resp.json()["trade_grades"] == []
 
 
-def test_combo_treated_differently_from_single(client, auth_headers, account):
-    """[FVG] and [FVG + OrderBlock] are separate combos."""
-    conf_fvg = _create_confluence(client, auth_headers, "FVG")
-    conf_ob = _create_confluence(client, auth_headers, "OrderBlock", "#EF4444")
-
-    # 5 trades with only FVG
-    for _ in range(5):
-        _create_trade(client, auth_headers, account["id"], 100.0, [conf_fvg["id"]])
-
-    # 5 trades with FVG + OrderBlock
-    for _ in range(5):
-        _create_trade(
-            client, auth_headers, account["id"], 80.0,
-            [conf_fvg["id"], conf_ob["id"]],
-        )
+def test_pf_no_losses_is_high(client, auth_headers, account):
+    """100% win rate → PF 99, qualifies for A+."""
+    conf = _create_confluence(client, auth_headers, "Perfect")
+    for _ in range(3):
+        _create_trade(client, auth_headers, account["id"], 100.0, [conf["id"]])
 
     resp = client.get("/api/trades/analytics", headers=auth_headers)
-    assert resp.status_code == 200
-
     grades = resp.json()["trade_grades"]
-    assert len(grades) == 2
-
-    combos = {g["combo"] for g in grades}
-    assert "FVG" in combos
-    assert "FVG + OrderBlock" in combos
+    assert len(grades) == 1
+    assert grades[0]["profit_factor"] == 99.0
+    assert grades[0]["grade"] == "A+"

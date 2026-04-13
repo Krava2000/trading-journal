@@ -662,7 +662,10 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Analytics extra
     "analytics.tradeGrades": "Грейды сделок",
-    "analytics.tradeGradesDesc": "Автоматический рейтинг ваших сетапов и их комбинаций по реальной эффективности. A+ — ваш лучший паттерн.",
+    "analytics.tradeGradesDesc": "Автоматический рейтинг ваших сетапов и их комбинаций по реальной эффективности. A+ — ваш лучший паттерн. Чем больше сделок вы размечаете — тем точнее результат.",
+    "analytics.gradeNoData": "Недостаточно данных для грейдов. Разметьте сетапы минимум в 3 сделках — грейды появятся автоматически.",
+    "analytics.gradeNoAPlus": "A+ сетап пока не найден — продолжайте размечать сделки, и он появится!",
+    "analytics.gradeNoC": "Убыточных сетапов нет — отличная работа!",
     "analytics.confCombo": "Комбо-анализ",
     "analytics.confComboHint": "Сделки, в которых присутствуют ВСЕ выбранные сетапы",
     "analytics.confSelected": "выбрано",
@@ -1271,7 +1274,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryL3": "Двойное дно, флаг, голова и плечи",
     "guide.entryL4": "Новостной импульс, ордер-блок, ликвидность",
     "guide.entryP2": "Присваивайте сетап каждой сделке. Через 30–50 сделок аналитика покажет, какие из них приносят прибыль, а какие тихо сливают депозит.",
-    "guide.entryP3": "A+ сетап — это ваш лучший, самый прибыльный паттерн входа. У каждого трейдера он свой. Если вы пока не знаете свой — ничего страшного, DnevnikTrade автоматически найдёт его в ваших данных!",
+    "guide.entryP3": "A+ сетап — это лучший и самый прибыльный паттерн входа. У каждого трейдера он свой. Если вы пока не знаете свой — ничего страшного, DnevnikTrade создан специально для того, чтобы помочь вам его найти!",
 
     "guide.rulesTitle": "Правила — фундамент дисциплины",
     "guide.rulesP1": "Во вкладке «Правила» создайте свой чеклист. При редактировании каждой сделки вы будете отмечать, какие правила соблюдали, а какие нарушили. Примеры:",
@@ -2008,7 +2011,10 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Analytics extra
     "analytics.tradeGrades": "Trade Grades",
-    "analytics.tradeGradesDesc": "Auto-rated ranking of your setups and combos by real performance. A+ is your best pattern.",
+    "analytics.tradeGradesDesc": "Auto-rated ranking of your setups and combos by real performance. A+ is your best pattern. The more trades you label, the more accurate the results.",
+    "analytics.gradeNoData": "Not enough data for grades. Label setups on at least 3 trades and grades will appear automatically.",
+    "analytics.gradeNoAPlus": "No A+ setup found yet — keep labeling trades and it will appear!",
+    "analytics.gradeNoC": "No losing setups — great job!",
     "analytics.confCombo": "Combo analysis",
     "analytics.confComboHint": "Trades containing ALL selected setups",
     "analytics.confSelected": "selected",
@@ -2613,7 +2619,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryL3": "Double bottom, flag, head and shoulders",
     "guide.entryL4": "News impulse, order block, liquidity grab",
     "guide.entryP2": "Assign a setup to every trade. After 30–50 trades, analytics shows which ones make money and which quietly drain your account.",
-    "guide.entryP3": "An A+ setup is your best, most profitable entry pattern. Every trader has their own. If you don't know yours yet — no worries, DnevnikTrade will automatically find it in your data!",
+    "guide.entryP3": "An A+ setup is the best and most profitable entry pattern. Every trader has their own. If you don't know yours yet — no worries, DnevnikTrade was built specifically to help you find it!",
 
     "guide.rulesTitle": "Rules — The Foundation of Discipline",
     "guide.rulesP1": "In the Rules tab, create your checklist. When editing each trade, you'll mark which rules you followed and which you broke. Examples:",

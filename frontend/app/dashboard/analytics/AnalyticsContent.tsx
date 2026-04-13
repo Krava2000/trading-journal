@@ -8,7 +8,7 @@ import {
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, Sparkles } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -732,6 +732,7 @@ function AnalyticsPageContent() {
   const [sortCol, setSortCol] = useState("winRate");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
+  const [expandedGrade, setExpandedGrade] = useState<string | null>(null);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [instrumentSymbol, setInstrumentSymbol] = useState<string | null>(null);
@@ -1002,49 +1003,137 @@ function AnalyticsPageContent() {
               <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} {t("overview.totalTrades").toLowerCase()}</span>
             </div>
 
-            {analytics?.trade_grades && analytics.trade_grades.length > 0 && (
+            {analytics && (
               <div className="space-y-3">
                 <div>
                   <h3 className="text-sm font-semibold">{t("analytics.tradeGrades")}</h3>
                   <p className="text-xs text-muted-foreground">{t("analytics.tradeGradesDesc")}</p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {analytics.trade_grades.map((tg) => {
-                    const gradeColors: Record<string, string> = {
-                      "A+": "bg-green-600 text-white",
-                      "A": "bg-blue-600 text-white",
-                      "B": "bg-yellow-600 text-white",
-                      "C": "bg-red-600/20 text-red-400",
-                    };
-                    return (
-                      <div key={tg.combo} className="rounded-xl border border-border bg-card p-4 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium truncate flex-1">{tg.combo}</span>
-                          <span className={`px-2 py-0.5 rounded text-xs font-bold ${gradeColors[tg.grade]}`}>{tg.grade}</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
-                          <div>
-                            <p className="text-foreground font-medium">{tg.count}</p>
-                            <p>{t("analytics.trades")}</p>
-                          </div>
-                          <div>
-                            <p className="text-foreground font-medium">{tg.win_rate}%</p>
-                            <p>Win rate</p>
-                          </div>
-                          <div>
-                            <p className={`font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                              {fmtCurrency(tg.total_pnl)}
-                            </p>
-                            <p>P&L</p>
+                {!analytics.trade_grades || analytics.trade_grades.length === 0 ? (
+                  <p className="text-xs text-muted-foreground/60 italic py-2">{t("analytics.gradeNoData")}</p>
+                ) : (() => {
+                  const grades = analytics.trade_grades;
+                  const best = grades.find((g) => g.grade === "A+");
+                  const aItems = grades.filter((g) => g.grade === "A");
+                  const bItems = grades.filter((g) => g.grade === "B");
+                  const cItems = grades.filter((g) => g.grade === "C");
+                  return (
+                    <div className="space-y-2">
+                      {/* A+ hero or empty message */}
+                      {best ? (
+                        <div className="flex items-center gap-4 rounded-lg border border-green-500/30 bg-green-500/5 px-4 py-3">
+                          <span className="px-2 py-0.5 rounded bg-green-600 text-white text-xs font-bold shrink-0">A+</span>
+                          <span className="text-sm font-semibold">{best.combo}</span>
+                          <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
+                            <span>{best.count} сд.</span>
+                            <span className="text-foreground font-medium">{best.win_rate}%</span>
+                            <span className={`font-medium ${best.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(best.total_pnl)}</span>
                           </div>
                         </div>
-                        <div className="text-xs text-muted-foreground">
-                          PF: <span className="text-foreground">{tg.profit_factor}</span>
+                      ) : (
+                        <div className="rounded-lg border border-border bg-card px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-bold shrink-0">A+</span>
+                            <span className="text-xs text-muted-foreground/60 italic">{t("analytics.gradeNoAPlus")}</span>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      )}
+                      {/* A tier — always expanded, highlighted */}
+                      {aItems.length > 0 && (
+                        <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 px-4 py-2.5">
+                          <div className="flex items-center gap-3 mb-2">
+                            <span className="px-2 py-0.5 rounded bg-blue-600 text-white text-xs font-bold">A</span>
+                          </div>
+                          <div className="space-y-1">
+                            {aItems.map((tg) => (
+                              <div key={tg.combo} className="flex items-center justify-between text-xs py-0.5">
+                                <span className="font-medium">{tg.combo}</span>
+                                <div className="flex items-center gap-4 text-muted-foreground">
+                                  <span>{tg.count} сд.</span>
+                                  <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
+                                  <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {/* B tier — collapsed, clickable */}
+                      {bItems.length > 0 && (() => {
+                        const isOpen = expandedGrade === "B";
+                        return (
+                          <div className="rounded-lg border border-yellow-500/20 bg-card overflow-hidden">
+                            <button onClick={() => setExpandedGrade(isOpen ? null : "B")} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-yellow-500/5 transition-colors cursor-pointer">
+                              <span className="text-xs font-bold text-yellow-400 shrink-0 w-4">B</span>
+                              <div className="flex flex-wrap gap-x-1 gap-y-0.5 flex-1">
+                                {bItems.map((tg, i) => (
+                                  <span key={tg.combo} className="text-xs text-foreground/80">
+                                    {tg.combo}{i < bItems.length - 1 ? <span className="text-muted-foreground/40 mx-0.5">·</span> : ""}
+                                  </span>
+                                ))}
+                              </div>
+                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                            </button>
+                            {isOpen && (
+                              <div className="border-t border-border px-4 py-2 space-y-1.5">
+                                {bItems.map((tg) => (
+                                  <div key={tg.combo} className="flex items-center justify-between text-xs py-1">
+                                    <span className="font-medium">{tg.combo}</span>
+                                    <div className="flex items-center gap-4 text-muted-foreground">
+                                      <span>{tg.count} сд.</span>
+                                      <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
+                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {/* C tier — collapsed or "good job" message */}
+                      {cItems.length > 0 ? (() => {
+                        const isOpen = expandedGrade === "C";
+                        return (
+                          <div className="rounded-lg border border-red-500/20 bg-card overflow-hidden">
+                            <button onClick={() => setExpandedGrade(isOpen ? null : "C")} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-red-500/5 transition-colors cursor-pointer">
+                              <span className="text-xs font-bold text-red-400 shrink-0 w-4">C</span>
+                              <div className="flex flex-wrap gap-x-1 gap-y-0.5 flex-1">
+                                {cItems.map((tg, i) => (
+                                  <span key={tg.combo} className="text-xs text-foreground/80">
+                                    {tg.combo}{i < cItems.length - 1 ? <span className="text-muted-foreground/40 mx-0.5">·</span> : ""}
+                                  </span>
+                                ))}
+                              </div>
+                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                            </button>
+                            {isOpen && (
+                              <div className="border-t border-border px-4 py-2 space-y-1.5">
+                                {cItems.map((tg) => (
+                                  <div key={tg.combo} className="flex items-center justify-between text-xs py-1">
+                                    <span className="font-medium">{tg.combo}</span>
+                                    <div className="flex items-center gap-4 text-muted-foreground">
+                                      <span>{tg.count} сд.</span>
+                                      <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
+                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })() : (
+                        <div className="rounded-lg border border-border bg-card px-4 py-2.5">
+                          <div className="flex items-center gap-3">
+                            <span className="text-xs font-bold text-muted-foreground shrink-0 w-4">C</span>
+                            <span className="text-xs text-green-400/80 italic">{t("analytics.gradeNoC")}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

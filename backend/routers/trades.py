@@ -304,8 +304,8 @@ def get_analytics(
         "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else 0,
     } for r in conf_rows]
 
-    # ── 5b. Trade grades (by confluence combo) ─────────────────────────────────
-    # Fetch trades with their confluences to build combo keys
+    # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
+    # Fetch trades with their confluences
     grade_trades = db.query(
         Trade.id, Trade.profit_loss,
     ).filter(*pnl_filter).all()
@@ -313,7 +313,6 @@ def get_analytics(
     grade_trade_ids = [t.id for t in grade_trades]
     trade_pnl_map = {t.id: float(t.profit_loss) for t in grade_trades}
 
-    # Get confluence names for each trade
     if grade_trade_ids:
         tc_rows = db.query(
             TC.trade_id, ConfModel.name,
@@ -323,61 +322,60 @@ def get_analytics(
     else:
         tc_rows = []
 
-    # Build trade_id → sorted combo key
     from collections import defaultdict
     trade_confs: dict[int, list[str]] = defaultdict(list)
     for tc in tc_rows:
         trade_confs[tc.trade_id].append(tc.name)
 
-    # Group trades by combo key
-    combo_trades: dict[str, list[float]] = defaultdict(list)
+    # Group trades by BOTH individual setups AND exact combos
+    setup_trades: dict[str, list[float]] = defaultdict(list)
     for tid, pnl in trade_pnl_map.items():
         names = trade_confs.get(tid)
         if not names:
-            continue  # skip trades with no confluences
-        combo_key = " + ".join(sorted(names))
-        combo_trades[combo_key].append(pnl)
+            continue
+        # Add to each individual setup
+        for name in names:
+            setup_trades[name].append(pnl)
+        # Add to combo (only if 2+ setups)
+        if len(names) >= 2:
+            combo_key = " + ".join(sorted(names))
+            setup_trades[combo_key].append(pnl)
 
-    # Calculate stats for combos with >= 5 trades
+    # Calculate stats (min 3 trades to qualify)
     combo_stats_raw = []
-    for combo_key, pnls in combo_trades.items():
-        if len(pnls) < 5:
+    for key, pnls in setup_trades.items():
+        if len(pnls) < 3:
             continue
         wins_c = sum(1 for p in pnls if p > 0)
-        losses_c2 = sum(1 for p in pnls if p < 0)
-        gp2 = sum(p for p in pnls if p > 0)
-        gl2 = sum(abs(p) for p in pnls if p < 0)
-        pf2 = round(gp2 / gl2, 2) if gl2 > 0 else 0.0
+        losses_c = sum(1 for p in pnls if p < 0)
+        gp = sum(p for p in pnls if p > 0)
+        gl = sum(abs(p) for p in pnls if p < 0)
+        pf = round(gp / gl, 2) if gl > 0 else 99.0
         combo_stats_raw.append({
-            "combo": combo_key,
+            "combo": key,
             "count": len(pnls),
             "wins": wins_c,
-            "losses": losses_c2,
+            "losses": losses_c,
             "win_rate": round(wins_c / len(pnls) * 100, 1),
             "total_pnl": round(sum(pnls), 2),
             "avg_pnl": round(sum(pnls) / len(pnls), 2),
-            "profit_factor": pf2,
+            "profit_factor": pf,
             "grade": "",
         })
 
-    # Rank by profit_factor desc, assign grades
+    # Rank by profit_factor desc, assign threshold-based grades
+    # A+ = #1 if PF >= 1.5, A = PF >= 1.5, B = PF 1.0-1.5, C = PF < 1.0
     combo_stats_raw.sort(key=lambda x: x["profit_factor"], reverse=True)
     for idx, cs in enumerate(combo_stats_raw):
-        if idx == 0:
+        pf = cs["profit_factor"]
+        if idx == 0 and pf >= 1.5:
             cs["grade"] = "A+"
+        elif pf >= 1.5:
+            cs["grade"] = "A"
+        elif pf >= 1.0:
+            cs["grade"] = "B"
         else:
-            remaining = len(combo_stats_raw) - 1
-            if remaining > 0:
-                pos = idx - 1  # 0-based position among non-first items
-                third = remaining / 3
-                if pos < third:
-                    cs["grade"] = "A"
-                elif pos < third * 2:
-                    cs["grade"] = "B"
-                else:
-                    cs["grade"] = "C"
-            else:
-                cs["grade"] = "A"
+            cs["grade"] = "C"
 
     # ── 6. Time stats (by hour, by day of week) ──────────────────────────────
     if is_sqlite:
