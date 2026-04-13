@@ -6,7 +6,7 @@ import { useAuthStore } from "@/store/auth";
 import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Lightbulb, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -313,15 +313,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </Button>
               </Link>
             )}
-            <Button
-              variant="ghost"
-              title={collapsed ? t("nav.logout") : undefined}
-              className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-sidebar-foreground/60 hover:text-sidebar-accent-foreground`}
-              onClick={logout}
-            >
-              <LogOut size={16} />
-              {!collapsed && t("nav.logout")}
-            </Button>
+            {isDemo ? (
+              <Link href="/login">
+                <Button
+                  variant="ghost"
+                  title={collapsed ? t("nav.loginAccount") : undefined}
+                  className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-primary hover:text-primary`}
+                >
+                  <LogIn size={16} />
+                  {!collapsed && t("nav.loginAccount")}
+                </Button>
+              </Link>
+            ) : (
+              <Button
+                variant="ghost"
+                title={collapsed ? t("nav.logout") : undefined}
+                className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-sidebar-foreground/60 hover:text-sidebar-accent-foreground`}
+                onClick={logout}
+              >
+                <LogOut size={16} />
+                {!collapsed && t("nav.logout")}
+              </Button>
+            )}
           </div>
         </aside>
 

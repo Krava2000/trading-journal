@@ -1025,8 +1025,8 @@ function AnalyticsPageContent() {
                           <span className="px-2 py-0.5 rounded bg-green-600 text-white text-xs font-bold shrink-0">A+</span>
                           <span className="text-sm font-semibold">{best.combo}</span>
                           <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
-                            <span>{best.count} сд.</span>
-                            <span className="text-foreground font-medium">{best.win_rate}%</span>
+                            <span>{best.count} {t("analytics.tradesShort")}</span>
+                            <span className="text-foreground font-medium">WR {best.win_rate}%</span>
                             <span className={`font-medium ${best.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(best.total_pnl)}</span>
                           </div>
                         </div>
@@ -1038,26 +1038,33 @@ function AnalyticsPageContent() {
                           </div>
                         </div>
                       )}
-                      {/* A tier — always expanded, highlighted */}
-                      {aItems.length > 0 && (
-                        <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 px-4 py-2.5">
-                          <div className="flex items-center gap-3 mb-2">
-                            <span className="px-2 py-0.5 rounded bg-blue-600 text-white text-xs font-bold">A</span>
-                          </div>
-                          <div className="space-y-1">
-                            {aItems.map((tg) => (
-                              <div key={tg.combo} className="flex items-center justify-between text-xs py-0.5">
-                                <span className="font-medium">{tg.combo}</span>
-                                <div className="flex items-center gap-4 text-muted-foreground">
-                                  <span>{tg.count} сд.</span>
-                                  <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
-                                  <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
-                                </div>
+                      {/* A tier — collapsed, clickable */}
+                      {aItems.length > 0 && (() => {
+                        const isOpen = expandedGrade === "A";
+                        return (
+                          <div className="rounded-lg border border-blue-500/20 bg-card overflow-hidden">
+                            <button onClick={() => setExpandedGrade(isOpen ? null : "A")} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-blue-500/5 transition-colors cursor-pointer">
+                              <span className="px-2 py-0.5 rounded bg-blue-600 text-white text-xs font-bold shrink-0">A</span>
+                              <span className="text-xs text-muted-foreground">{t("analytics.gradeCount", { count: String(aItems.length) })}</span>
+                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 ml-auto transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                            </button>
+                            {isOpen && (
+                              <div className="border-t border-border px-4 py-2 space-y-1.5">
+                                {aItems.map((tg) => (
+                                  <div key={tg.combo} className="flex items-center justify-between text-xs py-1">
+                                    <span className="font-medium">{tg.combo}</span>
+                                    <div className="flex items-center gap-4 text-muted-foreground">
+                                      <span>{tg.count} {t("analytics.tradesShort")}</span>
+                                      <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
+                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
-                            ))}
+                            )}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                       {/* B tier — collapsed, clickable */}
                       {bItems.length > 0 && (() => {
                         const isOpen = expandedGrade === "B";
@@ -1065,14 +1072,8 @@ function AnalyticsPageContent() {
                           <div className="rounded-lg border border-yellow-500/20 bg-card overflow-hidden">
                             <button onClick={() => setExpandedGrade(isOpen ? null : "B")} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-yellow-500/5 transition-colors cursor-pointer">
                               <span className="text-xs font-bold text-yellow-400 shrink-0 w-4">B</span>
-                              <div className="flex flex-wrap gap-x-1 gap-y-0.5 flex-1">
-                                {bItems.map((tg, i) => (
-                                  <span key={tg.combo} className="text-xs text-foreground/80">
-                                    {tg.combo}{i < bItems.length - 1 ? <span className="text-muted-foreground/40 mx-0.5">·</span> : ""}
-                                  </span>
-                                ))}
-                              </div>
-                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                              <span className="text-xs text-muted-foreground">{t("analytics.gradeCount", { count: String(bItems.length) })}</span>
+                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 ml-auto transition-transform ${isOpen ? "rotate-90" : ""}`} />
                             </button>
                             {isOpen && (
                               <div className="border-t border-border px-4 py-2 space-y-1.5">
@@ -1080,8 +1081,8 @@ function AnalyticsPageContent() {
                                   <div key={tg.combo} className="flex items-center justify-between text-xs py-1">
                                     <span className="font-medium">{tg.combo}</span>
                                     <div className="flex items-center gap-4 text-muted-foreground">
-                                      <span>{tg.count} сд.</span>
-                                      <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
+                                      <span>{tg.count} {t("analytics.tradesShort")}</span>
+                                      <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
                                       <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
                                     </div>
                                   </div>
@@ -1098,14 +1099,8 @@ function AnalyticsPageContent() {
                           <div className="rounded-lg border border-red-500/20 bg-card overflow-hidden">
                             <button onClick={() => setExpandedGrade(isOpen ? null : "C")} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-red-500/5 transition-colors cursor-pointer">
                               <span className="text-xs font-bold text-red-400 shrink-0 w-4">C</span>
-                              <div className="flex flex-wrap gap-x-1 gap-y-0.5 flex-1">
-                                {cItems.map((tg, i) => (
-                                  <span key={tg.combo} className="text-xs text-foreground/80">
-                                    {tg.combo}{i < cItems.length - 1 ? <span className="text-muted-foreground/40 mx-0.5">·</span> : ""}
-                                  </span>
-                                ))}
-                              </div>
-                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+                              <span className="text-xs text-muted-foreground">{t("analytics.gradeCount", { count: String(cItems.length) })}</span>
+                              <ChevronRight size={14} className={`text-muted-foreground/40 shrink-0 ml-auto transition-transform ${isOpen ? "rotate-90" : ""}`} />
                             </button>
                             {isOpen && (
                               <div className="border-t border-border px-4 py-2 space-y-1.5">
@@ -1113,8 +1108,8 @@ function AnalyticsPageContent() {
                                   <div key={tg.combo} className="flex items-center justify-between text-xs py-1">
                                     <span className="font-medium">{tg.combo}</span>
                                     <div className="flex items-center gap-4 text-muted-foreground">
-                                      <span>{tg.count} сд.</span>
-                                      <span className="text-foreground w-12 text-right">{tg.win_rate}%</span>
+                                      <span>{tg.count} {t("analytics.tradesShort")}</span>
+                                      <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
                                       <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
                                     </div>
                                   </div>

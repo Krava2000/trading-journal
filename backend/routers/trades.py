@@ -327,19 +327,22 @@ def get_analytics(
     for tc in tc_rows:
         trade_confs[tc.trade_id].append(tc.name)
 
-    # Group trades by BOTH individual setups AND exact combos
+    # Group trades by individual setups AND all sub-combos
+    from itertools import combinations
     setup_trades: dict[str, list[float]] = defaultdict(list)
     for tid, pnl in trade_pnl_map.items():
         names = trade_confs.get(tid)
         if not names:
             continue
+        sorted_names = sorted(set(names))
         # Add to each individual setup
-        for name in names:
+        for name in sorted_names:
             setup_trades[name].append(pnl)
-        # Add to combo (only if 2+ setups)
-        if len(names) >= 2:
-            combo_key = " + ".join(sorted(names))
-            setup_trades[combo_key].append(pnl)
+        # Add to all pair+ sub-combos (pairs, triples, etc.)
+        for r in range(2, len(sorted_names) + 1):
+            for combo in combinations(sorted_names, r):
+                combo_key = " + ".join(combo)
+                setup_trades[combo_key].append(pnl)
 
     # Calculate stats (min 3 trades to qualify)
     combo_stats_raw = []
