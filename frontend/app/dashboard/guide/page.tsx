@@ -5,7 +5,7 @@ import { useAuthStore } from "@/store/auth";
 import { useMySubscription } from "@/lib/queries";
 import api from "@/lib/api";
 import Link from "next/link";
-import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight, Eye } from "lucide-react";
+import { BookOpen, Target, Pencil, BarChart2, Camera, ShieldCheck, Layers, Sun, ArrowRight, Eye, Upload, Tag, Sparkles } from "lucide-react";
 
 function Section({ icon: Icon, title, children }: { icon: React.ElementType; title: string; children: React.ReactNode }) {
   return (
@@ -64,6 +64,32 @@ export default function GuidePage() {
           <li>{t("guide.whyL4")}</li>
         </ul>
       </Section>
+
+      {/* How it works — the chain */}
+      <div className="rounded-xl border border-border bg-card p-6 space-y-4">
+        <h2 className="text-lg font-semibold">{t("guide.flowTitle")}</h2>
+        <p className="text-sm text-foreground/80">{t("guide.flowIntro")}</p>
+        <div className="space-y-3">
+          {([
+            { icon: Upload, step: "1", title: t("guide.flowStep1Title"), desc: t("guide.flowStep1Desc") },
+            { icon: Tag, step: "2", title: t("guide.flowStep2Title"), desc: t("guide.flowStep2Desc") },
+            { icon: BookOpen, step: "3", title: t("guide.flowStep3Title"), desc: t("guide.flowStep3Desc") },
+            { icon: BarChart2, step: "4", title: t("guide.flowStep4Title"), desc: t("guide.flowStep4Desc") },
+            { icon: Sparkles, step: "5", title: t("guide.flowStep5Title"), desc: t("guide.flowStep5Desc") },
+          ] as const).map(({ icon: Icon, step, title, desc }) => (
+            <div key={step} className="flex gap-3 items-start">
+              <div className="flex items-center justify-center w-7 h-7 rounded-md bg-primary/10 text-primary text-xs font-bold shrink-0 mt-0.5">
+                {step}
+              </div>
+              <div>
+                <p className="text-sm font-medium">{title}</p>
+                <p className="text-sm text-foreground/60">{desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+        <Tip>{t("guide.flowTip")}</Tip>
+      </div>
 
       {/* Daily routine */}
       <Section icon={Pencil} title={t("guide.routineTitle")}>
@@ -130,6 +156,7 @@ export default function GuidePage() {
           <li>{t("guide.entryL4")}</li>
         </ul>
         <p>{t("guide.entryP2")}</p>
+        <p className="font-medium text-foreground">{t("guide.entryP3")}</p>
       </Section>
 
       {/* Rules checklist */}

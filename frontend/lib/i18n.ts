@@ -1271,7 +1271,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryL3": "Двойное дно, флаг, голова и плечи",
     "guide.entryL4": "Новостной импульс, ордер-блок, ликвидность",
     "guide.entryP2": "Присваивайте сетап каждой сделке. Через 30–50 сделок аналитика покажет, какие из них приносят прибыль, а какие тихо сливают депозит.",
-    "guide.entryP3": "A+ сетап — это ваш лучший, самый прибыльный паттерн входа. У каждого трейдера он свой. Если вы пока не знаете свой — ничего страшного, DnevnikTrade создан для того чтобы его найти!",
+    "guide.entryP3": "A+ сетап — это ваш лучший, самый прибыльный паттерн входа. У каждого трейдера он свой. Если вы пока не знаете свой — ничего страшного, DnevnikTrade автоматически найдёт его в ваших данных!",
 
     "guide.rulesTitle": "Правила — фундамент дисциплины",
     "guide.rulesP1": "Во вкладке «Правила» создайте свой чеклист. При редактировании каждой сделки вы будете отмечать, какие правила соблюдали, а какие нарушили. Примеры:",
@@ -2613,7 +2613,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryL3": "Double bottom, flag, head and shoulders",
     "guide.entryL4": "News impulse, order block, liquidity grab",
     "guide.entryP2": "Assign a setup to every trade. After 30–50 trades, analytics shows which ones make money and which quietly drain your account.",
-    "guide.entryP3": "An A+ setup is your best, most profitable entry pattern. Every trader has their own. If you don't know yours yet — no worries, DnevnikTrade was built to help you find it!",
+    "guide.entryP3": "An A+ setup is your best, most profitable entry pattern. Every trader has their own. If you don't know yours yet — no worries, DnevnikTrade will automatically find it in your data!",
 
     "guide.rulesTitle": "Rules — The Foundation of Discipline",
     "guide.rulesP1": "In the Rules tab, create your checklist. When editing each trade, you'll mark which rules you followed and which you broke. Examples:",
