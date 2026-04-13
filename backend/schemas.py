@@ -317,6 +317,7 @@ class AnalyticsSummary(BaseModel):
     time_perf: Optional[List[dict]] = None
     by_symbol: Optional[List[dict]] = None
     confluence_stats: Optional[List[dict]] = None
+    trade_grades: Optional[List[dict]] = None
     streaks: Optional[dict] = None
     time_stats: Optional[dict] = None
     discipline: Optional[dict] = None

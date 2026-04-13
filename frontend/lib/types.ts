@@ -162,18 +162,19 @@ export interface Analytics {
   time_perf: { time: number; pnl: number; win: boolean }[] | null;
   by_symbol: SymbolPnl[] | null;
   confluence_stats: ConfluenceStatItem[] | null;
+  trade_grades: TradeGrade[] | null;
   streaks: StreakData | null;
   time_stats: { by_hour: HourStat[]; by_day: DayStat[] } | null;
   discipline: DisciplineStats | null;
 }
 
-export interface ClassStat { classification: string; count: number; wins: number; win_rate: number; total_pnl: number; avg_pnl: number; }
+export interface TradeGrade { combo: string; count: number; wins: number; losses: number; win_rate: number; total_pnl: number; avg_pnl: number; profit_factor: number; grade: string; }
 export interface RuleSide { count: number; wins: number; win_rate: number; pnl: number; avg_pnl: number; }
 export interface RuleStat { rule_id: number; rule_name: string; rule_color: string; followed: RuleSide; broken: RuleSide; }
 export interface EmotionStat { emotion: string; count: number; wins: number; win_rate: number; total_pnl: number; avg_pnl: number; }
 export interface EntryQualityStat { quality: string; count: number; wins: number; win_rate: number; total_pnl: number; avg_pnl: number; }
 export interface SessionStat { session: string; count: number; wins: number; win_rate: number; total_pnl: number; avg_pnl: number; }
-export interface DisciplineStats { by_class: ClassStat[]; by_rule: RuleStat[]; by_emotion: EmotionStat[]; by_entry_quality: EntryQualityStat[]; by_session: SessionStat[]; }
+export interface DisciplineStats { by_rule: RuleStat[]; by_emotion: EmotionStat[]; by_entry_quality: EntryQualityStat[]; by_session: SessionStat[]; }
 
 export interface AdminStats {
   total_users: number;

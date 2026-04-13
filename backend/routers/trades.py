@@ -304,6 +304,81 @@ def get_analytics(
         "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else 0,
     } for r in conf_rows]
 
+    # ── 5b. Trade grades (by confluence combo) ─────────────────────────────────
+    # Fetch trades with their confluences to build combo keys
+    grade_trades = db.query(
+        Trade.id, Trade.profit_loss,
+    ).filter(*pnl_filter).all()
+
+    grade_trade_ids = [t.id for t in grade_trades]
+    trade_pnl_map = {t.id: float(t.profit_loss) for t in grade_trades}
+
+    # Get confluence names for each trade
+    if grade_trade_ids:
+        tc_rows = db.query(
+            TC.trade_id, ConfModel.name,
+        ).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
+            TC.trade_id.in_(grade_trade_ids)
+        ).all()
+    else:
+        tc_rows = []
+
+    # Build trade_id → sorted combo key
+    from collections import defaultdict
+    trade_confs: dict[int, list[str]] = defaultdict(list)
+    for tc in tc_rows:
+        trade_confs[tc.trade_id].append(tc.name)
+
+    # Group trades by combo key
+    combo_trades: dict[str, list[float]] = defaultdict(list)
+    for tid, pnl in trade_pnl_map.items():
+        names = trade_confs.get(tid)
+        if not names:
+            continue  # skip trades with no confluences
+        combo_key = " + ".join(sorted(names))
+        combo_trades[combo_key].append(pnl)
+
+    # Calculate stats for combos with >= 5 trades
+    combo_stats_raw = []
+    for combo_key, pnls in combo_trades.items():
+        if len(pnls) < 5:
+            continue
+        wins_c = sum(1 for p in pnls if p > 0)
+        losses_c2 = sum(1 for p in pnls if p < 0)
+        gp2 = sum(p for p in pnls if p > 0)
+        gl2 = sum(abs(p) for p in pnls if p < 0)
+        pf2 = round(gp2 / gl2, 2) if gl2 > 0 else 0.0
+        combo_stats_raw.append({
+            "combo": combo_key,
+            "count": len(pnls),
+            "wins": wins_c,
+            "losses": losses_c2,
+            "win_rate": round(wins_c / len(pnls) * 100, 1),
+            "total_pnl": round(sum(pnls), 2),
+            "avg_pnl": round(sum(pnls) / len(pnls), 2),
+            "profit_factor": pf2,
+            "grade": "",
+        })
+
+    # Rank by profit_factor desc, assign grades
+    combo_stats_raw.sort(key=lambda x: x["profit_factor"], reverse=True)
+    for idx, cs in enumerate(combo_stats_raw):
+        if idx == 0:
+            cs["grade"] = "A+"
+        else:
+            remaining = len(combo_stats_raw) - 1
+            if remaining > 0:
+                pos = idx - 1  # 0-based position among non-first items
+                third = remaining / 3
+                if pos < third:
+                    cs["grade"] = "A"
+                elif pos < third * 2:
+                    cs["grade"] = "B"
+                else:
+                    cs["grade"] = "C"
+            else:
+                cs["grade"] = "A"
+
     # ── 6. Time stats (by hour, by day of week) ──────────────────────────────
     if is_sqlite:
         hour_expr = func.cast(func.strftime("%H", Trade.open_time), Integer)
@@ -470,26 +545,7 @@ def get_analytics(
     # ── 8. Discipline stats ────────────────────────────────────────────────────
     from ..models import Rule as RuleModel, TradeRuleCheck as TRC
 
-    # 8a. By classification (A+/A/B/C)
-    class_rows = db.query(
-        Trade.classification,
-        func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
-    ).filter(*pnl_filter, Trade.classification.isnot(None)).group_by(Trade.classification).all()
-
-    class_order = {"A+": 0, "A": 1, "B": 2, "C": 3}
-    by_class = sorted([{
-        "classification": r.classification,
-        "count": r.total,
-        "wins": r.wins or 0,
-        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
-        "total_pnl": round(float(r.pnl or 0), 2),
-        "avg_pnl": round(float(r.avg_pnl or 0), 2),
-    } for r in class_rows], key=lambda x: class_order.get(x["classification"], 99))
-
-    # 8b. By rule compliance
+    # 8a. By rule compliance
     rule_rows = db.query(
         RuleModel.id, RuleModel.name, RuleModel.color,
         TRC.followed,
@@ -574,7 +630,6 @@ def get_analytics(
     } for r in sess_rows], key=lambda x: x["total_pnl"], reverse=True)
 
     discipline = {
-        "by_class": by_class,
         "by_rule": by_rule,
         "by_emotion": by_emotion,
         "by_entry_quality": by_entry_quality,
@@ -602,6 +657,7 @@ def get_analytics(
         time_perf=time_perf_data,
         by_symbol=by_symbol,
         confluence_stats=confluence_stats,
+        trade_grades=combo_stats_raw,
         streaks=streaks,
         time_stats={"by_hour": by_hour, "by_day": by_day},
         discipline=discipline,

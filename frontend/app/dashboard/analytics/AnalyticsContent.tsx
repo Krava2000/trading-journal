@@ -1380,46 +1380,6 @@ function AnalyticsPageContent() {
 
             return (
               <div className="space-y-6 pt-4">
-                {/* By Classification */}
-                {d.by_class.length > 0 ? (
-                  <Card className="p-5">
-                    <h3 className="font-semibold mb-1">{t("analytics.byClass")}</h3>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-20">{t("analytics.class")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {d.by_class.map((r) => (
-                          <TableRow key={r.classification}>
-                            <TableCell>
-                              <Badge variant={r.classification === "A+" ? "default" : r.classification === "A" ? "secondary" : "outline"}
-                                className={r.classification === "A+" ? "bg-green-600 text-white" : r.classification === "A" ? "bg-blue-600 text-white" : r.classification === "C" ? "bg-red-600/20 text-red-400 border-red-600/30" : ""}>
-                                {r.classification}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">{r.count}</TableCell>
-                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
-                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
-                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                ) : (
-                  <Card className="p-5 text-center text-muted-foreground">
-                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byClass")}</h3>
-                    <p className="text-sm">{t("analytics.noData")}</p>
-                    <p className="text-xs mt-1">{t("analytics.noDataClass")}</p>
-                  </Card>
-                )}
-
                 {/* By Rules */}
                 {d.by_rule.length > 0 ? (
                   <Card className="p-5">
