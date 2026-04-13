@@ -47,7 +47,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
   };
 
   return (
-    <div className={`min-h-screen ${bg}`}>
+    <div className={`min-h-screen flex flex-col ${bg}`}>
       {/* Nav */}
       <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
@@ -96,7 +96,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
       </nav>
 
       {/* Content */}
-      <main className="pt-16">{children}</main>
+      <main className="pt-16 flex-1">{children}</main>
 
       {/* Footer */}
       <footer className={`border-t ${borderColor} py-12 px-6`}>
