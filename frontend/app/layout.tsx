@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: "DnevnikTrade — дневник трейдера и журнал сделок с AI-анализом",
-  description: "DnevnikTrade — дневник трейдера и журнал сделок с AI-анализом. Импорт из любого брокера, аналитика, отслеживание эмоций и правил. Бесплатно.",
+  title: "DnevnikTrade — Дневник трейдера и журнал сделок с AI-анализом",
+  description: "Дневник трейдера и журнал сделок с AI-анализом. Импорт из любого брокера, автоматическая оценка сетапов, аналитика по эмоциям и правилам. Бесплатный план навсегда.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
