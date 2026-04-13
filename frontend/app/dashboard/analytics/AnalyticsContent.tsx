@@ -1002,6 +1002,52 @@ function AnalyticsPageContent() {
               <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} {t("overview.totalTrades").toLowerCase()}</span>
             </div>
 
+            {analytics?.trade_grades && analytics.trade_grades.length > 0 && (
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold">{t("analytics.tradeGrades")}</h3>
+                  <p className="text-xs text-muted-foreground">{t("analytics.tradeGradesDesc")}</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {analytics.trade_grades.map((tg) => {
+                    const gradeColors: Record<string, string> = {
+                      "A+": "bg-green-600 text-white",
+                      "A": "bg-blue-600 text-white",
+                      "B": "bg-yellow-600 text-white",
+                      "C": "bg-red-600/20 text-red-400",
+                    };
+                    return (
+                      <div key={tg.combo} className="rounded-xl border border-border bg-card p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-medium truncate flex-1">{tg.combo}</span>
+                          <span className={`px-2 py-0.5 rounded text-xs font-bold ${gradeColors[tg.grade]}`}>{tg.grade}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+                          <div>
+                            <p className="text-foreground font-medium">{tg.count}</p>
+                            <p>{t("analytics.trades")}</p>
+                          </div>
+                          <div>
+                            <p className="text-foreground font-medium">{tg.win_rate}%</p>
+                            <p>Win rate</p>
+                          </div>
+                          <div>
+                            <p className={`font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                              {fmtCurrency(tg.total_pnl)}
+                            </p>
+                            <p>P&L</p>
+                          </div>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          PF: <span className="text-foreground">{tg.profit_factor}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <Card className="p-0 overflow-hidden">
               <CardHeader className="border-b border-border flex-row items-center justify-between px-5 py-4">
                 <div>
