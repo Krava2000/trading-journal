@@ -662,9 +662,10 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             {/* Заметки */}
             <div>
               <Label className="text-xs text-muted-foreground mb-1">{t("modal.notes")}</Label>
-              <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)}
+              <textarea value={form.notes} onChange={(e) => { set("notes", e.target.value); e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }}
+                ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; } }}
                 rows={2} placeholder={t("modal.notesPlaceholder")}
-                className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none"
+                className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none overflow-hidden"
               />
             </div>
 
