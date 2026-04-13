@@ -124,6 +124,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [verifyMsg, setVerifyMsg] = useState("");
   const { feature: paywallFeature, show: showPaywall, hide: hidePaywall } = usePaywallStore();
 
+  // Demo welcome modal — show every time demo user enters
+  const isDemo = !!user?.username?.startsWith("demo");
+  const [showDemoWelcome, setShowDemoWelcome] = useState(false);
+  useEffect(() => {
+    if (isDemo) setShowDemoWelcome(true);
+  }, [isDemo]);
+
   const hrefToPaywallFeature: Record<string, string> = {
     "/dashboard/analytics": "analytics",
     "/dashboard/mentor": "mentor",
@@ -423,6 +430,43 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <p className="text-xs text-muted-foreground/60 text-center">
                 <button onClick={hidePaywall} className="hover:text-muted-foreground transition-colors underline underline-offset-2">{t("paywall.dismiss")}</button>
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Demo welcome modal */}
+      {showDemoWelcome && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md mx-4 rounded-xl border border-border bg-popover p-6 shadow-xl space-y-5">
+            <div>
+              <h2 className="text-base font-semibold">{t("demo.welcomeTitle")}</h2>
+              <p className="text-sm text-muted-foreground mt-1">{t("demo.welcomeSub")}</p>
+            </div>
+
+            <div className="space-y-3.5">
+              {([
+                { icon: BookOpen, title: t("demo.welcomeJournalTitle"), desc: t("demo.welcomeJournalDesc"), sparkle: false },
+                { icon: ShieldCheck, title: t("demo.welcomeRulesTitle"), desc: t("demo.welcomeRulesDesc"), sparkle: false },
+                { icon: TrendingUp, title: t("demo.welcomeTradesTitle"), desc: t("demo.welcomeTradesDesc"), sparkle: false },
+                { icon: BarChart2, title: t("demo.welcomeAnalyticsTitle"), desc: t("demo.welcomeAnalyticsDesc"), sparkle: true },
+              ] as const).map(({ icon: Icon, title, desc, sparkle }, i) => (
+                <div key={i} className="flex gap-3">
+                  <Icon size={15} className="text-muted-foreground/60 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-medium">{title}{sparkle && <Sparkles size={12} className="inline ml-1 text-muted-foreground/80" />}</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-1">
+              <button
+                onClick={() => setShowDemoWelcome(false)}
+                className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
+              >
+                {t("demo.welcomeBtn")}
+              </button>
             </div>
           </div>
         </div>
