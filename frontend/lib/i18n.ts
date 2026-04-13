@@ -663,7 +663,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.hintExternalId": "Уникальный номер сделки из экспорта брокера (Trade ID, Deal ID, Ticket). Защитит от задвоения при повторном импорте того же файла.",
 
     // Analytics extra
-    "analytics.tradeGrades": "Грейды сделок",
+    "analytics.tradeGrades": "Рейтинг сетапов",
     "analytics.tradeGradesDesc": "Автоматический рейтинг ваших сетапов и их комбинаций по реальной эффективности. A+ — ваш лучший паттерн. Чем больше сделок вы размечаете — тем точнее результат.",
     "analytics.gradeNoData": "Недостаточно данных для грейдов. Разметьте сетапы минимум в 3 сделках — грейды появятся автоматически.",
     "analytics.gradeNoAPlus": "A+ сетап пока не найден — продолжайте размечать сделки, и он появится!",
