@@ -1070,6 +1070,19 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.footerSecurity": "Ваши данные зашифрованы и защищены. Для синхронизации достаточно read-only пароля MT5.",
     "landing.lightMode": "Светлая тема",
     "landing.darkMode": "Тёмная тема",
+    "landing.navBlog": "Блог",
+
+    // Blog
+    "blog.title": "Блог DnevnikTrade",
+    "blog.subtitle": "Практические статьи о трейдинге, аналитике и дисциплине",
+    "blog.readTime": "{min} мин чтения",
+    "blog.showMore": "Показать ещё",
+    "blog.ctaTitle": "Хватит гадать — пусть данные покажут",
+    "blog.ctaText1": "Загрузите сделки от любого брокера.",
+    "blog.ctaText2": "Система сама оценит ваши сетапы, найдёт слабые места и покажет, что реально приносит прибыль.",
+    "blog.ctaButton": "Попробовать бесплатно →",
+    "blog.readAlso": "Читайте также",
+    "blog.noPosts": "Скоро здесь появятся статьи",
 
     // Privacy page
     "privacy.back": "← Назад",
@@ -2417,6 +2430,19 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.footerSecurity": "Your data is encrypted and secured. We never store your full MT5 password — read-only access is sufficient.",
     "landing.lightMode": "Light mode",
     "landing.darkMode": "Dark mode",
+    "landing.navBlog": "Blog",
+
+    // Blog
+    "blog.title": "DnevnikTrade Blog",
+    "blog.subtitle": "Practical articles about trading, analytics, and discipline",
+    "blog.readTime": "{min} min read",
+    "blog.showMore": "Show more",
+    "blog.ctaTitle": "Stop guessing — let the data show you",
+    "blog.ctaText1": "Upload trades from any broker.",
+    "blog.ctaText2": "The system will grade your setups, find weak spots, and show what actually makes you money.",
+    "blog.ctaButton": "Try free →",
+    "blog.readAlso": "Read also",
+    "blog.noPosts": "Articles coming soon",
 
     // Privacy page
     "privacy.back": "← Back",

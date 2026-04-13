@@ -1,0 +1,71 @@
+import type { MDXComponents as MDXComponentsType } from "mdx/types";
+
+const CYR: Record<string, string> = {
+  а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ё:"yo",ж:"zh",з:"z",и:"i",й:"j",к:"k",
+  л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",
+  ч:"ch",ш:"sh",щ:"shch",ъ:"",ы:"y",ь:"",э:"e",ю:"yu",я:"ya",
+};
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .split("")
+    .map((ch) => CYR[ch] ?? ch)
+    .join("")
+    .replace(/\s+/g, "-")
+    .replace(/[^\w-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export const mdxComponents: MDXComponentsType = {
+  h2: (props) => (
+    <h2
+      id={typeof props.children === "string" ? slugify(props.children) : undefined}
+      className="text-2xl font-bold text-white mt-10 mb-4"
+      {...props}
+    />
+  ),
+  h3: (props) => (
+    <h3 className="text-xl font-bold text-white mt-8 mb-3" {...props} />
+  ),
+  p: (props) => (
+    <p className="text-base text-gray-300 leading-[1.8] mb-4" {...props} />
+  ),
+  ul: (props) => (
+    <ul className="list-disc pl-6 space-y-2 text-gray-300 mb-4" {...props} />
+  ),
+  ol: (props) => (
+    <ol className="list-decimal pl-6 space-y-2 text-gray-300 mb-4" {...props} />
+  ),
+  li: (props) => (
+    <li className="leading-[1.8]" {...props} />
+  ),
+  a: (props) => (
+    <a
+      className="text-blue-400 hover:underline"
+      target={props.href?.startsWith("http") ? "_blank" : undefined}
+      rel={props.href?.startsWith("http") ? "noopener noreferrer" : undefined}
+      {...props}
+    />
+  ),
+  strong: (props) => (
+    <strong className="font-semibold text-white" {...props} />
+  ),
+  blockquote: (props) => (
+    <blockquote className="border-l-2 border-blue-500/50 pl-4 py-1 my-4 text-gray-400 italic" {...props} />
+  ),
+  code: (props) => (
+    <code className="bg-white/5 rounded px-1.5 py-0.5 text-sm font-mono text-gray-200" {...props} />
+  ),
+  pre: (props) => (
+    <pre className="bg-white/5 rounded-xl p-4 overflow-x-auto mb-4 text-sm" {...props} />
+  ),
+  img: (props) => (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="rounded-xl border border-white/10 w-full my-6" alt={props.alt ?? ""} {...props} />
+  ),
+  hr: () => (
+    <hr className="border-white/10 my-8" />
+  ),
+};

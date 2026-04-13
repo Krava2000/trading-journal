@@ -24,6 +24,7 @@ export default function LandingPage() {
     { href: "#features", label: t("landing.navFeatures") },
     { href: "#pricing", label: t("landing.navPricing") },
     { href: "#faq", label: t("landing.navFaq") },
+    { href: "/blog", label: t("landing.navBlog") },
   ];
 
   const PRIMARY_FEATURES = [
