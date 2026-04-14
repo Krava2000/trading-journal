@@ -1,7 +1,7 @@
 import time
 import threading
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
 from sqlalchemy.orm import Session
@@ -201,11 +201,32 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
     _set_token_cookie(response, jwt_token)
     return {"access_token": jwt_token, "token_type": "bearer"}
 
+# In-memory cooldown for demo reseed. Each reseed wipes ~50 rows and
+# inserts ~150, so we skip it on back-to-back clicks (common when a visitor
+# lands on the landing page, bounces, and comes back). The fresh data is
+# still shown — we just hand back the existing demo user until the
+# cooldown expires. Process-local, lost on restart, which is fine: a
+# restart already triggers a natural reseed on the next click.
+_last_demo_seed: dict[str, datetime] = {}
+DEMO_RESEED_COOLDOWN = timedelta(minutes=10)
+
+
 @router.post("/demo")
 def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depends(get_db)):
-    """Login as demo user with pre-seeded data."""
-    from ..demo_seed import seed_demo_user
-    user = seed_demo_user(db, lang=lang)
+    """Login as demo user. Reseeds data at most once per cooldown window."""
+    from ..demo_seed import seed_demo_user, DEMO_USERNAME, DEMO_USERNAME_EN
+    username = DEMO_USERNAME_EN if lang == "en" else DEMO_USERNAME
+
+    now = datetime.now(timezone.utc)
+    last = _last_demo_seed.get(lang)
+    existing = db.query(User).filter(User.username == username).first()
+
+    if existing and last and now - last < DEMO_RESEED_COOLDOWN:
+        user = existing
+    else:
+        user = seed_demo_user(db, lang=lang)
+        _last_demo_seed[lang] = now
+
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
     return {"access_token": token, "token_type": "bearer"}
