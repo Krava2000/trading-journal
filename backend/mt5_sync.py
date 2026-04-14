@@ -393,6 +393,17 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     deal_list = list(deals) if deals else []
     logger.info(f"[{name}] Deals fetched: {len(deal_list)}")
 
+    # First sync right after a login switch: the terminal may still be
+    # pulling history from the broker, so an empty result is often spurious
+    # rather than a genuinely empty account. One short retry after 2s catches
+    # that case. Periodic syncs (is_first=False) skip the retry since zero
+    # new deals is the normal, legitimate outcome there.
+    if is_first and not deal_list:
+        time.sleep(2)
+        deals = mt5.history_deals_get(date_from, date_to)
+        deal_list = list(deals) if deals else []
+        logger.info(f"[{name}] Deals refetched after warm-up: {len(deal_list)}")
+
     trades, close_updates = _group_deals(deal_list)
 
     # Enrich trades with SL/TP from history orders
