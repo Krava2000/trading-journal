@@ -111,6 +111,9 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
             <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
           </div>
         </div>
+        <div className={`max-w-6xl mx-auto mt-6 pt-6 border-t ${borderColor} text-center text-sm ${dimText}`}>
+          Вопросы и предложения: <a href="mailto:info@dnevnik.trade" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>info@dnevnik.trade</a> · Telegram: <a href="https://t.me/dt_journal" target="_blank" rel="noopener noreferrer" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>@dt_journal</a>
+        </div>
       </footer>
 
       {/* Theme toggle */}
