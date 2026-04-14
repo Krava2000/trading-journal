@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getPostBySlug, getAllSlugs, getAllPosts } from "@/lib/blog";
 import { MDXRemote } from "next-mdx-remote/rsc";
+import remarkGfm from "remark-gfm";
 import { mdxComponents } from "@/components/MDXComponents";
 import PostFooter from "./PostFooter";
 import type { Metadata } from "next";
@@ -89,7 +90,7 @@ export default async function PostPage({ params }: Props) {
 
           {/* MDX Content */}
           <div>
-            <MDXRemote source={post.content} components={mdxComponents} />
+            <MDXRemote source={post.content} components={mdxComponents} options={{ mdxOptions: { remarkPlugins: [remarkGfm] } }} />
           </div>
 
           {/* CTA + Related (client component for i18n) */}

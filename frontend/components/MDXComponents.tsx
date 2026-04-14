@@ -68,4 +68,18 @@ export const mdxComponents: MDXComponentsType = {
   hr: () => (
     <hr className="border-white/10 my-8" />
   ),
+  table: (props) => (
+    <div className="overflow-x-auto mb-6">
+      <table className="w-full text-sm border-collapse" {...props} />
+    </div>
+  ),
+  thead: (props) => (
+    <thead className="border-b border-white/10" {...props} />
+  ),
+  th: (props) => (
+    <th className="text-left text-white font-semibold py-2 px-3" {...props} />
+  ),
+  td: (props) => (
+    <td className="text-gray-300 py-2 px-3 border-b border-white/5" {...props} />
+  ),
 };
