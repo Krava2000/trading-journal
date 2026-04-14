@@ -20,6 +20,24 @@ UPLOADS_DIR.mkdir(exist_ok=True)
 
 router = APIRouter(prefix="/trades", tags=["trades"])
 
+
+def _downsample(series: list, max_points: int) -> list:
+    """Reduce a sequential series to at most ``max_points`` entries while
+    preserving shape and always keeping the last point. Used for equity
+    curve / drawdown / scatter payloads — aggregates like max_dd, streaks,
+    and R-values are computed before this on the full data, so precision
+    is preserved where it matters.
+    """
+    n = len(series)
+    if n <= max_points:
+        return series
+    step = n / max_points
+    out = [series[int(i * step)] for i in range(max_points)]
+    if out[-1] is not series[-1]:
+        out.append(series[-1])
+    return out
+
+
 def get_user_account_ids(user: User = Depends(get_effective_user), db: Session = Depends(get_db)) -> list[int]:
     return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
 
@@ -305,27 +323,24 @@ def get_analytics(
     } for r in conf_rows]
 
     # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
-    # Fetch trades with their confluences
-    grade_trades = db.query(
-        Trade.id, Trade.profit_loss,
-    ).filter(*pnl_filter).all()
-
-    grade_trade_ids = [t.id for t in grade_trades]
-    trade_pnl_map = {t.id: float(t.profit_loss) for t in grade_trades}
-
-    if grade_trade_ids:
-        tc_rows = db.query(
-            TC.trade_id, ConfModel.name,
-        ).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
-            TC.trade_id.in_(grade_trade_ids)
-        ).all()
-    else:
-        tc_rows = []
-
+    # Join trades ↔ confluences in a single query, driven by the same filter
+    # used everywhere else. Trades without confluences are naturally excluded
+    # by the inner join (they wouldn't contribute to setup stats anyway).
     from collections import defaultdict
+    tc_rows = (
+        db.query(TC.trade_id, ConfModel.name, Trade.profit_loss)
+        .select_from(Trade)
+        .join(TC, Trade.id == TC.trade_id)
+        .join(ConfModel, TC.confluence_id == ConfModel.id)
+        .filter(*pnl_filter)
+        .all()
+    )
+
     trade_confs: dict[int, list[str]] = defaultdict(list)
+    trade_pnl_map: dict[int, float] = {}
     for tc in tc_rows:
         trade_confs[tc.trade_id].append(tc.name)
+        trade_pnl_map[tc.trade_id] = float(tc.profit_loss)
 
     # Group trades by individual setups AND all sub-combos
     from itertools import combinations
@@ -445,6 +460,12 @@ def get_analytics(
     today_count = 0
     week_pnl = 0.0
     week_count = 0
+    # Server-computed aggregates that used to be re-derived on the client
+    # from raw trades: Monte Carlo input, day×hour heatmap, duration scatter.
+    # Populated in the same single pass as everything else.
+    closed_pnls: list[float] = []
+    heatmap_map: dict[tuple[int, int], dict] = {}
+    duration_perf_data: list[dict] = []
     from datetime import date as date_type
     today = date_type.today()
     # Monday of current week
@@ -477,6 +498,28 @@ def get_analytics(
         if r.open_time:
             ot = r.open_time
             time_perf_data.append({"time": ot.hour * 60 + ot.minute, "pnl": round(pl, 2), "win": pl >= 0})
+            # Day×hour heatmap. Convert Python's weekday (Mon=0..Sun=6) to the
+            # JS/Postgres-dow convention (Sun=0..Sat=6) so the day index lines
+            # up with `time_stats.by_day` and frontend `date.getDay()`.
+            day_idx = (ot.weekday() + 1) % 7
+            key = (day_idx, ot.hour)
+            cell = heatmap_map.get(key)
+            if cell is None:
+                heatmap_map[key] = {"day": day_idx, "hour": ot.hour, "pnl": round(pl, 2), "count": 1}
+            else:
+                cell["pnl"] = round(cell["pnl"] + pl, 2)
+                cell["count"] += 1
+            # Duration-vs-pnl scatter (minutes between open and close)
+            if ct:
+                duration_min = max(1, int((ct - ot).total_seconds() // 60))
+                duration_perf_data.append({
+                    "duration": duration_min,
+                    "pnl": round(pl, 2),
+                    "win": pl >= 0,
+                })
+
+        # Monte Carlo input — array of P&Ls in order
+        closed_pnls.append(round(pl, 2))
 
         # Drawdown
         if eq_abs > peak:
@@ -507,6 +550,20 @@ def get_analytics(
             max_loss_streak = cur_streak
 
     daily_pnl = [{"date": k, "pnl": v} for k, v in daily_pnl_map.items()]
+
+    # Downsample heavy per-trade series before sending over the wire. Full
+    # precision is used above for aggregates (max_dd, streaks, r_values);
+    # what leaves the server is purely for chart rendering. 1000 points is
+    # well above display resolution on any screen.
+    MAX_SERIES_POINTS = 1000
+    equity_curve = _downsample(equity_curve, MAX_SERIES_POINTS)
+    dd_series = _downsample(dd_series, MAX_SERIES_POINTS)
+    time_perf_data = _downsample(time_perf_data, MAX_SERIES_POINTS)
+    duration_perf_data = _downsample(duration_perf_data, MAX_SERIES_POINTS)
+    # Monte Carlo samples with replacement, so a random 500-point window
+    # preserves the input distribution without growing the response.
+    closed_pnls_out = _downsample(closed_pnls, 500)
+    pnl_heatmap = list(heatmap_map.values())
 
     # Current streak (from last trade backwards)
     current_streak = 0
@@ -664,6 +721,9 @@ def get_analytics(
         streaks=streaks,
         time_stats={"by_hour": by_hour, "by_day": by_day},
         discipline=discipline,
+        closed_pnls=closed_pnls_out,
+        pnl_heatmap=pnl_heatmap,
+        duration_perf=duration_perf_data,
     )
 
 @router.get("/{trade_id}", response_model=TradeOut)
@@ -1745,13 +1805,16 @@ def _fuzzy_match_exists(db, user_id: int, trade: dict) -> bool:
     Dedup is user-scoped (not account-scoped): re-importing the same file
     against a different account of the same user must not duplicate. Match
     criteria: symbol + close_time ±120s + P&L within 5% or $1.
+
+    For bulk imports prefer ``_build_fuzzy_matcher`` — this one-shot variant
+    issues a DB query per call and becomes N+1 on large CSVs.
     """
     close_time = trade["close_time"]
     pnl = trade["profit_loss"]
     window = timedelta(seconds=120)
 
     existing = (
-        db.query(Trade)
+        db.query(Trade.profit_loss)
         .filter(
             Trade.user_id == user_id,
             Trade.symbol == trade["symbol"],
@@ -1771,6 +1834,82 @@ def _fuzzy_match_exists(db, user_id: int, trade: dict) -> bool:
             return True
 
     return False
+
+
+def _build_fuzzy_matcher(db, user_id: int, trades: list[dict]):
+    """Prefetch existing candidates once and return a matcher(trade) -> bool.
+
+    Batched version of ``_fuzzy_match_exists``: pulls all of the user's
+    trades whose (symbol, close_time) overlaps the import's range in a
+    single query, then matches in memory. Replaces N per-trade round trips
+    with one.
+    """
+    from collections import defaultdict as _dd
+
+    # DB datetimes may be tz-aware (Postgres TIMESTAMPTZ) while CSV-parsed
+    # trades are typically naive — normalize both sides to naive UTC so the
+    # in-memory comparison doesn't raise TypeError.
+    def _naive(dt):
+        if dt is None:
+            return None
+        if dt.tzinfo is not None:
+            return dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+
+    window = timedelta(seconds=120)
+    symbols: set = set()
+    min_ct = None
+    max_ct = None
+    for t in trades:
+        ct = _naive(t.get("close_time"))
+        if not ct:
+            continue
+        symbols.add(t["symbol"])
+        if min_ct is None or ct < min_ct:
+            min_ct = ct
+        if max_ct is None or ct > max_ct:
+            max_ct = ct
+
+    if not symbols or min_ct is None:
+        return lambda _t: False
+
+    rows = (
+        db.query(Trade.symbol, Trade.close_time, Trade.profit_loss)
+        .filter(
+            Trade.user_id == user_id,
+            Trade.symbol.in_(symbols),
+            Trade.close_time >= min_ct - window,
+            Trade.close_time <= max_ct + window,
+        )
+        .all()
+    )
+
+    by_symbol: dict[str, list] = _dd(list)
+    for r in rows:
+        if r.profit_loss is None or r.close_time is None:
+            continue
+        by_symbol[r.symbol].append((_naive(r.close_time), float(r.profit_loss)))
+
+    def matcher(trade: dict) -> bool:
+        ct = _naive(trade.get("close_time"))
+        if not ct:
+            return False
+        candidates = by_symbol.get(trade["symbol"])
+        if not candidates:
+            return False
+        pnl = trade["profit_loss"]
+        lo = ct - window
+        hi = ct + window
+        for ex_ct, ex_pnl in candidates:
+            if ex_ct < lo or ex_ct > hi:
+                continue
+            diff = abs(ex_pnl - pnl)
+            threshold = max(1.0, max(abs(pnl), abs(ex_pnl)) * 0.05)
+            if diff <= threshold:
+                return True
+        return False
+
+    return matcher
 
 
 @router.post("/import-csv")
@@ -1957,10 +2096,11 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
         t["user_id"] = user_id
 
     # Phase 1: filter out trades that fuzzy-match existing API-synced trades
+    match = _build_fuzzy_matcher(db, user_id, trades)
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, user_id, t):
+        if match(t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -2153,10 +2293,11 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
         t["user_id"] = user_id
 
     # Phase 1: fuzzy dedup against existing trades (user-scoped)
+    match = _build_fuzzy_matcher(db, user_id, trades)
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, user_id, t):
+        if match(t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -2205,10 +2346,11 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
         t["user_id"] = user_id
 
     # Phase 1: fuzzy dedup against existing API-synced trades (user-scoped)
+    match = _build_fuzzy_matcher(db, user_id, trades)
     new_trades = []
     skipped = 0
     for t in trades:
-        if _fuzzy_match_exists(db, user_id, t):
+        if match(t):
             skipped += 1
         else:
             new_trades.append(t)
@@ -2562,8 +2704,9 @@ async def import_mapped(
         imported += len(with_ext) - existing
 
     dedup_skipped = 0
+    match = _build_fuzzy_matcher(db, user.id, [t for t in without_ext if t.get("close_time")])
     for t in without_ext:
-        if t.get("close_time") and _fuzzy_match_exists(db, user.id, t):
+        if t.get("close_time") and match(t):
             dedup_skipped += 1
             continue
         db.add(TradeModel(**t))

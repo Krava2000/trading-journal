@@ -321,6 +321,11 @@ class AnalyticsSummary(BaseModel):
     streaks: Optional[dict] = None
     time_stats: Optional[dict] = None
     discipline: Optional[dict] = None
+    # Arrays that used to be re-derived on the client from raw trade lists:
+    # Monte Carlo PnL samples, day×hour P&L heatmap cells, duration scatter.
+    closed_pnls: Optional[List[float]] = None
+    pnl_heatmap: Optional[List[dict]] = None
+    duration_perf: Optional[List[dict]] = None
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────

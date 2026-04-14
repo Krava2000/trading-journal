@@ -166,6 +166,9 @@ export interface Analytics {
   streaks: StreakData | null;
   time_stats: { by_hour: HourStat[]; by_day: DayStat[] } | null;
   discipline: DisciplineStats | null;
+  closed_pnls: number[] | null;
+  pnl_heatmap: { day: number; hour: number; pnl: number; count: number }[] | null;
+  duration_perf: { duration: number; pnl: number; win: boolean }[] | null;
 }
 
 export interface TradeGrade { combo: string; count: number; wins: number; losses: number; win_rate: number; total_pnl: number; avg_pnl: number; profit_factor: number; grade: string; }

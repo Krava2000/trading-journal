@@ -318,6 +318,10 @@ _indexes = [
     ("ix_trades_close_time",       "trades",           "close_time"),
     ("ix_trades_account_close",    "trades",           "account_id, close_time"),
     ("ix_trades_account_status_pl","trades",           "account_id, status, profit_loss"),
+    # Covers user-scoped analytics (equity, by_symbol, streaks) and fuzzy
+    # dedup (user_id + close_time range + symbol filter in Python).
+    ("ix_trades_user_close",       "trades",           "user_id, close_time"),
+    ("ix_trades_user_symbol_close","trades",           "user_id, symbol, close_time"),
 ]
 with engine.connect() as conn:
     for idx_name, table, col in _indexes:

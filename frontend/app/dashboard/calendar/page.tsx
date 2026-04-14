@@ -9,7 +9,7 @@ import {
   BarChart, Bar, Cell, LineChart, Line, ScatterChart, Scatter,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, AreaChart,
 } from "recharts";
-import { format } from "date-fns";
+import { format, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
 import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -151,12 +151,45 @@ function ResizableCard({
 export default function CalendarPage() {
   const t = useT();
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
-  const { data: tradesData } = useTrades(undefined, undefined, 1, 2000);
-  const trades = tradesData?.items ?? [];
   const { data: accounts = [] } = useAccounts();
   const [activeTab, setActiveTab] = useState<"recent" | "open">("recent");
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const { sizes, setSize, resetSize } = useChartSizes();
+
+  // Calendar month state is lifted here so the data fetch below can scope
+  // trades to the visible month. Before this refactor the page loaded up to
+  // 2000 trades across all history just to render one month of cells.
+  const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
+  const [initedMonth, setInitedMonth] = useState(false);
+
+  // Tiny fetches for the sidebar tabs and the one-shot month auto-jump.
+  // `recentData` doubles as the "latest trade" probe for the initial month.
+  const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc");
+  const { data: openData } = useTrades(undefined, undefined, 1, 200, "open_time", "desc", "open");
+  const recentTradesAll = useMemo(() => recentData?.items ?? [], [recentData]);
+  const openTrades = useMemo(() => openData?.items ?? [], [openData]);
+
+  // Jump to the month of the most recent trade once on first load.
+  useEffect(() => {
+    if (!initedMonth && recentTradesAll.length > 0) {
+      const latest = recentTradesAll[0];
+      setCurrentMonth(new Date(latest.close_time || latest.open_time));
+      setInitedMonth(true);
+    }
+  }, [recentTradesAll, initedMonth]);
+
+  // Month-scoped fetch. Pad ±10 days: the calendar grid renders partial
+  // weeks from neighbouring months, and a trade opened late on the 31st
+  // may close on the 1st of the next month.
+  const fromDate = format(subDays(startOfMonth(currentMonth), 10), "yyyy-MM-dd");
+  const toDate = format(addDays(endOfMonth(currentMonth), 10), "yyyy-MM-dd");
+  const { data: tradesData } = useTrades(
+    undefined, undefined, 1, 2000,
+    "open_time", "desc",
+    undefined, false,
+    fromDate, toDate,
+  );
+  const trades = tradesData?.items ?? [];
 
   function loadTrades() {
     // no-op: data is managed by TanStack Query
@@ -206,8 +239,9 @@ export default function CalendarPage() {
     return { time: d.getHours() * 60 + d.getMinutes(), pnl, win: pnl >= 0 };
   }), [closedTrades, convert]);
 
-  const recentTrades = [...trades].sort((a, b) => new Date(b.open_time).getTime() - new Date(a.open_time).getTime()).slice(0, 10);
-  const openTrades = trades.filter((t) => t.status === "open");
+  // Recent tab shows the 10 most recent trades globally (not scoped to the
+  // currently-viewed month), so use the dedicated small fetch.
+  const recentTrades = recentTradesAll;
 
   function formatMins(mins: number) {
     return `${Math.floor(mins / 60).toString().padStart(2, "0")}:${(mins % 60).toString().padStart(2, "0")}`;
@@ -371,7 +405,13 @@ export default function CalendarPage() {
       {/* Bottom row */}
       <div className="flex gap-4 items-start">
         <div className="flex-1 min-w-0">
-          <TradeCalendar trades={trades} accounts={accounts} onTradeUpdated={loadTrades} />
+          <TradeCalendar
+            trades={trades}
+            accounts={accounts}
+            onTradeUpdated={loadTrades}
+            currentMonth={currentMonth}
+            onMonthChange={setCurrentMonth}
+          />
         </div>
 
         <div className="space-y-4" style={{ flexShrink: 0 }}>

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { Trade, Account } from "@/lib/types";
 import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
@@ -35,9 +35,15 @@ interface Props {
   trades: Trade[];
   accounts: Account[];
   onTradeUpdated: () => void;
+  // Optional controlled-mode props. When omitted, the component manages the
+  // current month internally and auto-jumps to the latest trade on load (the
+  // original behavior, still used by the dashboard overview). The calendar
+  // page passes them so it can scope the trades fetch to the visible month.
+  currentMonth?: Date;
+  onMonthChange?: (d: Date) => void;
 }
 
-export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Props) {
+export default function TradeCalendar({ trades, accounts, onTradeUpdated, currentMonth: controlledMonth, onMonthChange }: Props) {
   const t = useT();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const lang = useLangStore((s) => s.lang);
@@ -45,24 +51,33 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
   const { data: sub } = useMySubscription();
   const canClick = (sub?.plan || "free") !== "free";
   const weekdays = t("calendar.weekdaysSun").split(",");
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [initedMonth, setInitedMonth] = useState(false);
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
 
-  // Jump to the month of the most recent trade once trades load
+  // Controlled/uncontrolled month. If the parent supplies `currentMonth`
+  // we defer to it; otherwise maintain local state and run the legacy
+  // auto-jump-to-latest-trade effect.
+  const [internalMonth, setInternalMonth] = useState<Date>(new Date());
+  const [initedMonth, setInitedMonth] = useState(false);
+  const currentMonth = controlledMonth ?? internalMonth;
+  const setCurrentMonth = useCallback((d: Date) => {
+    if (onMonthChange) onMonthChange(d);
+    else setInternalMonth(d);
+  }, [onMonthChange]);
+
   useEffect(() => {
+    if (controlledMonth) return;
     if (!initedMonth && trades.length > 0) {
       const latest = trades.reduce((a, b) => {
         const da = new Date(a.close_time || a.open_time).getTime();
         const db = new Date(b.close_time || b.open_time).getTime();
         return db > da ? b : a;
       });
-      setCurrentMonth(new Date(latest.close_time || latest.open_time));
+      setInternalMonth(new Date(latest.close_time || latest.open_time));
       setInitedMonth(true);
     }
-  }, [trades, initedMonth]);
+  }, [trades, initedMonth, controlledMonth]);
 
   // Группируем трейды по дням
   const dayMap = useMemo(() => {
@@ -208,7 +223,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated }: Prop
                         <div className={`text-[10px] sm:text-sm font-bold leading-tight ${stats.pnl >= 0 ? "text-green-600 dark:text-green-400" : "text-red-500"}`}>
                           {formatPnl(stats.pnl)}
                         </div>
-                        <div className="text-[9px] sm:text-xs text-muted-foreground leading-tight">{stats.tradeCount} trades</div>
+                        <div className="text-[9px] sm:text-xs text-muted-foreground leading-tight">{stats.tradeCount} {t("overview.trades")}</div>
                         <div className={`text-[9px] sm:text-xs leading-tight ${stats.winRate >= 50 ? "text-green-500" : "text-red-400"}`}>
                           {stats.winRate.toFixed(0)}%
                         </div>

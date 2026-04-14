@@ -63,11 +63,7 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
         elif sym_list:
             pnl_filter.append(Trade.symbol.in_(sym_list))
 
-    total = db.query(func.count()).filter(*pnl_filter).scalar()
-    if not total or total < 5:
-        return None
-
-    # Core stats
+    # Core stats — total doubles as the pre-check, so no separate count query.
     row = db.query(
         func.count().label("total"),
         func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
@@ -77,6 +73,9 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
         func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
         func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gl"),
     ).filter(*pnl_filter).one()
+
+    if not row.total or row.total < 5:
+        return None
 
     wr = round((row.wins or 0) / row.total * 100, 1)
     pf = round(float(row.gp or 0) / float(row.gl), 2) if row.gl and float(row.gl) > 0 else 0

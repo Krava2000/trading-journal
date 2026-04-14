@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRules, useCreateRule, useUpdateRule, useDeleteRule, useTrades } from "@/lib/queries";
+import { useRules, useCreateRule, useUpdateRule, useDeleteRule } from "@/lib/queries";
 import { Rule } from "@/lib/types";
 import { Plus, Pencil, Trash2, X, Save, GripVertical } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -74,18 +74,8 @@ export default function RulesPage() {
   const createRule = useCreateRule();
   const updateRule = useUpdateRule();
   const deleteRule = useDeleteRule();
-  const { data: tradesData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", undefined, true);
-  const trades = tradesData?.items ?? [];
-
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-
-  // Compute stats per rule from trades
-  const ruleStats = rules.map((rule) => {
-    // We'd need rule_checks data per trade — for now show basic info
-    // In a full implementation we'd fetch /rules/checks for all trades
-    return { rule, followed: 0, broken: 0 };
-  });
 
   // Win rate with rule followed vs broken — requires fetching all checks
   // For now show the rule list with management UI

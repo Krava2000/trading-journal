@@ -571,11 +571,12 @@ function SymbolMultiSelect({
 /* ── Monte Carlo Equity Simulation ────────────────────────────────────────── */
 function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: string; symbol?: string; t: (key: string) => string; dragProps?: DragProps }) {
   const { symbol: currSym, convert } = useCurrency();
-  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
-  const trades = data?.items ?? [];
+  // PnL samples come from `/analytics` (downsampled server-side) instead of
+  // pulling the full closed-trade list just to read `profit_loss`.
+  const { data: analytics } = useAnalytics(accountId, symbol);
 
   const simulation = useMemo(() => {
-    const pnls = trades.filter(tr => tr.profit_loss != null).map(tr => tr.profit_loss!);
+    const pnls = analytics?.closed_pnls ?? [];
     if (pnls.length < 10) return null;
 
     const N_SIMS = 500;
@@ -607,7 +608,7 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
     }
 
     return chartData;
-  }, [trades]);
+  }, [analytics?.closed_pnls]);
 
   if (!simulation) return null;
 
@@ -636,8 +637,8 @@ function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: stri
 function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string }) {
   const { symbol: currSym, convert } = useCurrency();
   const t = useT();
-  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
-  const trades = data?.items ?? [];
+  // Server emits pre-aggregated (day, hour, pnl, count) cells.
+  const { data: analytics } = useAnalytics(accountId, symbol);
 
   const dayNames = t("calendar.weekdaysSun").split(",");
   const dayOrder = [1, 2, 3, 4, 5, 6, 0]; // Mon->Sun
@@ -650,16 +651,11 @@ function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string
         cells[`${d}-${h}`] = { pnl: 0, count: 0 };
       }
     }
-    trades.forEach((tr) => {
-      if (tr.profit_loss == null) return;
-      const date = new Date(tr.open_time);
-      const day = date.getDay();
-      const hour = date.getHours();
-      cells[`${day}-${hour}`].pnl += tr.profit_loss;
-      cells[`${day}-${hour}`].count++;
+    (analytics?.pnl_heatmap ?? []).forEach((c) => {
+      cells[`${c.day}-${c.hour}`] = { pnl: c.pnl, count: c.count };
     });
     return cells;
-  }, [trades]);
+  }, [analytics?.pnl_heatmap]);
 
   const maxAbs = useMemo(
     () => Math.max(1, ...Object.values(grid).map((c) => Math.abs(c.pnl))),

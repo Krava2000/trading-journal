@@ -116,6 +116,43 @@ def test_mixed_by_symbol(mixed_trades):
     assert by_sym["EURUSD"] == pytest.approx(50.0, abs=0.01)    # 100 - 50
 
 
+def test_mixed_closed_pnls_populated(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/api/trades/analytics", headers=headers).json()
+    pnls = data["closed_pnls"]
+    assert isinstance(pnls, list)
+    assert len(pnls) == 6
+    # Sum should match total_profit_loss to within rounding (trades close at
+    # whole-dollar PnLs in this fixture).
+    assert round(sum(pnls), 2) == round(data["total_profit_loss"], 2)
+
+
+def test_mixed_pnl_heatmap_populated(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/api/trades/analytics", headers=headers).json()
+    heat = data["pnl_heatmap"]
+    assert isinstance(heat, list)
+    assert len(heat) >= 1
+    cell = heat[0]
+    assert set(cell.keys()) == {"day", "hour", "pnl", "count"}
+    assert 0 <= cell["day"] <= 6
+    assert 0 <= cell["hour"] <= 23
+    total = sum(c["count"] for c in heat)
+    assert total == 6  # every trade is placed in exactly one cell
+
+
+def test_mixed_duration_perf_populated(mixed_trades):
+    client, headers, _ = mixed_trades
+    data = client.get("/api/trades/analytics", headers=headers).json()
+    perf = data["duration_perf"]
+    assert isinstance(perf, list)
+    assert len(perf) == 6
+    for p in perf:
+        assert set(p.keys()) == {"duration", "pnl", "win"}
+        assert p["duration"] >= 1
+        assert isinstance(p["win"], bool)
+
+
 def test_mixed_equity_curve_populated(mixed_trades):
     client, headers, _ = mixed_trades
     data = client.get("/api/trades/analytics", headers=headers).json()

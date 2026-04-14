@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import TradeModal from "@/components/TradeModal";
 import TradeCalendar from "@/components/TradeCalendar";
@@ -7,13 +7,13 @@ import PlanGate from "@/components/PlanGate";
 import ChartModal from "@/components/ChartModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts, useMySubscription } from "@/lib/queries";
-import { Trade } from "@/lib/types";
+import { Trade, Account } from "@/lib/types";
 import {
   AreaChart, Area, BarChart, Bar, Cell, LineChart, Line,
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { format, differenceInMinutes } from "date-fns";
+import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
 import {
   Wallet, TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
@@ -37,11 +37,8 @@ export default function DashboardPage() {
   const { data: analytics } = useAnalytics();
   const { data: accounts = [] } = useAccounts();
   const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false);
-  const { data: calendarData } = useTrades(undefined, undefined, 1, 2000, "open_time", "desc", undefined, false);
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
-  // Duration perf needs individual closed trades — only for Pro users
-  const { data: durationData } = useTrades(undefined, undefined, 1, 5000, "open_time", "desc", "closed", isPro);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
@@ -62,16 +59,17 @@ export default function DashboardPage() {
   const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
   const timePerf = a?.time_perf ?? [];
 
-  // Duration perf — only computed when data loaded (Pro only)
-  const durationPerf = useMemo(() => {
-    const trades = durationData?.items ?? [];
-    return trades
-      .filter((tr) => tr.profit_loss != null && tr.close_time)
-      .map((tr) => {
-        const mins = differenceInMinutes(new Date(tr.close_time!), new Date(tr.open_time));
-        return { duration: Math.max(1, mins), pnl: convert(tr.profit_loss!, tr.currency), win: tr.profit_loss! >= 0 };
-      });
-  }, [durationData, convert]);
+  // Duration perf comes from /analytics (server-downsampled scatter). P&L
+  // values are in the trade's native currency — convert to the user's base
+  // currency here so the chart axis matches the rest of the dashboard.
+  const durationPerf = useMemo(
+    () => (a?.duration_perf ?? []).map((p) => ({
+      duration: p.duration,
+      pnl: convert(p.pnl),
+      win: p.win,
+    })),
+    [a?.duration_perf, convert],
+  );
 
   // Day win % from daily P&L
   const dayWinPct = useMemo(() => {
@@ -366,10 +364,14 @@ export default function DashboardPage() {
       {/* ── Row 3: Calendar + Drawdown / Time / Duration ─────────────────── */}
       <div className="flex flex-col xl:flex-row gap-3 sm:gap-4 items-start">
         <div className="flex-1 min-w-0 w-full">
-          <TradeCalendar trades={calendarData?.items ?? []} accounts={accounts} onTradeUpdated={() => {
-            qc.invalidateQueries({ queryKey: ["trades"] });
-            qc.invalidateQueries({ queryKey: ["analytics"] });
-          }} />
+          <DashboardCalendar
+            accounts={accounts}
+            initialLatestTrade={recentData?.items?.[0]}
+            onTradeUpdated={() => {
+              qc.invalidateQueries({ queryKey: ["trades"] });
+              qc.invalidateQueries({ queryKey: ["analytics"] });
+            }}
+          />
         </div>
 
         <div className="hidden xl:flex flex-col gap-4 w-[360px] shrink-0">
@@ -475,5 +477,50 @@ export default function DashboardPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Isolated calendar section. Owning the month state here prevents the top
+ *  charts (which derive from `/analytics`, not from this month's trades)
+ *  from re-rendering when the user navigates between months. */
+function DashboardCalendar({
+  accounts,
+  initialLatestTrade,
+  onTradeUpdated,
+}: {
+  accounts: Account[];
+  initialLatestTrade?: Trade;
+  onTradeUpdated: () => void;
+}) {
+  const [month, setMonth] = useState<Date>(() => {
+    if (initialLatestTrade) {
+      return new Date(initialLatestTrade.close_time || initialLatestTrade.open_time);
+    }
+    return new Date();
+  });
+  const [inited, setInited] = useState(!!initialLatestTrade);
+  useEffect(() => {
+    if (!inited && initialLatestTrade) {
+      setMonth(new Date(initialLatestTrade.close_time || initialLatestTrade.open_time));
+      setInited(true);
+    }
+  }, [inited, initialLatestTrade]);
+
+  const fromDate = format(subDays(startOfMonth(month), 10), "yyyy-MM-dd");
+  const toDate = format(addDays(endOfMonth(month), 10), "yyyy-MM-dd");
+  const { data: calendarData } = useTrades(
+    undefined, undefined, 1, 2000,
+    "open_time", "desc", undefined, false,
+    fromDate, toDate,
+  );
+
+  return (
+    <TradeCalendar
+      trades={calendarData?.items ?? []}
+      accounts={accounts}
+      currentMonth={month}
+      onMonthChange={setMonth}
+      onTradeUpdated={onTradeUpdated}
+    />
   );
 }
