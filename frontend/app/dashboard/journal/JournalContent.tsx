@@ -586,7 +586,10 @@ function DayEditor({
           </div>
         )}
         <Toolbar editor={editor} onImageUpload={handleImageUpload} />
-        <div className="flex-1 overflow-y-auto min-h-0">
+        {/* Give the typing area an explicit min height on mobile — the
+            surrounding flex column squeezes it to zero otherwise, leaving
+            nothing tappable below the toolbar. */}
+        <div className="flex-1 overflow-y-auto min-h-[320px] md:min-h-0">
           <EditorContent editor={editor} />
         </div>
         {isPremium && !isMentorView && (
@@ -829,7 +832,7 @@ export default function JournalPage() {
       </div>
 
       {/* Right: editor(s) */}
-      <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-[300px] md:min-h-0">
+      <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-[600px] md:min-h-0">
         <div style={{ width: secondDate ? `${splitRatio}%` : "100%" }} className="flex min-w-0">
           <DayEditor
             key={selectedDate}
