@@ -193,7 +193,7 @@ def get_analytics(
         func.count(case((Trade.profit_loss < 0, 1))).label("losses"),
         func.sum(Trade.profit_loss).label("total_pnl"),
         func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gross_profit"),
-        func.sum(case((Trade.profit_loss < 0, func.abs(Trade.profit_loss)), else_=0)).label("gross_loss"),
+        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gross_loss"),
         func.max(Trade.profit_loss).label("best"),
         func.min(Trade.profit_loss).label("worst"),
         func.avg(case((Trade.profit_loss > 0, Trade.profit_loss))).label("avg_profit"),
@@ -290,7 +290,7 @@ def get_analytics(
         func.sum(Trade.profit_loss).label("pnl"),
         func.avg(Trade.profit_loss).label("avg_pnl"),
         func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
-        func.sum(case((Trade.profit_loss < 0, func.abs(Trade.profit_loss)), else_=0)).label("gl"),
+        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gl"),
     ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
         *pnl_filter
     ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
@@ -349,20 +349,20 @@ def get_analytics(
     for key, pnls in setup_trades.items():
         if len(pnls) < 3:
             continue
-        wins_c = sum(1 for p in pnls if p > 0)
-        losses_c = sum(1 for p in pnls if p < 0)
-        gp = sum(p for p in pnls if p > 0)
-        gl = sum(abs(p) for p in pnls if p < 0)
-        pf = round(gp / gl, 2) if gl > 0 else 99.0
+        w = sum(1 for p in pnls if p > 0)
+        l = sum(1 for p in pnls if p < 0)
+        combo_gp = sum(p for p in pnls if p > 0)
+        combo_gl = sum(abs(p) for p in pnls if p < 0)
+        combo_pf = round(combo_gp / combo_gl, 2) if combo_gl > 0 else 99.0
         combo_stats_raw.append({
             "combo": key,
             "count": len(pnls),
-            "wins": wins_c,
-            "losses": losses_c,
-            "win_rate": round(wins_c / len(pnls) * 100, 1),
+            "wins": w,
+            "losses": l,
+            "win_rate": round(w / len(pnls) * 100, 1),
             "total_pnl": round(sum(pnls), 2),
             "avg_pnl": round(sum(pnls) / len(pnls), 2),
-            "profit_factor": pf,
+            "profit_factor": combo_pf,
             "grade": "",
         })
 
@@ -371,13 +371,13 @@ def get_analytics(
     combo_stats_raw.sort(key=lambda x: (x["profit_factor"], x["count"]), reverse=True)
     a_plus_assigned = False
     for cs in combo_stats_raw:
-        pf = cs["profit_factor"]
-        if not a_plus_assigned and pf >= 1.5:
+        cpf = cs["profit_factor"]
+        if not a_plus_assigned and cpf >= 1.5:
             cs["grade"] = "A+"
             a_plus_assigned = True
-        elif pf >= 1.5:
+        elif cpf >= 1.5:
             cs["grade"] = "A"
-        elif pf >= 1.0:
+        elif cpf >= 1.0:
             cs["grade"] = "B"
         else:
             cs["grade"] = "C"

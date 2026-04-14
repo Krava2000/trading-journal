@@ -75,7 +75,7 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
         func.avg(case((Trade.profit_loss > 0, Trade.profit_loss))).label("avg_win"),
         func.avg(case((Trade.profit_loss < 0, Trade.profit_loss))).label("avg_loss"),
         func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
-        func.sum(case((Trade.profit_loss < 0, func.abs(Trade.profit_loss)), else_=0)).label("gl"),
+        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gl"),
     ).filter(*pnl_filter).one()
 
     wr = round((row.wins or 0) / row.total * 100, 1)

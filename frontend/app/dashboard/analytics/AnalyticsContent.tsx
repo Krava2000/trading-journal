@@ -856,10 +856,10 @@ function AnalyticsPageContent() {
           <TabsList variant="line">
             <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
-            <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
-            <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
+            <TabsTrigger value="streaks">{t("analytics.streaks")}</TabsTrigger>
+            <TabsTrigger value="time">{t("analytics.time")}</TabsTrigger>
           </TabsList>
           </div>
           <div className="flex items-center gap-2">
