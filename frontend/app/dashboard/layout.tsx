@@ -156,12 +156,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <TooltipProvider>
       <div className="flex h-screen overflow-hidden">
-        {/* Demo banner */}
+        {/* Demo banner — compact single line on mobile (descriptive text is
+             hidden) so it doesn't wrap into 3 lines and bury the hamburger. */}
         {user?.username?.startsWith("demo") && (
-          <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-2 text-sm font-medium flex items-center justify-center gap-4">
-            <span>{t("demo.banner")}</span>
-            <a href="/" className="px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-xs transition-colors">{t("demo.backHome")}</a>
-            <a href="/register" className="px-3 py-0.5 bg-white text-blue-700 rounded-full text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
+          <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-1.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 sm:gap-4 px-2 whitespace-nowrap">
+            <span className="hidden sm:inline">{t("demo.banner")}</span>
+            <span className="sm:hidden">DEMO</span>
+            <a href="/" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.backHome")}</a>
+            <a href="/register" className="px-2 sm:px-3 py-0.5 bg-white text-blue-700 rounded-full text-[10px] sm:text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
           </div>
         )}
 
