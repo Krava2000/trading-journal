@@ -160,7 +160,13 @@ taskkill //F //IM node.exe //T
 
 ### Key patterns
 
-**Pagination**: `GET /trades/` uses `page` + `page_size` (not `limit`/`offset`). All pages requesting large datasets use `page_size=2000` or `page_size=5000`.
+**Pagination**: `GET /trades/` uses `page` + `page_size` (not `limit`/`offset`). Date-scope large requests with `from_date`/`to_date` (filter by `open_time`) — unscoped `page_size=2000`/`5000` fetches are the old pattern and should be avoided for new code.
+
+**Analytics-first on dashboards**: for aggregates (daily P&L, equity curve, drawdown, Monte Carlo PnLs, day×hour heatmap, duration scatter) call `useAnalytics()` and read the pre-computed fields (`daily_pnl`, `equity_curve`, `closed_pnls`, `pnl_heatmap`, `duration_perf`, etc). Do NOT pull full closed-trade lists just to re-aggregate on the client. Per-trade series (`equity_curve`, `dd_series`, `time_perf`, `duration_perf`) are server-downsampled to ≤1000 points; `closed_pnls` to ≤500. Scalar aggregates (`max_dd`, `streaks`, `avg_r`) are computed from the full data BEFORE downsample — use those for exact values rather than re-deriving from the sampled series.
+
+**Calendar/month scoping**: calendar page and dashboard calendar widget scope their `useTrades` call to the visible month padded ±10 days (covers partial weeks on neighbouring months + overnight trades). Charts on those pages derive from `/analytics`, not from the scoped trade list. Month changes refetch only the scoped list.
+
+**`TradeCalendar` controlled/uncontrolled**: component has optional `currentMonth`/`onMonthChange` props. When supplied, the parent controls the month and can scope its data fetch to match (calendar page, dashboard overview). When omitted, the component manages month internally and auto-jumps to the latest trade (legacy behavior). Isolating month state in a subcomponent prevents top charts from re-rendering when the user navigates months.
 
 **Cache invalidation flow**: MT5/Bybit/Binance sync completes → `_notify(user_id)` → WebSocket message → frontend `queryClient.invalidateQueries({queryKey:["trades"]})`.
 
