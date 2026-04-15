@@ -426,7 +426,7 @@ def _collect_diary_data(user: User, db: Session, *, date_from: str | None = None
             "text": " ".join(words),
         })
 
-    if not trade_notes and not diary_entries:
+    if len(trade_notes) < 5 and len(diary_entries) < 3:
         return None
 
     return {"trade_notes": trade_notes, "diary_entries": diary_entries}
@@ -514,7 +514,7 @@ def generate_diary_analysis(
 
     data = _collect_diary_data(user, db, date_from=date_from, date_to=date_to, symbol=symbol)
     if not data:
-        raise HTTPException(status_code=400, detail="No notes or diary entries found")
+        raise HTTPException(status_code=400, detail="Not enough notes (minimum 5 trade notes or 3 diary entries)")
 
     if not settings.ANTHROPIC_API_KEY:
         raise HTTPException(status_code=500, detail="AI analysis not configured")
