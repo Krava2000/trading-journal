@@ -72,7 +72,7 @@ describe("TradeModal", () => {
       profit_loss: 50, profit_loss_pips: null, commission: 0, swap: 0,
       open_time: "2026-01-01T10:00:00Z", close_time: "2026-01-01T12:00:00Z",
       notes: null, setup: null, emotion: null, mt5_ticket: null,
-      created_at: "2026-01-01T00:00:00Z", tags: [], confluences: [],
+      session: null, created_at: "2026-01-01T00:00:00Z", tags: [], confluences: [],
     };
     render(
       <wrapper>
@@ -80,7 +80,7 @@ describe("TradeModal", () => {
       </wrapper>
     );
     expect(screen.getByText("Редактировать сделку")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("EURUSD")).toBeInTheDocument();
+    expect(screen.getByText(/EURUSD/)).toBeInTheDocument();
   });
 
   it("shows available confluences in dropdown", () => {

@@ -160,7 +160,7 @@ class Trade(Base):
     entry_quality  = Column(String, nullable=True)     # exact | ok | late | early
     exit_reason    = Column(String, nullable=True)     # hit_tp | hit_sl | manual_profit | manual_fear | manual_other
     market_context = Column(String, nullable=True)     # trend | flat | reversal | breakout
-    session        = Column(String, nullable=True)     # asian | london | new_york | london_ny
+    session        = Column(String, nullable=True)     # night | morning | day | evening (auto from open_time)
     classification = Column(String, nullable=True)     # A+ | A | B
     status_class   = Column(String, nullable=True)     # miss_delivered | miss_breached | cancel_delivered | cancel_breached
     source         = Column(String, nullable=True)     # ai | manual | ai_manual

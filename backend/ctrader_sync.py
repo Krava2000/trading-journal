@@ -15,6 +15,16 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+
+
+def _calc_session(open_time) -> str | None:
+    if not open_time:
+        return None
+    h = open_time.hour
+    if h < 6: return "night"
+    if h < 12: return "morning"
+    if h < 17: return "day"
+    return "evening"
 from typing import Optional
 
 from sqlalchemy import and_
@@ -119,6 +129,7 @@ def _group_deals_into_trades(
             "currency": currency,
             "source": "sync",
             "ctrader_deal_id": d.deal_id,
+            "session": _calc_session(open_dt),
         })
     return trades
 

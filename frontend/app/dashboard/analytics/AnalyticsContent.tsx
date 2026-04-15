@@ -1432,8 +1432,8 @@ function AnalyticsPageContent() {
               anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
             };
             const sessionLabels: Record<string, string> = {
-              asian: t("analytics.session.asian"), london: t("analytics.session.london"),
-              new_york: t("analytics.session.new_york"), london_ny: t("analytics.session.london_ny"),
+              night: t("analytics.session.night"), morning: t("analytics.session.morning"),
+              day: t("analytics.session.day"), evening: t("analytics.session.evening"),
             };
 
             return (

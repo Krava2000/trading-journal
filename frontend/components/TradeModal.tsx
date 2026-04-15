@@ -2,7 +2,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
-import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus } from "lucide-react";
+import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 
 interface Props {
   trade: Trade | null;
@@ -39,7 +40,6 @@ const emptyForm = {
   close_time: "",
   notes: "",
   emotion: "",
-  session: "",
 };
 
 function toFormValues(t: Trade) {
@@ -59,7 +59,6 @@ function toFormValues(t: Trade) {
     close_time: t.close_time ? t.close_time.slice(0, 16) : "",
     notes: t.notes || "",
     emotion: t.emotion || "",
-    session: t.session || "",
   };
 }
 
@@ -286,7 +285,6 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         close_time: form.close_time ? new Date(form.close_time).toISOString() : null,
         notes: form.notes || null,
         emotion: form.emotion || null,
-        session: form.session || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
         confluence_ids: selectedConfluences,
       };
@@ -464,7 +462,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             </div>
 
             {/* ── Main fields (always visible) ──────────────────────────────── */}
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-2">
               {/* Конфлюэнсы */}
               <div className="col-span-4">
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.confluences")}</Label>
@@ -526,7 +524,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               </div>
 
               {/* Эмоции */}
-              <div className="col-span-4 relative" ref={emotionRef}>
+              <div className="col-span-1 relative" ref={emotionRef}>
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.emotion")}</Label>
                 <button
                   type="button"
@@ -647,65 +645,45 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
             <Separator />
 
-            {/* ── Контекст сделки (для анализа / бота) ───────────────────────── */}
-            <div className="space-y-3 border border-border rounded-xl p-4">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("modal.tradeContext")}</p>
-
-              {/* Сессия */}
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.session")}</Label>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: "asian",      label: t("modal.sessionAsian")    },
-                    { v: "london",     label: t("modal.sessionLondon")   },
-                    { v: "new_york",   label: t("modal.sessionNY")       },
-                    { v: "london_ny",  label: t("modal.sessionOverlap")  },
-                  ].map(({ v, label }) => (
-                    <Button key={v} type="button" size="sm"
-                      variant={form.session === v ? "default" : "outline"}
-                      onClick={() => set("session", form.session === v ? "" : v)}
-                      className="flex-1 py-1.5 text-xs"
-                    >{label}</Button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
             {/* ── Чеклист правил ──────────────────────────────────────────────── */}
             {allRules.length > 0 && (
               <div>
-                <Label className="text-xs text-muted-foreground mb-2">{t("modal.ruleChecklist")}</Label>
-                <div className="space-y-2">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <Label className="text-xs text-muted-foreground">{t("modal.ruleChecklist")}</Label>
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger render={<HelpCircle size={12} className="text-muted-foreground cursor-help" />} />
+                      <TooltipContent>{t("modal.ruleHint")}</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {allRules.map((rule) => {
                     const val = ruleChecks[rule.id];
+                    const cycle = () => {
+                      if (readOnly) return;
+                      setRuleChecks((p) => {
+                        if (val === undefined) return { ...p, [rule.id]: true };
+                        if (val === true) return { ...p, [rule.id]: false };
+                        const n = { ...p }; delete n[rule.id]; return n;
+                      });
+                    };
                     return (
-                      <div key={rule.id} className="flex items-center gap-3 bg-muted/40 rounded-lg px-3 py-2">
-                        <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: rule.color }} />
-                        <span className="flex-1 text-sm">{rule.name}</span>
-                        <div className="flex gap-1">
-                          <Button
-                            type="button" size="xs"
-                            variant={val === true ? "default" : "outline"}
-                            onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: true }))}
-                            className={val === true ? "bg-green-600 text-white hover:bg-green-700" : ""}
-                          >&#10003; {t("rules.followed")}</Button>
-                          <Button
-                            type="button" size="xs"
-                            variant={val === false ? "destructive" : "outline"}
-                            onClick={() => setRuleChecks((p) => ({ ...p, [rule.id]: false }))}
-                            className={val === false ? "bg-red-600 text-white hover:bg-red-700" : ""}
-                          >&#10007; {t("rules.violated")}</Button>
-                          {val !== undefined && (
-                            <Button
-                              type="button" size="xs" variant="ghost"
-                              onClick={() => setRuleChecks((p) => { const n = { ...p }; delete n[rule.id]; return n; })}
-                              className="text-muted-foreground hover:text-foreground"
-                            >&times;</Button>
-                          )}
-                        </div>
-                      </div>
+                      <button
+                        key={rule.id}
+                        type="button"
+                        onClick={cycle}
+                        className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                          val === true ? "bg-green-900/30 border border-green-500/30 text-green-400" :
+                          val === false ? "bg-red-900/30 border border-red-500/30 text-red-400" :
+                          "bg-muted/40 border border-transparent text-muted-foreground hover:bg-muted/60"
+                        }`}
+                      >
+                        <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: rule.color }} />
+                        <span className="flex-1 text-xs truncate">{rule.name}</span>
+                        {val === true && <span className="text-[11px] flex-shrink-0">&#10003;</span>}
+                        {val === false && <span className="text-[11px] flex-shrink-0">&#10007;</span>}
+                      </button>
                     );
                   })}
                 </div>

@@ -162,7 +162,6 @@ class TradeCreate(BaseModel):
     notes: Optional[str] = None
     setup: Optional[str] = None
     emotion: Optional[str] = None
-    session: Optional[str] = None
     mt5_ticket: Optional[int] = None
     external_id: Optional[str] = None
     tag_ids: Optional[List[int]] = []
@@ -190,7 +189,6 @@ class TradeUpdate(BaseModel):
     notes: Optional[str] = None
     setup: Optional[str] = None
     emotion: Optional[str] = None
-    session: Optional[str] = None
     tag_ids: Optional[List[int]] = None
     confluence_ids: Optional[List[int]] = None
 

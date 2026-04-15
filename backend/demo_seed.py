@@ -29,6 +29,16 @@ def _dt(y: int, m: int, d: int, h: int = 9, mi: int = 0) -> datetime:
     return datetime(y, m, d, h, mi, tzinfo=timezone.utc)
 
 
+def _calc_session(open_time) -> str | None:
+    if not open_time:
+        return None
+    h = open_time.hour
+    if h < 6: return "night"
+    if h < 12: return "morning"
+    if h < 17: return "day"
+    return "evening"
+
+
 # ── Confluence / setup definitions ──────────────────────────────────────────
 _CONFLUENCES = [
     ("Order Block",              "#3b82f6", "Зона институционального ордера, где крупный игрок набирал позицию"),
@@ -720,7 +730,7 @@ def seed_demo_user(db: Session, lang: str = "ru"):
             swap=swap,
             open_time=open_t,
             close_time=close_t,
-            session=session,
+            session=_calc_session(open_t),
             setup=setup,
             notes=notes,
             emotion=emotion,

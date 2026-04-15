@@ -8,6 +8,16 @@ import asyncio
 import logging
 import time
 import threading
+
+
+def _calc_session(open_time) -> str | None:
+    if not open_time:
+        return None
+    h = open_time.hour
+    if h < 6: return "night"
+    if h < 12: return "morning"
+    if h < 17: return "day"
+    return "evening"
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
@@ -363,6 +373,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "binance_trade_id": trade_id,
+            "session": _calc_session(t.get("open_time")),
         }
         if t.get("notes"):
             row["notes"] = t["notes"]

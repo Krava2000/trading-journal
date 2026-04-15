@@ -18,6 +18,20 @@ from ..auth import get_current_user, get_effective_user, check_not_demo
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
 
+
+def _calc_session(open_time: datetime | None) -> str | None:
+    """Derive session from trade open_time hour: night/morning/day/evening."""
+    if not open_time:
+        return None
+    h = open_time.hour
+    if h < 6:
+        return "night"
+    if h < 12:
+        return "morning"
+    if h < 17:
+        return "day"
+    return "evening"
+
 router = APIRouter(prefix="/trades", tags=["trades"])
 
 
@@ -150,6 +164,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
     trade_data = data.model_dump(exclude={"tag_ids", "confluence_ids"})
+    trade_data["session"] = _calc_session(trade_data.get("open_time"))
     trade = Trade(**trade_data, user_id=user.id)
     db.add(trade)
     db.flush()
@@ -750,6 +765,9 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
 
     for field, value in update_data.items():
         setattr(trade, field, value)
+
+    if "open_time" in update_data:
+        trade.session = _calc_session(trade.open_time)
 
     if tag_ids is not None:
         db.query(TradeTag).filter(TradeTag.trade_id == trade.id).delete()
@@ -1974,6 +1992,7 @@ async def import_csv(
             t["currency"] = import_currency
             t["user_id"] = user_id
             t.setdefault("source", "import")
+            t["session"] = _calc_session(t.get("open_time"))
         with_ticket = [t for t in trades if t.get("mt5_ticket")]
         without_ticket = [t for t in trades if not t.get("mt5_ticket")]
         inserted = 0
@@ -2094,6 +2113,7 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
+        t["session"] = _calc_session(t.get("open_time"))
 
     # Phase 1: filter out trades that fuzzy-match existing API-synced trades
     match = _build_fuzzy_matcher(db, user_id, trades)
@@ -2344,6 +2364,7 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
+        t["session"] = _calc_session(t.get("open_time"))
 
     # Phase 1: fuzzy dedup against existing API-synced trades (user-scoped)
     match = _build_fuzzy_matcher(db, user_id, trades)
@@ -2671,6 +2692,7 @@ async def import_mapped(
             "close_time": close_time,
             "currency": import_currency,
             "source": "import",
+            "session": _calc_session(open_time),
             "notes": _cell(row, "notes"),
             "setup": _cell(row, "setup"),
             "timeframe": _cell(row, "timeframe"),

@@ -33,14 +33,14 @@ const ALL_COLUMN_IDS = [
   "symbol", "direction", "entry_price", "exit_price", "stop_loss", "take_profit",
   "lots", "profit_loss", "commission", "swap",
   "open_time", "close_time", "r_mfe",
-  "session", "confluences",
+  "confluences",
   "emotion", "setup", "notes", "mt5_ticket",
 ] as const;
 
 const DEFAULT_VISIBLE = new Set<string>([
   "symbol", "direction", "entry_price", "exit_price", "lots",
   "profit_loss", "open_time", "r_mfe",
-  "session", "confluences",
+  "confluences",
 ]);
 
 function loadVisibleColumns(): Set<string> {
@@ -87,7 +87,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
     "Entry Price", "Exit Price", "Stop Loss", "Take Profit",
     "Lots", "P&L ($)", "R-Multiple", "P&L (pips)", "Commission", "Swap",
     "Open Time", "Close Time",
-    "Setup", "Emotion", "Session",
+    "Setup", "Emotion",
     "Notes", "Tags", "Confluences",
   ];
 
@@ -120,7 +120,6 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
       t.close_time ? format(new Date(t.close_time), "dd.MM.yyyy HH:mm") : "",
       t.setup ?? "",
       t.emotion ?? "",
-      t.session ?? "",
       t.notes ?? "",
       t.tags.map((tag) => tag.name).join("; "),
       t.confluences.map((c) => c.name).join("; "),
@@ -1024,7 +1023,7 @@ export default function TradesPage() {
     },
     {
       id: "r_mfe",
-      header: t("trades.rMfe"),
+      header: "RR",
       enableSorting: false,
       cell: ({ row }) => {
         const tr = row.original;
@@ -1033,32 +1032,13 @@ export default function TradesPage() {
         if (risk === 0) return <span className="text-muted-foreground">{"\u2014"}</span>;
         const reward = tr.direction === "buy" ? tr.exit_price - tr.entry_price : tr.entry_price - tr.exit_price;
         const r = reward / risk;
-        const mfeStr = tr.mfe != null ? `${tr.mfe.toFixed(2)}R` : null;
         return (
           <span className={`text-xs font-medium ${r >= 0 ? "text-green-400" : "text-red-400"}`}>
             {r >= 0 ? "+" : ""}{r.toFixed(2)}R
-            {mfeStr != null && <span className="text-blue-400"> / {mfeStr}</span>}
           </span>
         );
       },
       meta: { align: "right" },
-    },
-    {
-      id: "session",
-      accessorKey: "session",
-      header: t("trades.session"),
-      enableSorting: false,
-      cell: ({ row }) => {
-        const session = row.original.session;
-        if (!session) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
-        const labelMap: Record<string, string> = { asian: t("trades.sessionAsian"), london: t("trades.sessionLondon"), new_york: t("trades.sessionNY"), london_ny: t("trades.sessionOverlap") };
-        return (
-          <Badge className="bg-purple-900/40 text-purple-300 border-purple-800/40">
-            {labelMap[session] ?? session}
-          </Badge>
-        );
-      },
-      meta: { align: "left" },
     },
     {
       id: "confluences",
@@ -1193,8 +1173,7 @@ export default function TradesPage() {
     swap: t("trades.colSwap"),
     open_time: t("trades.date"),
     close_time: t("trades.colClose"),
-    r_mfe: t("trades.rMfe"),
-    session: t("trades.session"),
+    r_mfe: "RR",
     confluences: t("trades.confluences"),
     emotion: t("trades.colEmotion"),
     setup: t("trades.colSetup"),
