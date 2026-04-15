@@ -461,6 +461,7 @@ class AIAnalysis(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     insights = Column(Text, nullable=False)       # JSON array of insight strings
+    analysis_type = Column(String, default="stats")  # "stats" | "diary"
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")

@@ -28,17 +28,19 @@ def _week_start() -> datetime:
     return saturday.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _count_this_week(user_id: int, db: Session) -> int:
+def _count_this_week(user_id: int, db: Session, analysis_type: str = "stats") -> int:
     since = _week_start()
     return db.query(func.count(AIAnalysis.id)).filter(
         AIAnalysis.user_id == user_id,
         AIAnalysis.created_at >= since,
+        AIAnalysis.analysis_type == analysis_type,
     ).scalar() or 0
 
 
-def _get_cached(user_id: int, db: Session) -> AIAnalysis | None:
+def _get_cached(user_id: int, db: Session, analysis_type: str = "stats") -> AIAnalysis | None:
     return db.query(AIAnalysis).filter(
         AIAnalysis.user_id == user_id,
+        AIAnalysis.analysis_type == analysis_type,
     ).order_by(AIAnalysis.created_at.desc()).first()
 
 
@@ -278,8 +280,8 @@ def get_analysis(
     user: User = Depends(get_effective_user),
 ):
     """Return cached AI analysis and usage info."""
-    cached = _get_cached(user.id, db)
-    used = _count_this_week(user.id, db)
+    cached = _get_cached(user.id, db, "stats")
+    used = _count_this_week(user.id, db, "stats")
     return {
         "insights": json.loads(cached.insights) if cached else None,
         "generated_at": cached.created_at.isoformat() if cached else None,
@@ -308,7 +310,7 @@ def generate_analysis(
         raise HTTPException(status_code=403, detail="Pro plan required")
 
     # Rate limit
-    used = _count_this_week(user.id, db)
+    used = _count_this_week(user.id, db, "stats")
     if used >= MAX_PER_WEEK:
         raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
 
@@ -343,6 +345,7 @@ def generate_analysis(
     analysis = AIAnalysis(
         user_id=user.id,
         insights=json.dumps(insights, ensure_ascii=False),
+        analysis_type="stats",
     )
     db.add(analysis)
     db.commit()
@@ -351,6 +354,189 @@ def generate_analysis(
     return {
         "insights": insights,
         "generated_at": analysis.created_at.isoformat(),
-        "used_this_week": _count_this_week(user.id, db),
+        "used_this_week": _count_this_week(user.id, db, "stats"),
+        "max_per_week": MAX_PER_WEEK,
+    }
+
+
+# ── Diary & Notes AI Analysis ─────────────────────────────────────────────────
+
+def _collect_diary_data(user: User, db: Session, *, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
+    """Collect trade notes + diary entries for AI diary analysis."""
+    import re
+    from ..models import Trade, Account, DailyNote
+
+    account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
+    if not account_ids:
+        return None
+
+    # Trade notes
+    trade_filter = [Trade.account_id.in_(account_ids), Trade.profit_loss.isnot(None), Trade.notes.isnot(None)]
+    if date_from:
+        trade_filter.append(Trade.open_time >= date_from)
+    if date_to:
+        trade_filter.append(Trade.open_time <= date_to + "T23:59:59")
+    if symbol:
+        sym_list = [s.strip() for s in symbol.split(",") if s.strip()]
+        if len(sym_list) == 1:
+            trade_filter.append(Trade.symbol == sym_list[0])
+        elif sym_list:
+            trade_filter.append(Trade.symbol.in_(sym_list))
+
+    trades = db.query(Trade).filter(*trade_filter).order_by(Trade.open_time.desc()).limit(200).all()
+
+    trade_notes = []
+    for t in trades:
+        note = (t.notes or "").strip()
+        if len(note) < 10:
+            continue
+        words = note.split()[:150]
+        trade_notes.append({
+            "symbol": t.symbol,
+            "direction": t.direction.value if hasattr(t.direction, "value") else t.direction,
+            "entry": round(float(t.entry_price), 5),
+            "exit": round(float(t.exit_price), 5) if t.exit_price else None,
+            "sl": round(float(t.stop_loss), 5) if t.stop_loss else None,
+            "tp": round(float(t.take_profit), 5) if t.take_profit else None,
+            "pnl": round(float(t.profit_loss), 2),
+            "session": t.session,
+            "note": " ".join(words),
+        })
+        if len(trade_notes) >= 100:
+            break
+
+    # Diary entries
+    diary_filter = [DailyNote.user_id == user.id]
+    if date_from:
+        diary_filter.append(DailyNote.date >= date_from)
+    if date_to:
+        diary_filter.append(DailyNote.date <= date_to)
+
+    diaries = db.query(DailyNote).filter(*diary_filter).order_by(DailyNote.date.desc()).limit(60).all()
+
+    diary_entries = []
+    for d in diaries:
+        text = re.sub(r"<[^>]+>", " ", d.content or "").strip()
+        if len(text) < 10:
+            continue
+        words = text.split()[:150]
+        diary_entries.append({
+            "date": str(d.date),
+            "mood": d.mood,
+            "text": " ".join(words),
+        })
+
+    if not trade_notes and not diary_entries:
+        return None
+
+    return {"trade_notes": trade_notes, "diary_entries": diary_entries}
+
+
+def _call_haiku_diary(data: dict, lang: str) -> list[str]:
+    """Call Claude Haiku for diary/notes analysis."""
+    import anthropic
+
+    lang_instruction = (
+        "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
+        else "Respond ONLY in English."
+    )
+
+    system = f"""You are an expert trading coach analyzing a trader's journal entries and trade notes.
+Based on the text content combined with trade data, provide insights in 3 sections:
+
+1. ПАТТЕРНЫ ПОВЕДЕНИЯ (2-3 recurring behavioral patterns you find in the text)
+2. СИЛЬНЫЕ СТОРОНЫ (1-2 things the trader does well based on their writing)
+3. ПЛАН ДЕЙСТВИЙ (2-3 concrete action items based on patterns found)
+
+Rules:
+- Use specific quotes and references from their notes
+- Be direct and personal — speak as a coach
+- Each point should be 2-3 sentences with concrete examples from their entries
+- Include trading insights when notes + trade data support them (e.g. stop placement, entry timing)
+- Separate each section with a blank line and section header
+- No introductions, no conclusions
+{lang_instruction}"""
+
+    user_msg = f"Trade notes and diary entries:\n\n{json.dumps(data, ensure_ascii=False, indent=2)}"
+
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    response = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=1500,
+        temperature=0.4,
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+    )
+
+    text = response.content[0].text.strip()
+    # Split into lines, keep non-empty
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    return lines
+
+
+@router.get("/diary")
+def get_diary_analysis(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_effective_user),
+):
+    """Return cached diary AI analysis and usage info."""
+    cached = _get_cached(user.id, db, "diary")
+    used = _count_this_week(user.id, db, "diary")
+    return {
+        "insights": json.loads(cached.insights) if cached else None,
+        "generated_at": cached.created_at.isoformat() if cached else None,
+        "used_this_week": used,
+        "max_per_week": MAX_PER_WEEK,
+    }
+
+
+@router.post("/diary/generate")
+def generate_diary_analysis(
+    lang: str = Query("ru"),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    symbol: str | None = Query(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Generate AI analysis from diary entries and trade notes."""
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    is_demo = user.username in ("demo", "demo_en")
+    if is_demo:
+        raise HTTPException(status_code=403, detail="Demo account is read-only")
+    if plan == "free":
+        raise HTTPException(status_code=403, detail="Pro plan required")
+
+    used = _count_this_week(user.id, db, "diary")
+    if used >= MAX_PER_WEEK:
+        raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
+
+    data = _collect_diary_data(user, db, date_from=date_from, date_to=date_to, symbol=symbol)
+    if not data:
+        raise HTTPException(status_code=400, detail="No notes or diary entries found")
+
+    if not settings.ANTHROPIC_API_KEY:
+        raise HTTPException(status_code=500, detail="AI analysis not configured")
+
+    try:
+        insights = _call_haiku_diary(data, lang)
+    except Exception as e:
+        logger.error("AI diary analysis failed: %s", e)
+        raise HTTPException(status_code=500, detail="AI analysis failed")
+
+    analysis = AIAnalysis(
+        user_id=user.id,
+        insights=json.dumps(insights, ensure_ascii=False),
+        analysis_type="diary",
+    )
+    db.add(analysis)
+    db.commit()
+    db.refresh(analysis)
+
+    return {
+        "insights": insights,
+        "generated_at": analysis.created_at.isoformat(),
+        "used_this_week": _count_this_week(user.id, db, "diary"),
         "max_per_week": MAX_PER_WEEK,
     }

@@ -796,6 +796,54 @@ def seed_demo_user(db: Session, lang: str = "ru"):
     db.add(AIAnalysis(
         user_id=user.id,
         insights=_json.dumps(demo_insights, ensure_ascii=False),
+        analysis_type="stats",
+    ))
+
+    # Diary AI analysis
+    if is_en:
+        diary_insights = [
+            "BEHAVIORAL PATTERNS",
+            "1. Impatience and early entries without confirmation",
+            "You repeatedly enter when you see one or two signals but don't wait for confirmation on a higher timeframe. \"Entered on M15 without H1 confirmation\" (-$1,270), \"Entry on pullback to OB, but without confirmation\" (-$204), \"Another early short — need more patience\" (-$420). Almost all losing trades mention lack of patience.",
+            "2. Revenge trading after losses",
+            "After a large loss you increase lot size and enter without a setup. \"REVENGE TRADE. Increased lot, entered without setup, broke ALL rules\" (-$1,050). You recognized this and added a break rule, but the pattern repeated several times before that.",
+            "3. Trading against the H1 trend",
+            "You see a pattern on M15 but ignore H1 direction. \"H1 trend is bullish, but I'm shorting on M15\" (-$820). This violates your own rule.",
+            "STRENGTHS",
+            "1. Exceptional ability to hold positions",
+            "Your best trade (+$1,850): \"The temptation to close at 4010 was enormous, but I trusted my analysis. Held ALL DAY.\" You hold positions 4-8 hours without closing early. Most traders close at half profit out of fear. You don't.",
+            "2. Honest self-analysis system",
+            "\"Broke H1+ rule\" — simple and direct, no excuses. You see: \"Checklist = result. When all 6 points are green — entry is almost always profitable.\"",
+            "ACTION PLAN",
+            "1. Add H1 check as a mandatory rule",
+            "All your best trades had H1 + M5 BOS alignment. This is not a coincidence. Add it as rule #7.",
+            "2. Only trade A+ setups for 2 weeks",
+            "List your 3-4 proven combinations (OB + FVG + Fibo). This will raise WR above 75%.",
+        ]
+    else:
+        diary_insights = [
+            "ПАТТЕРНЫ ПОВЕДЕНИЯ",
+            "1. Нетерпение и ранние входы без подтверждения",
+            "Вы неоднократно входите, увидев один-два сигнала, но не дождавшись подтверждения на старшем таймфрейме. «Вошёл на M15 без подтверждения на H1» (-1270$), «Вход на откате к OB, но без подтверждения» (-204$), «Опять ранний шорт — нужно больше терпения» (-420$). Почти все убыточные сделки содержат фразу о нехватке терпения.",
+            "2. Реванш-трейдинг после убытков",
+            "После крупного убытка вы увеличиваете лот и входите без сетапа. «РЕВАНШ-ТРЕЙД. Увеличил лот, вошёл без сетапа, нарушил ВСЕ правила» (-1050$). Вы осознали это и добавили правило перерыва, но паттерн повторялся несколько раз до этого.",
+            "3. Торговля против тренда H1",
+            "Вы видите паттерн на M15, но игнорируете H1. «Тренд на H1 бычий, а я шорчу на M15» (-820$). Нарушение вашего же правила.",
+            "СИЛЬНЫЕ СТОРОНЫ",
+            "1. Исключительная способность держать позицию",
+            "Лучшая сделка (+1850$): «Соблазн закрыть у 4010 был огромным, но я верил в анализ. Держал ВЕСЬ ДЕНЬ.» Вы держите позиции 4-8 часов, не закрывая раньше TP. Большинство трейдеров закрывают в половине профита из страха. Вы этого не делаете.",
+            "2. Честная система самоанализа",
+            "«Нарушил правило H1+» — просто и прямо, без оправданий. Вы видите: «Чеклист = результат. Когда все 6 пунктов зелёные — вход почти всегда в плюсе.»",
+            "ПЛАН ДЕЙСТВИЙ",
+            "1. Добавьте H1-проверку как обязательное правило",
+            "Все лучшие сделки имели согласованность H1 + M5 BOS. Это не совпадение. Запишите как правило №7.",
+            "2. Торгуйте только A+ сетапы 2 недели",
+            "Выпишите 3-4 комбинации, которые вы уже нашли (OB + FVG + фибо). Это поднимет WR выше 75%.",
+        ]
+    db.add(AIAnalysis(
+        user_id=user.id,
+        insights=_json.dumps(diary_insights, ensure_ascii=False),
+        analysis_type="diary",
     ))
 
     db.commit()

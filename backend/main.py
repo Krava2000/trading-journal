@@ -224,6 +224,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.has_viewed_tutorial failed: %s", e)
+    # ai_analyses.analysis_type
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE ai_analyses ADD COLUMN IF NOT EXISTS analysis_type VARCHAR DEFAULT 'stats'"))
+        else:
+            conn.execute(text("ALTER TABLE ai_analyses ADD COLUMN analysis_type VARCHAR DEFAULT 'stats'"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration ai_analyses.analysis_type failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(

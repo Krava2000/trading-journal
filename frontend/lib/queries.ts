@@ -25,6 +25,7 @@ export const KEYS = {
   ruleChecksBulk: () => ["rule-checks-bulk", _sid()],
   goals: () => ["goals", _sid()],
   aiAnalysis: () => ["ai-analysis", _sid()],
+  aiDiary: () => ["ai-diary", _sid()],
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
@@ -63,6 +64,28 @@ export function useGenerateAIAnalysis() {
       return api.post<AIAnalysisResult>(`/ai-analysis/generate?${p}`).then((r) => r.data);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiAnalysis() }); },
+  });
+}
+
+export function useAIDiary() {
+  return useQuery({
+    queryKey: KEYS.aiDiary(),
+    queryFn: () => api.get<AIAnalysisResult>("/ai-analysis/diary").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useGenerateAIDiary() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { lang: string; date_from?: string; date_to?: string; symbol?: string }) => {
+      const p = new URLSearchParams({ lang: params.lang });
+      if (params.date_from) p.set("date_from", params.date_from);
+      if (params.date_to) p.set("date_to", params.date_to);
+      if (params.symbol) p.set("symbol", params.symbol);
+      return api.post<AIAnalysisResult>(`/ai-analysis/diary/generate?${p}`).then((r) => r.data);
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiDiary() }); },
   });
 }
 

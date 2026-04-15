@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import {
@@ -8,7 +8,7 @@ import {
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, ComposedChart,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -27,7 +27,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useLangStore } from "@/store/lang";
 import { useAuthStore } from "@/store/auth";
 
-type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai";
+type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai";
 type SortDir = "asc" | "desc";
 
 function computeStats(trades: Trade[]) {
@@ -1115,6 +1115,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
             <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
+            {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}</TabsTrigger>}
           </TabsList>
           </div>
           <div className="flex items-center gap-2">
@@ -1725,6 +1726,11 @@ function AnalyticsPageContent() {
         <TabsContent value="ai">
           <AIAnalysisTab />
         </TabsContent>
+
+        {/* ── AI DIARY ──────────────────────────────────────────────────────── */}
+        <TabsContent value="ai-diary">
+          <AIDiaryTab />
+        </TabsContent>
       </Tabs>
     </div>
 
@@ -1765,6 +1771,218 @@ function AnalyticsPageContent() {
   );
 }
 
+
+function AIDiaryTab() {
+  const t = useT();
+  const lang = useLangStore((s) => s.lang);
+  const { data: diary, isLoading } = useAIDiary();
+  const generate = useGenerateAIDiary();
+  const { user } = useAuthStore();
+  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const { data: symbols = [] } = useSymbols();
+
+  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
+  const [symbolDropdownOpen, setSymbolDropdownOpen] = useState(false);
+  const [symbolSearch, setSymbolSearch] = useState("");
+  const symbolBtnRef = useRef<HTMLDivElement>(null);
+
+  const used = diary?.used_this_week ?? 0;
+  const max = diary?.max_per_week ?? 3;
+  const remaining = max - used;
+  const limitReached = remaining <= 0;
+
+  const toggleSymbol = (s: string) => {
+    setSelectedSymbols((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
+  };
+
+  const handleGenerate = () => {
+    const params: { lang: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
+    if (filterMode === "filtered") {
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (selectedSymbols.length) params.symbol = selectedSymbols.join(",");
+    }
+    generate.mutate(params);
+  };
+
+  return (
+    <div className="space-y-6 pt-4">
+      <Card className="p-6">
+        <div className="flex items-start mb-4">
+          <div>
+            <h3 className="text-lg font-semibold flex items-center gap-2">
+              <BookOpen size={20} className="text-blue-400" />
+              {t("analytics.aiDiaryTitle")}
+            </h3>
+            <p className="text-sm text-muted-foreground mt-1">{t("analytics.aiDiarySub")}</p>
+            <div className="text-xs text-muted-foreground/70 mt-2 space-y-0.5">
+              <p className="font-medium text-muted-foreground/90">{t("analytics.aiDiaryStepIntro")}</p>
+              <p>{t("analytics.aiDiaryStep1")}</p>
+              <p>{t("analytics.aiDiaryStep2")}</p>
+              <p>{t("analytics.aiDiaryStep3")}</p>
+              <p className="mt-1 italic">{t("analytics.aiDiaryTip")}</p>
+            </div>
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="text-center py-8 text-muted-foreground animate-pulse">Loading...</div>
+        ) : (
+          <>
+            {diary?.insights && diary.insights.length > 0 && (() => {
+              // Group lines: section headers, then point title + body pairs
+              const lines = diary.insights.map((l) => l.replace(/\*\*/g, ""));
+              const elements: React.ReactNode[] = [];
+              let i = 0;
+              while (i < lines.length) {
+                const line = lines[i];
+                const isSectionHeader = /^#{1,3}\s/.test(line) || /^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(line);
+                if (isSectionHeader) {
+                  const clean = line.replace(/^#{1,3}\s*/, "");
+                  elements.push(<h4 key={i} className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mt-4 first:mt-0">{clean}</h4>);
+                  i++;
+                  continue;
+                }
+                // Check if this is a numbered point title (e.g. "1. Something")
+                const isPointTitle = /^\d+\.\s/.test(line);
+                if (isPointTitle && i + 1 < lines.length && !/^\d+\.\s/.test(lines[i + 1]) && !/^#{1,3}\s/.test(lines[i + 1]) && !/^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(lines[i + 1])) {
+                  // Merge title + body
+                  elements.push(
+                    <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
+                      <p className="text-sm font-medium mb-1">{line}</p>
+                      <p className="text-sm text-muted-foreground leading-relaxed">{lines[i + 1]}</p>
+                    </div>
+                  );
+                  i += 2;
+                } else {
+                  elements.push(
+                    <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
+                      <p className="text-sm leading-relaxed">{line}</p>
+                    </div>
+                  );
+                  i++;
+                }
+              }
+              return (
+                <div className="space-y-2 mb-6">
+                  {elements}
+                  {diary.generated_at && (
+                    <p className="text-xs text-muted-foreground text-right">
+                      {t("analytics.aiGeneratedAt")}: {new Date(diary.generated_at).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+
+            {isDemo ? null : limitReached ? (
+              <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex gap-4 border-b border-border">
+                  {([["all", t("analytics.aiAllTrades")], ["filtered", t("analytics.aiFilteredTrades")]] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setFilterMode(key as "all" | "filtered")}
+                      className={`pb-2 text-sm font-medium transition-colors border-b-2 -mb-px ${filterMode === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                    >{label}</button>
+                  ))}
+                </div>
+
+                {filterMode === "filtered" && (
+                  <div className="flex flex-wrap gap-2 items-end">
+                    <div className="flex-1 min-w-[120px]">
+                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
+                      <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-sm h-9" />
+                    </div>
+                    <div className="flex-1 min-w-[120px]">
+                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
+                      <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-sm h-9" />
+                    </div>
+                    <div className="flex-1 min-w-[140px]" ref={symbolBtnRef}>
+                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
+                      <button
+                        onClick={() => setSymbolDropdownOpen((v) => !v)}
+                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
+                      >
+                        <span className={`truncate ${selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
+                          {selectedSymbols.length ? selectedSymbols.join(", ") : t("analytics.aiAllInstruments")}
+                        </span>
+                        <ChevronDown size={14} className="text-muted-foreground shrink-0" />
+                      </button>
+                      {symbolDropdownOpen && symbolBtnRef.current && (() => {
+                        const rect = symbolBtnRef.current!.getBoundingClientRect();
+                        return (
+                          <>
+                            <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
+                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={{ top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: "min(320px, 50vh)" }}>
+                              <div className="p-1.5 border-b border-border shrink-0">
+                                <input
+                                  autoFocus
+                                  value={symbolSearch}
+                                  onChange={(e) => setSymbolSearch(e.target.value)}
+                                  placeholder="Search..."
+                                  className="w-full px-2.5 py-1.5 rounded-md bg-muted text-sm outline-none placeholder:text-muted-foreground"
+                                />
+                              </div>
+                              <div className="overflow-y-auto p-1">
+                                {symbols.filter((s) => s.toLowerCase().includes(symbolSearch.toLowerCase())).map((s) => (
+                                  <button
+                                    key={s}
+                                    onClick={() => toggleSymbol(s)}
+                                    className={`w-full text-left px-3 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${selectedSymbols.includes(s) ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}
+                                  >
+                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${selectedSymbols.includes(s) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
+                                      {selectedSymbols.includes(s) && <X size={10} className="text-primary-foreground" />}
+                                    </span>
+                                    {s}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                    {(dateFrom || dateTo || selectedSymbols.length > 0) && (
+                      <button
+                        onClick={() => { setDateFrom(""); setDateTo(""); setSelectedSymbols([]); }}
+                        className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >{t("analytics.aiClearFilter")}</button>
+                    )}
+                  </div>
+                )}
+
+                <Button
+                  onClick={handleGenerate}
+                  disabled={generate.isPending}
+                  className="w-full gap-2"
+                >
+                  <BookOpen size={16} />
+                  {generate.isPending ? t("analytics.aiDiaryGenerating") : t("analytics.aiDiaryGenerate")}
+                </Button>
+                {used > 0 && remaining > 0 && (
+                  <p className="text-xs text-muted-foreground text-center">
+                    {remaining === 1 ? t("analytics.aiRemaining1") : t("analytics.aiRemaining2")}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {generate.isError && (
+              <p className="text-sm text-red-400 text-center mt-2">
+                {(generate.error as any)?.response?.data?.detail || "Error"}
+              </p>
+            )}
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
 
 function AIAnalysisTab() {
   const t = useT();

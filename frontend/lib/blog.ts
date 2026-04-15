@@ -17,6 +17,7 @@ export interface BlogPost {
 
 // Controls display order (newest concept first). Add new slugs at the top.
 const POST_ORDER: string[] = [
+  "ai-analiz-sdelok",
   "eksport-sdelok-iz-mt5",
   "kak-vesti-torgovyj-dnevnik",
 ];
