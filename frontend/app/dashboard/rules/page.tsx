@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRules, useCreateRule, useUpdateRule, useDeleteRule } from "@/lib/queries";
 import { Rule } from "@/lib/types";
-import { Plus, Pencil, Trash2, X, Save, GripVertical } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Save, GripVertical, BookOpen, Check } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,21 @@ import { useMentorStore } from "@/store/mentor";
 const COLORS = [
   "#3b82f6", "#22c55e", "#ef4444", "#f59e0b", "#8b5cf6",
   "#06b6d4", "#ec4899", "#f97316", "#84cc16", "#6b7280",
+];
+
+const RULE_TEMPLATES = [
+  { key: "rules.tpl.stopLoss", color: "#ef4444" },
+  { key: "rules.tpl.riskLimit", color: "#f59e0b" },
+  { key: "rules.tpl.confirmation", color: "#3b82f6" },
+  { key: "rules.tpl.afterLosses", color: "#8b5cf6" },
+  { key: "rules.tpl.noNews", color: "#f97316" },
+  { key: "rules.tpl.noMoveStop", color: "#ef4444" },
+  { key: "rules.tpl.trendOnly", color: "#22c55e" },
+  { key: "rules.tpl.sessionOnly", color: "#06b6d4" },
+  { key: "rules.tpl.noRevenge", color: "#ec4899" },
+  { key: "rules.tpl.noAvgDown", color: "#f59e0b" },
+  { key: "rules.tpl.rrMinimum", color: "#22c55e" },
+  { key: "rules.tpl.planBeforeEntry", color: "#3b82f6" },
 ];
 
 function RuleForm({
@@ -76,6 +91,8 @@ export default function RulesPage() {
   const deleteRule = useDeleteRule();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [addedTemplates, setAddedTemplates] = useState<Set<string>>(new Set());
 
   // Win rate with rule followed vs broken — requires fetching all checks
   // For now show the rule list with management UI
@@ -93,6 +110,45 @@ export default function RulesPage() {
           </Button>
         )}
       </div>
+
+      {!isMentorView && (
+        <div>
+          <Button variant="outline" size="sm" onClick={() => setShowTemplates((v) => !v)}>
+            <BookOpen size={14} /> {t("rules.templates")}
+          </Button>
+          {showTemplates && (
+            <Card className="mt-3 p-4">
+              <div className="mb-2">
+                <h3 className="text-sm font-semibold">{t("rules.templatesTitle")}</h3>
+                <p className="text-xs text-muted-foreground">{t("rules.templatesHint")}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {RULE_TEMPLATES.map((tpl) => {
+                  const name = t(tpl.key);
+                  const alreadyExists = rules.some((r) => r.name === name);
+                  const justAdded = addedTemplates.has(tpl.key);
+                  const disabled = alreadyExists || justAdded;
+                  return (
+                    <button
+                      key={tpl.key}
+                      disabled={disabled}
+                      onClick={async () => {
+                        await createRule.mutateAsync({ name, description: "", color: tpl.color, order_index: rules.length });
+                        setAddedTemplates((p) => new Set(p).add(tpl.key));
+                      }}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left transition-colors ${disabled ? "opacity-40 cursor-default" : "hover:bg-muted cursor-pointer"}`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: tpl.color }} />
+                      <span className="flex-1">{name}</span>
+                      {disabled && <Check size={14} className="text-green-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
 
       {adding && (
         <RuleForm

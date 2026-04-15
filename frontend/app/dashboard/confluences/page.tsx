@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Plus, Pencil, Trash2, X, Check } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Check, BookOpen } from "lucide-react";
 import { useConfluences, useCreateConfluence, useUpdateConfluence, useDeleteConfluence } from "@/lib/queries";
 import { Confluence } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardAction } from "@/components/ui/card";
@@ -14,6 +14,21 @@ import { useMentorStore } from "@/store/mentor";
 const COLORS = [
   "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6",
   "#EC4899", "#06B6D4", "#F97316", "#84CC16", "#6B7280",
+];
+
+const SETUP_TEMPLATES = [
+  { nameKey: "confluences.tpl.orderBlock", descKey: "confluences.tpl.orderBlockDesc", color: "#3B82F6" },
+  { nameKey: "confluences.tpl.fvg", descKey: "confluences.tpl.fvgDesc", color: "#8B5CF6" },
+  { nameKey: "confluences.tpl.bos", descKey: "confluences.tpl.bosDesc", color: "#10B981" },
+  { nameKey: "confluences.tpl.keyLevel", descKey: "confluences.tpl.keyLevelDesc", color: "#F59E0B" },
+  { nameKey: "confluences.tpl.fibo", descKey: "confluences.tpl.fiboDesc", color: "#EC4899" },
+  { nameKey: "confluences.tpl.supplyDemand", descKey: "confluences.tpl.supplyDemandDesc", color: "#F97316" },
+  { nameKey: "confluences.tpl.liquidity", descKey: "confluences.tpl.liquidityDesc", color: "#EF4444" },
+  { nameKey: "confluences.tpl.trendline", descKey: "confluences.tpl.trendlineDesc", color: "#06B6D4" },
+  { nameKey: "confluences.tpl.divergence", descKey: "confluences.tpl.divergenceDesc", color: "#84CC16" },
+  { nameKey: "confluences.tpl.pinbar", descKey: "confluences.tpl.pinbarDesc", color: "#F59E0B" },
+  { nameKey: "confluences.tpl.engulfing", descKey: "confluences.tpl.engulfingDesc", color: "#EF4444" },
+  { nameKey: "confluences.tpl.choch", descKey: "confluences.tpl.chochDesc", color: "#8B5CF6" },
 ];
 
 function ConfluenceForm({
@@ -102,6 +117,8 @@ export default function ConfluencesPage() {
 
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [addedTemplates, setAddedTemplates] = useState<Set<string>>(new Set());
 
   function handleCreate(data: { name: string; description: string; color: string }) {
     createMutation.mutate(data, { onSuccess: () => setShowAdd(false) });
@@ -130,6 +147,50 @@ export default function ConfluencesPage() {
           </Button>
         )}
       </div>
+
+      {!isMentorView && (
+        <div className="mb-4">
+          <Button variant="outline" size="sm" onClick={() => setShowTemplates((v) => !v)}>
+            <BookOpen size={14} /> {t("confluences.templates")}
+          </Button>
+          {showTemplates && (
+            <Card className="mt-3 p-4">
+              <div className="mb-2">
+                <h3 className="text-sm font-semibold">{t("confluences.templatesTitle")}</h3>
+                <p className="text-xs text-muted-foreground">{t("confluences.templatesHint")}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {SETUP_TEMPLATES.map((tpl) => {
+                  const name = t(tpl.nameKey);
+                  const desc = t(tpl.descKey);
+                  const alreadyExists = confluences.some((c) => c.name === name);
+                  const justAdded = addedTemplates.has(tpl.nameKey);
+                  const disabled = alreadyExists || justAdded;
+                  return (
+                    <button
+                      key={tpl.nameKey}
+                      disabled={disabled}
+                      onClick={() => {
+                        createMutation.mutate({ name, description: desc, color: tpl.color }, {
+                          onSuccess: () => setAddedTemplates((p) => new Set(p).add(tpl.nameKey)),
+                        });
+                      }}
+                      className={`flex items-start gap-2 px-3 py-2 rounded-lg text-left transition-colors ${disabled ? "opacity-40 cursor-default" : "hover:bg-muted cursor-pointer"}`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1" style={{ background: tpl.color }} />
+                      <div className="flex-1 min-w-0">
+                        <span className="text-sm font-medium">{name}</span>
+                        <p className="text-xs text-muted-foreground line-clamp-2">{desc}</p>
+                      </div>
+                      {disabled && <Check size={14} className="text-green-400 shrink-0 mt-1" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
 
       {showAdd && (
         <div className="mb-4">
@@ -184,6 +245,17 @@ export default function ConfluencesPage() {
             )
           )}
         </div>
+      )}
+
+      {confluences.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>{t("confluences.howToUse")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">{t("confluences.howToUseText")}</p>
+          </CardContent>
+        </Card>
       )}
     </div>
   );
