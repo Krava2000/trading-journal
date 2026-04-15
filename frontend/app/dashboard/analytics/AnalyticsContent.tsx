@@ -1754,6 +1754,7 @@ function AnalyticsPageContent() {
 
     {showTradeModal && (
       <TradeModal
+        key={editTrade?.id ?? "new"}
         trade={editTrade}
         accounts={accounts}
         onClose={() => { setShowTradeModal(false); setEditTrade(null); }}

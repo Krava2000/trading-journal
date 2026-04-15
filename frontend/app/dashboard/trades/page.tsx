@@ -1435,6 +1435,7 @@ export default function TradesPage() {
 
       {showModal && (
         <TradeModal
+          key={editTrade?.id ?? "new"}
           trade={editTrade}
           accounts={accounts}
           onClose={() => setShowModal(false)}

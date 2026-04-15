@@ -466,6 +466,7 @@ export default function DashboardPage() {
       {/* Trade edit modal */}
       {editTrade && (
         <TradeModal
+          key={editTrade.id}
           trade={editTrade}
           accounts={accounts}
           onClose={() => setEditTrade(null)}

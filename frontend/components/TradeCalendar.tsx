@@ -277,6 +277,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
       {/* Trade edit modal */}
       {editTrade && (
         <TradeModal
+          key={editTrade.id}
           trade={editTrade}
           accounts={accounts}
           onClose={() => setEditTrade(null)}
