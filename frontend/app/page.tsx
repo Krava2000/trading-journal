@@ -161,6 +161,7 @@ export default function LandingPage() {
             </button>
           </div>
           <p className={`text-xs ${dimText} mt-4`}>{t("landing.noCreditCard")}</p>
+          <p className={`text-xs ${dimText} mt-1`}>{t("landing.madeByTrader")}</p>
         </div>
       </section>
 
