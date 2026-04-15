@@ -26,6 +26,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (username, password) => {
     // Backend sets httpOnly cookie automatically
     await api.post("/auth/login", { username, password });
+    const { queryClient } = await import("@/lib/queryClient");
+    queryClient.clear();
     const me = await api.get("/auth/me");
     set({ user: me.data });
   },
@@ -33,6 +35,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: () => {
     api.post("/auth/logout").catch(() => {});
     set({ user: null });
+    import("@/lib/queryClient").then(({ queryClient }) => queryClient.clear());
     window.location.href = "/login";
   },
 
