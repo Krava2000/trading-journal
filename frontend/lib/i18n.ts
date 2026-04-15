@@ -1265,7 +1265,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.whyL4": "Дневник фиксирует контекст, который вы забудете через неделю",
 
     "guide.flowTitle": "Как это работает: 5 шагов",
-    "guide.flowIntro": "Каждый шаг питает следующий. Без разметки сделок аналитика бесполезна. Без аналитики AI не знает, что искать. Всё связано — и именно поэтому это работает.",
+    "guide.flowIntro": "Каждый шаг усиливает следующий. AI работает уже на сырых данных — но чем больше контекста вы добавляете (сетапы, эмоции, правила), тем точнее становятся выводы.",
     "guide.flowStep1Title": "Импорт сделок",
     "guide.flowStep1Desc": "Загрузите файл от любого брокера (CSV, XLSX) — маппер сам распознает колонки. Для MT5 и Bybit есть автосинхронизация.",
     "guide.flowStep2Title": "Разметка сделок",
@@ -1275,8 +1275,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.flowStep4Title": "Аналитика",
     "guide.flowStep4Desc": "30–50 размеченных сделок — и аналитика начинает работать. P&L по сетапам, эмоциям, дням недели, правилам. Вы видите не просто цифры, а почему они такие.",
     "guide.flowStep5Title": "AI-анализ",
-    "guide.flowStep5Desc": "AI анализирует ваши данные и выдаёт конкретные выводы с цифрами. Не общие советы — а находки из ваших сделок.",
-    "guide.flowTip": "Всё начинается с импорта и разметки. Чем больше контекста вы добавляете — тем точнее будут аналитика и AI.",
+    "guide.flowStep5Desc": "AI анализирует ваши данные и выдаёт конкретные выводы с цифрами. Работает сразу после импорта — а с разметкой становится ещё точнее.",
+    "guide.flowTip": "Импортируйте сделки и получите первые выводы от AI сразу. Добавляйте разметку — и аналитика станет ещё полезнее.",
 
     "guide.routineTitle": "Ежедневная рутина трейдера",
     "guide.routineIntro": "Лучший дневник — тот, который ведётся регулярно. Вот простая структура, которая занимает 5-10 минут в день:",
@@ -1310,7 +1310,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.screenshotsTip": "Отмечайте на скриншоте уровни, зоны входа и выхода. Через месяц это будет бесценный учебный материал.",
 
     "guide.entryTitle": "Сетапы — знай, почему торгуешь",
-    "guide.entryP1": "Каждая сделка должна иметь причину. Во вкладке «Сетапы» создайте свои — например:",
+    "guide.entryP1": "Каждая сделка должна иметь причину. Во вкладке «Сетапы» создайте свои или добавьте из готовых шаблонов (Order Block, FVG, BOS и другие) — например:",
     "guide.entryL1": "Пробой уровня, отбой от зоны спроса, FVG",
     "guide.entryL2": "RSI дивергенция, пересечение MA, MACD",
     "guide.entryL3": "Двойное дно, флаг, голова и плечи",
@@ -1319,7 +1319,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryP3": "A+ сетап — это лучший и самый прибыльный паттерн входа. У каждого трейдера он свой. Если вы пока не знаете свой — ничего страшного, DnevnikTrade создан специально для того, чтобы помочь вам его найти!",
 
     "guide.rulesTitle": "Правила — фундамент дисциплины",
-    "guide.rulesP1": "Во вкладке «Правила» создайте свой чеклист. При редактировании каждой сделки вы будете отмечать, какие правила соблюдали, а какие нарушили. Примеры:",
+    "guide.rulesP1": "Во вкладке «Правила» создайте свой чеклист или добавьте из готовых шаблонов. При редактировании каждой сделки вы будете отмечать, какие правила соблюдали, а какие нарушили. Примеры:",
     "guide.rulesL1": "Не торговать без стоп-лосса",
     "guide.rulesL2": "Риск на сделку не более 1% от депозита",
     "guide.rulesL3": "Не открывать позицию за 30 минут до и после важных новостей",
@@ -1331,6 +1331,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.analyticsL2": "По эмоциям — спокойствие = +$8,400, тильт = −$2,100 (реальные цифры из ваших данных)",
     "guide.analyticsL3": "По времени — в какой день недели и час вы торгуете лучше всего",
     "guide.analyticsL4": "По правилам — соблюдал правила: +62% винрейт. Нарушил: −$3,100. Цифры убедительнее мотивации",
+    "guide.analyticsL5": "Комбо-анализ — фильтруйте сделки по любой комбинации сетапа, эмоции, правила и сессии. Видите похожий сетап на рынке? Откройте прошлые сделки и сравните скриншоты и заметки",
 
     "guide.mindsetTitle": "Правильный настрой",
     "guide.mindsetP1": "Ведение дневника — это не наказание и не бюрократия. Это инструмент роста. Несколько советов:",
@@ -2652,7 +2653,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.whyL4": "The journal captures context you'll forget in a week",
 
     "guide.flowTitle": "How it works: 5 steps",
-    "guide.flowIntro": "Each step feeds the next. Without labeling trades, analytics is useless. Without analytics, AI doesn't know what to look for. Everything is connected — that's why it works.",
+    "guide.flowIntro": "Each step amplifies the next. AI works on raw data right away — but the more context you add (setups, emotions, rules), the more precise the insights become.",
     "guide.flowStep1Title": "Import trades",
     "guide.flowStep1Desc": "Upload a file from any broker (CSV, XLSX) — the mapper auto-detects columns. MT5 and Bybit have auto-sync.",
     "guide.flowStep2Title": "Label trades",
@@ -2662,8 +2663,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.flowStep4Title": "Analytics",
     "guide.flowStep4Desc": "30–50 labeled trades and analytics kicks in. P&L by setup, emotion, day of week, rules. You see not just numbers, but why they look that way.",
     "guide.flowStep5Title": "AI analysis",
-    "guide.flowStep5Desc": "AI analyzes your data and delivers specific insights with real numbers. Not generic advice — findings from your actual trades.",
-    "guide.flowTip": "It all starts with import and labeling. The more context you add — the more accurate analytics and AI become.",
+    "guide.flowStep5Desc": "AI analyzes your data and delivers specific insights with real numbers. Works right after import — and gets even more precise with labeling.",
+    "guide.flowTip": "Import your trades and get your first AI insights right away. Add labeling — and analytics becomes even more useful.",
 
     "guide.routineTitle": "Daily Trader Routine",
     "guide.routineIntro": "The best journal is one kept regularly. Here's a simple structure that takes 5-10 minutes a day:",
@@ -2697,7 +2698,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.screenshotsTip": "Mark levels, entry and exit zones on your screenshots. In a month this becomes priceless study material.",
 
     "guide.entryTitle": "Setups — Know Why You Trade",
-    "guide.entryP1": "Every trade should have a reason. In the Setups tab, create your own — for example:",
+    "guide.entryP1": "Every trade should have a reason. In the Setups tab, create your own or add from ready-made templates (Order Block, FVG, BOS and more) — for example:",
     "guide.entryL1": "Level breakout, demand zone bounce, FVG",
     "guide.entryL2": "RSI divergence, MA crossover, MACD",
     "guide.entryL3": "Double bottom, flag, head and shoulders",
@@ -2706,7 +2707,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.entryP3": "An A+ setup is the best and most profitable entry pattern. Every trader has their own. If you don't know yours yet — no worries, DnevnikTrade was built specifically to help you find it!",
 
     "guide.rulesTitle": "Rules — The Foundation of Discipline",
-    "guide.rulesP1": "In the Rules tab, create your checklist. When editing each trade, you'll mark which rules you followed and which you broke. Examples:",
+    "guide.rulesP1": "In the Rules tab, create your checklist or add from ready-made templates. When editing each trade, you'll mark which rules you followed and which you broke. Examples:",
     "guide.rulesL1": "Never trade without a stop loss",
     "guide.rulesL2": "Risk per trade no more than 1% of account",
     "guide.rulesL3": "Don't open positions 30 minutes before or after major news",
@@ -2718,6 +2719,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.analyticsL2": "By emotion — calm = +$8,400, tilt = −$2,100 (real numbers from your data)",
     "guide.analyticsL3": "By time — which day of week and hour you trade best",
     "guide.analyticsL4": "By rules — followed rules: +62% win rate. Broke them: −$3,100. Numbers beat motivation",
+    "guide.analyticsL5": "Combo Analysis — filter trades by any combination of setup, emotion, rule, and session. See a similar setup on the market? Open past trades and compare screenshots and notes",
 
     "guide.mindsetTitle": "The Right Mindset",
     "guide.mindsetP1": "Keeping a journal isn't punishment or bureaucracy. It's a growth tool. A few tips:",

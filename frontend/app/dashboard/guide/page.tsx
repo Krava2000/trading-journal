@@ -178,6 +178,7 @@ export default function GuidePage() {
           <li>{t("guide.analyticsL2")}</li>
           <li>{t("guide.analyticsL3")}</li>
           <li>{t("guide.analyticsL4")}</li>
+          <li>{t("guide.analyticsL5")}</li>
         </ul>
       </Section>
 
