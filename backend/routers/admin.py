@@ -60,6 +60,14 @@ def get_active_users_series(
     return {"series": series, "days": days}
 
 
+@router.get("/stats/demo-logins-today")
+def demo_logins_today(admin: User = Depends(require_admin)):
+    """Count of successful /auth/demo hits since 00:00 UTC today.
+    Backed by backend/demo_counters.json so it survives restarts."""
+    from .. import demo_counter
+    return {"count": demo_counter.today_count()}
+
+
 @router.get("/stats")
 def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)

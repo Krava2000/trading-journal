@@ -390,6 +390,17 @@ export function useAdminStats() {
   });
 }
 
+export function useDemoLoginsToday() {
+  return useQuery({
+    queryKey: ["admin", "demo-logins-today"],
+    queryFn: () => api.get<{ count: number }>("/admin/stats/demo-logins-today").then((r) => r.data),
+    // Refresh every minute so the admin sees the number grow in near-real-time
+    // without thrashing the endpoint.
+    refetchInterval: 60 * 1000,
+    staleTime: 30 * 1000,
+  });
+}
+
 export function useAdminStorage() {
   return useQuery({
     queryKey: ["admin", "storage"],

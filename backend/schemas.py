@@ -312,6 +312,7 @@ class UserAdminOut(BaseModel):
     is_active: bool
     is_admin: bool
     created_at: datetime
+    last_login_at: Optional[datetime] = None
     account_count: int = 0
     trade_count: int = 0
 

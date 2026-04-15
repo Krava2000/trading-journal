@@ -133,6 +133,9 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
         login_limiter.record(ip)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
 
@@ -197,6 +200,9 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
         db.add(sub)
         db.commit()
 
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+
     jwt_token = create_access_token({"sub": user.username})
     _set_token_cookie(response, jwt_token)
     return {"access_token": jwt_token, "token_type": "bearer"}
@@ -226,6 +232,14 @@ def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depend
     else:
         user = seed_demo_user(db, lang=lang)
         _last_demo_seed[lang] = now
+
+    user.last_login_at = now
+    db.commit()
+
+    # Persistent daily counter (survives backend restarts; not tied to the
+    # demo user row, so it's immune to the reseed wipe).
+    from .. import demo_counter
+    demo_counter.bump()
 
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)

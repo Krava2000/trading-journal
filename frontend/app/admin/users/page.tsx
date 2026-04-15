@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useAdminUsers } from "@/lib/queries";
+import { useAdminUsers, useDemoLoginsToday } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
@@ -121,6 +121,7 @@ export default function AdminUsersPage() {
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const { data, isLoading } = useAdminUsers(page, search);
+  const { data: demoCount } = useDemoLoginsToday();
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -131,9 +132,14 @@ export default function AdminUsersPage() {
   return (
     <div className="p-3 sm:p-6 space-y-4">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold">Users</h2>
-          <p className="text-sm text-muted-foreground">{data?.total ?? 0} total</p>
+        <div className="flex items-end gap-4">
+          <div>
+            <h2 className="text-xl font-bold">Users</h2>
+            <p className="text-sm text-muted-foreground">{data?.total ?? 0} total</p>
+          </div>
+          <Badge variant="outline" className="mb-0.5 font-normal">
+            Demo logins today: <span className="font-semibold ml-1">{demoCount?.count ?? 0}</span>
+          </Badge>
         </div>
         <form onSubmit={handleSearch} className="flex gap-2">
           <Input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
@@ -157,13 +163,14 @@ export default function AdminUsersPage() {
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
+                <th className="text-left p-3">Last login</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={11} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={12} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
               ) : data?.items.length === 0 ? (
-                <tr><td colSpan={11} className="text-center p-8 text-muted-foreground">No users found</td></tr>
+                <tr><td colSpan={12} className="text-center p-8 text-muted-foreground">No users found</td></tr>
               ) : data?.items.map((u) => (
                 <tr key={u.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
                   <td className="p-3">
@@ -229,6 +236,9 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>
+                  <td className="p-3 text-muted-foreground text-xs">
+                    {u.last_login_at ? format(new Date(u.last_login_at), "dd.MM.yyyy HH:mm") : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

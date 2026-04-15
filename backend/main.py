@@ -233,6 +233,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration ai_analyses.analysis_type failed: %s", e)
+    # users.last_login_at — stamped on successful /auth/login, shown in admin
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.last_login_at failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
