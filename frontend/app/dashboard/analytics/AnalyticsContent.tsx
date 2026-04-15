@@ -792,10 +792,11 @@ function ComboTab({
 
   return (
     <div className="space-y-4 pt-4">
-      <div>
-        <h3 className="font-semibold">{t("analytics.comboTitle")}</h3>
-        <p className="text-xs text-muted-foreground">{t("analytics.comboHint")}</p>
-      </div>
+      <Card className="p-4 border-blue-500/20 bg-blue-500/5">
+        <h3 className="font-semibold mb-1">{t("analytics.comboTitle")}</h3>
+        <p className="text-sm text-muted-foreground">{t("analytics.comboHint")}</p>
+        <p className="text-sm text-muted-foreground mt-1">{t("analytics.comboHint2")}</p>
+      </Card>
 
       <Card className="p-4 overflow-visible">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
