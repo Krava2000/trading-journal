@@ -89,6 +89,103 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
         "avg_loss": round(float(row.avg_loss or 0), 0),
     }
 
+    # ── Auto-derived stats (no labeling needed) ─────────────────────────────
+
+    # 1. By symbol — top instruments by trade count
+    sym_rows = db.query(
+        Trade.symbol,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.lots).label("avg_lots"),
+    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.count().desc()).limit(10).all()
+
+    if sym_rows:
+        stats["by_symbol"] = {
+            r.symbol: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
+                        "pnl": round(float(r.pnl or 0), 0), "avg_lots": round(float(r.avg_lots or 0), 3)}
+            for r in sym_rows
+        }
+
+    # 2. By direction — long vs short
+    dir_rows = db.query(
+        Trade.direction,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.direction).all()
+
+    if dir_rows:
+        stats["by_direction"] = {
+            r.direction.value if hasattr(r.direction, 'value') else r.direction: {
+                "trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
+                "pnl": round(float(r.pnl or 0), 0)}
+            for r in dir_rows
+        }
+
+    # 3. By day of week
+    from sqlalchemy import extract, Integer
+    dow_expr = extract("dow", Trade.open_time).cast(Integer)
+    dow_rows = db.query(
+        dow_expr.label("dow"),
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).filter(*pnl_filter).group_by(dow_expr).order_by(dow_expr).all()
+
+    if dow_rows:
+        day_names = {0: "Sunday", 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday"}
+        stats["by_day_of_week"] = {
+            day_names.get(r.dow, str(r.dow)): {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
+                                                "pnl": round(float(r.pnl or 0), 0)}
+            for r in dow_rows
+        }
+
+    # 4. Overtrading — performance by daily trade count buckets
+    from sqlalchemy.orm import aliased
+    from sqlalchemy import literal_column
+    # Subquery: trades per day
+    day_expr = func.date(Trade.open_time)
+    daily_sub = db.query(
+        day_expr.label("day"),
+        func.count().label("daily_count"),
+    ).filter(*pnl_filter).group_by(day_expr).subquery()
+
+    ot_rows = db.query(
+        case(
+            (daily_sub.c.daily_count <= 3, "1-3"),
+            (daily_sub.c.daily_count <= 6, "4-6"),
+            else_="7+",
+        ).label("bucket"),
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+    ).join(daily_sub, func.date(Trade.open_time) == daily_sub.c.day).filter(
+        *pnl_filter
+    ).group_by("bucket").all()
+
+    if ot_rows:
+        stats["by_trades_per_day"] = {
+            r.bucket: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
+                        "pnl": round(float(r.pnl or 0), 0)}
+            for r in ot_rows
+        }
+
+    # 6. Commission impact
+    comm_row = db.query(
+        func.sum(Trade.commission).label("total_comm"),
+        func.sum(Trade.swap).label("total_swap"),
+    ).filter(*pnl_filter).one()
+
+    total_comm = float(comm_row.total_comm or 0)
+    total_swap = float(comm_row.total_swap or 0)
+    if total_comm != 0 or total_swap != 0:
+        stats["commission_total"] = round(total_comm, 0)
+        stats["swap_total"] = round(total_swap, 0)
+        stats["fees_pct_of_pnl"] = round(abs(total_comm + total_swap) / max(abs(float(row.pnl or 1)), 1) * 100, 1)
+
+    # ── User-labeled stats ─────────────────────────────────────────────────
+
     # By rule compliance
     rule_rows = db.query(
         Rule.name, TradeRuleCheck.followed,
@@ -130,16 +227,6 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
     if sess_rows:
         stats["by_session"] = {r.session: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1), "pnl": round(float(r.pnl or 0), 0)} for r in sess_rows}
 
-    # By entry quality
-    eq_rows = db.query(
-        Trade.entry_quality,
-        func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-    ).filter(*pnl_filter, Trade.entry_quality.isnot(None), Trade.entry_quality != "").group_by(Trade.entry_quality).all()
-
-    if eq_rows:
-        stats["by_entry_quality"] = {r.entry_quality: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1)} for r in eq_rows}
-
     return stats
 
 
@@ -163,6 +250,10 @@ Give exactly 3-5 specific, actionable insights. For each insight:
 Each insight should be 2-3 sentences. Use concrete {currency} ({cur_sym}) amounts.
 No generic advice like "keep a journal" or "manage risk" — only data-driven observations.
 No introductions, no conclusions, no numbering — just the insights separated by newlines.
+
+The data may include: by_symbol (per-instrument stats), by_direction (long vs short), by_day_of_week,
+by_trades_per_day (overtrading patterns — does performance drop when taking many trades?),
+commission/swap totals, and optionally by_rule, by_emotion, by_session if the trader has labeled their trades.
 {lang_instruction}"""
 
     user_msg = f"Here are the trader's aggregated statistics (currency: {currency}):\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
@@ -171,6 +262,7 @@ No introductions, no conclusions, no numbering — just the insights separated b
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1000,
+        temperature=0.4,
         system=system,
         messages=[{"role": "user", "content": user_msg}],
     )

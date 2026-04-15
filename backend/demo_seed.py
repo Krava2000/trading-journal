@@ -779,19 +779,19 @@ def seed_demo_user(db: Session, lang: str = "ru"):
     import json as _json
     if is_en:
         demo_insights = [
-            "Your entry confirmation rule gives you 82.4% win rate when followed vs 28.6% when broken — that's a $1,169 difference in average result per trade. You broke this rule in 7 trades and lost $314 on average, while following it gave you +$855. Stop entering on the first signal and wait for a second confirmation on the chart — this is your main competitive edge.",
-            "Four trades with risk above 1% per position gave you 100% losses totaling $3,796 (average -$949 per trade). When following this rule, your win rate jumps to 83.3% with +$700 average. Adjust your position sizing now — even a small overexposure turns a profitable trend into a drain.",
-            "Trading with the H1+ trend works perfectly for you: 83.3% wins when following vs 20% when going against. In five counter-trend trades you lost $2,630 ($526 average), while 24 trend-following trades gave +$16,800. Stop looking for counter-trends — your skills only work on strong trends.",
-            "Your emotional state directly determines your results: when confident and focused you win every trade, but in anger, anxiety and impatience your win rate is 0%. Four impatient trades cost you $2,276, five frustrated trades — $2,351. Set a rule: if you feel anger, anxiety or impatience — close the terminal and exit the session.",
-            "London session gives you only 57.1% wins with $10,188 profit, but that's due to volume (28 trades). New York is your gold mine: 78.6% wins, $2,522 profit on 14 trades. Focus your main trading on the New York session and limit London activity to only high-precision entry points.",
+            "Saturday = losses: 3 trades, 0% WR, -$1,042. Gold generates your main income, but on Saturday liquidity works against you. Simply don't open positions on weekends.",
+            "Emotions: Frustration and impatience = -$4,627. Confidence = +$12,407 on 9 trades. If you feel irritation — close the terminal for 30 minutes.",
+            "Morning session: Main income in the morning. Day session — 76.9% WR with less volume. Don't try to trade all day.",
+            "XAUUSD: 67% of trades, 80% of profit, but WR 57.1%. BTCUSD — 100% WR, EURUSD — 71.4%. Redistribute capital to more accurate instruments — this will raise your overall WR from 64% to 70%+.",
+            "Entry confirmation: Broken = 28.6% WR, followed = 82.4% WR. Difference of $1,169/trade. Broken 7 out of 24 times — cost ~$8,183 in potential profit.",
         ]
     else:
         demo_insights = [
-            "Правило ожидания подтверждения входа дает вам winrate 82.4% при соблюдении против 28.6% при нарушении — это разница в $1,169 среднего результата на сделку. Вы нарушали это правило в 7 сделках и потеряли $314 в среднем на каждой, в то время как соблюдение дало вам +$855. Переставайте входить по первому сигналу и ждите второго подтверждения на графике — это ваше главное конкурентное преимущество.",
-            "Четыре сделки с риском более 1% на позицию дали вам убыток 100% и потерю $3,796 в сумме (в среднем -$949 за сделку). При соблюдении этого правила ваш winrate поднимается на 83.3% и вы зарабатываете в среднем +$700. Скорректируйте размер позиции прямо сейчас — даже небольшой перекос в положении превращает прибыльный тренд в слив.",
-            "Торговля по тренду H1+ работает для вас идеально: 83.3% побед при соблюдении против 20% при нарушении. В пяти сделках против тренда вы потеряли $2,630 ($526 в среднем), а 24 сделки по тренду дали +$16,800. Перестаньте искать контр-тренды — ваши навыки работают только на сильных трендах.",
-            "Эмоциональное состояние напрямую определяет ваши результаты: в состоянии уверенности вы выигрываете все сделки, а в гневе, беспокойстве и нетерпении у вас winrate 0%. Четыре сделки в состоянии нетерпения обошлись вам в $2,276 потерь, пять сделок в раздражении — в $2,351. Заведите правило: если вы испытываете гнев, тревогу или нетерпение — закрывайте терминал и выходите из сессии.",
-            "Лондонская сессия дает вам только 57.1% побед при средней прибыли $10,188, но это за счет объема (28 сделок). Нью-йоркская сессия — это ваша золотая жила: 78.6% побед, $2,522 прибыли при 14 сделках. Сконцентрируйте основную торговлю на нью-йоркской сессии и ограничьте активность в Лондоне только высокоточными точками входа.",
+            "Суббота = потери: 3 сделки, 0% WR, -$1,042. Золото генерирует основной доход, но именно в субботу ликвидность работает против вас. Просто не открывайте позиции в выходные.",
+            "Эмоции: Фрустрация и нетерпение = -$4,627. Уверенность = +$12,407 на 9 сделках. Если чувствуете раздражение — закройте терминал на 30 минут.",
+            "Утренняя сессия: Основной доход утром. Дневная — 76.9% WR при меньшем объёме. Не пытайтесь торговать весь день.",
+            "XAUUSD: 67% сделок, 80% прибыли, но WR 57.1%. BTCUSD — 100% WR, EURUSD — 71.4%. Перераспределите капитал на более точные инструменты — это поднимет общий WR с 64% до 70%+.",
+            "Подтверждение входа: Нарушение = 28.6% WR, соблюдение = 82.4% WR. Разница $1,169/сделку. Нарушили 7 из 24 раз — стоило ~$8,183 потенциальной прибыли.",
         ]
     db.add(AIAnalysis(
         user_id=user.id,
