@@ -108,7 +108,9 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    dump = _encrypt_sensitive(data.model_dump(exclude_none=True))
+    # exclude_unset so explicit nulls clear fields (e.g. removing broker,
+    # credentials, or a prop-firm override); omitted fields stay untouched.
+    dump = _encrypt_sensitive(data.model_dump(exclude_unset=True))
     for field, value in dump.items():
         setattr(account, field, value)
     db.commit()

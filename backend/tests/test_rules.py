@@ -56,6 +56,16 @@ class TestRulesCRUD:
         assert data["color"] == "#000000"
         assert data["order_index"] == 5
 
+    def test_update_rule_clears_description(self, client, auth_headers):
+        """Explicit null for description must wipe it. Pre-fix the PATCH
+        used exclude_none and silently kept the old description."""
+        rule_id = _create_rule(client, auth_headers, name="R", description="old desc").json()["id"]
+        resp = client.patch(f"/api/rules/{rule_id}", json={
+            "name": "R", "color": "#000", "order_index": 0, "description": None,
+        }, headers=auth_headers)
+        assert resp.status_code == 200
+        assert resp.json()["description"] is None
+
     def test_update_nonexistent_rule(self, client, auth_headers):
         resp = client.patch("/api/rules/9999", json={"name": "x", "color": "#000", "order_index": 0}, headers=auth_headers)
         assert resp.status_code == 404

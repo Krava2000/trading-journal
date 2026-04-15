@@ -30,7 +30,7 @@ def update_confluence(confluence_id: int, data: ConfluenceUpdate, db: Session = 
     confluence = db.query(Confluence).filter(Confluence.id == confluence_id, Confluence.user_id == user.id).first()
     if not confluence:
         raise HTTPException(status_code=404, detail="Confluence not found")
-    for field, value in data.model_dump(exclude_none=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(confluence, field, value)
     db.commit()
     db.refresh(confluence)

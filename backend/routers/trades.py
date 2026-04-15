@@ -759,7 +759,10 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     if not trade:
         raise HTTPException(status_code=404, detail="Trade not found")
 
-    update_data = data.model_dump(exclude_none=True)
+    # `exclude_unset` keeps fields the client explicitly sent as null so the
+    # user can clear a notes/setup/emotion/… value. `exclude_none` would
+    # silently drop those and the cleared value would re-appear on reload.
+    update_data = data.model_dump(exclude_unset=True)
     tag_ids = update_data.pop("tag_ids", None)
     confluence_ids = update_data.pop("confluence_ids", None)
 

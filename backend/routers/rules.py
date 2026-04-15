@@ -68,7 +68,7 @@ def update_rule(rule_id: int, data: RuleIn, db: Session = Depends(get_db), user:
     rule = db.query(Rule).filter(Rule.id == rule_id, Rule.user_id == user.id).first()
     if not rule:
         raise HTTPException(404, "Rule not found")
-    for k, v in data.model_dump(exclude_none=True).items():
+    for k, v in data.model_dump(exclude_unset=True).items():
         setattr(rule, k, v)
     db.commit()
     db.refresh(rule)

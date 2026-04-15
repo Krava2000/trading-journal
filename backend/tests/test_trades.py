@@ -59,6 +59,40 @@ def test_update_trade(client, auth_headers, trade):
     assert resp.json()["profit_loss"] == 75.0
 
 
+def test_update_trade_clears_nullable_field(client, auth_headers, trade):
+    """Regression: sending null for a nullable field (notes/emotion/setup/…)
+    must clear it on the server. Pre-fix the PATCH handler used
+    exclude_none, silently dropping the null and keeping the old value."""
+    # Seed a value first
+    r = client.patch(f"/api/trades/{trade['id']}", json={"notes": "seed", "emotion": "calm"}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["notes"] == "seed"
+    assert r.json()["emotion"] == "calm"
+
+    # Clear via explicit null
+    r = client.patch(f"/api/trades/{trade['id']}", json={"notes": None, "emotion": None}, headers=auth_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["notes"] is None
+    assert body["emotion"] is None
+
+    # And a reload confirms the DB, not just the response
+    r = client.get(f"/api/trades/{trade['id']}", headers=auth_headers)
+    assert r.json()["notes"] is None
+    assert r.json()["emotion"] is None
+
+
+def test_update_trade_omitted_field_is_preserved(client, auth_headers, trade):
+    """Fields NOT included in the PATCH body must stay untouched —
+    exclude_unset only strips what the client omitted, not what it nulled."""
+    client.patch(f"/api/trades/{trade['id']}", json={"notes": "keep me"}, headers=auth_headers)
+    # Second patch does not mention notes at all
+    r = client.patch(f"/api/trades/{trade['id']}", json={"profit_loss": 42.0}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["notes"] == "keep me"
+    assert r.json()["profit_loss"] == 42.0
+
+
 def test_delete_trade(client, auth_headers, trade):
     resp = client.delete(f"/api/trades/{trade['id']}", headers=auth_headers)
     assert resp.status_code == 204

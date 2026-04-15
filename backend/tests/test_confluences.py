@@ -39,6 +39,15 @@ def test_update_confluence(client, auth_headers, confluence):
     assert resp.json()["color"] == "#EF4444"
 
 
+def test_update_confluence_clears_description(client, auth_headers, confluence):
+    """Explicit null wipes description. Pre-fix the PATCH used exclude_none
+    and kept the old value."""
+    assert confluence["description"] == "Golden ratio retracement"
+    resp = client.patch(f"/api/confluences/{confluence['id']}", json={"description": None}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["description"] is None
+
+
 def test_delete_confluence(client, auth_headers, confluence):
     resp = client.delete(f"/api/confluences/{confluence['id']}", headers=auth_headers)
     assert resp.status_code == 204

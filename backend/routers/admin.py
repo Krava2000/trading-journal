@@ -208,7 +208,7 @@ def update_user(user_id: int, data: UserAdminUpdate, admin: User = Depends(requi
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    for field, value in data.model_dump(exclude_none=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(user, field, value)
     db.commit()
     db.refresh(user)
@@ -301,7 +301,7 @@ def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = De
         db.commit()
         db.refresh(sub)
 
-    for field, value in data.model_dump(exclude_none=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(sub, field, value)
     sub.payment_source = "admin"
     db.commit()
