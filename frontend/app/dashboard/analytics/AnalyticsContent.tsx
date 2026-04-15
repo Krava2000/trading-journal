@@ -1,8 +1,8 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useMySubscription } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
 import { useMentorStore } from "@/store/mentor";
-import { Trade, Confluence, Account, ConfluenceStatItem } from "@/lib/types";
+import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, ComposedChart,
@@ -27,7 +27,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useLangStore } from "@/store/lang";
 import { useAuthStore } from "@/store/auth";
 
-type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "ai";
+type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai";
 type SortDir = "asc" | "desc";
 
 function computeStats(trades: Trade[]) {
@@ -651,6 +651,358 @@ function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string
 
 import PlanGate from "@/components/PlanGate";
 
+/* ── Combo Analysis Tab ──────────────────────────────────────────────────── */
+function comboApplyFilter(
+  trades: Trade[],
+  setups: Set<number>,
+  emotion: string,
+  session: string,
+  rules: { ruleId: number; followed: boolean }[],
+  ruleCheckMap: Record<number, Record<number, boolean>>,
+  skip?: "setups" | "emotion" | "session" | "rules",
+) {
+  return trades.filter((tr) => {
+    if (skip !== "setups" && setups.size > 0) {
+      if (![...setups].every((id) => tr.confluences.some((c) => c.id === id))) return false;
+    }
+    if (skip !== "emotion" && emotion && tr.emotion !== emotion) return false;
+    if (skip !== "session" && session && tr.session !== session) return false;
+    if (skip !== "rules" && rules.length > 0) {
+      const checks = ruleCheckMap[tr.id];
+      if (!checks) return false;
+      for (const cr of rules) {
+        if (checks[cr.ruleId] === undefined) return false;
+        if (checks[cr.ruleId] !== cr.followed) return false;
+      }
+    }
+    return true;
+  });
+}
+
+function ComboTab({
+  accountId,
+  symbolFilterStr,
+  accounts,
+  userConfluences,
+  userRules,
+  ruleCheckMap,
+  onEditTrade,
+}: {
+  accountId?: string;
+  symbolFilterStr?: string;
+  accounts: Account[];
+  userConfluences: Confluence[];
+  userRules: Rule[];
+  ruleCheckMap: Record<number, Record<number, boolean>>;
+  onEditTrade: (t: Trade) => void;
+}) {
+  const t = useT();
+  const { format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
+  const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
+  const [comboSetups, setComboSetups] = useState<Set<number>>(new Set());
+  const [comboEmotion, setComboEmotion] = useState("");
+  const [comboRules, setComboRules] = useState<{ ruleId: number; followed: boolean }[]>([]);
+  const [comboSession, setComboSession] = useState("");
+  const [setupsOpen, setSetupsOpen] = useState(false);
+  const setupsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!setupsOpen) return;
+    function handler(e: MouseEvent) {
+      if (setupsRef.current && !setupsRef.current.contains(e.target as Node)) setSetupsOpen(false);
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [setupsOpen]);
+
+  // Load all closed trades
+  const { data } = useTrades(accountId, symbolFilterStr, 1, 5000, "open_time", "desc", "closed", false);
+  const allTrades = useMemo(() => data?.items ?? [], [data]);
+
+  const emotionLabels: Record<string, string> = {
+    confident: t("analytics.emo.confident"), calm: t("analytics.emo.calm"), focused: t("analytics.emo.focused"),
+    patient: t("analytics.emo.patient"), impatient: t("analytics.emo.impatient"), frustrated: t("analytics.emo.frustrated"),
+    anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
+  };
+  const sessionLabels: Record<string, string> = {
+    night: t("analytics.session.night"), morning: t("analytics.session.morning"),
+    day: t("analytics.session.day"), evening: t("analytics.session.evening"),
+  };
+
+  const hasFilters = comboSetups.size > 0 || comboEmotion !== "" || comboRules.length > 0 || comboSession !== "";
+
+  // Fully filtered trades (all filters applied)
+  const filteredTrades = useMemo(
+    () => comboApplyFilter(allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap),
+    [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]
+  );
+
+  // Dynamic options: for each filter, apply all OTHER filters, then count available values
+  const setupOptions = useMemo(() => {
+    const pool = comboApplyFilter(allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap, "setups");
+    const counts: Record<number, number> = {};
+    pool.forEach((tr) => tr.confluences.forEach((c) => { counts[c.id] = (counts[c.id] ?? 0) + 1; }));
+    return counts;
+  }, [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]);
+
+  const emotionOptions = useMemo(() => {
+    const pool = comboApplyFilter(allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap, "emotion");
+    const counts: Record<string, number> = {};
+    pool.forEach((tr) => { if (tr.emotion) counts[tr.emotion] = (counts[tr.emotion] ?? 0) + 1; });
+    return counts;
+  }, [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]);
+
+  const ruleOptions = useMemo(() => {
+    const pool = comboApplyFilter(allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap, "rules");
+    const counts: Record<number, { followed: number; broken: number }> = {};
+    pool.forEach((tr) => {
+      const checks = ruleCheckMap[tr.id];
+      if (!checks) return;
+      for (const [rid, followed] of Object.entries(checks)) {
+        const id = parseInt(rid);
+        if (!counts[id]) counts[id] = { followed: 0, broken: 0 };
+        if (followed) counts[id].followed++; else counts[id].broken++;
+      }
+    });
+    return counts;
+  }, [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]);
+
+  const sessionOptions = useMemo(() => {
+    const pool = comboApplyFilter(allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap, "session");
+    const counts: Record<string, number> = {};
+    pool.forEach((tr) => { if (tr.session) counts[tr.session] = (counts[tr.session] ?? 0) + 1; });
+    return counts;
+  }, [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]);
+
+  // Stats for filtered trades
+  const stats = useMemo(() => computeStats(filteredTrades), [filteredTrades]);
+
+  const accountMap = useMemo(() => {
+    const m: Record<number, string> = {};
+    accounts.forEach((a) => { m[a.id] = a.name; });
+    return m;
+  }, [accounts]);
+
+  function resetAll() {
+    setComboSetups(new Set());
+    setComboEmotion("");
+    setComboRules([]);
+    setComboSession("");
+  }
+
+  return (
+    <div className="space-y-4 pt-4">
+      <div>
+        <h3 className="font-semibold">{t("analytics.comboTitle")}</h3>
+        <p className="text-xs text-muted-foreground">{t("analytics.comboHint")}</p>
+      </div>
+
+      <Card className="p-4 overflow-visible">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Setups multi-select */}
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">{t("analytics.comboSetups")}</label>
+            <div className="relative" ref={setupsRef}>
+              <button
+                type="button"
+                onClick={() => setSetupsOpen((v) => !v)}
+                className="w-full min-h-[36px] rounded-md border border-input bg-background px-3 py-1.5 text-sm flex flex-wrap gap-1 cursor-pointer text-left"
+              >
+                {comboSetups.size === 0 ? (
+                  <span className="text-muted-foreground">{t("analytics.comboSelectSetups")}</span>
+                ) : (
+                  [...comboSetups].map((id) => {
+                    const c = userConfluences.find((cc) => cc.id === id);
+                    return c ? (
+                      <span key={id} className="inline-flex items-center gap-1 bg-muted rounded px-1.5 py-0.5 text-xs">
+                        <span className="w-2 h-2 rounded-full" style={{ background: c.color }} />
+                        {c.name}
+                        <span
+                          role="button"
+                          onClick={(e) => { e.stopPropagation(); setComboSetups((p) => { const n = new Set(p); n.delete(id); return n; }); }}
+                          className="text-muted-foreground hover:text-foreground ml-0.5"
+                        >×</span>
+                      </span>
+                    ) : null;
+                  })
+                )}
+              </button>
+              {setupsOpen && (
+                <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-lg shadow-xl max-h-48 overflow-y-auto p-1">
+                  {userConfluences.map((c) => {
+                    const cnt = setupOptions[c.id] ?? 0;
+                    return (
+                      <label key={c.id} className={`flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-sm transition-colors ${cnt > 0 || comboSetups.has(c.id) ? "hover:bg-accent" : "opacity-40"}`}>
+                        <input type="checkbox" checked={comboSetups.has(c.id)} onChange={() => setComboSetups((p) => { const n = new Set(p); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} className="accent-primary" />
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: c.color }} />
+                        <span className="flex-1">{c.name}</span>
+                        <span className="text-xs text-muted-foreground">{cnt}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Emotion select */}
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">{t("analytics.comboEmotion")}</label>
+            <Select value={comboEmotion || null} onValueChange={(v) => setComboEmotion(v === "__all__" ? "" : v ?? "")}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={t("analytics.comboSelectEmotion")}>{(value: string) => emotionLabels[value] || value}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__" label={t("analytics.comboSelectEmotion")}>{t("analytics.comboSelectEmotion")}</SelectItem>
+                {Object.entries(emotionOptions).map(([emo, cnt]) => (
+                  <SelectItem key={emo} value={emo}>
+                    <span className="flex items-center justify-between w-full gap-2">
+                      <span>{emotionLabels[emo] || emo}</span>
+                      <span className="text-xs text-muted-foreground">{cnt}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Rule select + followed/broken */}
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1">
+                {t("analytics.comboRules")}
+                <span className="relative group cursor-help">
+                  <span className="text-muted-foreground/40 text-[10px] border border-muted-foreground/30 rounded-full w-3.5 h-3.5 inline-flex items-center justify-center">?</span>
+                  <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:block w-48 text-[11px] text-popover-foreground bg-popover border border-border rounded-md px-2 py-1.5 shadow-lg z-50 font-normal">{t("analytics.comboRulesHint")}</span>
+                </span>
+              </label>
+            <div className="space-y-1.5">
+              {comboRules.map((cr, idx) => {
+                const rule = userRules.find((r) => r.id === cr.ruleId);
+                const rc = ruleOptions[cr.ruleId];
+                return (
+                  <div key={cr.ruleId} className="flex items-center gap-1.5 bg-muted rounded px-2 py-1 text-xs">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: rule?.color ?? "#888" }} />
+                    <span className="truncate flex-1">{rule?.name ?? cr.ruleId}</span>
+                    <button
+                      onClick={() => setComboRules((p) => p.map((r, i) => i === idx ? { ...r, followed: !r.followed } : r))}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${cr.followed ? "bg-green-900/60 text-green-300" : "bg-red-900/60 text-red-300"}`}
+                    >
+                      {cr.followed ? t("analytics.comboFollowed") : t("analytics.comboBroken")}
+                      {rc && <span className="ml-1 opacity-70">({cr.followed ? rc.followed : rc.broken})</span>}
+                    </button>
+                    <button onClick={() => setComboRules((p) => p.filter((_, i) => i !== idx))} className="text-muted-foreground hover:text-foreground">×</button>
+                  </div>
+                );
+              })}
+              {userRules.filter((r) => !comboRules.some((cr) => cr.ruleId === r.id)).length > 0 && (
+                <Select value={null} onValueChange={(v) => { if (v) setComboRules((p) => [...p, { ruleId: parseInt(v), followed: true }]); }}>
+                  <SelectTrigger className="w-full h-8 text-xs">
+                    <SelectValue placeholder={t("analytics.comboSelectRule")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {userRules.filter((r) => !comboRules.some((cr) => cr.ruleId === r.id)).map((r) => {
+                      const rc = ruleOptions[r.id];
+                      const total = rc ? rc.followed + rc.broken : 0;
+                      return (
+                        <SelectItem key={r.id} value={String(r.id)} disabled={total === 0}>
+                          <span className="flex items-center gap-2 w-full">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: r.color }} />
+                            <span className="flex-1">{r.name}</span>
+                            <span className="text-xs text-muted-foreground">{total}</span>
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          </div>
+
+          {/* Session select */}
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">{t("analytics.comboSession")}</label>
+            <Select value={comboSession || null} onValueChange={(v) => setComboSession(v === "__all__" ? "" : v ?? "")}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={t("analytics.comboSelectSession")}>{(value: string) => sessionLabels[value] || value}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__" label={t("analytics.comboSelectSession")}>{t("analytics.comboSelectSession")}</SelectItem>
+                {(["night", "morning", "day", "evening"] as const).map((s) => {
+                  const cnt = sessionOptions[s] ?? 0;
+                  return (
+                    <SelectItem key={s} value={s} disabled={cnt === 0}>
+                      <span className="flex items-center justify-between w-full gap-2">
+                        <span>{sessionLabels[s]}</span>
+                        <span className="text-xs text-muted-foreground">{cnt}</span>
+                      </span>
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        {hasFilters && (
+          <div className="flex justify-end mt-3">
+            <Button variant="outline" size="xs" onClick={resetAll}>
+              {t("analytics.comboReset")}
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {!hasFilters ? (
+        <p className="text-sm text-muted-foreground text-center py-8">{t("analytics.comboNoFilters")}</p>
+      ) : filteredTrades.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-8">{t("analytics.comboNoResults")}</p>
+      ) : (
+        <Card className="p-5 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(0)}% ·{" "}
+            <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
+              {fmtCurrency(stats.totalPnl)}
+            </span>
+          </p>
+          <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
+            <Table>
+              <TableHeader className="sticky top-0 bg-card z-10">
+                <TableRow>
+                  <TableHead className="text-xs">{t("analytics.accountShort")}</TableHead>
+                  <TableHead className="text-xs">{t("analytics.dirCol")}</TableHead>
+                  <TableHead className="text-xs">{t("analytics.symbolCol")}</TableHead>
+                  <TableHead className="text-xs text-right">{t("trades.pnl")}</TableHead>
+                  <TableHead className="text-xs">{t("analytics.dateCol")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredTrades.map((tr) => (
+                  <TableRow key={tr.id} className="cursor-pointer hover:bg-muted/30" onClick={() => onEditTrade(tr)}>
+                    <TableCell className="text-xs text-muted-foreground">{accountMap[tr.account_id] ?? tr.account_id}</TableCell>
+                    <TableCell>
+                      <Badge className={tr.direction === "buy" ? "bg-green-900/60 text-green-300 border-transparent text-xs" : "bg-red-900/60 text-red-300 border-transparent text-xs"}>
+                        {tr.direction === "buy" ? buyLabel : sellLabel}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs font-medium">{tr.symbol}</TableCell>
+                    <TableCell className={`text-xs text-right font-medium ${tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
+                      {tr.profit_loss != null ? fmtAbs(tr.profit_loss, tr.currency) : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {format(new Date(tr.open_time), "dd.MM.yy HH:mm")}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 function AnalyticsPageContent() {
   const t = useT();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
@@ -659,7 +1011,7 @@ function AnalyticsPageContent() {
   const [tab, setTab] = useState<Tab>("overview");
   const [accountId, setAccountId] = useState("");
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
-  const [selectedConfs, setSelectedConfs] = useState<Set<number>>(new Set());
+
   const [sortCol, setSortCol] = useState("winRate");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
@@ -681,6 +1033,19 @@ function AnalyticsPageContent() {
   const { data: symbolsData } = useSymbols();
   const allSymbols = symbolsData ?? [];
 
+  // Combo tab data
+  const { data: userRules = [] } = useRules();
+  const { data: userConfluences = [] } = useConfluences();
+  const { data: allRuleChecks = [] } = useAllRuleChecks();
+  const ruleCheckMap = useMemo(() => {
+    const m: Record<number, Record<number, boolean>> = {};
+    allRuleChecks.forEach((rc) => {
+      if (!m[rc.trade_id]) m[rc.trade_id] = {};
+      m[rc.trade_id][rc.rule_id] = rc.followed;
+    });
+    return m;
+  }, [allRuleChecks]);
+
   // Derived from analytics (server-computed)
   const a = analytics;
   const equityCurve = a?.equity_curve ?? [];
@@ -695,10 +1060,7 @@ function AnalyticsPageContent() {
     return mapped.sort((a, b) => (a.dayIdx || 7) - (b.dayIdx || 7));
   }, [timeStats, dayNames]);
 
-  const confFilterFn = useCallback(
-    (t: Trade) => [...selectedConfs].every((id) => t.confluences.some((c) => c.id === id)),
-    [selectedConfs]
-  );
+
   const dayFilterFn = useCallback(
     (t: Trade) => new Date(t.open_time).getDay() === selectedDayIdx,
     [selectedDayIdx]
@@ -720,14 +1082,6 @@ function AnalyticsPageContent() {
   function handleSortClick(col: string) {
     if (sortCol === col) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
     else { setSortCol(col); setSortDir("desc"); }
-  }
-
-  function toggleConf(id: number) {
-    setSelectedConfs((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
   }
 
   return (
@@ -758,6 +1112,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
+            <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
           </TabsList>
           </div>
@@ -1151,7 +1506,6 @@ function AnalyticsPageContent() {
                   <CardTitle>{t("analytics.confStats")}</CardTitle>
                   <p className="text-xs text-muted-foreground mt-0.5">{t("analytics.confStatsHint")}</p>
                 </div>
-                {selectedConfs.size > 0 && <span className="text-xs text-blue-400">{selectedConfs.size} {t("analytics.confSelected")}</span>}
               </CardHeader>
 
               {confStatsRaw.length === 0 ? (
@@ -1168,7 +1522,6 @@ function AnalyticsPageContent() {
                         { key: "losses", label: t("analytics.lossesCol") },
                         { key: "avg_pnl", label: t("analytics.avgPnl") },
                         { key: "total_pnl", label: t("analytics.totalPnl") },
-                        { key: "profit_factor", label: t("analytics.pf") },
                       ].map(({ key, label }) => (
                         <TableHead key={key} onClick={() => key !== "name" && handleSortClick(key)}
                           className={`text-xs uppercase tracking-wide ${key !== "name" ? "cursor-pointer hover:text-foreground" : ""} ${sortCol === key ? "text-foreground" : "text-muted-foreground"}`}
@@ -1179,74 +1532,33 @@ function AnalyticsPageContent() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sortedConfStats.map((cs) => {
-                      const sel = selectedConfs.has(cs.confluence_id);
-                      return (
-                        <TableRow key={cs.confluence_id} onClick={() => toggleConf(cs.confluence_id)}
-                          className={`cursor-pointer ${sel ? "bg-blue-950/30 hover:bg-blue-950/50" : ""}`}
-                        >
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: cs.confluence_color }} />
-                              <span className="font-medium">{cs.confluence_name}</span>
-                              {sel && <Badge className="text-xs">✓</Badge>}
+                    {sortedConfStats.map((cs) => (
+                      <TableRow key={cs.confluence_id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: cs.confluence_color }} />
+                            <span className="font-medium">{cs.confluence_name}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">{cs.count}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-14 bg-muted rounded-full overflow-hidden flex-shrink-0">
+                              <div className="h-full rounded-full" style={{ width: `${Math.min(cs.win_rate, 100)}%`, background: winBg(cs.win_rate) }} />
                             </div>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">{cs.count}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 w-14 bg-muted rounded-full overflow-hidden flex-shrink-0">
-                                <div className="h-full rounded-full" style={{ width: `${Math.min(cs.win_rate, 100)}%`, background: winBg(cs.win_rate) }} />
-                              </div>
-                              <span className={`font-medium ${winColor(cs.win_rate)}`}>{pct(cs.win_rate)}</span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-green-400">{cs.wins}</TableCell>
-                          <TableCell className="text-red-400">{cs.losses}</TableCell>
-                          <TableCell className={`font-medium ${cs.avg_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.avg_pnl)}</TableCell>
-                          <TableCell className={`font-medium ${cs.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.total_pnl)}</TableCell>
-                          <TableCell className="text-muted-foreground">{cs.profit_factor.toFixed(2)}</TableCell>
-                        </TableRow>
-                      );
-                    })}
+                            <span className={`font-medium ${winColor(cs.win_rate)}`}>{pct(cs.win_rate)}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-green-400">{cs.wins}</TableCell>
+                        <TableCell className="text-red-400">{cs.losses}</TableCell>
+                        <TableCell className={`font-medium ${cs.avg_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.avg_pnl)}</TableCell>
+                        <TableCell className={`font-medium ${cs.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmt(cs.total_pnl)}</TableCell>
+                      </TableRow>
+                    ))}
                   </TableBody>
                 </Table>
               )}
             </Card>
-
-            {selectedConfs.size > 0 && (
-              <Card className="border-blue-800/60 p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold">{t("analytics.confCombo")}</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">{t("analytics.confComboHint")}</p>
-                  </div>
-                  <Button variant="outline" size="xs" onClick={() => setSelectedConfs(new Set())}>
-                    {t("common.reset")}
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {[...selectedConfs].map((id) => {
-                    const stat = confStatsRaw.find((s) => s.confluence_id === id);
-                    if (!stat) return null;
-                    return (
-                      <div key={id} className="flex items-center gap-1.5 bg-blue-900/40 border border-blue-700/60 rounded-full px-3 py-1 text-xs">
-                        <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: stat.confluence_color }} />
-                        {stat.confluence_name}
-                        <button onClick={(e) => { e.stopPropagation(); toggleConf(id); }} className="ml-1 text-muted-foreground hover:text-foreground">×</button>
-                      </div>
-                    );
-                  })}
-                </div>
-                <InlineTradesList
-                  accountId={accountId || undefined}
-                  symbol={symbolFilterStr}
-                  filterFn={confFilterFn}
-                  accounts={accounts}
-                  onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}
-                />
-              </Card>
-            )}
           </div>
         </TabsContent>
 
@@ -1393,6 +1705,19 @@ function AnalyticsPageContent() {
               </div>
             );
           })()}
+        </TabsContent>
+
+        {/* ── COMBO ANALYSIS ───────────────────────────────────────────────── */}
+        <TabsContent value="combo">
+          <ComboTab
+            accountId={accountId || undefined}
+            symbolFilterStr={symbolFilterStr}
+            accounts={accounts}
+            userConfluences={userConfluences}
+            userRules={userRules}
+            ruleCheckMap={ruleCheckMap}
+            onEditTrade={(trd) => { setEditTrade(trd); setShowTradeModal(true); }}
+          />
         </TabsContent>
 
         {/* ── AI ANALYSIS ──────────────────────────────────────────────────── */}

@@ -95,6 +95,22 @@ def _verify_trade(trade_id: int, user: User, db: Session) -> Trade:
     return trade
 
 
+class RuleCheckBulkItem(BaseModel):
+    trade_id: int
+    rule_id: int
+    followed: bool
+    model_config = {"from_attributes": True}
+
+
+@router.get("/all-checks", response_model=List[RuleCheckBulkItem])
+def get_all_rule_checks(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
+    account_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).all()]
+    if not account_ids:
+        return []
+    trade_ids_q = db.query(Trade.id).filter(Trade.account_id.in_(account_ids))
+    return db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(trade_ids_q)).all()
+
+
 @router.get("/checks/{trade_id}", response_model=List[RuleCheckOut])
 def get_trade_checks(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     _verify_trade(trade_id, user, db)

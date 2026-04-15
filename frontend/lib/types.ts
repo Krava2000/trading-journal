@@ -94,6 +94,12 @@ export interface RuleCheck {
   rule: Rule;
 }
 
+export interface RuleCheckBulk {
+  trade_id: number;
+  rule_id: number;
+  followed: boolean;
+}
+
 export interface DailyNote {
   id: number;
   date: string;

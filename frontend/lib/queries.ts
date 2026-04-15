@@ -22,6 +22,7 @@ export const KEYS = {
   journal: (month?: string) => ["journal", _sid(), month],
   rules: () => ["rules", _sid()],
   ruleChecks: (tradeId: number) => ["rule-checks", _sid(), tradeId],
+  ruleChecksBulk: () => ["rule-checks-bulk", _sid()],
   goals: () => ["goals", _sid()],
   aiAnalysis: () => ["ai-analysis", _sid()],
 };
@@ -287,6 +288,14 @@ export function useRuleChecks(tradeId: number) {
     queryKey: KEYS.ruleChecks(tradeId),
     queryFn: () => api.get<RuleCheck[]>(`/rules/checks/${tradeId}`).then((r) => r.data),
     enabled: tradeId > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useAllRuleChecks() {
+  return useQuery({
+    queryKey: KEYS.ruleChecksBulk(),
+    queryFn: () => api.get<import("./types").RuleCheckBulk[]>("/rules/all-checks").then((r) => r.data),
     staleTime: 1000 * 60 * 5,
   });
 }
