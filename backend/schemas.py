@@ -162,15 +162,7 @@ class TradeCreate(BaseModel):
     notes: Optional[str] = None
     setup: Optional[str] = None
     emotion: Optional[str] = None
-    execution_score: Optional[int] = None
-    timeframe: Optional[str] = None
-    entry_quality: Optional[str] = None
-    exit_reason: Optional[str] = None
-    market_context: Optional[str] = None
     session: Optional[str] = None
-    classification: Optional[str] = None
-    status_class: Optional[str] = None
-    source: Optional[str] = None
     mt5_ticket: Optional[int] = None
     external_id: Optional[str] = None
     tag_ids: Optional[List[int]] = []
@@ -198,15 +190,7 @@ class TradeUpdate(BaseModel):
     notes: Optional[str] = None
     setup: Optional[str] = None
     emotion: Optional[str] = None
-    execution_score: Optional[int] = None
-    timeframe: Optional[str] = None
-    entry_quality: Optional[str] = None
-    exit_reason: Optional[str] = None
-    market_context: Optional[str] = None
     session: Optional[str] = None
-    classification: Optional[str] = None
-    status_class: Optional[str] = None
-    source: Optional[str] = None
     tag_ids: Optional[List[int]] = None
     confluence_ids: Optional[List[int]] = None
 
@@ -242,15 +226,7 @@ class TradeOut(BaseModel):
     notes: Optional[str]
     setup: Optional[str]
     emotion: Optional[str]
-    execution_score: Optional[int]
-    timeframe: Optional[str]
-    entry_quality: Optional[str]
-    exit_reason: Optional[str]
-    market_context: Optional[str]
     session: Optional[str]
-    classification: Optional[str]
-    status_class: Optional[str]
-    source: Optional[str]
     mt5_ticket: Optional[int]
     ctrader_deal_id: Optional[str] = None
     external_id: Optional[str] = None

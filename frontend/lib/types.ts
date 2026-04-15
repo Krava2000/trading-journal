@@ -71,15 +71,7 @@ export interface Trade {
   emotion: string | null;
   mt5_ticket: number | null;
   created_at: string;
-  execution_score: number | null;
-  timeframe: string | null;
-  entry_quality: string | null;
-  exit_reason: string | null;
-  market_context: string | null;
   session: string | null;
-  classification: string | null;
-  status_class: string | null;
-  source: string | null;
   tags: Tag[];
   confluences: Confluence[];
   images: TradeImage[];

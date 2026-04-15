@@ -720,17 +720,10 @@ def seed_demo_user(db: Session, lang: str = "ru"):
             swap=swap,
             open_time=open_t,
             close_time=close_t,
-            classification=classification,
             session=session,
-            execution_score=exec_score,
             setup=setup,
             notes=notes,
-            timeframe=timeframe,
-            entry_quality=entry_quality,
-            exit_reason=exit_reason,
-            market_context=market_context,
             emotion=emotion,
-            source="manual",
         )
         db.add(trade)
         db.flush()

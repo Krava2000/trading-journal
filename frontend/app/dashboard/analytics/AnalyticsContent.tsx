@@ -568,71 +568,6 @@ function SymbolMultiSelect({
   );
 }
 
-/* ── Monte Carlo Equity Simulation ────────────────────────────────────────── */
-function MonteCarloChart({ accountId, symbol, t, dragProps }: { accountId?: string; symbol?: string; t: (key: string) => string; dragProps?: DragProps }) {
-  const { symbol: currSym, convert } = useCurrency();
-  // PnL samples come from `/analytics` (downsampled server-side) instead of
-  // pulling the full closed-trade list just to read `profit_loss`.
-  const { data: analytics } = useAnalytics(accountId, symbol);
-
-  const simulation = useMemo(() => {
-    const pnls = analytics?.closed_pnls ?? [];
-    if (pnls.length < 10) return null;
-
-    const N_SIMS = 500;
-    const N_TRADES = Math.min(pnls.length, 100);
-    const results: number[][] = [];
-
-    for (let sim = 0; sim < N_SIMS; sim++) {
-      const curve = [0];
-      let equity = 0;
-      for (let i = 0; i < N_TRADES; i++) {
-        const randomPnl = pnls[Math.floor(Math.random() * pnls.length)];
-        equity += randomPnl;
-        curve.push(equity);
-      }
-      results.push(curve);
-    }
-
-    const chartData = [];
-    for (let i = 0; i <= N_TRADES; i++) {
-      const values = results.map(r => r[i]).sort((a, b) => a - b);
-      chartData.push({
-        trade: i,
-        p5: values[Math.floor(values.length * 0.05)],
-        p25: values[Math.floor(values.length * 0.25)],
-        median: values[Math.floor(values.length * 0.5)],
-        p75: values[Math.floor(values.length * 0.75)],
-        p95: values[Math.floor(values.length * 0.95)],
-      });
-    }
-
-    return chartData;
-  }, [analytics?.closed_pnls]);
-
-  if (!simulation) return null;
-
-  return (
-    <ResizableChart id="mc" title={t("analytics.monteCarlo")} subtitle={t("analytics.monteCarloHint")} defaultHeight={220} dragProps={dragProps}>
-      {(h) => (
-        <ResponsiveContainer width="100%" height={h}>
-          <AreaChart data={simulation}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-            <XAxis dataKey="trade" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
-            <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} width={45} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${currSym}${convert(v).toFixed(0)}`} />
-            <Tooltip contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} />
-            <Area type="monotone" dataKey="p5" stroke="none" fill="#ef4444" fillOpacity={0.1} name="5th %ile" />
-            <Area type="monotone" dataKey="p25" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="25th %ile" />
-            <Area type="monotone" dataKey="median" stroke="#3b82f6" strokeWidth={2} fill="#3b82f6" fillOpacity={0.2} name="Median" />
-            <Area type="monotone" dataKey="p75" stroke="none" fill="#f59e0b" fillOpacity={0.15} name="75th %ile" />
-            <Area type="monotone" dataKey="p95" stroke="none" fill="#22c55e" fillOpacity={0.1} name="95th %ile" />
-          </AreaChart>
-        </ResponsiveContainer>
-      )}
-    </ResizableChart>
-  );
-}
-
 /* ── P&L Heatmap (day x hour) ────────────────────────────────────────────── */
 function PnlHeatmap({ accountId, symbol }: { accountId?: string; symbol?: string }) {
   const { symbol: currSym, convert } = useCurrency();
@@ -739,7 +674,7 @@ function AnalyticsPageContent() {
 
   // Chart order per tab
   const [overviewOrder, setOverviewOrder] = useState(["equity", "symbol"]);
-  const [streaksOrder, setStreaksOrder] = useState(["dd", "rdist", "mc"]);
+  const [streaksOrder, setStreaksOrder] = useState(["dd", "rdist"]);
   const dragKey = useRef<string | null>(null);
   const dragOverKey = useRef<string | null>(null);
 
@@ -1329,9 +1264,6 @@ function AnalyticsPageContent() {
                     </ResizableChart>
                     );
                   }
-                  if (key === "mc") return (
-                    <MonteCarloChart key="mc" accountId={accountId || undefined} symbol={symbolFilterStr} t={t} dragProps={makeDragProps("mc", setStreaksOrder)} />
-                  );
                   return null;
                 })}
               </>
@@ -1587,41 +1519,6 @@ function AnalyticsPageContent() {
                     <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEmotion")}</h3>
                     <p className="text-sm">{t("analytics.noData")}</p>
                     <p className="text-xs mt-1">{t("analytics.noDataEmotion")}</p>
-                  </Card>
-                )}
-
-                {/* By Entry Quality */}
-                {d.by_entry_quality.length > 0 ? (
-                  <Card className="p-5">
-                    <h3 className="font-semibold mb-1">{t("analytics.byEntryQuality")}</h3>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{t("analytics.entryQuality")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.trades")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.winRate")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.avgPnl")}</TableHead>
-                          <TableHead className="text-right">{t("analytics.totalPnl")}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {d.by_entry_quality.map((r) => (
-                          <TableRow key={r.quality}>
-                            <TableCell>{qualityLabels[r.quality] || r.quality}</TableCell>
-                            <TableCell className="text-right">{r.count}</TableCell>
-                            <TableCell className="text-right">{fmtWr(r.win_rate)}</TableCell>
-                            <TableCell className="text-right">{fmtPnl(r.avg_pnl)}</TableCell>
-                            <TableCell className="text-right font-medium">{fmtPnl(r.total_pnl)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                ) : (
-                  <Card className="p-5 text-center text-muted-foreground">
-                    <h3 className="font-semibold mb-1 text-foreground">{t("analytics.byEntryQuality")}</h3>
-                    <p className="text-sm">{t("analytics.noData")}</p>
-                    <p className="text-xs mt-1">{t("analytics.noDataEntry")}</p>
                   </Card>
                 )}
 

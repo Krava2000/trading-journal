@@ -33,15 +33,14 @@ const ALL_COLUMN_IDS = [
   "symbol", "direction", "entry_price", "exit_price", "stop_loss", "take_profit",
   "lots", "profit_loss", "commission", "swap",
   "open_time", "close_time", "r_mfe",
-  "execution_score", "classification", "session", "confluences",
-  "timeframe", "entry_quality", "exit_reason", "market_context",
-  "emotion", "setup", "source", "notes", "mt5_ticket",
+  "session", "confluences",
+  "emotion", "setup", "notes", "mt5_ticket",
 ] as const;
 
 const DEFAULT_VISIBLE = new Set<string>([
   "symbol", "direction", "entry_price", "exit_price", "lots",
-  "profit_loss", "open_time", "r_mfe", "execution_score",
-  "classification", "session", "confluences",
+  "profit_loss", "open_time", "r_mfe",
+  "session", "confluences",
 ]);
 
 function loadVisibleColumns(): Set<string> {
@@ -88,8 +87,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
     "Entry Price", "Exit Price", "Stop Loss", "Take Profit",
     "Lots", "P&L ($)", "R-Multiple", "P&L (pips)", "Commission", "Swap",
     "Open Time", "Close Time",
-    "Setup", "Emotion", "Execution Score",
-    "Timeframe", "Entry Quality", "Exit Reason", "Market Context", "Session", "Classification", "Source",
+    "Setup", "Emotion", "Session",
     "Notes", "Tags", "Confluences",
   ];
 
@@ -122,14 +120,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
       t.close_time ? format(new Date(t.close_time), "dd.MM.yyyy HH:mm") : "",
       t.setup ?? "",
       t.emotion ?? "",
-      t.execution_score ?? "",
-      t.timeframe ?? "",
-      t.entry_quality ?? "",
-      t.exit_reason ?? "",
-      t.market_context ?? "",
       t.session ?? "",
-      t.classification ?? "",
-      t.source ?? "",
       t.notes ?? "",
       t.tags.map((tag) => tag.name).join("; "),
       t.confluences.map((c) => c.name).join("; "),
@@ -1053,50 +1044,6 @@ export default function TradesPage() {
       meta: { align: "right" },
     },
     {
-      id: "execution_score",
-      accessorKey: "execution_score",
-      header: t("trades.rating"),
-      enableSorting: false,
-      cell: ({ row }) => {
-        const score = row.original.execution_score;
-        if (score == null) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
-        return (
-          <Badge className={`font-bold ${
-            score >= 4 ? "bg-green-900/50 text-green-400 border-transparent" :
-            score >= 3 ? "bg-blue-900/50 text-blue-400 border-transparent" :
-            "bg-red-900/50 text-red-400 border-transparent"
-          }`}>{score}/5</Badge>
-        );
-      },
-      meta: { align: "center" },
-    },
-    {
-      id: "classification",
-      accessorKey: "classification",
-      header: t("trades.class"),
-      enableSorting: false,
-      cell: ({ row }) => {
-        const cls = row.original.classification;
-        if (!cls) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
-        const colorMap: Record<string, string> = {
-          "A+": "bg-green-900/50 text-green-400",
-          A: "bg-emerald-900/50 text-emerald-400",
-          B: "bg-yellow-900/50 text-yellow-400",
-          C: "bg-red-900/50 text-red-400",
-          miss_delivered: "bg-purple-900/50 text-purple-400",
-          miss_breached: "bg-purple-900/50 text-purple-300",
-          cancel_delivered: "bg-gray-700/50 text-gray-400",
-          cancel_breached: "bg-gray-700/50 text-gray-300",
-        };
-        return (
-          <Badge className={`font-bold ${colorMap[cls] ?? "bg-gray-700/50 text-gray-400"} border-transparent`}>
-            {cls}
-          </Badge>
-        );
-      },
-      meta: { align: "center" },
-    },
-    {
       id: "session",
       accessorKey: "session",
       header: t("trades.session"),
@@ -1172,39 +1119,6 @@ export default function TradesPage() {
       meta: { align: "left" },
     },
     {
-      accessorKey: "timeframe",
-      header: t("trades.colTimeframe"),
-      enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.timeframe ?? "\u2014"}</span>,
-      meta: { align: "center" },
-    },
-    {
-      accessorKey: "entry_quality",
-      header: t("trades.colEntryQuality"),
-      enableSorting: false,
-      cell: ({ row }) => {
-        const q = row.original.entry_quality;
-        if (!q) return <span className="text-muted-foreground text-xs">{"\u2014"}</span>;
-        const colors: Record<string, string> = { exact: "text-green-400", ok: "text-blue-400", early: "text-yellow-400", late: "text-red-400" };
-        return <span className={`text-xs font-medium ${colors[q] ?? "text-muted-foreground"}`}>{q}</span>;
-      },
-      meta: { align: "center" },
-    },
-    {
-      accessorKey: "exit_reason",
-      header: t("trades.colExitReason"),
-      enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.exit_reason?.replace(/_/g, " ") ?? "\u2014"}</span>,
-      meta: { align: "left" },
-    },
-    {
-      accessorKey: "market_context",
-      header: t("trades.colMarketContext"),
-      enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.market_context ?? "\u2014"}</span>,
-      meta: { align: "left" },
-    },
-    {
       accessorKey: "emotion",
       header: t("trades.colEmotion"),
       enableSorting: false,
@@ -1217,13 +1131,6 @@ export default function TradesPage() {
       enableSorting: true,
       cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.setup ?? "\u2014"}</span>,
       meta: { align: "left" },
-    },
-    {
-      accessorKey: "source",
-      header: t("trades.colSource"),
-      enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.source ?? "\u2014"}</span>,
-      meta: { align: "center" },
     },
     {
       id: "notes",
@@ -1287,17 +1194,10 @@ export default function TradesPage() {
     open_time: t("trades.date"),
     close_time: t("trades.colClose"),
     r_mfe: t("trades.rMfe"),
-    execution_score: t("trades.rating"),
-    classification: t("trades.class"),
     session: t("trades.session"),
     confluences: t("trades.confluences"),
-    timeframe: t("trades.colTimeframe"),
-    entry_quality: t("trades.colEntryQuality"),
-    exit_reason: t("trades.colExitReason"),
-    market_context: t("trades.colMarketContext"),
     emotion: t("trades.colEmotion"),
     setup: t("trades.colSetup"),
-    source: t("trades.colSource"),
     notes: t("trades.colNotes"),
     mt5_ticket: t("trades.colMt5Ticket"),
   }), [t]);

@@ -39,15 +39,7 @@ const emptyForm = {
   close_time: "",
   notes: "",
   emotion: "",
-  execution_score: "",
-  timeframe: "",
-  entry_quality: "",
-  exit_reason: "",
-  market_context: "",
   session: "",
-  classification: "",
-  status_class: "",
-  source: "",
 };
 
 function toFormValues(t: Trade) {
@@ -67,15 +59,7 @@ function toFormValues(t: Trade) {
     close_time: t.close_time ? t.close_time.slice(0, 16) : "",
     notes: t.notes || "",
     emotion: t.emotion || "",
-    execution_score: t.execution_score != null ? String(t.execution_score) : "",
-    timeframe: t.timeframe || "",
-    entry_quality: t.entry_quality || "",
-    exit_reason: t.exit_reason || "",
-    market_context: t.market_context || "",
     session: t.session || "",
-    classification: t.classification || "",
-    status_class: t.status_class || "",
-    source: t.source || "",
   };
 }
 
@@ -169,6 +153,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
     trade?.confluences?.map((c) => c.id) ?? []
   );
   const [showConfluenceDropdown, setShowConfluenceDropdown] = useState(false);
+  const [metadataOpen, setMetadataOpen] = useState(!trade);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -301,15 +286,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         close_time: form.close_time ? new Date(form.close_time).toISOString() : null,
         notes: form.notes || null,
         emotion: form.emotion || null,
-        execution_score: form.execution_score ? Number(form.execution_score) : null,
-        timeframe: form.timeframe || null,
-        entry_quality: form.entry_quality || null,
-        exit_reason: form.exit_reason || null,
-        market_context: form.market_context || null,
         session: form.session || null,
-        classification: null,
-        status_class: form.status_class || null,
-        source: form.source || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
         confluence_ids: selectedConfluences,
       };
@@ -372,8 +349,28 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <fieldset disabled={readOnly} className="contents">
           <div className="space-y-3 overflow-y-auto flex-1 pr-1">
-            {/* ── Compact top block ──────────────────────────────────────────── */}
-            <div className="grid grid-cols-4 gap-2">
+            {/* ── Trade data (collapsible) ─────────────────────────────────── */}
+            <div className="border border-border rounded-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setMetadataOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-4 py-2.5 text-sm hover:bg-muted/30 transition-colors"
+              >
+                <span className="font-medium text-muted-foreground uppercase tracking-wide text-xs">{t("modal.tradeData")}</span>
+                <div className="flex items-center gap-3">
+                  {!metadataOpen && form.symbol && (
+                    <span className="text-xs text-muted-foreground">
+                      {form.symbol.toUpperCase()} · {form.direction === "buy" ? "Long" : "Short"}
+                      {form.entry_price && ` · ${form.entry_price}`}
+                      {form.exit_price && ` → ${form.exit_price}`}
+                      {form.profit_loss && ` · ${Number(form.profit_loss) >= 0 ? "+" : ""}${form.profit_loss}$`}
+                    </span>
+                  )}
+                  <ChevronDown size={14} className={`text-muted-foreground transition-transform ${metadataOpen ? "rotate-180" : ""}`} />
+                </div>
+              </button>
+              {metadataOpen && (
+            <div className="grid grid-cols-4 gap-2 px-4 pb-4">
               {/* Счёт + Символ + Направление в одну строку */}
               <div className="col-span-2">
                 <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.accountLabel")}</Label>
@@ -462,7 +459,12 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                   onChange={(e) => set("close_time", e.target.value)}
                 />
               </div>
+            </div>
+              )}
+            </div>
 
+            {/* ── Main fields (always visible) ──────────────────────────────── */}
+            <div className="grid grid-cols-4 gap-2">
               {/* Конфлюэнсы */}
               <div className="col-span-4">
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.confluences")}</Label>
@@ -631,32 +633,6 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 )}
               </div>
 
-              {/* Оценка исполнения */}
-              <div className="col-span-4">
-                <Label className="text-xs text-muted-foreground mb-2">{t("modal.executionScore")}</Label>
-                <div className="flex gap-2">
-                  {[1, 2, 3, 4, 5].map((score) => {
-                    const labels = ["", t("modal.scoreBad"), t("modal.scoreWeak"), t("modal.scoreOk"), t("modal.scoreGood"), t("modal.scoreGreat")];
-                    const colors = ["", "bg-red-600", "bg-orange-600", "bg-yellow-600", "bg-blue-600", "bg-green-600"];
-                    const selected = form.execution_score === String(score);
-                    return (
-                      <Button
-                        key={score}
-                        type="button"
-                        variant={selected ? "default" : "outline"}
-                        onClick={() => set("execution_score", selected ? "" : String(score))}
-                        className={`flex-1 py-2 h-auto flex-col ${
-                          selected ? `${colors[score]} border-transparent text-white hover:opacity-90` : ""
-                        }`}
-                      >
-                        <div>{score}</div>
-                        <div className="text-xs opacity-70">{labels[score]}</div>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-
             </div>
 
             {/* Заметки */}
@@ -674,82 +650,6 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
             {/* ── Контекст сделки (для анализа / бота) ───────────────────────── */}
             <div className="space-y-3 border border-border rounded-xl p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("modal.tradeContext")}</p>
-
-              {/* Таймфрейм */}
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.timeframe")}</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {["M1","M5","M15","M30","H1","H4","D1","W1"].map((tf) => (
-                    <Button key={tf} type="button" size="sm"
-                      variant={form.timeframe === tf ? "default" : "outline"}
-                      onClick={() => set("timeframe", form.timeframe === tf ? "" : tf)}
-                      className="px-2.5 py-1 text-xs font-medium"
-                    >{tf}</Button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Качество входа */}
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.entryQuality")}</Label>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: "exact",  label: t("modal.entryExact"),   cls: "text-green-400" },
-                    { v: "ok",     label: t("modal.entryOk"),      cls: "text-blue-400"  },
-                    { v: "early",  label: t("modal.entryEarly"),           cls: "text-yellow-400"},
-                    { v: "late",   label: t("modal.entryLate"),         cls: "text-red-400"   },
-                  ].map(({ v, label, cls }) => (
-                    <Button key={v} type="button" size="sm"
-                      variant={form.entry_quality === v ? "default" : "outline"}
-                      onClick={() => set("entry_quality", form.entry_quality === v ? "" : v)}
-                      className={`flex-1 py-1.5 text-xs ${
-                        form.entry_quality === v ? `${cls} font-medium` : ""
-                      }`}
-                    >{label}</Button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Причина выхода */}
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.exitReason")}</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { v: "hit_tp",        label: "Hit TP",                    cls: "text-green-400" },
-                    { v: "hit_sl",        label: "Hit SL",                    cls: "text-red-400"   },
-                    { v: "manual_profit", label: t("modal.exitManualProfit"), cls: "text-blue-400"  },
-                    { v: "manual_fear",   label: t("modal.exitManualFear"),   cls: "text-yellow-400"},
-                    { v: "manual_other",  label: t("modal.exitManualOther"),  cls: "text-muted-foreground"  },
-                  ].map(({ v, label, cls }) => (
-                    <Button key={v} type="button" size="sm"
-                      variant={form.exit_reason === v ? "default" : "outline"}
-                      onClick={() => set("exit_reason", form.exit_reason === v ? "" : v)}
-                      className={`px-2.5 py-1.5 text-xs ${
-                        form.exit_reason === v ? `${cls} font-medium` : ""
-                      }`}
-                    >{label}</Button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Рыночный контекст */}
-              <div>
-                <Label className="text-xs text-muted-foreground mb-1.5">{t("modal.marketContext")}</Label>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: "trend",     label: t("modal.trend")     },
-                    { v: "flat",      label: t("modal.flat")      },
-                    { v: "reversal",  label: t("modal.reversal")  },
-                    { v: "breakout",  label: t("modal.breakout")  },
-                  ].map(({ v, label }) => (
-                    <Button key={v} type="button" size="sm"
-                      variant={form.market_context === v ? "default" : "outline"}
-                      onClick={() => set("market_context", form.market_context === v ? "" : v)}
-                      className="flex-1 py-1.5 text-xs"
-                    >{label}</Button>
-                  ))}
-                </div>
-              </div>
 
               {/* Сессия */}
               <div>
