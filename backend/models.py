@@ -147,6 +147,7 @@ class Trade(Base):
     binance_trade_id = Column(String, nullable=True)     # Binance trade ID
     quik_trade_num = Column(String, nullable=True)       # QUIK trade num
     ctrader_deal_id = Column(String, nullable=True)      # cTrader deal ID (closing deal)
+    ctrader_order_id = Column(String, nullable=True)     # cTrader order ID (used to dedup cancelled orders that never filled)
     # User-supplied ID column for imports from brokers we don't natively
     # support (mapped manually via the column-mapping UI).
     external_id = Column(String, nullable=True, index=True)
@@ -185,6 +186,7 @@ class Trade(Base):
         UniqueConstraint("user_id", "binance_trade_id", name="uq_trades_user_binance_trade_id"),
         UniqueConstraint("user_id", "quik_trade_num",   name="uq_trades_user_quik_trade_num"),
         UniqueConstraint("user_id", "ctrader_deal_id",  name="uq_trades_user_ctrader_deal_id"),
+        UniqueConstraint("user_id", "ctrader_order_id", name="uq_trades_user_ctrader_order_id"),
         UniqueConstraint("user_id", "external_id",      name="uq_trades_user_external_id"),
     )
 

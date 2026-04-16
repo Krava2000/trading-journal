@@ -165,6 +165,91 @@ def _group_deals_into_trades(
     return trades
 
 
+# ── Cancelled-order trades ────────────────────────────────────────────────────
+
+def _build_cancelled_trades(
+    orders: list,
+    symbols: dict[int, str],
+    account_id: int,
+    user_id: int,
+    currency: str,
+    symbol_details: dict[int, dict] | None = None,
+    position_entry_prices: dict[str, float] | None = None,
+) -> list[dict]:
+    """Turn cancelled/expired orders into ``status=cancelled`` Trade rows.
+
+    These orders never filled (no deal, no P&L) — the trader still wants to
+    see them in the journal so *filtered-by-cancelled* mirrors the broker's
+    Order History. The submitted price becomes ``entry_price``; there's no
+    exit.
+    """
+    out: list[dict] = []
+    for o in orders:
+        if o.order_status not in ("CANCELLED", "EXPIRED", "REJECTED"):
+            continue
+        lot_size = (symbol_details or {}).get(o.symbol_id, {}).get("lotSize") or 0
+        raw_vol = o.volume or 0
+        lots = raw_vol / lot_size if lot_size else raw_vol / 100.0
+        # STOP_LOSS_TAKE_PROFIT order type is a bracket attached to an open
+        # position — stopPrice = SL level, limitPrice = TP level, and there
+        # is no submitted entry. We recover the entry from the position's
+        # opening deal so the row still fits our non-nullable entry_price.
+        is_bracket = o.order_type == "STOP_LOSS_TAKE_PROFIT"
+        if is_bracket:
+            sl = o.stop_price or o.stop_loss
+            tp = o.limit_price or o.take_profit
+            entry = (position_entry_prices or {}).get(o.position_id)
+        else:
+            sl = o.stop_loss
+            tp = o.take_profit
+            entry = o.limit_price or o.stop_price
+        if not entry:
+            # MARKET orders cancelled mid-fill and orphan brackets with no
+            # traceable position entry — nothing meaningful to render.
+            continue
+        direction = "buy" if o.trade_side == "BUY" else "sell"
+        open_dt = datetime.fromtimestamp(o.created_timestamp_ms / 1000, tz=timezone.utc) if o.created_timestamp_ms else datetime.now(timezone.utc)
+        out.append({
+            "account_id": account_id,
+            "user_id": user_id,
+            "symbol": symbols.get(o.symbol_id) or f"symbol#{o.symbol_id}",
+            "direction": TradeDirection(direction),
+            "status": TradeStatus.cancelled,
+            "entry_price": entry,
+            "exit_price": None,
+            "stop_loss": sl,
+            "take_profit": tp,
+            "lots": lots,
+            "profit_loss": 0.0,
+            "commission": 0.0,
+            "swap": 0.0,
+            "open_time": open_dt,
+            "close_time": open_dt,
+            "currency": currency,
+            "source": "sync",
+            "ctrader_order_id": o.order_id,
+            "session": _calc_session(open_dt),
+        })
+    return out
+
+
+def _upload_cancelled_trades(db: Session, account_id: int, user_id: int, rows: list[dict]) -> int:
+    if not rows:
+        return 0
+    order_ids = [r["ctrader_order_id"] for r in rows]
+    existing = (
+        db.query(Trade)
+        .filter(and_(Trade.user_id == user_id, Trade.ctrader_order_id.in_(order_ids)))
+        .count()
+    )
+    upsert(
+        db, Trade, rows, ["user_id", "ctrader_order_id"],
+        ["entry_price", "stop_loss", "take_profit", "lots", "status"],
+    )
+    db.commit()
+    return len(rows) - existing
+
+
 # ── Upload ───────────────────────────────────────────────────────────────────
 
 def _upload_trades(db: Session, account_id: int, user_id: int, rows: list[dict]) -> int:
@@ -236,8 +321,9 @@ def _sync_one(db: Session, account: Account) -> int:
         ) as c:
             symbols = c.list_symbols()
             deals = c.list_deals(from_ts, now)
-            sl_tp_map = c.position_sl_tp(from_ts, now)
-            sym_ids = list({d.symbol_id for d in deals})
+            orders = c.list_orders(from_ts, now)
+            sl_tp_map = c.sl_tp_map_from_orders(orders)
+            sym_ids = list({d.symbol_id for d in deals} | {o.symbol_id for o in orders if o.symbol_id})
             details = c.symbol_details(sym_ids) if sym_ids else {}
             try:
                 info = c.account_info()
@@ -258,7 +344,22 @@ def _sync_one(db: Session, account: Account) -> int:
         sl_tp_map=sl_tp_map,
         symbol_details=details,
     )
+    # Opening-deal entry price per position, used to anchor cancelled SL/TP
+    # brackets (those have no submitted price of their own).
+    position_entries = {
+        d.position_id: d.close_position_entry_price
+        for d in deals
+        if d.close_position_entry_price is not None
+    }
+    cancelled_rows = _build_cancelled_trades(
+        orders, symbols,
+        account_id=account.id, user_id=account.user_id,
+        currency=account.currency or "USD",
+        symbol_details=details,
+        position_entry_prices=position_entries,
+    )
     new_count = _upload_trades(db, account.id, account.user_id, rows)
+    new_count += _upload_cancelled_trades(db, account.id, account.user_id, cancelled_rows)
 
     # Advance the watermark to the latest deal we actually saw. If there
     # weren't any, move it to "now" anyway so we don't re-scan the whole

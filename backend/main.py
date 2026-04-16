@@ -88,6 +88,7 @@ _trade_cols = [
     ("currency", "VARCHAR"),
     ("quik_trade_num", "VARCHAR"),
     ("ctrader_deal_id", "VARCHAR"),
+    ("ctrader_order_id", "VARCHAR"),
     # Denormalized user_id for per-user dedup scope + external_id for
     # manual-mapping imports from unsupported brokers.
     ("user_id", "INTEGER"),
@@ -308,6 +309,7 @@ with engine.connect() as conn:
         ("uq_trades_user_binance_trade_id", "user_id, binance_trade_id"),
         ("uq_trades_user_quik_trade_num",   "user_id, quik_trade_num"),
         ("uq_trades_user_ctrader_deal_id",  "user_id, ctrader_deal_id"),
+        ("uq_trades_user_ctrader_order_id", "user_id, ctrader_order_id"),
         ("uq_trades_user_external_id",      "user_id, external_id"),
     ]:
         try:

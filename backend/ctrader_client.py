@@ -102,6 +102,28 @@ def _ensure_reactor_running() -> None:
 # ── Data records ─────────────────────────────────────────────────────────────
 
 @dataclass
+class OrderRecord:
+    """Subset of cTrader's ProtoOAOrder that the sync engine needs.
+
+    Surfaces SL/TP (lives here, not on deals) plus the submitted price and
+    status so the sync can also materialize *cancelled* orders as
+    ``status=cancelled`` Trade rows.
+    """
+    order_id: str
+    position_id: str
+    symbol_id: int
+    trade_side: str              # "BUY" or "SELL"
+    order_type: str              # "MARKET", "LIMIT", "STOP", "STOP_LIMIT"
+    order_status: str            # "FILLED", "CANCELLED", "EXPIRED", ...
+    volume: int                  # requested volume (units * 100)
+    limit_price: Optional[float]
+    stop_price: Optional[float]
+    stop_loss: Optional[float]
+    take_profit: Optional[float]
+    created_timestamp_ms: int
+
+
+@dataclass
 class DealRecord:
     """Subset of cTrader's ProtoOADeal that the sync engine needs.
 
@@ -346,13 +368,20 @@ class CTraderClient:
             return self._list_deals_chunk(pb, from_ts, mid) + self._list_deals_chunk(pb, mid, to_ts)
         return [_to_record(d) for d in resp.deal]
 
-    def position_sl_tp(self, from_ts: datetime, to_ts: datetime) -> dict[str, tuple[Optional[float], Optional[float]]]:
-        """Return ``{position_id: (stop_loss, take_profit)}`` built from the
-        *opening* orders in the given time window.
+    # Spotware protobuf enum names, not hand-mirrored ints — the .proto has
+    # moved these around historically and we shouldn't encode brittle magic
+    # numbers. ``_resolve_enum_name`` looks up via the message descriptor.
+    _ORDER_TYPE_NAMES: dict[int, str] = {}
+    _ORDER_STATUS_NAMES: dict[int, str] = {}
 
-        In cTrader, SL/TP live on the parent order — not on the deal itself.
-        We fetch `ProtoOAOrderListReq` once per sync and index by ``positionId``
-        so the sync engine can attach levels to reconstructed trades.
+    def list_orders(self, from_ts: datetime, to_ts: datetime) -> list[OrderRecord]:
+        """Fetch orders whose lifecycle events fell inside ``[from_ts, to_ts]``.
+
+        Used for two things in the sync engine:
+          1. Extracting SL/TP levels for the opening order of each position —
+             they live on orders in cTrader, not on deals.
+          2. Materializing *cancelled* orders as `status=cancelled` trades so
+             the journal mirrors what the trader sees in Order History.
         """
         pb = _lazy_imports()["pb"]
         req = pb.ProtoOAOrderListReq()
@@ -362,23 +391,27 @@ class CTraderClient:
         try:
             resp_bytes = self._send(req)
         except CTraderError:
-            logger.warning("cTrader order list fetch failed — SL/TP will be missing", exc_info=True)
-            return {}
+            logger.warning("cTrader order list fetch failed", exc_info=True)
+            return []
         resp = pb.ProtoOAOrderListRes()
         resp.ParseFromString(_payload_bytes(resp_bytes))
+        return [_order_to_record(o, self._ORDER_TYPE_NAMES, self._ORDER_STATUS_NAMES)
+                for o in resp.order]
+
+    @staticmethod
+    def sl_tp_map_from_orders(orders: list["OrderRecord"]) -> dict[str, tuple[Optional[float], Optional[float]]]:
+        """Build ``{position_id: (stop_loss, take_profit)}`` from the first
+        opening order per position. Later orders (partial-close markets) can
+        carry their own SL/TP snapshots that differ from what was set at open.
+        """
         out: dict[str, tuple[Optional[float], Optional[float]]] = {}
-        for o in resp.order:
-            pid = str(getattr(o, "positionId", "") or "")
-            if not pid or pid in out:
-                # First (opening) order for a position wins — later orders
-                # like partial-close market orders carry their own SL/TP
-                # snapshots that can differ from what was set at open.
+        # Sort chronologically so "first seen" really is the oldest order.
+        for o in sorted(orders, key=lambda x: x.created_timestamp_ms):
+            if not o.position_id or o.position_id in out:
                 continue
-            sl = float(o.stopLoss) if getattr(o, "stopLoss", 0) else None
-            tp = float(o.takeProfit) if getattr(o, "takeProfit", 0) else None
-            if sl is None and tp is None:
+            if o.stop_loss is None and o.take_profit is None:
                 continue
-            out[pid] = (sl, tp)
+            out[o.position_id] = (o.stop_loss, o.take_profit)
         return out
 
     def account_info(self) -> dict:
@@ -415,6 +448,48 @@ def _payload_bytes(resp) -> bytes:
     if hasattr(resp, "SerializeToString"):
         return resp.SerializeToString()
     return bytes(resp)
+
+
+def _enum_name(message, field: str) -> str:
+    """Resolve a protobuf enum field on ``message`` to its symbolic name.
+    Returns ``"UNKNOWN"`` if the field isn't present or the value is unset.
+    """
+    try:
+        val = int(getattr(message, field, 0) or 0)
+        fd = message.DESCRIPTOR.fields_by_name.get(field)
+        if fd is not None and fd.enum_type is not None:
+            v = fd.enum_type.values_by_number.get(val)
+            if v is not None:
+                return v.name
+    except Exception:
+        pass
+    return "UNKNOWN"
+
+
+def _order_to_record(o, _type_names: dict, _status_names: dict) -> OrderRecord:
+    """Flatten a Spotware ``ProtoOAOrder`` into our ``OrderRecord``.
+
+    Resolves enum fields by name via the protobuf descriptor so we don't
+    rely on hardcoded ints (Spotware has renumbered these historically).
+    """
+    td = getattr(o, "tradeData", None)
+    side = "BUY" if _enum_name(td, "tradeSide") == "BUY" else "SELL"
+    return OrderRecord(
+        order_id=str(o.orderId),
+        position_id=str(getattr(o, "positionId", "") or ""),
+        symbol_id=int(getattr(td, "symbolId", 0) or 0) if td is not None else int(getattr(o, "symbolId", 0) or 0),
+        trade_side=side,
+        # Strip the common ORDER_STATUS_ prefix so ``CANCELLED`` matches our
+        # status check regardless of proto version.
+        order_type=_enum_name(o, "orderType"),
+        order_status=_enum_name(o, "orderStatus").removeprefix("ORDER_STATUS_"),
+        volume=int(getattr(td, "volume", 0) or 0) if td is not None else int(getattr(o, "volume", 0) or 0),
+        limit_price=float(getattr(o, "limitPrice", 0.0)) if getattr(o, "limitPrice", 0) else None,
+        stop_price=float(getattr(o, "stopPrice", 0.0)) if getattr(o, "stopPrice", 0) else None,
+        stop_loss=float(getattr(o, "stopLoss", 0.0)) if getattr(o, "stopLoss", 0) else None,
+        take_profit=float(getattr(o, "takeProfit", 0.0)) if getattr(o, "takeProfit", 0) else None,
+        created_timestamp_ms=int(getattr(o, "utcLastUpdateTimestamp", 0) or getattr(o, "expirationTimestamp", 0) or 0),
+    )
 
 
 def _to_record(d) -> DealRecord:
