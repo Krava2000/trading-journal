@@ -42,6 +42,27 @@ logger = logging.getLogger(__name__)
 # our internal ``Account.id`` so multi-account sync cycles stay independent.
 _LAST_SYNC: dict[int, datetime] = {}
 
+# Status snapshot exposed via /accounts/sync-status so the UI's poll loop
+# knows when a manually-triggered cTrader sync is in flight.
+_status_lock = threading.Lock()
+sync_status: dict = {
+    "state": "idle",
+    "current_account": None,
+    "accounts_done": 0,
+    "accounts_total": 0,
+    "error": None,
+}
+
+
+def _update_status(**kwargs) -> None:
+    with _status_lock:
+        sync_status.update(kwargs)
+
+
+def get_status() -> dict:
+    with _status_lock:
+        return dict(sync_status)
+
 # Default backfill window on first sync for an account — one year is plenty
 # for a trade journal and still fits within the paged-response budget.
 _INITIAL_BACKFILL = timedelta(days=365)
@@ -64,6 +85,7 @@ def _group_deals_into_trades(
     account_id: int,
     user_id: int,
     currency: str,
+    sl_tp_map: dict[str, tuple[float | None, float | None]] | None = None,
 ) -> list[dict]:
     """Build DB-ready Trade dicts from a list of ``DealRecord``.
 
@@ -111,6 +133,7 @@ def _group_deals_into_trades(
         profit_loss = d.gross_profit / 100.0
 
         symbol = symbols.get(d.symbol_id) or f"symbol#{d.symbol_id}"
+        sl, tp = (sl_tp_map or {}).get(d.position_id, (None, None))
 
         trades.append({
             "account_id": account_id,
@@ -120,6 +143,8 @@ def _group_deals_into_trades(
             "status": TradeStatus.closed,
             "entry_price": d.close_position_entry_price,
             "exit_price": d.execution_price,
+            "stop_loss": sl,
+            "take_profit": tp,
             "lots": lots,
             "profit_loss": round(profit_loss, 2),
             "commission": round(commission, 2),
@@ -162,13 +187,13 @@ def _notify(user_id: int) -> None:
     if _main_loop is None:
         return
     try:
-        from .ws_manager import ws_manager
+        from .ws_manager import manager
         asyncio.run_coroutine_threadsafe(
-            ws_manager.broadcast_to_user(user_id, {"type": "update", "resource": "all"}),
+            manager.notify_user(user_id, {"type": "update", "resource": "all"}),
             _main_loop,
         )
     except Exception:
-        logger.debug("WS notify failed", exc_info=True)
+        logger.exception("WS notify failed")
 
 
 # ── Per-account sync ─────────────────────────────────────────────────────────
@@ -196,14 +221,24 @@ def _sync_one(db: Session, account: Account) -> int:
     # Import lazily so tests don't pull Twisted unless they need it.
     from .ctrader_client import CTraderClient, CTraderError
 
+    host_type = "live" if account.ctrader_is_live else "demo"
     try:
         with CTraderClient(
             access_token=access_token,
             account_id=account.ctrader_account_id,
-            host_type=settings.CTRADER_HOST_TYPE,
+            host_type=host_type,
         ) as c:
             symbols = c.list_symbols()
             deals = c.list_deals(from_ts, now)
+            sl_tp_map = c.position_sl_tp(from_ts, now)
+            try:
+                info = c.account_info()
+                balance = info.get("balance")
+                if isinstance(balance, (int, float)):
+                    account.current_balance = float(balance)
+                    db.commit()
+            except Exception:
+                logger.debug("cTrader account_info failed for acc=%s", account.id, exc_info=True)
     except CTraderError as e:
         logger.warning("cTrader sync failed for acc=%s: %s", account.id, e)
         return 0
@@ -212,6 +247,7 @@ def _sync_one(db: Session, account: Account) -> int:
         deals, symbols,
         account_id=account.id, user_id=account.user_id,
         currency=account.currency or "USD",
+        sl_tp_map=sl_tp_map,
     )
     new_count = _upload_trades(db, account.id, account.user_id, rows)
 
@@ -249,6 +285,34 @@ def _run_once() -> None:
                 _sync_one(db, acc)
             except Exception:
                 logger.exception("cTrader sync crashed for acc=%s", acc.id)
+    finally:
+        db.close()
+
+
+def sync_accounts_now(account_ids: list[int]) -> None:
+    """One-shot sync for a specific list of cTrader account IDs. Invoked by
+    the manual "Sync now" button; runs in its own thread."""
+    if not settings.CTRADER_ENABLED:
+        logger.info("cTrader sync disabled — ignoring sync_accounts_now")
+        return
+    db = SessionLocal()
+    try:
+        accounts = (
+            db.query(Account)
+            .filter(Account.id.in_(account_ids), Account.ctrader_account_id.isnot(None))
+            .all()
+        )
+        _update_status(state="syncing", accounts_total=len(accounts), accounts_done=0, error=None)
+        err: str | None = None
+        for acc in accounts:
+            _update_status(current_account=acc.id)
+            try:
+                _sync_one(db, acc)
+            except Exception as e:
+                logger.exception("cTrader manual sync crashed for acc=%s", acc.id)
+                err = str(e)
+            _update_status(accounts_done=sync_status["accounts_done"] + 1)
+        _update_status(state="error" if err else "idle", current_account=None, error=err)
     finally:
         db.close()
 

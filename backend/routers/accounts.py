@@ -77,18 +77,19 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
 
 @router.get("/sync-status", status_code=200)
 def get_sync_status(user: User = Depends(get_current_user)):
-    from .. import mt5_sync, bybit_sync
+    from .. import mt5_sync, bybit_sync, ctrader_sync
     mt5 = mt5_sync.get_status()
     bybit = bybit_sync.get_status()
-    state = "syncing" if (mt5["state"] == "syncing" or bybit["state"] == "syncing") else "idle"
-    if mt5["state"] == "error" or bybit["state"] == "error":
-        state = "error"
+    ctrader = ctrader_sync.get_status()
+    any_syncing = any(s["state"] == "syncing" for s in (mt5, bybit, ctrader))
+    any_error = any(s["state"] == "error" for s in (mt5, bybit, ctrader))
+    state = "syncing" if any_syncing else ("error" if any_error else "idle")
     return {
         "state": state,
-        "current_account": mt5["current_account"] or bybit["current_account"],
-        "accounts_done": mt5["accounts_done"] + bybit["accounts_done"],
-        "accounts_total": mt5["accounts_total"] + bybit["accounts_total"],
-        "error": mt5.get("error") or bybit.get("error"),
+        "current_account": mt5["current_account"] or bybit["current_account"] or ctrader["current_account"],
+        "accounts_done": mt5["accounts_done"] + bybit["accounts_done"] + ctrader["accounts_done"],
+        "accounts_total": mt5["accounts_total"] + bybit["accounts_total"] + ctrader["accounts_total"],
+        "error": mt5.get("error") or bybit.get("error") or ctrader.get("error"),
         "account_errors": mt5.get("account_errors", {}),
     }
 
@@ -183,6 +184,19 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
         bybit_ids = [a.id for a in bybit_accs[:limit]]
         threading.Thread(target=bybit_sync.sync_accounts_now, args=(bybit_ids, 30), daemon=True).start()
 
+    # Also sync cTrader accounts
+    from .. import ctrader_sync
+    ctrader_accs = db.query(Account).filter(
+        Account.user_id == user.id,
+        Account.ctrader_account_id.isnot(None),
+        Account.ctrader_refresh_token.isnot(None),
+        Account.ctrader_needs_reauth.is_(False),
+        Account.is_active == True,
+    ).all()
+    if ctrader_accs:
+        ctrader_ids = [a.id for a in ctrader_accs[:limit]]
+        threading.Thread(target=ctrader_sync.sync_accounts_now, args=(ctrader_ids,), daemon=True).start()
+
     return {"ok": True, "message": "Синк запущен"}
 
 
@@ -253,3 +267,28 @@ def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db)
     days = min(max(days, 7), 735)
     threading.Thread(target=bybit_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
     return {"ok": True, "message": f"Bybit sync started ({days} days)"}
+
+
+@router.post("/{account_id}/connect-ctrader", status_code=200)
+def connect_ctrader(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Manual sync for a cTrader account. Runs the same logic as the background
+    loop but only against this one account."""
+    check_not_demo(user)
+    import threading
+    from .. import ctrader_sync
+    account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if not account.ctrader_account_id or not account.ctrader_refresh_token:
+        raise HTTPException(status_code=400, detail="No cTrader credentials")
+    if account.ctrader_needs_reauth:
+        raise HTTPException(status_code=400, detail="cTrader account needs re-auth — reconnect it via the Accounts page")
+    from ..models import Subscription
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    plan = sub.plan if sub else "free"
+    limit = 999 if plan in ("pro", "gold", "max") else 1
+    allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
+    if account_id not in allowed_ids:
+        raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
+    threading.Thread(target=ctrader_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
+    return {"ok": True, "message": "cTrader sync started"}

@@ -21,6 +21,9 @@ export interface Account {
   bybit_testnet: boolean;
   binance_api_key: string | null;
   binance_testnet: boolean;
+  ctrader_account_id: number | null;
+  ctrader_broker_name: string | null;
+  ctrader_needs_reauth: boolean;
   created_at: string;
   trade_count: number;
 }

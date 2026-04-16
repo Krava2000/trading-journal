@@ -65,6 +65,13 @@ def _lazy_imports() -> dict:
 _reactor_lock = threading.Lock()
 _reactor_thread: Optional[threading.Thread] = None
 
+# Process-wide symbols cache: Spotware returns hundreds of symbols and the
+# mapping doesn't change between syncs. Caching saves ~1-3s per sync cycle
+# and avoids the heavy list_symbols request causing 30s protocol timeouts.
+_SYMBOLS_CACHE_TTL_SECONDS = 24 * 3600
+_symbols_cache_lock = threading.Lock()
+_symbols_cache: dict[int, tuple[float, dict[int, str]]] = {}  # account_id -> (timestamp, mapping)
+
 
 def _ensure_reactor_running() -> None:
     """Start the Twisted reactor in a dedicated daemon thread if it isn't
@@ -220,19 +227,30 @@ class CTraderClient:
     def list_symbols(self) -> dict[int, str]:
         """Return ``{symbolId: symbolName}`` for this trading account.
 
-        Cached on the instance — Spotware returns hundreds of symbols and the
-        mapping is stable for the lifetime of a connection.
+        Cached both per-instance and process-wide for 24h to avoid hitting
+        the protocol with a heavy ~100KB symbols payload on every sync cycle.
+        The mapping is stable across syncs for a given trading account.
         """
+        import time as _time
         if self._symbols_cache is not None:
+            return self._symbols_cache
+        now = _time.time()
+        with _symbols_cache_lock:
+            entry = _symbols_cache.get(self.account_id)
+        if entry and now - entry[0] < _SYMBOLS_CACHE_TTL_SECONDS:
+            self._symbols_cache = entry[1]
             return self._symbols_cache
         pb = _lazy_imports()["pb"]
         req = pb.ProtoOASymbolsListReq()
         req.ctidTraderAccountId = self.account_id
-        resp_bytes = self._send(req)
+        resp_bytes = self._send(req, timeout=60.0)
         resp = pb.ProtoOASymbolsListRes()
         resp.ParseFromString(_payload_bytes(resp_bytes))
-        self._symbols_cache = {s.symbolId: s.symbolName for s in resp.symbol}
-        return self._symbols_cache
+        mapping = {s.symbolId: s.symbolName for s in resp.symbol}
+        self._symbols_cache = mapping
+        with _symbols_cache_lock:
+            _symbols_cache[self.account_id] = (now, mapping)
+        return mapping
 
     def list_deals(self, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
         """Fetch deals filled between ``from_ts`` and ``to_ts`` (both UTC).
@@ -255,6 +273,41 @@ class CTraderClient:
             mid = from_ts + (to_ts - from_ts) / 2
             return self.list_deals(from_ts, mid) + self.list_deals(mid, to_ts)
         return [_to_record(d) for d in resp.deal]
+
+    def position_sl_tp(self, from_ts: datetime, to_ts: datetime) -> dict[str, tuple[Optional[float], Optional[float]]]:
+        """Return ``{position_id: (stop_loss, take_profit)}`` built from the
+        *opening* orders in the given time window.
+
+        In cTrader, SL/TP live on the parent order — not on the deal itself.
+        We fetch `ProtoOAOrderListReq` once per sync and index by ``positionId``
+        so the sync engine can attach levels to reconstructed trades.
+        """
+        pb = _lazy_imports()["pb"]
+        req = pb.ProtoOAOrderListReq()
+        req.ctidTraderAccountId = self.account_id
+        req.fromTimestamp = int(from_ts.timestamp() * 1000)
+        req.toTimestamp = int(to_ts.timestamp() * 1000)
+        try:
+            resp_bytes = self._send(req)
+        except CTraderError:
+            logger.warning("cTrader order list fetch failed — SL/TP will be missing", exc_info=True)
+            return {}
+        resp = pb.ProtoOAOrderListRes()
+        resp.ParseFromString(_payload_bytes(resp_bytes))
+        out: dict[str, tuple[Optional[float], Optional[float]]] = {}
+        for o in resp.order:
+            pid = str(getattr(o, "positionId", "") or "")
+            if not pid or pid in out:
+                # First (opening) order for a position wins — later orders
+                # like partial-close market orders carry their own SL/TP
+                # snapshots that can differ from what was set at open.
+                continue
+            sl = float(o.stopLoss) if getattr(o, "stopLoss", 0) else None
+            tp = float(o.takeProfit) if getattr(o, "takeProfit", 0) else None
+            if sl is None and tp is None:
+                continue
+            out[pid] = (sl, tp)
+        return out
 
     def account_info(self) -> dict:
         """Return ``{balance, equity, leverage, currency, broker}`` for the

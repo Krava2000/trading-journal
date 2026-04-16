@@ -89,11 +89,15 @@ export default function AccountsPage() {
 
   // cTrader OAuth popup → postMessage handshake. The callback HTML page
   // posts { kind: 'ctrader', payload } to this window after Spotware bounces
-  // the user back. We trust only our own origin (same-origin by construction:
-  // both the popup and this page live under the same domain).
+  // the user back. In dev the backend runs on a different port than the
+  // frontend, so accept either origin.
   useEffect(() => {
+    const apiOrigin = (() => {
+      try { return new URL(process.env.NEXT_PUBLIC_API_URL || "").origin; }
+      catch { return ""; }
+    })();
     function onMessage(ev: MessageEvent) {
-      if (ev.origin !== window.location.origin) return;
+      if (ev.origin !== window.location.origin && ev.origin !== apiOrigin) return;
       const data: unknown = ev.data;
       if (!data || typeof data !== "object" || (data as { kind?: string }).kind !== "ctrader") return;
       const payload = (data as { payload?: { ok?: boolean; error?: string; link_state?: string; accounts?: unknown } }).payload ?? {};
@@ -395,6 +399,20 @@ export default function AccountsPage() {
     }
   }
 
+  async function connectCtrader(id: number) {
+    if (getCooldown(String(id)) > 0) return;
+    setSyncing(id);
+    setSyncErrors({});
+    try {
+      await api.post(`/accounts/${id}/connect-ctrader`);
+      startCooldown(String(id));
+      pollSyncStatus();
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || t("accounts.connectError"));
+      setSyncing(null);
+    }
+  }
+
   const typeBadgeVariant: Record<string, { variant: "default" | "secondary" | "outline"; className: string }> = {
     real: { variant: "default", className: "bg-green-900 text-green-300 border-transparent" },
     funded: { variant: "default", className: "bg-blue-900 text-blue-300 border-transparent" },
@@ -467,11 +485,18 @@ export default function AccountsPage() {
         const mt5Accounts = accounts.filter(a => a.mt5_login);
         const binanceAccounts = accounts.filter(a => (a as any).binance_api_key);
         const bybitAccounts = accounts.filter(a => (a as any).bybit_api_key && !a.mt5_login);
-        const otherAccounts = accounts.filter(a => !a.mt5_login && !(a as any).binance_api_key && !(a as any).bybit_api_key);
+        const ctraderAccounts = accounts.filter(a => !!a.ctrader_account_id);
+        const otherAccounts = accounts.filter(a =>
+          !a.mt5_login
+          && !(a as any).binance_api_key
+          && !(a as any).bybit_api_key
+          && !a.ctrader_account_id
+        );
         const sections = [
           { key: "mt5", label: "MetaTrader 5", icon: "📊", accounts: mt5Accounts },
           { key: "binance", label: "Binance", icon: "🔶", accounts: binanceAccounts },
           { key: "bybit", label: "Bybit", icon: "⚡", accounts: bybitAccounts },
+          { key: "ctrader", label: "cTrader", icon: "🅒", accounts: ctraderAccounts },
           { key: "other", label: t("accounts.manual"), accounts: otherAccounts },
         ].filter(s => s.accounts.length > 0);
 
@@ -527,7 +552,7 @@ export default function AccountsPage() {
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
-              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
+              {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.binance_api_key || acc.bybit_api_key || acc.ctrader_account_id) && (
                 <>
                   <Separator className="my-3" />
                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -549,8 +574,16 @@ export default function AccountsPage() {
                           <Plug size={11} /> Bybit
                         </span>
                       )}
+                      {acc.ctrader_account_id && (
+                        <span className="flex items-center gap-1 text-red-400">
+                          <Plug size={11} /> cTrader #{acc.ctrader_account_id}
+                          {acc.ctrader_needs_reauth && (
+                            <span className="ml-1 text-yellow-400">⚠ {t("accounts.ctraderReauth")}</span>
+                          )}
+                        </span>
+                      )}
                     </div>
-                    {!isMentorView && (acc.mt5_login || acc.binance_api_key || acc.bybit_api_key) && (
+                    {!isMentorView && (acc.mt5_login || acc.binance_api_key || acc.bybit_api_key || acc.ctrader_account_id) && (
                       <div className="flex flex-col items-end gap-1">
                         <Button
                           variant="ghost"
@@ -560,6 +593,7 @@ export default function AccountsPage() {
                             if (acc.mt5_login) connectMt5(acc.id);
                             else if (acc.binance_api_key) connectExchangePrompt(acc.id, "binance");
                             else if (acc.bybit_api_key) connectExchangePrompt(acc.id, "bybit");
+                            else if (acc.ctrader_account_id) connectCtrader(acc.id);
                           }}
                           disabled={syncing === acc.id || getCooldown(String(acc.id)) > 0 || isOverLimit}
                           className="text-blue-400 hover:text-blue-300"

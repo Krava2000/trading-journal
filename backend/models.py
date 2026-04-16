@@ -97,6 +97,7 @@ class Account(Base):
     ctrader_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     ctrader_broker_name = Column(String, nullable=True)
     ctrader_needs_reauth = Column(Boolean, default=False)
+    ctrader_is_live = Column(Boolean, default=False)
 
     owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")

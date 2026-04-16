@@ -67,11 +67,12 @@ class TestAuthorizeEndpoint:
 
 
 class TestCallbackEndpoint:
-    def test_unknown_state_returns_error_html(self, client):
+    def test_unknown_state_and_no_session_returns_error_html(self, client):
         r = client.get("/api/accounts/ctrader/callback?code=abc&state=nope")
         assert r.status_code == 200
-        # HTML page signals the error via postMessage payload
-        assert "State expired or invalid" in r.text
+        # HTML page signals the error via postMessage payload. With unknown
+        # state and no session cookie, we can't identify the user.
+        assert "No active session" in r.text
 
     def test_successful_callback_stashes_handshake(self, client, auth_headers):
         # 1. Mint a valid state tied to the logged-in user

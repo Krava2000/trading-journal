@@ -70,6 +70,7 @@ _account_cols = [
     ("ctrader_token_expires_at", "TIMESTAMPTZ"),
     ("ctrader_broker_name", "VARCHAR"),
     ("ctrader_needs_reauth", "BOOLEAN DEFAULT FALSE"),
+    ("ctrader_is_live", "BOOLEAN DEFAULT FALSE"),
 ]
 _trade_cols = [
     ("bybit_order_id", "VARCHAR"),

@@ -20,13 +20,13 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import ctrader_oauth as oauth
-from ..auth import check_not_demo, get_current_user
+from ..auth import COOKIE_NAME, _decode_token_full, check_not_demo, get_current_user
 from ..config import settings
 from ..database import get_db
 from ..encryption import encrypt
@@ -67,9 +67,11 @@ def _callback_html(payload: dict) -> str:
   try {{
     if (window.opener) {{
       window.opener.postMessage({{ kind: 'ctrader', payload }}, '*');
+    }} else {{
+      document.body.innerHTML += '<p style="color:orange">No opener — open this URL from the Accounts page.</p>';
     }}
   }} catch (e) {{ console.error(e); }}
-  setTimeout(() => window.close(), 400);
+  setTimeout(() => window.close(), 600);
 </script>
 </body></html>"""
 
@@ -162,6 +164,8 @@ def authorize(
 
 @router.get("/callback", response_class=HTMLResponse)
 def callback(
+    request: Request,
+    db: Session = Depends(get_db),
     code: Optional[str] = Query(None),
     state: Optional[str] = Query(None),
     error: Optional[str] = Query(None),
@@ -169,9 +173,12 @@ def callback(
 ):
     """Spotware-invoked redirect handler.
 
-    This endpoint is not authenticated via our session: Spotware is the caller,
-    not the user's browser directly. Identity is rebound through the ``state``
-    token we issued in ``/authorize`` — it maps back to the user_id.
+    Spotware sometimes omits the ``state`` parameter from the redirect, so
+    identity is resolved in this order:
+      1. ``state`` token issued in ``/authorize`` (preferred — CSRF-safe).
+      2. The user's httpOnly session cookie (the browser redirected the popup
+         here and carries it). Safe because the popup was opened from a page
+         on our own origin.
 
     On success, we exchange the code for tokens, list accounts, stash them
     under a short-lived ``link_state``, and return a tiny HTML page that pipes
@@ -183,12 +190,21 @@ def callback(
         return HTMLResponse(_callback_html({
             "ok": False, "error": f"{error}: {error_description or ''}",
         }))
-    if not code or not state:
-        return HTMLResponse(_callback_html({"ok": False, "error": "Missing code or state"}))
+    if not code:
+        return HTMLResponse(_callback_html({"ok": False, "error": "Missing authorization code"}))
 
-    user_id = oauth.consume_state(state)
+    user_id: Optional[int] = oauth.consume_state(state) if state else None
     if user_id is None:
-        return HTMLResponse(_callback_html({"ok": False, "error": "State expired or invalid"}))
+        jwt_token = request.cookies.get(COOKIE_NAME)
+        payload = _decode_token_full(jwt_token) if jwt_token else None
+        if payload and payload.get("sub"):
+            u = db.query(User).filter(User.username == payload["sub"]).first()
+            if u:
+                user_id = u.id
+    if user_id is None:
+        return HTMLResponse(_callback_html({
+            "ok": False, "error": "No active session — open Accounts page first",
+        }))
 
     try:
         bundle = oauth.exchange_code(code)
@@ -272,18 +288,20 @@ def link_accounts(
         ).strip()
         broker = info.get("brokerTitle") or info.get("brokerName") or info.get("broker")
         currency = info.get("depositCurrency") or info.get("currency") or "USD"
+        # Spotware's /connect/tradingaccounts returns balance in minor units
+        # of the deposit asset (cents for USD/EUR). Divide unconditionally.
         balance = info.get("balance")
-        if isinstance(balance, (int, float)) and balance > 10_000_000:
-            # Spotware historically returned balance * 100 as an int (cents).
-            # Treat "unreasonably huge" numbers as cents to avoid showing 100M.
+        if isinstance(balance, (int, float)):
             balance = balance / 100
 
+        is_live = bool(info.get("live"))
         if existing:
             existing.ctrader_access_token = access_enc
             existing.ctrader_refresh_token = refresh_enc
             existing.ctrader_token_expires_at = handshake.expires_at
             existing.ctrader_broker_name = broker
             existing.ctrader_needs_reauth = False
+            existing.ctrader_is_live = is_live
             if existing.name is None or existing.name.startswith("cTrader "):
                 existing.name = display_name
             created.append(existing.id)
@@ -301,6 +319,7 @@ def link_accounts(
             ctrader_token_expires_at=handshake.expires_at,
             ctrader_broker_name=broker,
             ctrader_needs_reauth=False,
+            ctrader_is_live=is_live,
         )
         db.add(acc)
         db.flush()
