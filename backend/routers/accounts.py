@@ -123,19 +123,16 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
 def delete_account(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     import traceback, logging
-    from sqlalchemy import text as sql_text
     try:
-        exists = db.execute(
-            sql_text("SELECT id FROM accounts WHERE id = :aid AND user_id = :uid"),
-            {"aid": account_id, "uid": user.id}
-        ).fetchone()
-        if not exists:
+        account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
+        if not account:
             raise HTTPException(status_code=404, detail="Account not found")
-        db.execute(sql_text("DELETE FROM accounts WHERE id = :aid AND user_id = :uid"), {"aid": account_id, "uid": user.id})
+        # ORM delete cascades to trades → trade_tags / trade_confluences / trade_rule_checks / trade_images
+        db.delete(account)
         db.commit()
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logging.error(f"delete_account error: {traceback.format_exc()}")
         raise HTTPException(status_code=500, detail="Internal server error")
 

@@ -83,6 +83,70 @@ def test_delete_account_cascades_trades(client, auth_headers, account):
     assert resp.status_code == 404
 
 
+def test_delete_account_with_trades_and_children_cascades(client, auth_headers, account):
+    """Regression test: deleting an account with trades that have related
+    rows (confluences, rule checks) must cascade through ALL dependents.
+    Previously raw SQL DELETE bypassed ORM cascade and failed in production
+    (where SQLite enforces foreign_keys=ON). Tests verify children are gone.
+    """
+    from backend.tests.conftest import TestSession
+    from backend.models import Trade, TradeConfluence, TradeRuleCheck
+
+    # Create a confluence and a rule
+    conf_resp = client.post("/api/confluences/", json={"name": "FVG", "color": "#3B82F6"}, headers=auth_headers)
+    assert conf_resp.status_code in (200, 201)
+    conf_id = conf_resp.json()["id"]
+
+    rule_resp = client.post("/api/rules/", json={"name": "Wait for confirmation", "color": "#3B82F6"}, headers=auth_headers)
+    assert rule_resp.status_code in (200, 201)
+    rule_id = rule_resp.json()["id"]
+
+    # Create a trade with a confluence
+    trade_resp = client.post("/api/trades/", json={
+        "account_id": account["id"],
+        "symbol": "XAUUSD",
+        "direction": "buy",
+        "entry_price": 2000.0,
+        "exit_price": 2010.0,
+        "lots": 1.0,
+        "profit_loss": 100.0,
+        "open_time": "2026-03-01T10:00:00",
+        "confluence_ids": [conf_id],
+    }, headers=auth_headers)
+    assert trade_resp.status_code == 201
+    trade_id = trade_resp.json()["id"]
+
+    # Add a rule check for this trade
+    rc_resp = client.put(
+        f"/api/rules/checks/{trade_id}",
+        json=[{"rule_id": rule_id, "followed": True}],
+        headers=auth_headers,
+    )
+    assert rc_resp.status_code in (200, 201)
+
+    # Verify child rows exist before deletion
+    db = TestSession()
+    try:
+        assert db.query(Trade).filter(Trade.id == trade_id).count() == 1
+        assert db.query(TradeConfluence).filter(TradeConfluence.trade_id == trade_id).count() == 1
+        assert db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == trade_id).count() == 1
+    finally:
+        db.close()
+
+    # Delete the account
+    resp = client.delete(f"/api/accounts/{account['id']}", headers=auth_headers)
+    assert resp.status_code == 204, f"Delete failed: {resp.status_code} {resp.text}"
+
+    # ALL children must be gone — this catches raw-SQL DELETE that doesn't cascade
+    db = TestSession()
+    try:
+        assert db.query(Trade).filter(Trade.id == trade_id).count() == 0, "Trade not cascaded"
+        assert db.query(TradeConfluence).filter(TradeConfluence.trade_id == trade_id).count() == 0, "TradeConfluence not cascaded"
+        assert db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id == trade_id).count() == 0, "TradeRuleCheck not cascaded"
+    finally:
+        db.close()
+
+
 def test_account_isolation_between_users(client, registered_user):
     # Login as user 1
     resp = client.post("/api/auth/login", json=registered_user)

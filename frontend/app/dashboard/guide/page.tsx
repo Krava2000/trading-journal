@@ -241,6 +241,14 @@ export default function GuidePage() {
           </div>
         </div>
       </div>
+
+      {/* Blog link */}
+      <p className="text-sm text-muted-foreground text-center pt-2">
+        {t("guide.blogLinkText")}{" "}
+        <a href="/blog" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+          {t("guide.blogLinkCta")}
+        </a>
+      </p>
     </div>
   );
 }

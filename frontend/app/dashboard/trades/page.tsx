@@ -228,8 +228,8 @@ function guessDirection(value: string): "buy" | "sell" | null {
 const MAPPABLE_FIELDS = [
   { key: "symbol", labelKey: "trades.fieldSymbol", hintKey: "trades.hintSymbol", required: true },
   { key: "direction", labelKey: "trades.fieldDirection", hintKey: "trades.hintDirection", required: true },
-  { key: "entry_price", labelKey: "trades.fieldEntryPrice", hintKey: "trades.hintEntryPrice", required: true },
-  { key: "exit_price", labelKey: "trades.fieldExitPrice", hintKey: "trades.hintExitPrice", required: false },
+  { key: "entry_price", labelKey: "trades.fieldBuyPrice", hintKey: "trades.hintBuyPrice", required: true },
+  { key: "exit_price", labelKey: "trades.fieldSellPrice", hintKey: "trades.hintSellPrice", required: false },
   { key: "lots", labelKey: "trades.fieldLots", hintKey: "trades.hintLots", required: true },
   { key: "profit_loss", labelKey: "trades.fieldPnL", hintKey: "trades.hintPnL", required: false },
   { key: "commission", labelKey: "trades.fieldCommission", hintKey: "trades.hintCommission", required: false },
@@ -639,16 +639,26 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => { setStep("upload"); setError(""); }}>
-              {t("trades.importBack") || "Back"}
-            </Button>
-            <Button
-              onClick={handleMappedImport}
-              disabled={loading || requiredMapped < requiredTotal || !directionValuesComplete}
+          <DialogFooter className="sm:justify-between">
+            <a
+              href="/blog/zagruzka-csv-xlsx"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Upload size={15} /> {loading ? t("trades.importLoading") : `${t("trades.importBtn")} (${rowCount})`}
-            </Button>
+              {t("trades.importHelp")}
+            </a>
+            <div className="flex gap-2">
+              <Button variant="ghost" onClick={() => { setStep("upload"); setError(""); }}>
+                {t("trades.importBack") || "Back"}
+              </Button>
+              <Button
+                onClick={handleMappedImport}
+                disabled={loading || requiredMapped < requiredTotal || !directionValuesComplete}
+              >
+                <Upload size={15} /> {loading ? t("trades.importLoading") : `${t("trades.importBtn")} (${rowCount})`}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -739,6 +749,14 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
             {t("trades.importHint")}<br />
             {t("trades.importHint2")}
           </p>
+          <a
+            href="/blog/zagruzka-csv-xlsx"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs text-muted-foreground hover:text-foreground transition-colors block"
+          >
+            {t("trades.importHelp")}
+          </a>
           {error && (
             <div className="flex items-start gap-2 text-red-400 text-sm bg-red-500/10 rounded-lg p-3">
               <AlertCircle size={15} className="mt-0.5 shrink-0" />{error}
