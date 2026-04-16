@@ -1199,71 +1199,77 @@ function AnalyticsPageContent() {
               </Card>
             </div>
 
-            {bySymbol.length > 0 && (
-              <ResizableChart id="symbol" title={t("analytics.pnlByInstrument")} defaultHeight={220}>
-                {(h) => (
-                  <ResponsiveContainer width="100%" height={h}>
-                    <BarChart data={bySymbol} onClick={(state) => { if (state?.activeLabel) setInstrumentSymbol(String(state.activeLabel)); }} style={{ cursor: "pointer", outline: "none" }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={true} vertical={false} />
-                      <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-                      <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} content={({ active, payload, label }) => {
-                        if (!active || !payload?.length) return null;
-                        const val = payload[0].value as number;
+            {(bySymbol.length > 0 || byHour.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {bySymbol.length > 0 && (
+                  <ResizableChart id="symbol" title={t("analytics.pnlByInstrument")} defaultHeight={220}>
+                    {(h) => (
+                      <ResponsiveContainer width="100%" height={h}>
+                        <BarChart data={bySymbol} onClick={(state) => { if (state?.activeLabel) setInstrumentSymbol(String(state.activeLabel)); }} style={{ cursor: "pointer", outline: "none" }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#374151" horizontal={true} vertical={false} />
+                          <XAxis dataKey="symbol" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                          <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                          <Tooltip cursor={{ fill: "rgba(255,255,255,0.05)" }} contentStyle={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, color: "#e5e7eb" }} content={({ active, payload, label }) => {
+                            if (!active || !payload?.length) return null;
+                            const val = payload[0].value as number;
+                            return (
+                              <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
+                                <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
+                                <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {currSym}{convert(val).toFixed(2)}</p>
+                              </div>
+                            );
+                          }} />
+                          <Bar dataKey="pl" radius={[4, 4, 0, 0]} maxBarSize={80} activeBar={false}>
+                            {bySymbol.map((entry, i) => <Cell key={i} fill={entry.pl >= 0 ? "#22c55e" : "#ef4444"} />)}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
+                  </ResizableChart>
+                )}
+                {byHour.length > 0 && (
+                  <Card className="p-5">
+                    <h3 className="font-semibold mb-1">{t("analytics.wrByDay")}</h3>
+                    <p className="text-xs text-muted-foreground mb-4">{t("analytics.wrByDayHint")}</p>
+                    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${byDay.length || 5}, minmax(0, 1fr))` }}>
+                      {byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
+                        const isSelected = selectedDayIdx === dayIdx;
                         return (
-                          <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
-                            <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
-                            <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {currSym}{convert(val).toFixed(2)}</p>
+                          <div
+                            key={day}
+                            className={`text-center rounded-xl p-1 transition-colors ${cnt > 0 ? "cursor-pointer hover:bg-muted" : ""} ${isSelected ? "ring-2 ring-blue-500 bg-muted" : ""}`}
+                            onClick={() => cnt > 0 && setSelectedDayIdx(isSelected ? null : dayIdx)}
+                          >
+                            <div className="text-xs text-muted-foreground mb-2">{day}</div>
+                            <div className="relative h-24 bg-muted rounded-lg overflow-hidden flex items-end justify-center">
+                              <div
+                                className="w-full rounded-t-lg transition-opacity"
+                                style={{
+                                  height: `${Math.max(winRate, 5)}%`,
+                                  background: winBg(winRate),
+                                  opacity: cnt > 0 ? 1 : 0.2,
+                                }}
+                              />
+                            </div>
+                            <div className={`text-xs font-bold mt-1 ${cnt > 0 ? winColor(winRate) : "text-muted-foreground/60"}`}>
+                              {cnt > 0 ? `${winRate}%` : "—"}
+                            </div>
+                            <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} ${t("analytics.tradesShort")}` : ""}</div>
+                            <div className={`text-xs ${pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
+                              {cnt > 0 ? (pnl >= 0 ? `+${currSym}${convert(pnl).toFixed(0)}` : `-${currSym}${Math.abs(convert(pnl)).toFixed(0)}`) : ""}
+                            </div>
                           </div>
                         );
-                      }} />
-                      <Bar dataKey="pl" radius={[4, 4, 0, 0]} maxBarSize={80} activeBar={false}>
-                        {bySymbol.map((entry, i) => <Cell key={i} fill={entry.pl >= 0 ? "#22c55e" : "#ef4444"} />)}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                      })}
+                    </div>
+                  </Card>
                 )}
-              </ResizableChart>
+              </div>
             )}
 
-            {/* ── Time analytics ─────────────────────────────────────────────── */}
+            {/* ── Time analytics (rest) ─────────────────────────────────────── */}
             {byHour.length > 0 && (
               <>
-                <Card className="p-5">
-                  <h3 className="font-semibold mb-1">{t("analytics.wrByDay")}</h3>
-                  <p className="text-xs text-muted-foreground mb-4">{t("analytics.wrByDayHint")}</p>
-                  <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${byDay.length || 5}, minmax(0, 1fr))` }}>
-                    {byDay.map(({ day, dayIdx, winRate, trades: cnt, pnl }) => {
-                      const isSelected = selectedDayIdx === dayIdx;
-                      return (
-                        <div
-                          key={day}
-                          className={`text-center rounded-xl p-1 transition-colors ${cnt > 0 ? "cursor-pointer hover:bg-muted" : ""} ${isSelected ? "ring-2 ring-blue-500 bg-muted" : ""}`}
-                          onClick={() => cnt > 0 && setSelectedDayIdx(isSelected ? null : dayIdx)}
-                        >
-                          <div className="text-xs text-muted-foreground mb-2">{day}</div>
-                          <div className="relative h-24 bg-muted rounded-lg overflow-hidden flex items-end justify-center">
-                            <div
-                              className="w-full rounded-t-lg transition-opacity"
-                              style={{
-                                height: `${Math.max(winRate, 5)}%`,
-                                background: winBg(winRate),
-                                opacity: cnt > 0 ? 1 : 0.2,
-                              }}
-                            />
-                          </div>
-                          <div className={`text-xs font-bold mt-1 ${cnt > 0 ? winColor(winRate) : "text-muted-foreground/60"}`}>
-                            {cnt > 0 ? `${winRate}%` : "—"}
-                          </div>
-                          <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} ${t("analytics.tradesShort")}` : ""}</div>
-                          <div className={`text-xs ${pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
-                            {cnt > 0 ? (pnl >= 0 ? `+${currSym}${convert(pnl).toFixed(0)}` : `-${currSym}${Math.abs(convert(pnl)).toFixed(0)}`) : ""}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Card>
 
                 {selectedDayIdx !== null && (() => {
                   const dayStat = byDay.find((d) => d.dayIdx === selectedDayIdx);
