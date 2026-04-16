@@ -1217,7 +1217,7 @@ function AnalyticsPageContent() {
                           </div>
                         );
                       }} />
-                      <Bar dataKey="pl" radius={[4, 4, 0, 0]} activeBar={false}>
+                      <Bar dataKey="pl" radius={[4, 4, 0, 0]} maxBarSize={80} activeBar={false}>
                         {bySymbol.map((entry, i) => <Cell key={i} fill={entry.pl >= 0 ? "#22c55e" : "#ef4444"} />)}
                       </Bar>
                     </BarChart>
