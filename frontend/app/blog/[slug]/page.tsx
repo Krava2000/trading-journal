@@ -20,6 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!post) return {};
 
   const url = `https://dnevnik.trade/blog/${slug}`;
+  const ogImage = "https://dnevnik.trade/og-default.png";
   return {
     title: `${post.title} | DnevnikTrade`,
     description: post.description,
@@ -31,7 +32,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url,
       type: "article",
       locale: "ru_RU",
-      images: ["https://dnevnik.trade/og-default.png"],
+      siteName: "DnevnikTrade",
+      images: [ogImage],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: post.title,
+      description: post.description,
+      images: [ogImage],
     },
     robots: { index: true, follow: true },
   };
@@ -65,11 +73,25 @@ export default async function PostPage({ params }: Props) {
     },
   };
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Главная", item: "https://dnevnik.trade" },
+      { "@type": "ListItem", position: 2, name: "Блог", item: "https://dnevnik.trade/blog" },
+      { "@type": "ListItem", position: 3, name: post.title, item: `https://dnevnik.trade/blog/${slug}` },
+    ],
+  };
+
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
       <article className="py-16 px-6">
         <div className="max-w-[720px] mx-auto">

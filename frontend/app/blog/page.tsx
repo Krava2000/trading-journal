@@ -2,23 +2,52 @@ import { getAllPosts } from "@/lib/blog";
 import BlogIndexClient from "./BlogIndexClient";
 import type { Metadata } from "next";
 
+const title = "Блог о трейдинге — DnevnikTrade";
+const description = "Практические статьи о ведении торгового дневника, анализе сделок и улучшении результатов торговли.";
+const url = "https://dnevnik.trade/blog";
+const ogImage = "https://dnevnik.trade/og-default.png";
+
 export const metadata: Metadata = {
-  title: "Блог о трейдинге — DnevnikTrade",
-  description: "Практические статьи о ведении торгового дневника, анализе сделок и улучшении результатов торговли.",
+  title,
+  description,
   keywords: ["блог о трейдинге", "торговый дневник", "журнал сделок", "аналитика трейдинга", "дисциплина в трейдинге"],
-  alternates: { canonical: "https://dnevnik.trade/blog" },
+  alternates: { canonical: url },
   openGraph: {
-    title: "Блог о трейдинге — DnevnikTrade",
-    description: "Практические статьи о ведении торгового дневника, анализе сделок и улучшении результатов торговли.",
-    url: "https://dnevnik.trade/blog",
+    title,
+    description,
+    url,
     locale: "ru_RU",
     type: "website",
-    images: ["https://dnevnik.trade/og-default.png"],
+    siteName: "DnevnikTrade",
+    images: [ogImage],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: [ogImage],
   },
   robots: { index: true, follow: true },
 };
 
+const breadcrumbJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Главная", item: "https://dnevnik.trade" },
+    { "@type": "ListItem", position: 2, name: "Блог", item: url },
+  ],
+};
+
 export default function BlogPage() {
   const posts = getAllPosts();
-  return <BlogIndexClient posts={posts} />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+      <BlogIndexClient posts={posts} />
+    </>
+  );
 }

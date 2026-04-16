@@ -7,14 +7,56 @@ import { cn } from "@/lib/utils";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
+const siteTitle = "DnevnikTrade — Дневник трейдера и журнал сделок с AI-анализом";
+const siteDescription = "Дневник трейдера и журнал сделок с AI-анализом. Импорт из любого брокера, автоматическая оценка сетапов, аналитика по эмоциям и правилам. Бесплатный план навсегда.";
+const siteUrl = "https://dnevnik.trade";
+const siteOgImage = "https://dnevnik.trade/og-default.png";
+
 export const metadata: Metadata = {
-  title: "DnevnikTrade — Дневник трейдера и журнал сделок с AI-анализом",
-  description: "Дневник трейдера и журнал сделок с AI-анализом. Импорт из любого брокера, автоматическая оценка сетапов, аналитика по эмоциям и правилам. Бесплатный план навсегда.",
+  metadataBase: new URL(siteUrl),
+  title: siteTitle,
+  description: siteDescription,
+  openGraph: {
+    title: siteTitle,
+    description: siteDescription,
+    url: siteUrl,
+    siteName: "DnevnikTrade",
+    type: "website",
+    locale: "ru_RU",
+    images: [siteOgImage],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: siteTitle,
+    description: siteDescription,
+    images: [siteOgImage],
+  },
+};
+
+const orgJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "DnevnikTrade",
+  url: siteUrl,
+  logo: `${siteUrl}/icon.svg`,
+};
+
+const siteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "DnevnikTrade",
+  url: siteUrl,
+  inLanguage: "ru",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: `${siteUrl}/blog?q={search_term_string}`,
+    "query-input": "required name=search_term_string",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
+    <html lang="ru" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
       <head>
         {/* Apply saved theme before first paint to avoid flash */}
         <script dangerouslySetInnerHTML={{ __html: `
@@ -26,6 +68,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             if (a && a !== 'blue') document.documentElement.classList.add('accent-' + a);
           } catch(e) {}
         `}} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
+        />
       </head>
       <body className="bg-background text-foreground min-h-screen antialiased">
         <QueryProvider>{children}</QueryProvider>
