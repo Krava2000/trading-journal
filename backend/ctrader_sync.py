@@ -63,9 +63,12 @@ def get_status() -> dict:
     with _status_lock:
         return dict(sync_status)
 
-# Default backfill window on first sync for an account — one year is plenty
-# for a trade journal and still fits within the paged-response budget.
-_INITIAL_BACKFILL = timedelta(days=365)
+# Default backfill window on first sync for an account. 90 days ≈ 13 week-
+# chunks against Spotware's paged DealList API — large enough to cover most
+# trader journals, small enough that occasional Deferred timeouts on live
+# hosts don't derail the whole cycle. Subsequent cycles pick up the delta via
+# `_LAST_SYNC`, so true deep-history is just "keep hitting Sync".
+_INITIAL_BACKFILL = timedelta(days=90)
 
 # Main-loop async event loop reference (set from main.lifespan). Used so the
 # thread can poke the WebSocket manager after inserts.
@@ -86,6 +89,7 @@ def _group_deals_into_trades(
     user_id: int,
     currency: str,
     sl_tp_map: dict[str, tuple[float | None, float | None]] | None = None,
+    symbol_details: dict[int, dict] | None = None,
 ) -> list[dict]:
     """Build DB-ready Trade dicts from a list of ``DealRecord``.
 
@@ -110,12 +114,14 @@ def _group_deals_into_trades(
         if d.close_position_entry_price is None:
             continue  # opening deals are already captured via opens_by_position
 
-        # Volume is in units — divide by 100 like Spotware does in the UI.
-        # For symbols priced in index points the factor is still 100; volume
-        # here should be treated as "lots * 100_000" per Spotware docs, but
-        # dividing by the same constant as their own UI keeps our numbers
-        # consistent with what the trader sees.
-        lots = (d.close_position_lots or d.filled_volume or d.volume) / 100.0
+        # Spotware's ProtoOADeal.volume is in cents of the symbol's base unit
+        # (e.g. 1/100 oz for XAUAUD). symbol.lotSize is "base-unit-cents per
+        # 1 lot", so lots = volume / lotSize. For partial closes we prefer
+        # close_position_lots (the slice that was actually closed by this
+        # deal) — for full closes and simple opens it matches volume.
+        lot_size = (symbol_details or {}).get(d.symbol_id, {}).get("lotSize") or 0
+        raw_vol = d.close_position_lots or d.filled_volume or d.volume or 0
+        lots = raw_vol / lot_size if lot_size else raw_vol / 100.0
 
         open_ms = opens_by_position.get(d.position_id, d.created_timestamp_ms)
         open_dt = datetime.fromtimestamp(open_ms / 1000, tz=timezone.utc)
@@ -175,7 +181,7 @@ def _upload_trades(db: Session, account_id: int, user_id: int, rows: list[dict])
     upsert(
         db, Trade, rows, ["user_id", "ctrader_deal_id"],
         ["exit_price", "close_time", "profit_loss", "commission", "swap",
-         "status", "stop_loss", "take_profit"],
+         "status", "stop_loss", "take_profit", "lots", "entry_price"],
     )
     db.commit()
     return len(rows) - existing
@@ -231,6 +237,8 @@ def _sync_one(db: Session, account: Account) -> int:
             symbols = c.list_symbols()
             deals = c.list_deals(from_ts, now)
             sl_tp_map = c.position_sl_tp(from_ts, now)
+            sym_ids = list({d.symbol_id for d in deals})
+            details = c.symbol_details(sym_ids) if sym_ids else {}
             try:
                 info = c.account_info()
                 balance = info.get("balance")
@@ -248,6 +256,7 @@ def _sync_one(db: Session, account: Account) -> int:
         account_id=account.id, user_id=account.user_id,
         currency=account.currency or "USD",
         sl_tp_map=sl_tp_map,
+        symbol_details=details,
     )
     new_count = _upload_trades(db, account.id, account.user_id, rows)
 

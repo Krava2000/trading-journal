@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from .config import settings
@@ -71,6 +71,7 @@ _reactor_thread: Optional[threading.Thread] = None
 _SYMBOLS_CACHE_TTL_SECONDS = 24 * 3600
 _symbols_cache_lock = threading.Lock()
 _symbols_cache: dict[int, tuple[float, dict[int, str]]] = {}  # account_id -> (timestamp, mapping)
+_symbol_details_cache: dict[tuple, tuple[float, dict[int, dict]]] = {}  # (account_id, "details") -> (timestamp, {sid: {...}})
 
 
 def _ensure_reactor_running() -> None:
@@ -224,6 +225,44 @@ class CTraderClient:
 
     # Public API ──────────────────────────────────────────────────────────────
 
+    def symbol_details(self, symbol_ids: list[int]) -> dict[int, dict]:
+        """Return ``{symbolId: {"lotSize": int}}`` for the requested ids.
+
+        ``list_symbols`` only returns the lightweight name mapping. Full
+        symbol metadata (``lotSize``, ``pipPosition``) lives behind a second
+        endpoint, ``ProtoOASymbolByIdReq``, which takes a batch of ids.
+
+        We cache the result process-wide alongside the symbols name cache so
+        a burst of syncs doesn't re-pull symbol details every time.
+        """
+        import time as _time
+        if not symbol_ids:
+            return {}
+        now = _time.time()
+        cache_key = (self.account_id, "details")
+        with _symbols_cache_lock:
+            entry = _symbol_details_cache.get(cache_key)
+        cached: dict[int, dict] = {}
+        if entry and now - entry[0] < _SYMBOLS_CACHE_TTL_SECONDS:
+            cached = entry[1]
+        missing = [sid for sid in symbol_ids if sid not in cached]
+        if missing:
+            pb = _lazy_imports()["pb"]
+            req = pb.ProtoOASymbolByIdReq()
+            req.ctidTraderAccountId = self.account_id
+            req.symbolId.extend(int(s) for s in missing)
+            resp_bytes = self._send(req, timeout=60.0)
+            resp = pb.ProtoOASymbolByIdRes()
+            resp.ParseFromString(_payload_bytes(resp_bytes))
+            for s in resp.symbol:
+                cached[int(s.symbolId)] = {
+                    "lotSize": int(getattr(s, "lotSize", 0) or 0),
+                    "pipPosition": int(getattr(s, "pipPosition", 0) or 0),
+                }
+            with _symbols_cache_lock:
+                _symbol_details_cache[cache_key] = (now, cached)
+        return {sid: cached[sid] for sid in symbol_ids if sid in cached}
+
     def list_symbols(self) -> dict[int, str]:
         """Return ``{symbolId: symbolName}`` for this trading account.
 
@@ -252,14 +291,46 @@ class CTraderClient:
             _symbols_cache[self.account_id] = (now, mapping)
         return mapping
 
-    def list_deals(self, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
-        """Fetch deals filled between ``from_ts`` and ``to_ts`` (both UTC).
+    # Spotware's ProtoOADealListReq enforces a max query window around 7 days
+    # in practice (undocumented). A naive 1-year request silently returns only
+    # the tail of the window, so we page in week-sized chunks forward.
+    _DEAL_WINDOW = timedelta(days=7)
 
-        Spotware caps a single response around 1000 deals; for longer ranges
-        we window down by halving recursively. Most users' 5-minute delta
-        will be under the cap in a single call.
+    def list_deals(self, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
+        """Fetch all deals filled between ``from_ts`` and ``to_ts`` (both UTC).
+
+        Chunked in week-sized windows — iterated newest-first so recent deals
+        always come through even if Spotware flakes on an older chunk. Returns
+        partial results on repeated timeouts rather than raising, so the sync
+        loop still stores whatever it did get.
         """
         pb = _lazy_imports()["pb"]
+        all_deals: list[DealRecord] = []
+        chunk_end = to_ts
+        failed_chunks = 0
+        while chunk_end > from_ts:
+            chunk_start = max(chunk_end - self._DEAL_WINDOW, from_ts)
+            try:
+                all_deals.extend(self._list_deals_chunk(pb, chunk_start, chunk_end))
+                failed_chunks = 0  # reset streak on a successful chunk
+            except CTraderError as e:
+                failed_chunks += 1
+                logger.warning(
+                    "cTrader deal chunk failed (%s → %s): %s",
+                    chunk_start.date(), chunk_end.date(), e,
+                )
+                if failed_chunks >= 3:
+                    # Three flaky chunks in a row → give up older history and
+                    # keep the recent deals we already have.
+                    logger.info(
+                        "cTrader deal backfill stopped at %s after repeated timeouts",
+                        chunk_start.date(),
+                    )
+                    break
+            chunk_end = chunk_start
+        return all_deals
+
+    def _list_deals_chunk(self, pb, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
         req = pb.ProtoOADealListReq()
         req.ctidTraderAccountId = self.account_id
         req.fromTimestamp = int(from_ts.timestamp() * 1000)
@@ -267,11 +338,12 @@ class CTraderClient:
         resp_bytes = self._send(req)
         resp = pb.ProtoOADealListRes()
         resp.ParseFromString(_payload_bytes(resp_bytes))
+        logger.info("[ctrader] deal chunk %s → %s: %d deals (hasMore=%s)",
+                    from_ts.date(), to_ts.date(), len(resp.deal), resp.hasMore)
         if resp.hasMore:
-            # Split the window at the midpoint and recurse. Protects against
-            # the ~1000-deal cap for long backfills.
+            # Within a 7-day chunk hasMore means >1000 deals — split further.
             mid = from_ts + (to_ts - from_ts) / 2
-            return self.list_deals(from_ts, mid) + self.list_deals(mid, to_ts)
+            return self._list_deals_chunk(pb, from_ts, mid) + self._list_deals_chunk(pb, mid, to_ts)
         return [_to_record(d) for d in resp.deal]
 
     def position_sl_tp(self, from_ts: datetime, to_ts: datetime) -> dict[str, tuple[Optional[float], Optional[float]]]:
