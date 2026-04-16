@@ -47,11 +47,6 @@ const siteJsonLd = {
   name: "DnevnikTrade",
   url: siteUrl,
   inLanguage: "ru",
-  potentialAction: {
-    "@type": "SearchAction",
-    target: `${siteUrl}/blog?q={search_term_string}`,
-    "query-input": "required name=search_term_string",
-  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

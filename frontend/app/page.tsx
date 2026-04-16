@@ -63,6 +63,29 @@ const FAQ_RU: { q: string; a: string }[] = [
   },
 ];
 
+const appJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FinanceApplication",
+  name: "DnevnikTrade",
+  description,
+  url,
+  image: ogImage,
+  applicationCategory: "FinanceApplication",
+  operatingSystem: "Web",
+  inLanguage: "ru",
+  publisher: {
+    "@type": "Organization",
+    name: "DnevnikTrade",
+    url,
+  },
+  offers: [
+    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD", category: "Free" },
+    { "@type": "Offer", name: "Pro (месяц)", price: "15", priceCurrency: "USD", category: "Subscription" },
+    { "@type": "Offer", name: "Pro (6 мес)", price: "79", priceCurrency: "USD", category: "Subscription" },
+    { "@type": "Offer", name: "Pro (год)", price: "129", priceCurrency: "USD", category: "Subscription" },
+  ],
+};
+
 export default function LandingPage() {
   const faqJsonLd = {
     "@context": "https://schema.org",
@@ -76,6 +99,10 @@ export default function LandingPage() {
 
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(appJsonLd) }}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
