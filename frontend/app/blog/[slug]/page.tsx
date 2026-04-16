@@ -62,10 +62,20 @@ export default async function PostPage({ params }: Props) {
     description: post.description,
     inLanguage: "ru",
     url: `https://dnevnik.trade/blog/${slug}`,
+    image: ["https://dnevnik.trade/og-default.png"],
+    author: {
+      "@type": "Organization",
+      name: "DnevnikTrade",
+      url: "https://dnevnik.trade",
+    },
     publisher: {
       "@type": "Organization",
       name: "DnevnikTrade",
       url: "https://dnevnik.trade",
+      logo: {
+        "@type": "ImageObject",
+        url: "https://dnevnik.trade/icon.svg",
+      },
     },
     mainEntityOfPage: {
       "@type": "WebPage",
