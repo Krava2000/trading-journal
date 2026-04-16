@@ -95,7 +95,7 @@ def get_trades(
     include_cancelled: bool = Query(False),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(15, ge=1, le=5000),
     sort_by: str = Query("open_time"),
     sort_dir: str = Query("desc"),
