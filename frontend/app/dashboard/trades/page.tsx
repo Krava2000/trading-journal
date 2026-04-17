@@ -552,6 +552,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
     if (selectedTemplateId === null) return;
     const ok = await confirm({
       title: t("trades.importTemplateDeleteConfirm") || "Удалить этот шаблон?",
+      description: templates.find((x) => x.id === selectedTemplateId)?.name || "",
       variant: "destructive",
     });
     if (!ok) return;
