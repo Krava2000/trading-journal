@@ -17,13 +17,14 @@ import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays
 import {
   Wallet, TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
-  Download, Upload, Maximize2, Info,
+  Download, Upload, Maximize2, Info, X,
 } from "lucide-react";
 import { useCurrency } from "@/lib/useCurrency";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DatePicker } from "@/components/ui/date-picker";
 import { useT } from "@/lib/useT";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
@@ -34,9 +35,11 @@ const tt = {
 };
 
 export default function DashboardPage() {
-  const { data: analytics } = useAnalytics();
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const { data: analytics } = useAnalytics(undefined, undefined, fromDate || undefined, toDate || undefined);
   const { data: accounts = [] } = useAccounts();
-  const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false);
+  const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
@@ -239,10 +242,20 @@ export default function DashboardPage() {
   return (
     <div className="p-3 sm:p-5 space-y-4">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-bold">{t("overview.title")}</h2>
           <p className="text-muted-foreground text-xs sm:text-sm">{t("overview.subtitle")}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
+          <span className="text-muted-foreground">—</span>
+          <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
+          {(fromDate || toDate) && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); }}>
+              <X size={14} />
+            </Button>
+          )}
         </div>
         {/* Export/Import temporarily disabled
         <div className="flex items-center gap-2">
