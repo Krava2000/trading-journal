@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
 from typing import List, Optional
 from ..database import get_db
-from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence
-from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary
+from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence, ImportTemplate
+from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
 from ..auth import get_current_user, get_effective_user, check_not_demo
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
@@ -741,6 +741,91 @@ def get_analytics(
         duration_perf=duration_perf_data,
     )
 
+# ─── Import templates (user-scoped column-mapping presets) ───────────────────
+# NOTE: must be declared BEFORE the generic `/{trade_id}` catch-all below —
+# FastAPI routes match in registration order, and without this `import-
+# templates` falls through to `get_trade` and gets parsed as an int trade id.
+
+def _import_template_to_schema(t: ImportTemplate) -> "ImportTemplateOut":
+    import json
+    return ImportTemplateOut(
+        id=t.id,
+        name=t.name,
+        column_mapping=json.loads(t.column_mapping) if t.column_mapping else {},
+        file_columns=json.loads(t.file_columns) if t.file_columns else None,
+        created_at=t.created_at,
+    )
+
+
+@router.get("/import-templates", response_model=List[ImportTemplateOut])
+def list_import_templates(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    rows = (
+        db.query(ImportTemplate)
+        .filter(ImportTemplate.user_id == user.id)
+        # id.desc() is the tiebreaker — SQLite timestamps have second-level
+        # precision, so two templates saved in the same second would otherwise
+        # come back in arbitrary order.
+        .order_by(ImportTemplate.created_at.desc(), ImportTemplate.id.desc())
+        .all()
+    )
+    return [_import_template_to_schema(r) for r in rows]
+
+
+@router.post("/import-templates", response_model=ImportTemplateOut, status_code=201)
+def create_import_template(
+    body: ImportTemplateCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    check_not_demo(user)
+    import json
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Name required")
+    existing = (
+        db.query(ImportTemplate)
+        .filter(ImportTemplate.user_id == user.id, ImportTemplate.name == name)
+        .first()
+    )
+    if existing:
+        existing.column_mapping = json.dumps(body.column_mapping)
+        existing.file_columns = json.dumps(body.file_columns) if body.file_columns else None
+        db.commit()
+        db.refresh(existing)
+        return _import_template_to_schema(existing)
+    row = ImportTemplate(
+        user_id=user.id,
+        name=name,
+        column_mapping=json.dumps(body.column_mapping),
+        file_columns=json.dumps(body.file_columns) if body.file_columns else None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _import_template_to_schema(row)
+
+
+@router.delete("/import-templates/{template_id}", status_code=204)
+def delete_import_template(
+    template_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    check_not_demo(user)
+    row = (
+        db.query(ImportTemplate)
+        .filter(ImportTemplate.id == template_id, ImportTemplate.user_id == user.id)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Template not found")
+    db.delete(row)
+    db.commit()
+
+
 @router.get("/{trade_id}", response_model=TradeOut)
 def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
     trade = db.query(Trade).options(
@@ -1231,6 +1316,21 @@ def _is_bybit_csv(header_row: list[str]) -> bool:
     """Check if CSV header matches Bybit UM Transaction Log format."""
     lower = {h.strip().lower() for h in header_row}
     return _BYBIT_HEADERS.issubset(lower)
+
+
+def _is_ctrader_statement_csv(preview: str) -> bool:
+    """cTrader Statement CSV starts with a lone "Deals" section marker; the
+    next non-empty line is the Deals header with "Opening Direction" and
+    "Closing Time" columns.
+    """
+    lines = [l.strip() for l in preview.split("\n") if l.strip()]
+    if not lines or lines[0].strip().strip(",").lower() != "deals":
+        return False
+    for l in lines[1:4]:
+        cols = [c.strip().lower() for c in l.split(",")]
+        if "opening direction" in cols and any(c.startswith("closing time") for c in cols):
+            return True
+    return False
 
 
 # ─── QUIK parser ─────────────────────────────────────────────────────────────
@@ -1971,6 +2071,8 @@ async def import_csv(
             return _import_binance_csv(db, content, account_id, import_currency, offset)
         if _is_bybit_csv(header_cols):
             return _import_bybit_csv(db, content, account_id, import_currency)
+        if _is_ctrader_statement_csv(preview):
+            return _import_ctrader_csv(db, content, account_id, import_currency)
         # QUIK: try semicolon and tab headers, or Lua format
         lines = [l.strip() for l in preview.split("\n") if l.strip()]
         if lines:
@@ -2351,6 +2453,197 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
 
     db.commit()
     return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
+
+
+_CTRADER_MONTHS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
+
+def _parse_ctrader_datetime(s: str, tz_offset_hours: int) -> Optional[datetime]:
+    """Parse "16 Apr 2026 23:32:32.768" → aware UTC datetime.
+
+    cTrader statements timestamp in the user's platform timezone (e.g. UTC+1)
+    and advertise it in the column header. We subtract the offset to store UTC.
+    """
+    parts = s.strip().split()
+    if len(parts) < 4:
+        return None
+    try:
+        day = int(parts[0])
+        month = _CTRADER_MONTHS.get(parts[1][:3].lower())
+        year = int(parts[2])
+        if month is None:
+            return None
+        t = parts[3]
+        hms, _, frac = t.partition(".")
+        h, m, sec = (int(x) for x in hms.split(":"))
+        micro = int((frac + "000000")[:6]) if frac else 0
+        naive = datetime(year, month, day, h, m, sec, micro)
+        return (naive - timedelta(hours=tz_offset_hours)).replace(tzinfo=timezone.utc)
+    except (ValueError, KeyError):
+        return None
+
+
+def _parse_ctrader_number(s: str) -> Optional[float]:
+    """cTrader numbers use space as thousand separator: "99 868.67" → 99868.67."""
+    if s is None:
+        return None
+    cleaned = s.replace("\u00a0", "").replace(" ", "").replace(",", "").strip()
+    if not cleaned or cleaned == "—":
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def _parse_ctrader_quantity(s: str) -> Optional[float]:
+    """cTrader quantities look like "1 Lots" / "0.07 Lots"."""
+    if not s:
+        return None
+    parts = s.strip().split()
+    try:
+        return float(parts[0].replace(",", ""))
+    except (ValueError, IndexError):
+        return None
+
+
+def _parse_ctrader_statement(content: bytes) -> tuple[list[dict], str]:
+    from ..models import TradeDirection, TradeStatus  # noqa
+    """Parse cTrader Statement CSV's ``Deals`` section.
+
+    Returns ``(trade_dicts, statement_currency)`` — the currency is pulled
+    from the "Net XXX" column header so the caller can flag a mismatch
+    against the account's base currency.
+    """
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("cp1251", errors="replace")
+
+    reader = csv.reader(io.StringIO(text))
+    rows = [r for r in reader if r and any(c.strip() for c in r)]
+
+    # Find "Deals" marker, then header row, then data until next section.
+    i = 0
+    while i < len(rows) and rows[i][0].strip().lower() != "deals":
+        i += 1
+    if i >= len(rows):
+        return [], "USD"
+    i += 1
+    if i >= len(rows):
+        return [], "USD"
+    header = [c.strip() for c in rows[i]]
+    lower = [c.lower() for c in header]
+    try:
+        col_symbol = lower.index("symbol")
+        col_dir = lower.index("opening direction")
+        col_close_time = next(k for k, c in enumerate(lower) if c.startswith("closing time"))
+        col_entry = lower.index("entry price")
+        col_exit = lower.index("closing price")
+        col_qty = lower.index("closing quantity")
+        col_net = next(k for k, c in enumerate(lower) if c.startswith("net "))
+    except (ValueError, StopIteration):
+        return [], "USD"
+
+    # Extract tz offset from "Closing Time (UTC+1)" header.
+    tz_offset = 0
+    import re
+    m = re.search(r"UTC([+-]\d+)", header[col_close_time])
+    if m:
+        try:
+            tz_offset = int(m.group(1))
+        except ValueError:
+            tz_offset = 0
+
+    # Currency from "Net USD" / "Net EUR" header.
+    currency = header[col_net].split()[-1].upper() if " " in header[col_net] else "USD"
+
+    trades: list[dict] = []
+    i += 1
+    while i < len(rows):
+        row = rows[i]
+        first = row[0].strip() if row else ""
+        if not first or first.lower() in ("transactions", "summary", "balance"):
+            break
+        # Skip the totals row (leading blank symbol cell, just a net sum).
+        if not first and any(c.strip() for c in row):
+            i += 1
+            continue
+        try:
+            symbol = row[col_symbol].strip()
+            raw_dir = row[col_dir].strip().lower()
+            close_time = _parse_ctrader_datetime(row[col_close_time], tz_offset)
+            entry = _parse_ctrader_number(row[col_entry])
+            exit_price = _parse_ctrader_number(row[col_exit])
+            lots = _parse_ctrader_quantity(row[col_qty])
+            pnl = _parse_ctrader_number(row[col_net])
+        except IndexError:
+            i += 1
+            continue
+
+        if not symbol or close_time is None or entry is None or lots is None:
+            i += 1
+            continue
+
+        direction = "buy" if raw_dir.startswith("b") else "sell"
+        trades.append({
+            "symbol": symbol,
+            "direction": TradeDirection(direction),
+            "status": TradeStatus.closed,
+            "entry_price": entry,
+            "exit_price": exit_price,
+            "lots": lots,
+            "profit_loss": pnl if pnl is not None else 0.0,
+            "commission": 0.0,   # cTrader statement's Net is already net of fees
+            "swap": 0.0,
+            "open_time": close_time,   # statement has no open time; use close
+            "close_time": close_time,
+            "source": "import",
+        })
+        i += 1
+
+    return trades, currency
+
+
+def _import_ctrader_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
+    """Import cTrader Statement CSV. Dedups against API-synced trades via the
+    existing fuzzy matcher (symbol + close_time ± 120s + pnl ± 5%), since the
+    statement doesn't expose deal/order IDs.
+    """
+    from ..db_utils import get_account_user_id
+    from ..models import Trade as TradeModel
+
+    trades, stmt_currency = _parse_ctrader_statement(content)
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не найдено сделок в cTrader Statement")
+
+    user_id = get_account_user_id(db, account_id)
+    for t in trades:
+        t["account_id"] = account_id
+        t["user_id"] = user_id
+        t["currency"] = import_currency
+        t["session"] = _calc_session(t.get("open_time"))
+
+    match = _build_fuzzy_matcher(db, user_id, trades)
+    skipped = 0
+    inserted = 0
+    for t in trades:
+        if match(t):
+            skipped += 1
+            continue
+        db.add(TradeModel(**t))
+        inserted += 1
+    db.commit()
+    return {
+        "ok": True,
+        "imported": inserted,
+        "total": len(trades),
+        "skipped": skipped,
+        "statement_currency": stmt_currency,
+    }
 
 
 def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
@@ -2811,3 +3104,6 @@ def delete_trade_image(
         file_path.unlink()
     db.delete(img)
     db.commit()
+
+
+# (import-templates endpoints moved above the `/{trade_id}` catch-all)

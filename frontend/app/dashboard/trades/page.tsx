@@ -287,6 +287,20 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
   const [uniqueValuesHasDuplicates, setUniqueValuesHasDuplicates] = useState<boolean[]>([]);
   const [rowCount, setRowCount] = useState(0);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+
+  // Saved column-mapping templates — per-user presets. Loaded once on mount
+  // and refetched whenever the user creates/deletes one from this modal.
+  type ImportTemplate = { id: number; name: string; column_mapping: Record<string, string>; file_columns?: string[] | null; created_at: string };
+  const [templates, setTemplates] = useState<ImportTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(null);
+  // Fields whose header from the selected template isn't present in the
+  // current file — we surface them as amber warnings so the user knows
+  // what was silently skipped.
+  const [missingFromTemplate, setMissingFromTemplate] = useState<string[]>([]);
+  // Save-template mini-dialog — replaces window.prompt with a styled modal.
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [saveTemplateName, setSaveTemplateName] = useState("");
+  const confirm = useConfirm();
   // True when we land in the mapping step because auto-detect failed, not
   // because the user clicked "Ручной маппинг" themselves.
   const [autoFallback, setAutoFallback] = useState(false);
@@ -419,13 +433,136 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
         });
         if (match) autoMap[field.key] = match;
       }
-      setMapping(autoMap);
+      // Load user's saved templates and auto-pick the best match if any.
+      let loadedTemplates: ImportTemplate[] = [];
+      try {
+        const tr = await api.get<ImportTemplate[]>("/trades/import-templates");
+        loadedTemplates = tr.data || [];
+        setTemplates(loadedTemplates);
+      } catch { /* templates are optional — failure shouldn't block import */ }
+      const best = pickBestTemplate(loadedTemplates, headers);
+      if (best) {
+        const applied = applyTemplateMapping(best, headers);
+        setMapping(applied.mapping);
+        setSelectedTemplateId(best.id);
+        setMissingFromTemplate(applied.missing);
+      } else {
+        setMapping(autoMap);
+        setSelectedTemplateId(null);
+        setMissingFromTemplate([]);
+      }
       setStep("mapping");
     } catch (e: unknown) {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
       setError(msg);
     } finally {
       setLoading(false);
+    }
+  }
+
+  // ── Template helpers ────────────────────────────────────────────────────────
+
+  // Returns the template whose `file_columns` overlap most with the headers
+  // we just parsed. Breaks ties by most-recently-created. Returns null when
+  // overlap is too weak to matter (< 60% of template's declared columns).
+  function pickBestTemplate(tpls: ImportTemplate[], headers: string[]): ImportTemplate | null {
+    if (tpls.length === 0) return null;
+    const headerSet = new Set(headers.map((h) => h.toLowerCase().trim()));
+    let best: { tpl: ImportTemplate; score: number } | null = null;
+    for (const tpl of tpls) {
+      const cols = tpl.file_columns || Object.values(tpl.column_mapping || {});
+      if (cols.length === 0) continue;
+      let hit = 0;
+      for (const c of cols) if (headerSet.has(c.toLowerCase().trim())) hit++;
+      const score = hit / cols.length;
+      if (score < 0.6) continue;
+      if (!best || score > best.score) best = { tpl, score };
+    }
+    return best?.tpl ?? null;
+  }
+
+  // Apply a template's mapping against the current file's headers.
+  // Missing headers are skipped (left unmapped) and returned as warnings.
+  function applyTemplateMapping(tpl: ImportTemplate, headers: string[]): {
+    mapping: Record<string, string>;
+    missing: string[];
+  } {
+    const nextMapping: Record<string, string> = {};
+    const missing: string[] = [];
+    const normalized = new Map(headers.map((h) => [h.toLowerCase().trim(), h]));
+    for (const [fieldKey, headerFromTpl] of Object.entries(tpl.column_mapping || {})) {
+      // Preserve sentinel values like __all_buy__ / __now__ / __all_one__
+      if (headerFromTpl.startsWith("__") && headerFromTpl.endsWith("__")) {
+        nextMapping[fieldKey] = headerFromTpl;
+        continue;
+      }
+      const match = normalized.get(headerFromTpl.toLowerCase().trim());
+      if (match) {
+        nextMapping[fieldKey] = match;
+      } else {
+        missing.push(fieldKey);
+      }
+    }
+    return { mapping: nextMapping, missing };
+  }
+
+  async function handleApplyTemplate(templateId: number | null) {
+    if (templateId === null) {
+      setSelectedTemplateId(null);
+      setMissingFromTemplate([]);
+      return;
+    }
+    const tpl = templates.find((x) => x.id === templateId);
+    if (!tpl) return;
+    const applied = applyTemplateMapping(tpl, fileHeaders);
+    setMapping(applied.mapping);
+    setSelectedTemplateId(templateId);
+    setMissingFromTemplate(applied.missing);
+  }
+
+  function handleSaveTemplate() {
+    // Preselect the currently active template's name when overwriting, so
+    // the user just has to hit Enter to update in place.
+    const current = templates.find((x) => x.id === selectedTemplateId);
+    setSaveTemplateName(current?.name ?? "");
+    setSaveTemplateOpen(true);
+  }
+
+  async function handleConfirmSaveTemplate() {
+    const name = saveTemplateName.trim();
+    if (!name) return;
+    try {
+      const res = await api.post<ImportTemplate>("/trades/import-templates", {
+        name,
+        column_mapping: mapping,
+        file_columns: fileHeaders,
+      });
+      setTemplates((prev) => [res.data, ...prev.filter((x) => x.id !== res.data.id)]);
+      setSelectedTemplateId(res.data.id);
+      setMissingFromTemplate([]);
+      setSaveTemplateOpen(false);
+      setSaveTemplateName("");
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
+      setError(msg);
+    }
+  }
+
+  async function handleDeleteTemplate() {
+    if (selectedTemplateId === null) return;
+    const ok = await confirm({
+      title: t("trades.importTemplateDeleteConfirm") || "Удалить этот шаблон?",
+      variant: "destructive",
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/trades/import-templates/${selectedTemplateId}`);
+      setTemplates((prev) => prev.filter((x) => x.id !== selectedTemplateId));
+      setSelectedTemplateId(null);
+      setMissingFromTemplate([]);
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
+      setError(msg);
     }
   }
 
@@ -475,6 +612,10 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
       }
       return next;
     });
+    // User diverged from the preset — drop the selection highlight so the
+    // dropdown doesn't lie about which template is active.
+    setSelectedTemplateId(null);
+    setMissingFromTemplate([]);
   }
 
   // ── Upload step ────────────────────────────────────────────────────────────
@@ -490,6 +631,54 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
             <DialogTitle>{t("trades.importMapping") || "Column Mapping"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 overflow-y-auto flex-1">
+            {/* Saved column-mapping template picker. Appears above the actual
+                mapping fields so users can one-click apply a preset. */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-medium text-muted-foreground shrink-0">
+                {t("trades.importTemplateLabel") || "Шаблон"}
+              </span>
+              <select
+                value={selectedTemplateId ?? "__none__"}
+                onChange={(e) => handleApplyTemplate(e.target.value === "__none__" ? null : Number(e.target.value))}
+                className="flex-1 min-w-[180px] text-xs bg-card border border-border rounded px-2 py-1.5 text-foreground"
+              >
+                <option value="__none__">— {t("trades.importTemplateNone") || "без шаблона"} —</option>
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSaveTemplate}
+                disabled={Object.keys(mapping).length === 0}
+              >
+                {t("trades.importTemplateSave") || "Сохранить"}
+              </Button>
+              {selectedTemplateId !== null && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleDeleteTemplate}
+                  className="text-destructive hover:text-destructive"
+                >
+                  {t("trades.importTemplateDelete") || "Удалить"}
+                </Button>
+              )}
+            </div>
+            {missingFromTemplate.length > 0 && (
+              <div className="flex items-start gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                <span>
+                  {t("trades.importTemplateMissing") || "В файле не найдены колонки из шаблона"}:{" "}
+                  <code className="text-[11px]">
+                    {missingFromTemplate.map((k) => t(MAPPABLE_FIELDS.find((f) => f.key === k)?.labelKey || k)).join(", ")}
+                  </code>
+                </span>
+              </div>
+            )}
             {autoFallback && (
               <div className="flex items-start gap-2 text-sm text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
                 <AlertCircle size={15} className="mt-0.5 shrink-0" />
@@ -659,6 +848,39 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
                 <Upload size={15} /> {loading ? t("trades.importLoading") : `${t("trades.importBtn")} (${rowCount})`}
               </Button>
             </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Styled replacement for window.prompt — name entry for a new/updated
+          column-mapping template. */}
+      <Dialog open={saveTemplateOpen} onOpenChange={setSaveTemplateOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("trades.importTemplateSavePrompt") || "Название шаблона"}</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={saveTemplateName}
+            onChange={(e) => setSaveTemplateName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && saveTemplateName.trim()) {
+                e.preventDefault();
+                handleConfirmSaveTemplate();
+              }
+            }}
+            placeholder={t("trades.importTemplateNamePlaceholder") || "напр. FTMO MT5"}
+          />
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setSaveTemplateOpen(false)}>
+              {t("common.cancel") || "Отмена"}
+            </Button>
+            <Button
+              onClick={handleConfirmSaveTemplate}
+              disabled={!saveTemplateName.trim()}
+            >
+              {t("common.save") || "Сохранить"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

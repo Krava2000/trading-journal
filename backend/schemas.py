@@ -434,3 +434,22 @@ class MentorStudentOut(BaseModel):
     username: str
     connected_at: datetime
     plan: str = "free"
+
+
+# ─── Import templates (manual CSV mapping presets) ───────────────────────────
+
+class ImportTemplateCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    column_mapping: dict[str, str] = Field(..., description="Trade-field → file-header")
+    file_columns: Optional[list[str]] = None
+
+
+class ImportTemplateOut(BaseModel):
+    id: int
+    name: str
+    column_mapping: dict[str, str]
+    file_columns: Optional[list[str]] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

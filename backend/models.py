@@ -496,3 +496,29 @@ class AIAnalysis(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
+
+
+# ─── Saved column-mapping templates for manual CSV/XLSX import ────────────────
+class ImportTemplate(Base):
+    """Reusable column mapping for the manual CSV import flow.
+
+    Saved per-user. `column_mapping` is JSON: `{<trade_field>: <file_header>}`
+    with the same keys the backend accepts in POST /trades/import-mapped.
+    `file_columns` is the header list of the file the template was built
+    against — used to auto-suggest the best template when the user uploads a
+    new file with an overlapping header set.
+    """
+    __tablename__ = "import_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    column_mapping = Column(Text, nullable=False)     # JSON
+    file_columns = Column(Text, nullable=True)        # JSON: list[str]
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_import_templates_user_name"),
+    )
