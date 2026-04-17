@@ -152,7 +152,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
     trade?.confluences?.map((c) => c.id) ?? []
   );
   const [showConfluenceDropdown, setShowConfluenceDropdown] = useState(false);
-  const [metadataOpen, setMetadataOpen] = useState(!trade);
+  const confDropdownRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -208,6 +208,15 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       setRuleChecks(init);
     }
   }, [existingChecks]);
+
+  useEffect(() => {
+    if (!showConfluenceDropdown) return;
+    function handler(e: MouseEvent) {
+      if (confDropdownRef.current && !confDropdownRef.current.contains(e.target as Node)) setShowConfluenceDropdown(false);
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [showConfluenceDropdown]);
 
   function set(field: string, value: string) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -349,25 +358,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
           <div className="space-y-3 overflow-y-auto flex-1 pr-1">
             {/* ── Trade data (collapsible) ─────────────────────────────────── */}
             <div className="border border-border rounded-xl overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setMetadataOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-4 py-2.5 text-sm hover:bg-muted/30 transition-colors"
-              >
+              <div className="px-4 py-2.5">
                 <span className="font-medium text-muted-foreground uppercase tracking-wide text-xs">{t("modal.tradeData")}</span>
-                <div className="flex items-center gap-3">
-                  {!metadataOpen && form.symbol && (
-                    <span className="text-xs text-muted-foreground">
-                      {form.symbol.toUpperCase()} · {form.direction === "buy" ? "Long" : "Short"}
-                      {form.entry_price && ` · ${form.entry_price}`}
-                      {form.exit_price && ` → ${form.exit_price}`}
-                      {form.profit_loss && ` · ${Number(form.profit_loss) >= 0 ? "+" : ""}${form.profit_loss}$`}
-                    </span>
-                  )}
-                  <ChevronDown size={14} className={`text-muted-foreground transition-transform ${metadataOpen ? "rotate-180" : ""}`} />
-                </div>
-              </button>
-              {metadataOpen && (
+              </div>
             <div className="grid grid-cols-4 gap-2 px-4 pb-4">
               {/* Счёт + Символ + Направление в одну строку */}
               <div className="col-span-2">
@@ -458,15 +451,14 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 />
               </div>
             </div>
-              )}
             </div>
 
-            {/* ── Main fields (always visible) ──────────────────────────────── */}
+            {/* ── Main fields ──────────────────────────────────────────────── */}
             <div className="grid grid-cols-5 gap-2">
               {/* Конфлюэнсы */}
               <div className="col-span-4">
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.confluences")}</Label>
-                <div className="relative">
+                <div className="relative" ref={confDropdownRef}>
                   <Button
                     type="button"
                     variant="outline"
