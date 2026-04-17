@@ -52,7 +52,7 @@ class MentorMessageOut(BaseModel):
 def get_history(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     return (
         db.query(AIMentorMessage)
-        .filter(AIMentorMessage.user_id == user.id)
+        .filter(AIMentorMessage.user_id == user.id, AIMentorMessage.is_visible == True)
         .order_by(AIMentorMessage.created_at.desc())
         .limit(50)
         .all()
@@ -62,10 +62,10 @@ def get_history(db: Session = Depends(get_db), user: User = Depends(get_effectiv
 @router.delete("/{message_id}", status_code=204)
 def delete_message(message_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
-    msg = db.query(AIMentorMessage).filter(AIMentorMessage.id == message_id, AIMentorMessage.user_id == user.id).first()
+    msg = db.query(AIMentorMessage).filter(AIMentorMessage.id == message_id, AIMentorMessage.user_id == user.id, AIMentorMessage.is_visible == True).first()
     if not msg:
         raise HTTPException(404, "Message not found")
-    db.delete(msg)
+    msg.is_visible = False
     db.commit()
 
 

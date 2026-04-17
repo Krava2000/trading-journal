@@ -244,6 +244,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.last_login_at failed: %s", e)
+    # ai_mentor_messages.is_visible
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE ai_mentor_messages ADD COLUMN IF NOT EXISTS is_visible BOOLEAN DEFAULT TRUE"))
+        else:
+            conn.execute(text("ALTER TABLE ai_mentor_messages ADD COLUMN is_visible BOOLEAN DEFAULT TRUE"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration ai_mentor_messages.is_visible failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(
