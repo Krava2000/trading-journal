@@ -78,7 +78,6 @@ export default function TermsPage() {
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s6title")}</h2>
             <ul className="list-disc pl-6 space-y-2">
               <li>{t("terms.s6p1")}</li>
-              <li>{t("terms.s6p2")}</li>
               <li>{t("terms.s6p3")}</li>
               <li>{t("terms.s6p4ai")}</li>
               <li>{t("terms.s6p4")} <Link href="/privacy" className="text-blue-400 hover:underline">{t("terms.s6privacyLink")}</Link> {t("terms.s6p4end")}</li>

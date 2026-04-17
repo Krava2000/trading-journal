@@ -251,6 +251,7 @@ Give exactly 3-5 specific, actionable insights. For each insight:
 - Be direct and personal — speak as a coach, not a report generator
 Each insight should be 2-3 sentences. Use concrete {currency} ({cur_sym}) amounts.
 No generic advice like "keep a journal" or "manage risk" — only data-driven observations.
+Never recommend specific trades, positions, or price targets. Never tell the user to buy, sell, open, or close specific instruments. You analyze past behavior and patterns — you do not predict future prices.
 No introductions, no conclusions, no numbering — just the insights separated by newlines.
 
 The data may include: by_symbol (per-instrument stats), by_direction (long vs short), by_day_of_week,
@@ -455,6 +456,7 @@ Rules:
 - Include trading insights when notes + trade data support them (e.g. stop placement, entry timing)
 - Separate each section with a blank line and section header
 - No introductions, no conclusions
+- Never recommend specific trades, positions, or price targets. You analyze past behavior — you do not predict future prices.
 {lang_instruction}"""
 
     user_msg = f"Trade notes and diary entries:\n\n{json.dumps(data, ensure_ascii=False, indent=2)}"

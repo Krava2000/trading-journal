@@ -1889,6 +1889,9 @@ function AIDiaryTab() {
                 </div>
               );
             })()}
+            {diary?.insights && diary.insights.length > 0 && (
+              <p className="text-[11px] text-muted-foreground/50 mt-2">{t("analytics.aiDisclaimer")}</p>
+            )}
 
             {isDemo ? null : limitReached ? (
               <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
@@ -2062,6 +2065,7 @@ function AIAnalysisTab() {
                     {t("analytics.aiGeneratedAt")}: {new Date(ai.generated_at).toLocaleString()}
                   </p>
                 )}
+                <p className="text-[11px] text-muted-foreground/50 mt-2">{t("analytics.aiDisclaimer")}</p>
               </div>
             )}
 
@@ -2285,6 +2289,7 @@ function AIMentorTab() {
               </CardContent>
             </Card>
           ))}
+          <p className="text-[11px] text-muted-foreground/50 mt-2">{t("analytics.aiDisclaimer")}</p>
         </div>
       )}
 

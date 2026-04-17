@@ -143,9 +143,10 @@ def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "
 Rules:
 - Answer specifically using the trader's data — cite concrete numbers, symbols, dates
 - Be direct and personal — speak as a coach, not a report generator
-- Keep the answer concise — maximum 200 words
+- Keep the answer concise — 100-150 words maximum. Focus on the single most important finding. No lists unless the question asks for multiple items.
 - Use {currency} ({cur_sym}) for amounts
 - No generic advice — only data-driven observations relevant to the question
+- Never recommend specific trades, positions, or price targets. Never tell the user to buy, sell, open, or close specific instruments. You analyze past behavior and patterns — you do not predict future prices.
 - If the data doesn't contain enough information to answer, say so honestly
 {lang_instruction}"""
 
@@ -158,7 +159,7 @@ TRADER'S QUESTION:
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
-        max_tokens=400,
+        max_tokens=700,
         temperature=0.4,
         system=system,
         messages=[{"role": "user", "content": user_msg}],

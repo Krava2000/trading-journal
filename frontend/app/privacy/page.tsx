@@ -62,7 +62,6 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("privacy.s4title")}</h2>
             <ul className="list-disc pl-6 space-y-2">
               <li>{t("privacy.s4p1")}</li>
-              <li>{t("privacy.s4p2")}</li>
               <li>{t("privacy.s4p3")}</li>
               <li>{t("privacy.s4p4")}</li>
             </ul>
@@ -88,7 +87,6 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("privacy.s7title")}</h2>
             <ul className="list-disc pl-6 space-y-2">
               <li>{t("privacy.s7access")}</li>
-              <li>{t("privacy.s7export")}</li>
               <li>{t("privacy.s7deletion")}</li>
               <li>{t("privacy.s7correction")}</li>
             </ul>
