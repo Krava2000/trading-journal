@@ -232,7 +232,8 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
     setSetupChecks((prev) => {
       const next: Record<number, boolean> = {};
       for (const [k, v] of Object.entries(prev)) {
-        if (activeItemIds.has(Number(k))) next[k] = v;
+        const nk = Number(k);
+        if (activeItemIds.has(nk)) next[nk] = v;
       }
       return Object.keys(next).length === Object.keys(prev).length ? prev : next;
     });
