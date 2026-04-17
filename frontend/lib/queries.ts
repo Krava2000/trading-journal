@@ -178,6 +178,43 @@ export function useDeleteConfluence() {
   });
 }
 
+// ── Confluence check items ───────────────────────────────────────────────────
+export function useAddCheckItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ confluenceId, name, order_index }: { confluenceId: number; name: string; order_index?: number }) =>
+      api.post(`/confluences/${confluenceId}/checks`, { name, order_index: order_index ?? 0 }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+export function useDeleteCheckItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: number) => api.delete(`/confluences/checks/${itemId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+// ── Trade setup checks ───────────────────────────────────────────────────────
+export function useSetupChecks(tradeId: number) {
+  return useQuery({
+    queryKey: ["setup-checks", _sid(), tradeId],
+    queryFn: () => api.get<import("./types").SetupCheckBulk[]>(`/confluences/setup-checks/${tradeId}`).then((r) => r.data),
+    enabled: tradeId > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useSaveSetupChecks(tradeId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (checks: { check_item_id: number; followed: boolean }[]) =>
+      api.put(`/confluences/setup-checks/${tradeId}`, checks).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["setup-checks", _sid(), tradeId] }),
+  });
+}
+
 // ── Mutations ─────────────────────────────────────────────────────────────────
 // ── Journal ───────────────────────────────────────────────────────────────────
 export function useJournal(month?: string) {

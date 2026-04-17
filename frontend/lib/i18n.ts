@@ -591,6 +591,12 @@ export const translations: Record<Lang, Record<string, string>> = {
     "confluences.tpl.engulfingDesc": "Свеча, полностью перекрывающая предыдущую — сильный разворотный паттерн.",
     "confluences.tpl.choch": "Change of Character (CHoCH)",
     "confluences.tpl.chochDesc": "Первый признак смены тренда — пробой последнего противоположного экстремума внутри текущего тренда.",
+    "confluences.checklist": "Чеклист",
+    "confluences.addCheckItem": "Добавить пункт...",
+    "confluences.checklistHint": "Условия входа для этого сетапа. Появятся в сделке при выборе сетапа.",
+
+    "modal.setupChecklist": "Чеклист сетапов",
+    "modal.setupCheckHint": "Условия входа по выбранным сетапам. Нажмите: 1 раз — да, 2 — нет, 3 — сброс.",
 
     // Trading
     "trading.title": "Менеджмент",
@@ -2002,6 +2008,12 @@ export const translations: Record<Lang, Record<string, string>> = {
     "confluences.tpl.engulfingDesc": "A candle that fully covers the previous one — a strong reversal pattern.",
     "confluences.tpl.choch": "Change of Character (CHoCH)",
     "confluences.tpl.chochDesc": "The first sign of a trend change — a break of the last opposite extreme within the current trend.",
+    "confluences.checklist": "Checklist",
+    "confluences.addCheckItem": "Add item...",
+    "confluences.checklistHint": "Entry conditions for this setup. They'll appear in the trade when the setup is selected.",
+
+    "modal.setupChecklist": "Setup Checklist",
+    "modal.setupCheckHint": "Entry conditions for selected setups. Click: 1st — yes, 2nd — no, 3rd — reset.",
 
     // Trading
     "trading.title": "Trading",

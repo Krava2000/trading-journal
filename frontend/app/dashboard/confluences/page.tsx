@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
-import { Plus, Pencil, Trash2, X, Check, BookOpen } from "lucide-react";
-import { useConfluences, useCreateConfluence, useUpdateConfluence, useDeleteConfluence } from "@/lib/queries";
-import { Confluence } from "@/lib/types";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardAction } from "@/components/ui/card";
+import { Plus, Pencil, Trash2, X, Check, BookOpen, ChevronDown, ChevronRight } from "lucide-react";
+import { useConfluences, useCreateConfluence, useUpdateConfluence, useDeleteConfluence, useAddCheckItem, useDeleteCheckItem } from "@/lib/queries";
+import { Confluence, CheckItem } from "@/lib/types";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -103,6 +103,75 @@ function ConfluenceForm({
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+function ChecklistSection({ confluence, isMentorView }: { confluence: Confluence; isMentorView: boolean }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const [newItem, setNewItem] = useState("");
+  const addItem = useAddCheckItem();
+  const deleteItem = useDeleteCheckItem();
+  const items = confluence.check_items ?? [];
+
+  function doAdd() {
+    if (!newItem.trim()) return;
+    addItem.mutate(
+      { confluenceId: confluence.id, name: newItem.trim(), order_index: items.length },
+      { onSuccess: () => setNewItem("") },
+    );
+  }
+
+  return (
+    <div className="mt-2 pt-2 border-t border-border/50">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+      >
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {t("confluences.checklist")}
+        {items.length > 0 && <span className="text-[10px] opacity-60">({items.length})</span>}
+      </button>
+      {expanded && (
+        <div className="mt-1.5 space-y-1">
+          {items.map((item: CheckItem) => (
+            <div key={item.id} className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="w-1 h-1 rounded-full bg-muted-foreground/40 flex-shrink-0" />
+              <span className="flex-1 truncate">{item.name}</span>
+              {!isMentorView && (
+                <button
+                  type="button"
+                  onClick={() => deleteItem.mutate(item.id)}
+                  className="opacity-0 group-hover/card:opacity-60 hover:!opacity-100 hover:text-destructive transition-opacity"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          ))}
+          {!isMentorView && (
+            <div className="flex items-center gap-1.5 mt-1">
+              <input
+                value={newItem}
+                onChange={(e) => setNewItem(e.target.value)}
+                placeholder={t("confluences.addCheckItem")}
+                className="flex-1 text-xs bg-transparent border-b border-border/50 py-0.5 px-0 focus:outline-none focus:border-primary placeholder:text-muted-foreground/50"
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } }}
+              />
+              {newItem.trim() && (
+                <button type="button" onClick={() => doAdd()} className="text-primary hover:text-primary/80">
+                  <Plus size={12} />
+                </button>
+              )}
+            </div>
+          )}
+          {items.length === 0 && !isMentorView && (
+            <p className="text-[10px] text-muted-foreground/50">{t("confluences.checklistHint")}</p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -214,32 +283,35 @@ export default function ConfluencesPage() {
                 onCancel={() => setEditId(null)}
               />
             ) : (
-              <Card key={c.id} size="sm">
-                <CardContent className="flex items-center gap-3">
-                  <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.color }} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium">{c.name}</p>
-                    {c.description && <p className="text-xs text-muted-foreground whitespace-pre-line">{c.description}</p>}
+              <Card key={c.id} size="sm" className="group/card">
+                <CardContent>
+                  <div className="flex items-center gap-3">
+                    <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: c.color }} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium">{c.name}</p>
+                      {c.description && <p className="text-xs text-muted-foreground whitespace-pre-line">{c.description}</p>}
+                    </div>
+                    {!isMentorView && (
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => setEditId(c.id)}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => handleDelete(c.id)}
+                        className="hover:text-destructive"
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                    )}
                   </div>
-                  {!isMentorView && (
-                  <div className="flex gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => setEditId(c.id)}
-                    >
-                      <Pencil size={14} />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => handleDelete(c.id)}
-                      className="hover:text-destructive"
-                    >
-                      <Trash2 size={14} />
-                    </Button>
-                  </div>
-                  )}
+                  <ChecklistSection confluence={c} isMentorView={isMentorView} />
                 </CardContent>
               </Card>
             )

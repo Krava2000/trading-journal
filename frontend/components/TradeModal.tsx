@@ -1,9 +1,10 @@
 "use client";
 import { useState, useRef, useCallback, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
 import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle } from "lucide-react";
-import { useConfluences, useRules, useRuleChecks, useSaveRuleChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
+import { useConfluences, useRules, useRuleChecks, useSetupChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { usePaywallStore } from "@/store/paywall";
@@ -144,6 +145,7 @@ function Lightbox({
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function TradeModal({ trade, accounts, onClose, onSaved }: Props) {
   const t = useT();
+  const qc = useQueryClient();
   const { data: _sub } = useMySubscription();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const readOnly = isMentorView || (trade != null && (_sub?.plan || "free") === "free");
@@ -167,7 +169,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const { data: allConfluences = [] } = useConfluences();
   const { data: allRules = [] } = useRules();
   const { data: existingChecks = [] } = useRuleChecks(trade?.id ?? 0);
-  const saveChecks = useSaveRuleChecks(trade?.id ?? 0);
+  const { data: existingSetupChecks = [] } = useSetupChecks(trade?.id ?? 0);
   const { data: customEmotions = [] } = useCustomEmotions();
   const createEmotion = useCreateEmotion();
   const deleteEmotion = useDeleteEmotion();
@@ -208,6 +210,33 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       setRuleChecks(init);
     }
   }, [existingChecks]);
+
+  // Setup checks: map check_item_id -> followed (true/false/undefined=not checked)
+  const [setupChecks, setSetupChecks] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    if (existingSetupChecks.length > 0) {
+      const init: Record<number, boolean> = {};
+      for (const c of existingSetupChecks) init[c.check_item_id] = c.followed;
+      setSetupChecks(init);
+    }
+  }, [existingSetupChecks]);
+
+  // Clean up setup checks when setups are removed
+  useEffect(() => {
+    const activeItemIds = new Set(
+      allConfluences
+        .filter((c) => selectedConfluences.includes(c.id))
+        .flatMap((c) => (c.check_items ?? []).map((i) => i.id))
+    );
+    setSetupChecks((prev) => {
+      const next: Record<number, boolean> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (activeItemIds.has(Number(k))) next[k] = v;
+      }
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }, [selectedConfluences, allConfluences]);
 
   useEffect(() => {
     if (!showConfluenceDropdown) return;
@@ -307,7 +336,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         tradeId = resp.data.id;
       }
 
-      // Save rule checks (only for existing trades with ID)
+      // Save rule checks
       const checksToSave = Object.entries(ruleChecks).map(([rule_id, followed]) => ({
         rule_id: Number(rule_id),
         followed,
@@ -315,6 +344,18 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       if (checksToSave.length > 0) {
         await api.put(`/rules/checks/${tradeId}`, checksToSave);
       }
+
+      // Save setup checks — only for items belonging to currently selected setups
+      const activeItemIds = new Set(
+        allConfluences
+          .filter((c) => selectedConfluences.includes(c.id))
+          .flatMap((c) => (c.check_items ?? []).map((i) => i.id))
+      );
+      const setupChecksToSave = Object.entries(setupChecks)
+        .filter(([id]) => activeItemIds.has(Number(id)))
+        .map(([check_item_id, followed]) => ({ check_item_id: Number(check_item_id), followed }));
+      await api.put(`/confluences/setup-checks/${tradeId}`, setupChecksToSave);
+      qc.invalidateQueries({ queryKey: ["setup-checks"] });
 
       // Upload pending images
       if (pendingFiles.length > 0) {
@@ -681,6 +722,57 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               </div>
             )}
+
+            {/* ── Чеклист сетапов ──────────────────────────────────────────── */}
+            {(() => {
+              const setupItems = allConfluences
+                .filter((c) => selectedConfluences.includes(c.id) && c.check_items?.length > 0)
+                .flatMap((c) => c.check_items.map((item) => ({ ...item, confluenceName: c.name, confluenceColor: c.color })));
+              if (setupItems.length === 0) return null;
+              return (
+                <div>
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <Label className="text-xs text-muted-foreground">{t("modal.setupChecklist")}</Label>
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger render={<HelpCircle size={12} className="text-muted-foreground cursor-help" />} />
+                        <TooltipContent>{t("modal.setupCheckHint")}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {setupItems.map((item) => {
+                      const val = setupChecks[item.id];
+                      const cycle = () => {
+                        if (readOnly) return;
+                        setSetupChecks((p) => {
+                          if (val === undefined) return { ...p, [item.id]: true };
+                          if (val === true) return { ...p, [item.id]: false };
+                          const n = { ...p }; delete n[item.id]; return n;
+                        });
+                      };
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={cycle}
+                          className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                            val === true ? "bg-green-900/30 border border-green-500/30 text-green-400" :
+                            val === false ? "bg-red-900/30 border border-red-500/30 text-red-400" :
+                            "bg-muted/40 border border-transparent text-muted-foreground hover:bg-muted/60"
+                          }`}
+                        >
+                          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: item.confluenceColor }} />
+                          <span className="flex-1 text-xs truncate">{item.name}</span>
+                          {val === true && <span className="text-[11px] flex-shrink-0">&#10003;</span>}
+                          {val === false && <span className="text-[11px] flex-shrink-0">&#10007;</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <Separator />
 

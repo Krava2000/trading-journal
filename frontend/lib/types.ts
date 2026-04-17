@@ -34,12 +34,25 @@ export interface Tag {
   color: string;
 }
 
+export interface CheckItem {
+  id: number;
+  name: string;
+  order_index: number;
+}
+
 export interface Confluence {
   id: number;
   name: string;
   description: string | null;
   color: string;
   created_at: string;
+  check_items: CheckItem[];
+}
+
+export interface SetupCheckBulk {
+  trade_id: number;
+  check_item_id: number;
+  followed: boolean;
 }
 
 export interface TradeImage {

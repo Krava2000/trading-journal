@@ -176,6 +176,7 @@ class Trade(Base):
     images = relationship("TradeImage", back_populates="trade", cascade="all, delete-orphan")
     confluences = relationship("TradeConfluence", back_populates="trade", cascade="all, delete-orphan")
     rule_checks = relationship("TradeRuleCheck", back_populates="trade", cascade="all, delete-orphan")
+    setup_checks = relationship("TradeSetupCheck", back_populates="trade", cascade="all, delete-orphan")
 
     # Composite uniques scoped to user_id. In both Postgres and SQLite, NULLs
     # are treated as distinct, so rows with NULL exchange IDs never collide —
@@ -230,6 +231,7 @@ class Confluence(Base):
 
     user = relationship("User")
     trade_links = relationship("TradeConfluence", back_populates="confluence")
+    check_items = relationship("ConfluenceCheckItem", back_populates="confluence", cascade="all, delete-orphan", order_by="ConfluenceCheckItem.order_index")
 
 
 class TradeConfluence(Base):
@@ -241,6 +243,31 @@ class TradeConfluence(Base):
 
     trade = relationship("Trade", back_populates="confluences")
     confluence = relationship("Confluence", back_populates="trade_links")
+
+
+class ConfluenceCheckItem(Base):
+    __tablename__ = "confluence_check_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    confluence_id = Column(Integer, ForeignKey("confluences.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    order_index = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    confluence = relationship("Confluence", back_populates="check_items")
+    trade_checks = relationship("TradeSetupCheck", back_populates="check_item", cascade="all, delete-orphan")
+
+
+class TradeSetupCheck(Base):
+    __tablename__ = "trade_setup_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
+    check_item_id = Column(Integer, ForeignKey("confluence_check_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    followed = Column(Boolean, nullable=False, default=True)
+
+    trade = relationship("Trade", back_populates="setup_checks")
+    check_item = relationship("ConfluenceCheckItem", back_populates="trade_checks")
 
 
 # ─── Скриншоты к сделкам ─────────────────────────────────────────────────────

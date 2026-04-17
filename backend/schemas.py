@@ -119,12 +119,20 @@ class ConfluenceUpdate(BaseModel):
     description: Optional[str] = None
     color: Optional[str] = None
 
+class CheckItemOut(BaseModel):
+    id: int
+    name: str
+    order_index: int
+
+    model_config = {"from_attributes": True}
+
 class ConfluenceOut(BaseModel):
     id: int
     name: str
     description: Optional[str]
     color: str
     created_at: datetime
+    check_items: List[CheckItemOut] = []
 
     model_config = {"from_attributes": True}
 
