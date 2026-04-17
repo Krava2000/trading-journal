@@ -20,7 +20,7 @@ export default function PrivacyPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-16">
         <h1 className="text-3xl font-bold mb-2">{t("privacy.title")}</h1>
-        <p className="text-sm text-muted-foreground mb-10">{t("privacy.lastUpdated")} March 15, 2026</p>
+        <p className="text-sm text-muted-foreground mb-10">{t("privacy.lastUpdated")} April 17, 2026</p>
 
         <div className="space-y-8 text-sm text-muted-foreground leading-relaxed">
           <section>
@@ -41,6 +41,7 @@ export default function PrivacyPage() {
               <li>{t("privacy.s2p1")}</li>
               <li>{t("privacy.s2p2")}</li>
               <li>{t("privacy.s2p3")}</li>
+              <li>{t("privacy.s2p3ai")}</li>
               <li>{t("privacy.s2p4")}</li>
             </ul>
           </section>
@@ -72,7 +73,9 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-6 space-y-2">
               <li>{t("privacy.s5google")}</li>
               <li>{t("privacy.s5mt5")}</li>
-              <li>{t("privacy.s5bybit")}</li>
+              <li>{t("privacy.s5exchanges")}</li>
+              <li>{t("privacy.s5anthropic")} <a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">anthropic.com/privacy</a></li>
+              <li>{t("privacy.s5stripe")}</li>
             </ul>
           </section>
 

@@ -498,6 +498,19 @@ class AIAnalysis(Base):
     user = relationship("User")
 
 
+# ─── AI Mentor Q&A ───────────────────────────────────────────────────────────
+class AIMentorMessage(Base):
+    __tablename__ = "ai_mentor_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    question = Column(Text, nullable=False)
+    answer = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User")
+
+
 # ─── Saved column-mapping templates for manual CSV/XLSX import ────────────────
 class ImportTemplate(Base):
     """Reusable column mapping for the manual CSV import flow.

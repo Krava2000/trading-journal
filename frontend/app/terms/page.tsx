@@ -20,7 +20,7 @@ export default function TermsPage() {
 
       <main className="max-w-3xl mx-auto px-6 py-16">
         <h1 className="text-3xl font-bold mb-2">{t("terms.title")}</h1>
-        <p className="text-sm text-muted-foreground mb-10">{t("terms.lastUpdated")} April 9, 2026</p>
+        <p className="text-sm text-muted-foreground mb-10">{t("terms.lastUpdated")} April 17, 2026</p>
 
         <div className="space-y-8 text-sm text-muted-foreground leading-relaxed">
           <section>
@@ -80,6 +80,7 @@ export default function TermsPage() {
               <li>{t("terms.s6p1")}</li>
               <li>{t("terms.s6p2")}</li>
               <li>{t("terms.s6p3")}</li>
+              <li>{t("terms.s6p4ai")}</li>
               <li>{t("terms.s6p4")} <Link href="/privacy" className="text-blue-400 hover:underline">{t("terms.s6privacyLink")}</Link> {t("terms.s6p4end")}</li>
             </ul>
           </section>
@@ -88,6 +89,7 @@ export default function TermsPage() {
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s7title")}</h2>
             <ul className="list-disc pl-6 space-y-2">
               <li>{t("terms.s7p1")}</li>
+              <li>{t("terms.s7p1ai")}</li>
               <li>{t("terms.s7p2")}</li>
               <li>{t("terms.s7p3")}</li>
               <li>{t("terms.s7p4")}</li>

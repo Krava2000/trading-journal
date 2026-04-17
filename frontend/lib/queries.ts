@@ -26,6 +26,8 @@ export const KEYS = {
   goals: () => ["goals", _sid()],
   aiAnalysis: () => ["ai-analysis", _sid()],
   aiDiary: () => ["ai-diary", _sid()],
+  aiMentor: () => ["ai-mentor", _sid()],
+  aiMentorRemaining: () => ["ai-mentor-remaining", _sid()],
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
@@ -86,6 +88,43 @@ export function useGenerateAIDiary() {
       return api.post<AIAnalysisResult>(`/ai-analysis/diary/generate?${p}`).then((r) => r.data);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiDiary() }); },
+  });
+}
+
+// ── AI Mentor ────────────────────────────────────────────────────────────────
+export function useAIMentorHistory() {
+  return useQuery({
+    queryKey: KEYS.aiMentor(),
+    queryFn: () => api.get<import("./types").MentorMessage[]>("/ai-mentor/history").then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useAIMentorRemaining() {
+  return useQuery({
+    queryKey: KEYS.aiMentorRemaining(),
+    queryFn: () => api.get<{ used: number; remaining: number; limit: number }>("/ai-mentor/remaining").then((r) => r.data),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
+export function useAskMentor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) =>
+      api.post<import("./types").MentorMessage>("/ai-mentor/ask", { question }).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEYS.aiMentor() });
+      qc.invalidateQueries({ queryKey: KEYS.aiMentorRemaining() });
+    },
+  });
+}
+
+export function useDeleteMentorMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/ai-mentor/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.aiMentor() }),
   });
 }
 

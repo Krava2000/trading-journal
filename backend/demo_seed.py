@@ -605,7 +605,7 @@ _JOURNALS = [
 
 def _wipe_demo_user(db: Session, user_id: int):
     """Remove all data belonging to the demo user so it can be re-seeded."""
-    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis
+    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage
     account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user_id)]
     if account_ids:
         trade_ids = [t.id for t in db.query(Trade.id).filter(Trade.account_id.in_(account_ids))]
@@ -630,6 +630,7 @@ def _wipe_demo_user(db: Session, user_id: int):
     db.query(SupportTicket).filter(SupportTicket.user_id == user_id).delete(synchronize_session=False)
     db.query(FeatureRequest).filter(FeatureRequest.user_id == user_id).delete(synchronize_session=False)
     db.query(AIAnalysis).filter(AIAnalysis.user_id == user_id).delete(synchronize_session=False)
+    db.query(AIMentorMessage).filter(AIMentorMessage.user_id == user_id).delete(synchronize_session=False)
     db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
     db.commit()
 
@@ -845,6 +846,30 @@ def seed_demo_user(db: Session, lang: str = "ru"):
         insights=_json.dumps(diary_insights, ensure_ascii=False),
         analysis_type="diary",
     ))
+
+    # AI Mentor demo Q&A
+    from .models import AIMentorMessage
+    if is_en:
+        mentor_q = "If you could give me just one piece of advice, what would it be?"
+        mentor_a = (
+            "Wait for entry confirmation.\n\n"
+            "Your data proves it: when you followed the confirmation rule — 17 trades, 82.4% WR, avg profit +$855. "
+            "When you didn't — 7 trades, 28.6% WR, avg loss -$314.\n\n"
+            "Your best trade (+$1,850) came from patience. Your worst (-$1,270) came from rushing on M15 without H1 BOS.\n\n"
+            "Your emotions confirm it too: confident and calm = 100% WR. Anxious, frustrated, impatient = 0% WR.\n\n"
+            "Patience isn't boredom — it's a filter that removes noise and leaves only signals. You've already proven this to yourself 17 times."
+        )
+    else:
+        mentor_q = "Если бы ты мог дать мне лишь один совет, какой бы он был?"
+        mentor_a = (
+            "Ждите подтверждения входа.\n\n"
+            "Ваши данные доказывают это: когда соблюдали правило подтверждения — 17 сделок, 82.4% WR, средний профит +855$. "
+            "Когда нарушали — 7 сделок, 28.6% WR, средний убыток -314$.\n\n"
+            "Лучшая сделка (+1850$) — результат терпения. Худшая (-1270$) — спешка на M15 без BOS на H1.\n\n"
+            "Эмоции подтверждают: confident и calm = 100% WR. Anxious, frustrated, impatient = 0% WR.\n\n"
+            "Терпение — это не скука. Это фильтр, который отсеивает шум и оставляет только сигналы. Вы это уже доказали себе 17 раз."
+        )
+    db.add(AIMentorMessage(user_id=user.id, question=mentor_q, answer=mentor_a))
 
     db.commit()
     db.refresh(user)

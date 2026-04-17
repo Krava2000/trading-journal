@@ -1,0 +1,167 @@
+"""AI Mentor — free-form Q&A about the trader's data. Pro only, 3 questions/week."""
+
+import json
+import logging
+from datetime import datetime, timezone, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+
+from ..config import settings
+from ..database import get_db
+from ..models import User, AIMentorMessage, Subscription
+from ..auth import get_current_user, get_effective_user, check_not_demo
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/ai-mentor", tags=["ai-mentor"])
+
+MAX_PER_WEEK = 3
+
+
+def _week_start() -> datetime:
+    now = datetime.now(timezone.utc)
+    days_since_saturday = (now.weekday() - 5) % 7
+    saturday = now - timedelta(days=days_since_saturday)
+    return saturday.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _count_this_week(user_id: int, db: Session) -> int:
+    since = _week_start()
+    return db.query(func.count(AIMentorMessage.id)).filter(
+        AIMentorMessage.user_id == user_id,
+        AIMentorMessage.created_at >= since,
+    ).scalar() or 0
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=1500)
+
+
+class MentorMessageOut(BaseModel):
+    id: int
+    question: str
+    answer: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+@router.get("/history", response_model=list[MentorMessageOut])
+def get_history(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
+    return (
+        db.query(AIMentorMessage)
+        .filter(AIMentorMessage.user_id == user.id)
+        .order_by(AIMentorMessage.created_at.desc())
+        .limit(50)
+        .all()
+    )
+
+
+@router.delete("/{message_id}", status_code=204)
+def delete_message(message_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
+    msg = db.query(AIMentorMessage).filter(AIMentorMessage.id == message_id, AIMentorMessage.user_id == user.id).first()
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    db.delete(msg)
+    db.commit()
+
+
+@router.get("/remaining")
+def get_remaining(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    used = _count_this_week(user.id, db)
+    return {"used": used, "remaining": MAX_PER_WEEK - used, "limit": MAX_PER_WEEK}
+
+
+@router.post("/ask", response_model=MentorMessageOut)
+def ask_mentor(
+    body: AskRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    check_not_demo(user)
+
+    # Pro check
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    if not sub or sub.plan != "pro":
+        raise HTTPException(403, "Pro plan required")
+
+    # Rate limit
+    used = _count_this_week(user.id, db)
+    if used >= MAX_PER_WEEK:
+        raise HTTPException(429, "Weekly limit reached")
+
+    # Collect context
+    from .ai_analysis import _collect_stats, _collect_diary_data
+    stats = _collect_stats(user, db)
+    diary = _collect_diary_data(user, db)
+
+    if not stats and not diary:
+        raise HTTPException(400, "Not enough data for AI analysis. Add more trades first.")
+
+    # Build context
+    context_parts = []
+    if stats:
+        context_parts.append(f"Trade statistics:\n{json.dumps(stats, ensure_ascii=False, indent=2)}")
+    if diary:
+        context_parts.append(f"Trade notes and diary:\n{json.dumps(diary, ensure_ascii=False, indent=2)}")
+
+    context = "\n\n".join(context_parts)
+
+    # Detect language
+    lang = "ru"
+    try:
+        from ..models import User as _U
+        lang = "ru" if any(ord(c) > 127 for c in body.question[:50]) else "en"
+    except Exception:
+        pass
+
+    answer = _call_haiku_mentor(context, body.question, lang, user.base_currency or "USD")
+
+    msg = AIMentorMessage(user_id=user.id, question=body.question, answer=answer)
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    return msg
+
+
+def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD") -> str:
+    import anthropic
+
+    currency_symbols = {"USD": "$", "RUB": "₽", "EUR": "€", "GBP": "£"}
+    cur_sym = currency_symbols.get(currency, "$")
+
+    lang_instruction = (
+        "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
+        else "Respond ONLY in English."
+    )
+
+    system = f"""You are an expert trading coach (AI Mentor) answering a trader's question based on their actual data.
+
+Rules:
+- Answer specifically using the trader's data — cite concrete numbers, symbols, dates
+- Be direct and personal — speak as a coach, not a report generator
+- Keep the answer concise — maximum 200 words
+- Use {currency} ({cur_sym}) for amounts
+- No generic advice — only data-driven observations relevant to the question
+- If the data doesn't contain enough information to answer, say so honestly
+{lang_instruction}"""
+
+    user_msg = f"""TRADER'S DATA:
+{context}
+
+TRADER'S QUESTION:
+{question}"""
+
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    response = client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=400,
+        temperature=0.4,
+        system=system,
+        messages=[{"role": "user", "content": user_msg}],
+    )
+
+    return response.content[0].text.strip()

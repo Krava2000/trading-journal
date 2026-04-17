@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import {
@@ -8,7 +8,7 @@ import {
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, ComposedChart,
 } from "recharts";
 import { format } from "date-fns";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -27,7 +27,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useLangStore } from "@/store/lang";
 import { useAuthStore } from "@/store/auth";
 
-type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai";
+type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 type SortDir = "asc" | "desc";
 
 function computeStats(trades: Trade[]) {
@@ -1116,6 +1116,7 @@ function AnalyticsPageContent() {
             <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
             {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}</TabsTrigger>}
+            {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}</TabsTrigger>}
           </TabsList>
           </div>
           <div className="flex items-center gap-2">
@@ -1737,6 +1738,11 @@ function AnalyticsPageContent() {
         <TabsContent value="ai-diary">
           <AIDiaryTab />
         </TabsContent>
+
+        {/* ── AI MENTOR ─────────────────────────────────────────────────────── */}
+        <TabsContent value="ai-mentor">
+          <AIMentorTab />
+        </TabsContent>
       </Tabs>
     </div>
 
@@ -2163,6 +2169,128 @@ function AIAnalysisTab() {
           </>
         )}
       </Card>
+    </div>
+  );
+}
+
+// ── AI MENTOR TAB ─────────────────────────────────────────────────────────────
+function AIMentorTab() {
+  const t = useT();
+  const isDemo = useAuthStore((s) => s.user?.username === "demo" || s.user?.username === "demo_en");
+  const { data: history = [] } = useAIMentorHistory();
+  const { data: remaining } = useAIMentorRemaining();
+  const askMutation = useAskMentor();
+  const deleteMutation = useDeleteMentorMessage();
+  const [question, setQuestion] = useState("");
+  const [error, setError] = useState("");
+
+  const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
+  const limitReached = (remaining?.remaining ?? 0) <= 0;
+
+  function handleAsk() {
+    if (!question.trim() || wordCount > 200 || limitReached) return;
+    setError("");
+    askMutation.mutate(question.trim(), {
+      onSuccess: () => setQuestion(""),
+      onError: (err: unknown) => {
+        const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        setError(typeof msg === "string" ? msg : "Error");
+      },
+    });
+  }
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      {/* Header */}
+      <div className="flex items-start gap-3">
+        <div className="p-2 rounded-xl bg-emerald-500/10">
+          <MessageCircle size={20} className="text-emerald-400" />
+        </div>
+        <div>
+          <h3 className="font-semibold text-lg">{t("analytics.aiMentorTitle")}</h3>
+          <p className="text-sm text-muted-foreground">{t("analytics.aiMentorSub")}</p>
+        </div>
+      </div>
+
+      {/* Input */}
+      {!isDemo && (
+        <Card>
+          <CardContent className="space-y-3">
+            <textarea
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder={t("analytics.aiMentorPlaceholder")}
+              rows={3}
+              className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none"
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleAsk(); } }}
+            />
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Button
+                  onClick={handleAsk}
+                  disabled={!question.trim() || wordCount > 200 || limitReached || askMutation.isPending}
+                  className="gap-1.5"
+                >
+                  <Send size={14} />
+                  {askMutation.isPending ? t("analytics.aiMentorAsking") : t("analytics.aiMentorAsk")}
+                </Button>
+                {wordCount > 150 && (
+                  <span className={`text-xs ${wordCount > 200 ? "text-destructive" : "text-muted-foreground"}`}>
+                    {wordCount}/200
+                  </span>
+                )}
+              </div>
+              {remaining && (
+                <span className="text-xs text-muted-foreground">
+                  {t("analytics.aiMentorLimit").replace("{used}", String(remaining.used)).replace("{limit}", String(remaining.limit))}
+                </span>
+              )}
+            </div>
+            {error && <p className="text-sm text-destructive">{error}</p>}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* History */}
+      {history.length > 0 && (
+        <div className="space-y-3">
+          <h4 className="text-sm font-medium text-muted-foreground">{t("analytics.aiMentorHistory")}</h4>
+          {history.map((msg) => (
+            <Card key={msg.id}>
+              <CardContent className="space-y-3">
+                <div className="flex items-start gap-2">
+                  <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <span className="text-[10px] font-bold text-primary">?</span>
+                  </div>
+                  <p className="text-sm">{msg.question}</p>
+                </div>
+                <div className="flex items-start gap-2">
+                  <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <MessageCircle size={10} className="text-emerald-400" />
+                  </div>
+                  <p className="text-sm text-muted-foreground whitespace-pre-line">{msg.answer}</p>
+                </div>
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] text-muted-foreground/50">
+                    {new Date(msg.created_at).toLocaleDateString()}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => deleteMutation.mutate(msg.id)}
+                    className="text-muted-foreground/30 hover:text-destructive transition-colors"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {history.length === 0 && !isDemo && (
+        <p className="text-sm text-muted-foreground text-center py-8">{t("analytics.aiMentorEmpty")}</p>
+      )}
     </div>
   );
 }

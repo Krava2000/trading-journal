@@ -438,8 +438,9 @@ api_router.include_router(stripe_billing.router)
 from .routers import crypto_billing
 api_router.include_router(crypto_billing.router)
 api_router.include_router(mentor.router)
-from .routers import ai_analysis
+from .routers import ai_analysis, ai_mentor
 api_router.include_router(ai_analysis.router)
+api_router.include_router(ai_mentor.router)
 from .routers import emotions
 api_router.include_router(emotions.router)
 from .routers import ctrader_oauth as ctrader_oauth_router

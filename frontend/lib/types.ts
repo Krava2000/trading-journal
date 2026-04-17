@@ -116,6 +116,13 @@ export interface RuleCheckBulk {
   followed: boolean;
 }
 
+export interface MentorMessage {
+  id: number;
+  question: string;
+  answer: string;
+  created_at: string;
+}
+
 export interface DailyNote {
   id: number;
   date: string;
