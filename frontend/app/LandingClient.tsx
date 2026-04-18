@@ -170,7 +170,7 @@ export default function LandingPage() {
         <div className="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 text-center">
           <div>
             <p className="text-lg md:text-xl font-bold">{t("landing.statsPlatforms")}</p>
-            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsPlatformsLabel")}</p>
+            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsPlatformsLabel")}<br />{t("landing.statsPlatformsList")}</p>
           </div>
           <div>
             <p className="text-2xl md:text-3xl font-bold">{t("landing.statsMetrics")}</p>
