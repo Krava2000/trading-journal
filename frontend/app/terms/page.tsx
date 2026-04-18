@@ -22,7 +22,7 @@ export default function TermsPage() {
         <h1 className="text-3xl font-bold mb-2">{t("terms.title")}</h1>
         <p className="text-sm text-muted-foreground mb-10">{t("terms.lastUpdated")} April 17, 2026</p>
 
-        <div className="space-y-8 text-sm text-muted-foreground leading-relaxed">
+        <div className="space-y-5 text-sm text-muted-foreground leading-relaxed">
           <section>
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s1title")}</h2>
             <p>{t("terms.s1text")}</p>
@@ -142,6 +142,11 @@ export default function TermsPage() {
           <section>
             <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s14title")}</h2>
             <p>{t("terms.s14text")}</p>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold text-foreground mb-3">{t("terms.s15title")}</h2>
+            <p>{t("terms.s15text")}</p>
           </section>
         </div>
       </main>
