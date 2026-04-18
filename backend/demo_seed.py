@@ -28,9 +28,9 @@ DEMO_PASSWORD = "demo1234"
 # Trades span ~65 days (Feb 3 → Apr 8). We map them to end "yesterday" so
 # the demo always looks recent regardless of when a visitor opens it.
 # _ANCHOR is the original latest trade date; _SHIFT moves everything forward.
-_ANCHOR = datetime(2026, 4, 8, 0, 0, tzinfo=timezone.utc)
+_ANCHOR = datetime(2026, 4, 7, 0, 0, tzinfo=timezone.utc)
 _TODAY = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-_SHIFT = _TODAY - timedelta(days=1) - _ANCHOR  # last trade = yesterday
+_SHIFT = _TODAY - timedelta(days=2) - _ANCHOR  # last trade = day before yesterday
 
 
 def _dt(y: int, m: int, d: int, h: int = 9, mi: int = 0) -> datetime:
@@ -461,21 +461,20 @@ _TRADES = [
      "BOS на M5, вход чистый. Закрыл у TP — дисциплина.",
      "H1", "ok", "hit_tp", "trend", "focused"),
 
-    # ── Открытые позиции ─────────────────────────────────────────
+    # 49: EUR лонг от уровня (BUY WIN)
+    ("EURUSD", "buy", 1.0, 1.1480, 1.1508, 1.1455, 1.1520, 280.0, 28.0,
+     _dt(2026, 3, 30, 14, 0), _dt(2026, 3, 30, 18, 30), "closed", -3.0, 0.0,
+     "A", "new_york", 4, "Продолжение тренда", "Лонг EUR от поддержки. "
+     "Откат к уровню, BOS на M30, чистый вход. Закрыл перед закрытием сессии.",
+     "H1", "ok", "manual_profit", "trend", "calm"),
 
-    # 49: Открытый лонг золото
-    ("XAUUSD", "buy", 0.5, 4025.00, None, 4015.00, 4045.00, None, None,
-     _dt(2026, 4, 8, 9, 0), None, "open", 0.0, 0.0,
-     None, "london", None, "Продолжение тренда", "Вход на продолжение тренда. "
-     "OB + трендовая. Держу — план не изменился.",
-     "H1", "ok", None, "trend", "calm"),
+    # 50: Скальп золото (SELL WIN)
+    ("XAUUSD", "sell", 0.3, 4028.00, 4018.50, 4035.00, 4015.00, 285.0, 95.0,
+     _dt(2026, 4, 5, 9, 0), _dt(2026, 4, 5, 13, 0), "closed", -2.1, 0.0,
+     "B", "london", 3, "Разворот", "Шорт от зоны предложения. "
+     "Реакция хорошая, закрыл у TP. Спокойный день.",
+     "M15", "ok", "hit_tp", "reversal", "calm"),
 
-    # 50: Открытый шорт EUR
-    ("EURUSD", "sell", 1.0, 1.1555, None, 1.1580, 1.1520, None, None,
-     _dt(2026, 4, 8, 14, 30), None, "open", 0.0, 0.0,
-     None, "new_york", None, "Продолжение тренда", "Доллар крепчает. "
-     "Жду данные на следующей неделе — если всё пойдёт по плану, цель 1.1520.",
-     "H1", "ok", None, "trend", "focused"),
 ]
 
 # ── Trade ↔ Confluence mapping ──────────────────────────────────────────────
@@ -843,7 +842,6 @@ def seed_demo_user(db: Session, lang: str = "ru"):
     import json as _json
     if is_en:
         demo_insights = [
-            "Saturday = losses: 3 trades, 0% WR, -$1,042. Gold generates your main income, but on Saturday liquidity works against you. Simply don't open positions on weekends.",
             "Emotions: Frustration and impatience = -$4,627. Confidence = +$12,407 on 9 trades. If you feel irritation — close the terminal for 30 minutes.",
             "Morning session: Main income in the morning. Day session — 76.9% WR with less volume. Don't try to trade all day.",
             "XAUUSD: 67% of trades, 80% of profit, but WR 57.1%. BTCUSD — 100% WR, EURUSD — 71.4%. Redistribute capital to more accurate instruments — this will raise your overall WR from 64% to 70%+.",
@@ -851,7 +849,6 @@ def seed_demo_user(db: Session, lang: str = "ru"):
         ]
     else:
         demo_insights = [
-            "Суббота = потери: 3 сделки, 0% WR, -$1,042. Золото генерирует основной доход, но именно в субботу ликвидность работает против вас. Просто не открывайте позиции в выходные.",
             "Эмоции: Фрустрация и нетерпение = -$4,627. Уверенность = +$12,407 на 9 сделках. Если чувствуете раздражение — закройте терминал на 30 минут.",
             "Утренняя сессия: Основной доход утром. Дневная — 76.9% WR при меньшем объёме. Не пытайтесь торговать весь день.",
             "XAUUSD: 67% сделок, 80% прибыли, но WR 57.1%. BTCUSD — 100% WR, EURUSD — 71.4%. Перераспределите капитал на более точные инструменты — это поднимет общий WR с 64% до 70%+.",

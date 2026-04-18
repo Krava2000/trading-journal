@@ -662,7 +662,7 @@ export default function JournalPage() {
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
   const isDemo = user?.username?.startsWith("demo");
-  const demoDate = "2026-04-07";
+  const demoDate = format(new Date(Date.now() - 2 * 86400000), "yyyy-MM-dd");
   const [currentMonth, setCurrentMonth] = useState(() => isDemo ? new Date(demoDate + "T12:00:00") : new Date());
   const [selectedDate, setSelectedDate] = useState(() => isDemo ? demoDate : format(new Date(), "yyyy-MM-dd"));
   const [secondDate, setSecondDate] = useState<string | null>(null);
