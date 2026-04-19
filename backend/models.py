@@ -294,6 +294,7 @@ class DailyNote(Base):
     date = Column(String, nullable=False, index=True)              # "2026-03-18"
     content = Column(Text, nullable=False, default="")
     mood = Column(Integer, nullable=True)              # 1-5
+    tags = Column(Text, nullable=True)                 # JSON array: '["education","psychology"]'
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

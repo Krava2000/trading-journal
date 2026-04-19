@@ -253,6 +253,15 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration ai_mentor_messages.is_visible failed: %s", e)
+    # daily_notes.tags
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE daily_notes ADD COLUMN IF NOT EXISTS tags TEXT"))
+        else:
+            conn.execute(text("ALTER TABLE daily_notes ADD COLUMN tags TEXT"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration daily_notes.tags failed: %s", e)
     # Assign orphan tags to first user
     try:
         conn.execute(text(

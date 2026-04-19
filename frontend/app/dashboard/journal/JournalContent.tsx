@@ -1,9 +1,9 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useJournal, useUpsertNote, useTrades, useMySubscription, useLatestJournalDate, useJournalTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate } from "@/lib/queries";
+import { useJournal, useUpsertNote, useSearchJournal, useTrades, useMySubscription, useLatestJournalDate, useJournalTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, ChevronDown, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X, FileText, Pencil, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X, FileText, Pencil, ImagePlus, Plus, Trash2, Search } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
@@ -477,6 +477,17 @@ function DayEditor({
       </div>
       )}
 
+      {/* Tags */}
+      {notesByDate[date]?.tags?.length > 0 && (
+        <div className="flex gap-1 flex-wrap flex-shrink-0">
+          {notesByDate[date].tags.map((tag: string) => (
+            <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
+              #{tag}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Day trades summary */}
       {(() => {
         const dayTrades = allTrades.filter((t) => {
@@ -662,7 +673,10 @@ export default function JournalPage() {
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
   const isDemo = user?.username?.startsWith("demo");
-  const demoDate = format(new Date(Date.now() - 2 * 86400000), "yyyy-MM-dd");
+  const demoDate = (() => {
+    const d = new Date(Date.now() - 2 * 86400000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  })();
   const [currentMonth, setCurrentMonth] = useState(() => isDemo ? new Date(demoDate + "T12:00:00") : new Date());
   const [selectedDate, setSelectedDate] = useState(() => isDemo ? demoDate : format(new Date(), "yyyy-MM-dd"));
   const [secondDate, setSecondDate] = useState<string | null>(null);
@@ -678,6 +692,14 @@ export default function JournalPage() {
   const [showTradeModal, setShowTradeModal] = useState(false);
   const { data: accounts = [] } = useAccounts();
   const qc = useQueryClient();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+  const { data: searchResults } = useSearchJournal(debouncedQuery);
 
   const month = format(currentMonth, "yyyy-MM");
   const { data: notes = [] } = useJournal(month);
@@ -779,6 +801,57 @@ export default function JournalPage() {
             <p className="hidden md:block text-[10px] text-muted-foreground/50 mt-3 text-center">
               {t("journal.ctrlHint")}
             </p>
+
+            {/* Search bar */}
+            <div className="mt-3">
+              <div className="relative">
+                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t("journal.searchPlaceholder")}
+                  className="w-full pl-8 pr-8 py-1.5 text-xs bg-background border border-input rounded-lg focus:outline-none focus:border-ring"
+                />
+                {searchQuery && (
+                  <button onClick={() => setSearchQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+              {debouncedQuery && searchResults && (
+                <div className="mt-2 space-y-1 max-h-[200px] overflow-y-auto">
+                  {searchResults.length === 0 ? (
+                    <p className="text-xs text-muted-foreground text-center py-3">{t("journal.noResults")}</p>
+                  ) : (
+                    searchResults.map((r) => (
+                      <button
+                        key={r.date}
+                        onClick={() => {
+                          setSelectedDate(r.date);
+                          setCurrentMonth(new Date(r.date + "T12:00:00"));
+                          setSearchQuery("");
+                        }}
+                        className="w-full text-left px-3 py-2 rounded-lg hover:bg-muted/50 transition-colors"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium">{r.date}</span>
+                          {r.tags.length > 0 && (
+                            <div className="flex gap-1">
+                              {r.tags.slice(0, 3).map((tag) => (
+                                <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
+                                  #{tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{r.preview}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
 

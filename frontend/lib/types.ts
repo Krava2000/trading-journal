@@ -128,8 +128,15 @@ export interface DailyNote {
   date: string;
   content: string;
   mood: number | null;
+  tags: string[];
   created_at: string;
   updated_at: string | null;
+}
+
+export interface JournalSearchResult {
+  date: string;
+  preview: string;
+  tags: string[];
 }
 
 export interface Goal {

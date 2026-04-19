@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+import re
+import json as _json
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -7,12 +9,41 @@ from datetime import datetime
 from pathlib import Path
 import uuid
 from ..database import get_db
+from sqlalchemy import func
 from ..models import DailyNote, JournalTemplate, User
 from ..auth import get_current_user, get_effective_user, check_not_demo
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads" / "journal"
+
+_TAG_RE = re.compile(r"#([a-zA-Zа-яА-ЯёЁ0-9_]+)")
+
+
+def _extract_tags(html_content: str) -> list[str]:
+    """Extract unique hashtags from HTML content, stripping HTML tags first."""
+    text = re.sub(r"<[^>]+>", " ", html_content)
+    tags = _TAG_RE.findall(text)
+    seen: set[str] = set()
+    result: list[str] = []
+    for tag in tags:
+        t = tag.lower()
+        if t not in seen:
+            seen.add(t)
+            result.append(t)
+    return result
+
+
+def _note_dict(note: DailyNote) -> dict:
+    return {
+        "id": note.id,
+        "date": note.date,
+        "content": note.content,
+        "mood": note.mood,
+        "tags": _json.loads(note.tags) if note.tags else [],
+        "created_at": note.created_at.isoformat() if note.created_at else None,
+        "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+    }
 
 
 class DailyNoteIn(BaseModel):
@@ -21,18 +52,9 @@ class DailyNoteIn(BaseModel):
     mood: Optional[int] = None   # 1-5
 
 
-class DailyNoteOut(BaseModel):
-    id: int
-    date: str
-    content: str
-    mood: Optional[int]
-    created_at: datetime
-    updated_at: Optional[datetime]
+# ── CRUD ──────────────────────────────────────────────────────────────────────
 
-    model_config = {"from_attributes": True}
-
-
-@router.get("/", response_model=List[DailyNoteOut])
+@router.get("/")
 def list_notes(
     month: Optional[str] = None,   # "2026-03"
     db: Session = Depends(get_db),
@@ -41,37 +63,79 @@ def list_notes(
     q = db.query(DailyNote).filter(DailyNote.user_id == user.id)
     if month:
         q = q.filter(DailyNote.date.startswith(month))
-    return q.order_by(DailyNote.date.desc()).all()
+    return [_note_dict(n) for n in q.order_by(DailyNote.date.desc()).all()]
 
 
 @router.get("/latest-date")
 def latest_note_date(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
-    """Return the date string of the most recent journal entry, or null."""
     note = db.query(DailyNote.date).filter(DailyNote.user_id == user.id).order_by(DailyNote.date.desc()).first()
     return {"date": note[0] if note else None}
 
 
-@router.get("/{date}", response_model=DailyNoteOut)
+@router.get("/search")
+def search_journal(
+    q: str = Query(..., min_length=1, max_length=200),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_effective_user),
+):
+    base = db.query(DailyNote).filter(DailyNote.user_id == user.id)
+
+    if q.startswith("#"):
+        tag = q[1:].lower().strip()
+        if not tag:
+            return []
+        results = base.filter(DailyNote.tags.isnot(None)).order_by(DailyNote.date.desc()).all()
+        return [
+            _search_result(n)
+            for n in results
+            if tag in (_json.loads(n.tags) if n.tags else [])
+        ]
+    else:
+        term = f"%{q.lower()}%"
+        results = (
+            base.filter(
+                func.lower(DailyNote.content).like(term)
+                | (DailyNote.tags.isnot(None) & func.lower(DailyNote.tags).like(term))
+            )
+            .order_by(DailyNote.date.desc())
+            .limit(50)
+            .all()
+        )
+        return [_search_result(n) for n in results]
+
+
+def _search_result(note: DailyNote) -> dict:
+    text = re.sub(r"<[^>]+>", " ", note.content or "").strip()
+    preview = text[:150] + "..." if len(text) > 150 else text
+    tags = _json.loads(note.tags) if note.tags else []
+    return {"date": note.date, "preview": preview, "tags": tags}
+
+
+@router.get("/{date}")
 def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if not note:
         raise HTTPException(status_code=404, detail="Not found")
-    return note
+    return _note_dict(note)
 
 
-@router.put("/{date}", response_model=DailyNoteOut)
+@router.put("/{date}")
 def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
+    tags = _extract_tags(data.content)
+    tags_json = _json.dumps(tags, ensure_ascii=False) if tags else None
+
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if note:
         note.content = data.content
         note.mood = data.mood
+        note.tags = tags_json
     else:
-        note = DailyNote(user_id=user.id, date=date, content=data.content, mood=data.mood)
+        note = DailyNote(user_id=user.id, date=date, content=data.content, mood=data.mood, tags=tags_json)
         db.add(note)
     db.commit()
     db.refresh(note)
-    return note
+    return _note_dict(note)
 
 
 @router.delete("/{date}", status_code=204)

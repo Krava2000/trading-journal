@@ -282,6 +282,17 @@ export function useUpsertNote() {
   });
 }
 
+export function useSearchJournal(query: string) {
+  return useQuery({
+    queryKey: ["journal-search", _sid(), query],
+    queryFn: () => api.get<import("./types").JournalSearchResult[]>(
+      `/journal/search?q=${encodeURIComponent(query)}`
+    ).then((r) => r.data),
+    enabled: query.length >= 1,
+    staleTime: 1000 * 60 * 1,
+  });
+}
+
 // ── Journal Templates ─────────────────────────────────────────────────────────
 type JournalTemplate = { id: number; name: string; content: string };
 
