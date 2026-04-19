@@ -19,8 +19,8 @@ import api from "@/lib/api";
 
 const CURRENCIES = [
   { code: "USD", label: "USD ($)" },
-  { code: "RUB", label: "RUB (₽)" },
   { code: "EUR", label: "EUR (€)" },
+  { code: "GBP", label: "GBP (£)" },
 ];
 
 const ACCENTS: { value: AccentColor; labelKey: string; swatch: string }[] = [

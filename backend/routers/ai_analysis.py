@@ -236,7 +236,7 @@ def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
     """Call Claude Haiku and return a list of insight strings."""
     import anthropic
 
-    currency_symbols = {"USD": "$", "RUB": "₽", "EUR": "€", "GBP": "£"}
+    currency_symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
     cur_sym = currency_symbols.get(currency, "$")
 
     lang_instruction = (

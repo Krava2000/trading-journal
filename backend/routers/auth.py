@@ -356,8 +356,8 @@ def me(current_user: User = Depends(get_current_user)):
 @router.patch("/me", response_model=UserOut)
 def update_me(body: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if body.base_currency is not None:
-        if body.base_currency not in ("USD", "RUB", "EUR"):
-            raise HTTPException(status_code=400, detail="Currency must be USD, RUB, or EUR")
+        if body.base_currency not in ("USD", "EUR", "GBP"):
+            raise HTTPException(status_code=400, detail="Currency must be USD, EUR, or GBP")
         current_user.base_currency = body.base_currency
     db.commit()
     db.refresh(current_user)

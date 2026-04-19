@@ -505,7 +505,7 @@ def root():
 # ── Exchange rates (cached 24h) ──────────────────────────────────────────────
 import time as _time
 
-_rates_cache: dict = {"rates": {"USD": 1, "RUB": 90, "EUR": 0.92}, "ts": 0}
+_rates_cache: dict = {"rates": {"USD": 1, "EUR": 0.92, "GBP": 0.78}, "ts": 0}
 
 @app.get("/api/exchange-rates")
 async def exchange_rates():
@@ -518,7 +518,11 @@ async def exchange_rates():
                 data = resp.json()
                 if data.get("result") == "success":
                     r = data["rates"]
-                    _rates_cache["rates"] = {"USD": 1, "RUB": r.get("RUB", 90), "EUR": r.get("EUR", 0.92)}
+                    _rates_cache["rates"] = {
+                        "USD": 1,
+                        "EUR": r.get("EUR", 0.92),
+                        "GBP": r.get("GBP", 0.78),
+                    }
                     _rates_cache["ts"] = now
         except Exception:
             pass  # use cached/fallback rates

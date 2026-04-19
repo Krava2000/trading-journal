@@ -466,7 +466,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               <div>
                 <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.currency")}</Label>
                 <div className="flex gap-1">
-                  {["USD", "RUB", "EUR"].map((c) => (
+                  {["USD", "EUR", "GBP"].map((c) => (
                     <button
                       key={c}
                       type="button"

@@ -130,7 +130,7 @@ def ask_mentor(
 def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD") -> str:
     import anthropic
 
-    currency_symbols = {"USD": "$", "RUB": "₽", "EUR": "€", "GBP": "£"}
+    currency_symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
     cur_sym = currency_symbols.get(currency, "$")
 
     lang_instruction = (

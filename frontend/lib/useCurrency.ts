@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/auth";
 import api from "./api";
 
-const SYMBOLS: Record<string, string> = { USD: "$", RUB: "₽", EUR: "€", GBP: "£" };
+const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 
 export function useExchangeRates() {
   return useQuery({

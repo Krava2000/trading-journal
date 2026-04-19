@@ -847,7 +847,6 @@ export default function AccountsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="USD" label="USD ($)">USD ($)</SelectItem>
-                    <SelectItem value="RUB" label="RUB (₽)">RUB (₽)</SelectItem>
                     <SelectItem value="EUR" label="EUR (€)">EUR (€)</SelectItem>
                     <SelectItem value="GBP" label="GBP (£)">GBP (£)</SelectItem>
                   </SelectContent>

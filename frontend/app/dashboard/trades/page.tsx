@@ -938,7 +938,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCurrency")}</Label>
             <div className="flex gap-2">
-              {[{ code: "USD", label: "USD ($)" }, { code: "RUB", label: "RUB (₽)" }, { code: "EUR", label: "EUR (€)" }].map(({ code, label }) => (
+              {[{ code: "USD", label: "USD ($)" }, { code: "EUR", label: "EUR (€)" }, { code: "GBP", label: "GBP (£)" }].map(({ code, label }) => (
                 <button
                   key={code}
                   type="button"
