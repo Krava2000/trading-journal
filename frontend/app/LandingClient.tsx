@@ -56,13 +56,8 @@ export default function LandingPage() {
   const premiumPeriod = billingPeriod === "month" ? t("landing.periodMonth") : billingPeriod === "6mo" ? t("landing.period6mo") : t("landing.period12mo");
   const premiumSub = billingPeriod === "6mo" ? `${t("landing.perMonth6")} · ${t("landing.save6")}` : billingPeriod === "12mo" ? `${t("landing.perMonth12")} · ${t("landing.save12")}` : null;
 
-  const demoLogin = async () => {
-    try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/demo?lang=${lang}`, {
-        method: "POST", credentials: "include",
-      });
-      if (res.ok) window.location.href = "/dashboard";
-    } catch { /* ignore */ }
+  const demoLogin = () => {
+    window.open("/demo", "_blank");
   };
 
   const bg = dark ? "bg-[#0a0a0f] text-gray-100" : "bg-[#f0f0f3] text-gray-900";

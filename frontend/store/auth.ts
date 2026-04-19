@@ -33,10 +33,16 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
-    api.post("/auth/logout").catch(() => {});
+    const isDemo = typeof window !== "undefined" && !!sessionStorage.getItem("demo_token");
+    if (isDemo) {
+      sessionStorage.removeItem("demo_token");
+      import("@/lib/api").then(({ setApiOverride }) => setApiOverride(null));
+    } else {
+      api.post("/auth/logout").catch(() => {});
+    }
     set({ user: null });
     import("@/lib/queryClient").then(({ queryClient }) => queryClient.clear());
-    window.location.href = "/login";
+    window.location.href = isDemo ? "/" : "/login";
   },
 
   fetchMe: async () => {

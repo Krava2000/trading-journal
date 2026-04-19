@@ -245,6 +245,34 @@ def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depend
     _set_token_cookie(response, token)
     return {"access_token": token, "token_type": "bearer"}
 
+
+@router.post("/demo-token")
+def demo_token(lang: str = Query("ru"), db: Session = Depends(get_db)):
+    """Return a demo JWT without setting any cookie. For isolated demo view."""
+    from ..demo_seed import seed_demo_user, DEMO_USERNAME, DEMO_USERNAME_EN
+    username = DEMO_USERNAME_EN if lang == "en" else DEMO_USERNAME
+
+    now = datetime.now(timezone.utc)
+    last = _last_demo_seed.get(lang)
+    existing = db.query(User).filter(User.username == username).first()
+
+    if existing and last and now - last < DEMO_RESEED_COOLDOWN:
+        user = existing
+    else:
+        user = seed_demo_user(db, lang=lang)
+        _last_demo_seed[lang] = now
+
+    user.last_login_at = now
+    db.commit()
+
+    from .. import demo_counter
+    demo_counter.bump()
+
+    token = create_access_token({"sub": user.username})
+    # No cookie — token is only in the response body
+    return {"access_token": token}
+
+
 @router.get("/verify-email")
 def verify_email(token: str, db: Session = Depends(get_db)):
     """Verify email from link in verification email."""

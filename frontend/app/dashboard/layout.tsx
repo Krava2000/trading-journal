@@ -111,6 +111,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const }] : []),
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
+    { href: "#demo", label: t("nav.viewDemo"), icon: Lightbulb, onClick: () => window.open("/demo", "_blank") },
   ];
 
   const allNavGroups = [
@@ -208,12 +209,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <p className="px-3 pt-1 pb-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-neutral-500">{group.label}</p>
                 )}
                 <div className="space-y-1">
-                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge }: any) => {
+                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, onClick }: any) => {
                     const active = pathname === href;
                     const locked = rp && !isPro;
                     return (
                       <div key={href} className="relative group">
-                        {locked ? (
+                        {onClick ? (
+                          <button
+                            onClick={onClick}
+                            className={`flex items-center w-full ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors`}
+                            title={collapsed ? label : undefined}
+                          >
+                            <Icon size={16} />
+                            {!collapsed && <span className="flex-1 truncate text-left">{label}</span>}
+                          </button>
+                        ) : locked ? (
                           <button
                             onClick={() => showPaywall(hrefToPaywallFeature[href] || "default")}
                             className={`flex items-center w-full ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30 hover:text-sidebar-foreground/50 hover:bg-sidebar-accent/30 transition-colors cursor-pointer`}
