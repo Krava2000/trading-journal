@@ -156,8 +156,8 @@ export default function DashboardPage() {
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${currSym}${v}`} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Drawdown"]} />
+          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>

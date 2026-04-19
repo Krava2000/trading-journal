@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import api from "@/lib/api";
-import { useTrades, useAccounts } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
 import TradeCalendar from "@/components/TradeCalendar";
 import ChartModal from "@/components/ChartModal";
@@ -224,14 +224,17 @@ export default function CalendarPage() {
     });
   }, [closedTrades, totalInitialBalance, convert]);
 
-  const drawdownData = useMemo(() => {
-    let equity = totalInitialBalance, peak = totalInitialBalance;
-    return closedTrades.map((t) => {
-      equity += convert(t.profit_loss!, t.currency);
-      if (equity > peak) peak = equity;
-      return { date: format(new Date(t.close_time!), "MM/dd/yy"), drawdown: parseFloat((equity - peak).toFixed(2)) };
-    });
-  }, [closedTrades, totalInitialBalance, convert]);
+  // Drawdown: % decline from historical equity peak. Uses the server-computed
+  // series so the peak walks the full trade history, not just the month
+  // window the calendar loads for its grid. Negated so the area dips below 0.
+  const { data: analytics } = useAnalytics();
+  const drawdownData = useMemo(
+    () => (analytics?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({
+      date: d.date,
+      drawdown: -d.dd,
+    })),
+    [analytics?.streaks],
+  );
 
   const timePerf = useMemo(() => closedTrades.map((t) => {
     const d = new Date(t.open_time);
@@ -298,8 +301,8 @@ export default function CalendarPage() {
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
           <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${v}`} />
-          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Drawdown"]} />
+            tickFormatter={(v) => `${v}%`} />
+          <Tooltip {...tt} formatter={(v) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>
