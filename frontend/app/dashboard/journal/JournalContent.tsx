@@ -412,13 +412,16 @@ function DayEditor({
     setSaved(false);
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
     if (editor) {
-      skipAutosave.current = true;
       const c = note?.content ?? "";
       setEditorEmpty(!c || c === "<p></p>");
-      setTimeout(() => {
-        editor.commands.setContent(c);
-        setTimeout(() => { skipAutosave.current = false; }, 50);
-      }, 0);
+      // Only reset editor content if it actually differs (avoids cursor jump on autosave refetch)
+      if (editor.getHTML() !== c) {
+        skipAutosave.current = true;
+        setTimeout(() => {
+          editor.commands.setContent(c);
+          setTimeout(() => { skipAutosave.current = false; }, 50);
+        }, 0);
+      }
     }
   }, [date, notes, editor]);
 
