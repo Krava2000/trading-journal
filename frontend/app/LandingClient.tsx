@@ -133,53 +133,272 @@ export default function LandingPage() {
         )}
       </nav>
 
-      {/* ── Hero ────────────────────────────────────────────────────────────── */}
-      <section className="pt-32 pb-20 px-6">
-        <div className="max-w-4xl mx-auto text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-medium mb-8">
-            <Zap size={12} /> {t("landing.badge")}
+      {/* ── Hero (Terminal) ─────────────────────────────────────────────── */}
+      <style>{`
+        @keyframes dt-float-a { 0%,100%{transform:translateY(0) rotate(-2deg);} 50%{transform:translateY(-6px) rotate(-2deg);} }
+        @keyframes dt-float-b { 0%,100%{transform:translateY(0) rotate(3deg);} 50%{transform:translateY(-8px) rotate(3deg);} }
+        @keyframes dt-float-c { 0%,100%{transform:translateY(0) rotate(-1deg);} 50%{transform:translateY(-5px) rotate(-1deg);} }
+        @keyframes dt-float-d { 0%,100%{transform:translateY(0) rotate(2deg);} 50%{transform:translateY(-7px) rotate(2deg);} }
+        .dt-float-a { animation: dt-float-a 6s ease-in-out infinite; }
+        .dt-float-b { animation: dt-float-b 7s ease-in-out infinite; }
+        .dt-float-c { animation: dt-float-c 5.5s ease-in-out infinite; }
+        .dt-float-d { animation: dt-float-d 6.5s ease-in-out infinite; }
+      `}</style>
+
+      <section className="pt-32 md:pt-36 pb-16 px-6 relative overflow-hidden">
+        {/* Ambient glow behind cards */}
+        <div className="absolute top-20 right-0 w-[500px] h-[500px] rounded-full bg-blue-500/5 blur-[120px] pointer-events-none" />
+        <div className="absolute top-40 right-40 w-[400px] h-[400px] rounded-full bg-violet-500/5 blur-[120px] pointer-events-none" />
+
+        <div className="max-w-6xl mx-auto grid md:grid-cols-[1.15fr_1fr] gap-12 items-center relative">
+          {/* Left: text */}
+          <div>
+            {/* Editorial eyebrow — no pill, no icon */}
+            <div className={`flex items-center gap-3 mb-8 text-[11px] font-mono uppercase tracking-[2.5px] ${dimText}`}>
+              <span className={`h-px w-8 shrink-0 ${dark ? "bg-white/20" : "bg-gray-400/40"}`} />
+              <span>{t("landing.badge")}</span>
+            </div>
+
+            <h1 className={`text-[36px] md:text-[44px] lg:text-[52px] font-bold leading-[1.12] tracking-tight mb-8 ${dark ? "text-white" : "text-gray-900"}`}>
+              {lang === "ru" ? (
+                <>
+                  Вы торгуете лучше, чем показывает ваш P&amp;L.
+                  <br />
+                  Осталось убрать то, что его <span className={dark ? "text-red-400" : "text-red-500"}>портит</span>.
+                </>
+              ) : (
+                <>
+                  You trade better than your P&amp;L shows.
+                  <br />
+                  Time to cut what&apos;s <span className={dark ? "text-red-400" : "text-red-500"}>dragging it down</span>.
+                </>
+              )}
+            </h1>
+
+            <p className={`text-lg ${mutedText} max-w-xl mb-10`}>
+              {lang === "ru"
+                ? "DnevnikTrade показывает, какие паттерны сливают ваш счёт, а какие приносят прибыль. Наша система делает анализ по классам сделок, правилам, эмоциям и сессиям — всё, чтобы вы перестали торговать вслепую."
+                : "DnevnikTrade reveals which patterns drain your account and which ones make you money. Our system analyzes by trade class, rules, emotions, and sessions — everything to stop trading blind."}
+            </p>
+            <div className="w-fit">
+              <div className="flex flex-col sm:flex-row gap-4">
+                <Link href="/register" className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
+                  {t("landing.startFree")} <ChevronRight size={18} />
+                </Link>
+                <button
+                  onClick={demoLogin}
+                  className={`px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
+                >
+                  {t("landing.tryDemo")}
+                </button>
+              </div>
+              <p className={`text-xs ${dimText} mt-4 text-center leading-relaxed`}>
+                {lang === "ru" ? (
+                  <>
+                    Без карты · Бесплатный план навсегда
+                    <br />
+                    Создан трейдером для трейдеров
+                  </>
+                ) : (
+                  <>
+                    No card · Free plan forever
+                    <br />
+                    Built by a trader for traders
+                  </>
+                )}
+              </p>
+            </div>
           </div>
-          <h1 className="text-4xl md:text-6xl font-bold leading-tight mb-6">
-            {t("landing.heroTitle1")}
-            <br />
-            <span className="bg-gradient-to-r from-blue-400 via-violet-400 to-purple-400 bg-clip-text text-transparent">
-              {t("landing.heroTitle2")}
-            </span>
-          </h1>
-          <p className={`text-lg md:text-xl ${mutedText} max-w-2xl mx-auto mb-10`}>
-            {t("landing.heroSub")}
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/register" className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
-              {t("landing.startFree")} <ChevronRight size={18} />
-            </Link>
-            <button
-              onClick={demoLogin}
-              className={`px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
+
+          {/* Right: floating product cards */}
+          <div className="hidden md:block relative h-[480px]">
+            {/* Discipline card (main, top-left) */}
+            <div
+              className={`dt-float-a absolute top-4 left-0 w-[280px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              style={{ boxShadow: dark ? "0 20px 60px -15px rgba(139,92,246,0.3)" : "0 20px 60px -15px rgba(139,92,246,0.2)" }}
             >
-              {t("landing.tryDemo")}
-            </button>
+              <div className="flex items-center justify-between mb-3">
+                <span className={`text-[10px] uppercase tracking-wider ${dimText}`}>
+                  {lang === "ru" ? "Дисциплина" : "Discipline"}
+                </span>
+                <Target size={14} className="text-violet-400" />
+              </div>
+              <div className="flex items-baseline gap-2 mb-3">
+                <span className="text-3xl font-bold">73%</span>
+                <span className={`text-[11px] ${dimText}`}>
+                  {lang === "ru" ? "правил соблюдено" : "rules followed"}
+                </span>
+              </div>
+              <div className={`h-1.5 rounded-full mb-4 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                <div className="h-1.5 rounded-full bg-gradient-to-r from-violet-500 to-blue-500" style={{ width: "73%" }} />
+              </div>
+              <div className="space-y-1.5">
+                {[
+                  { ok: true,  text: lang === "ru" ? "Стоп-лосс всегда" : "Stop-loss always" },
+                  { ok: true,  text: lang === "ru" ? "Только сетапы A+/A" : "Only A+/A setups" },
+                  { ok: false, text: lang === "ru" ? "Без revenge-trading" : "No revenge trading" },
+                ].map((r, i) => (
+                  <div key={i} className="flex items-center gap-2 text-[11px]">
+                    {r.ok
+                      ? <Check size={12} className="text-green-400 shrink-0" />
+                      : <X size={12} className="text-red-400 shrink-0" />}
+                    <span className={r.ok ? (dark ? "text-gray-300" : "text-gray-700") : (dark ? "text-gray-500 line-through" : "text-gray-400 line-through")}>{r.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Class A+ badge card (top right) */}
+            <div
+              className={`dt-float-b absolute top-0 right-0 w-[200px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              style={{ boxShadow: dark ? "0 20px 50px -15px rgba(34,197,94,0.3)" : "0 15px 40px -10px rgba(34,197,94,0.2)" }}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <span className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white bg-green-500">A+</span>
+                <div>
+                  <p className="text-xs font-semibold">{lang === "ru" ? "Класс" : "Class"} A+</p>
+                  <p className={`text-[10px] ${dimText}`}>{lang === "ru" ? "лучший сетап" : "top setup"}</p>
+                </div>
+              </div>
+              <div className="flex items-baseline gap-1">
+                <span className="text-2xl font-bold text-green-400">87%</span>
+                <span className={`text-[10px] ${dimText}`}>winrate</span>
+              </div>
+            </div>
+
+            {/* Mini dashboard preview card (right middle) */}
+            <div
+              className={`dt-float-c absolute top-[210px] right-0 w-[340px] rounded-2xl border backdrop-blur-xl p-3.5 shadow-2xl ${dark ? "bg-[#0f0f17]/95 border-white/10" : "bg-white/95 border-gray-200"}`}
+              style={{ boxShadow: dark ? "0 25px 60px -15px rgba(59,130,246,0.3)" : "0 15px 40px -10px rgba(59,130,246,0.15)" }}
+            >
+              {/* Dashboard header (mimics real /dashboard page) */}
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <p className={`text-sm font-bold leading-tight ${dark ? "text-white" : "text-gray-900"}`}>
+                    {lang === "ru" ? "Обзор" : "Overview"}
+                  </p>
+                  <p className={`text-[9px] ${dimText}`}>
+                    {lang === "ru" ? "Общая статистика" : "Overall statistics"}
+                  </p>
+                </div>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${dark ? "bg-white/5 text-gray-400" : "bg-gray-100 text-gray-600"}`}>demo</span>
+              </div>
+
+              {/* 4 stat tiles row — like real /dashboard */}
+              <div className="grid grid-cols-4 gap-1.5 mb-2">
+                <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
+                  <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
+                    {lang === "ru" ? "Прибыль" : "Profit"}
+                  </p>
+                  <p className="text-[11px] font-bold text-green-400 leading-none mt-0.5">+$14,271</p>
+                  <p className={`text-[8px] ${dimText} mt-0.5`}>51 {lang === "ru" ? "сдел" : "tr"}</p>
+                </div>
+                <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
+                  <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
+                    {lang === "ru" ? "Винрейт" : "Winrate"}
+                  </p>
+                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}>64.71%</p>
+                  <div className={`h-0.5 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                    <div className="h-0.5 rounded-full bg-green-500" style={{ width: "64.71%" }} />
+                  </div>
+                </div>
+                <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
+                  <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
+                    {lang === "ru" ? "П-фактор" : "P-factor"}
+                  </p>
+                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}>2.91</p>
+                  <p className={`text-[8px] ${dimText} mt-0.5`}>62.2% <span className={dark ? "text-green-400" : "text-green-600"}>+</span></p>
+                </div>
+                <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
+                  <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
+                    {lang === "ru" ? "Серия" : "Streak"}
+                  </p>
+                  <p className="text-[11px] font-bold leading-none mt-0.5 text-green-400">2 W</p>
+                  <p className={`text-[8px] ${dimText} mt-0.5`}>+$2,866</p>
+                </div>
+              </div>
+
+              {/* Daily result bars (the recognizable chart) */}
+              <div className={`rounded-lg border p-2 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
+                <div className="flex items-center justify-between mb-1.5">
+                  <p className={`text-[9px] uppercase tracking-wider ${dimText}`}>
+                    {lang === "ru" ? "Дневной результат" : "Daily result"}
+                  </p>
+                  <p className="text-[9px] font-semibold text-green-400">+$6.70K</p>
+                </div>
+                {/* Daily bars around a baseline (like real /dashboard) */}
+                <div className="relative h-12">
+                  {/* Zero baseline */}
+                  <div className={`absolute left-0 right-0 top-1/2 h-px ${dark ? "bg-white/10" : "bg-gray-300"}`} />
+                  <div className="flex items-stretch justify-between h-full gap-[1.5px]">
+                    {(() => {
+                      const bars = [
+                        12, -6, 18, 8, -4, 22, 15, -10, 14, 9,
+                        -5, 20, 11, 17, -8, 13, 24, -3, 10, 16,
+                        -12, 19, 7, 14, 21, -6, 18, 11, 23, 9,
+                      ];
+                      const maxH = 24;
+                      return bars.map((v, i) => {
+                        const isPos = v >= 0;
+                        const hPct = (Math.abs(v) / maxH) * 100;
+                        return (
+                          <div key={i} className="flex-1 flex flex-col h-full">
+                            <div className="h-1/2 flex items-end">
+                              {isPos && <div className="w-full bg-green-500" style={{ height: `${hPct}%` }} />}
+                            </div>
+                            <div className="h-1/2 flex items-start">
+                              {!isPos && <div className="w-full bg-red-500" style={{ height: `${hPct}%` }} />}
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+                <div className={`flex justify-between text-[8px] font-mono mt-1 ${dimText}`}>
+                  <span>02/13</span><span>03/12</span><span>04/17</span>
+                </div>
+              </div>
+            </div>
+
+            {/* AI insight card (bottom left of right column) */}
+            <div
+              className={`dt-float-d absolute bottom-0 left-8 w-[280px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-gradient-to-br from-violet-500/[0.12] to-violet-500/[0.04] border-violet-400/25" : "bg-gradient-to-br from-violet-50 to-white border-violet-200"}`}
+              style={{ boxShadow: dark ? "0 20px 50px -15px rgba(139,92,246,0.35)" : "0 15px 40px -10px rgba(139,92,246,0.2)" }}
+            >
+              <div className="flex items-center gap-2 mb-2">
+                <Sparkles size={14} className="text-violet-400" />
+                <span className={`text-[10px] uppercase tracking-wider font-semibold ${dark ? "text-violet-300/80" : "text-violet-600/80"}`}>
+                  {lang === "ru" ? "AI-инсайт" : "AI insight"}
+                </span>
+              </div>
+              <p className={`text-xs leading-relaxed ${dark ? "text-gray-200" : "text-gray-800"}`}>
+                {lang === "ru" ? (
+                  <>После двух убытков подряд ваша 3-я сделка закрывается в минус <span className="font-semibold text-red-400">в 80% случаев</span>. Пропустите её — и за месяц сохраните <span className="font-semibold text-green-400">+$3,700</span>.</>
+                ) : (
+                  <>After two losses in a row, your 3rd trade closes in the red <span className="font-semibold text-red-400">80% of the time</span>. Skip it — and you save <span className="font-semibold text-green-400">+$3,700</span> a month.</>
+                )}
+              </p>
+            </div>
           </div>
-          <p className={`text-xs ${dimText} mt-4`}>{t("landing.noCreditCard")}</p>
-          <p className={`text-xs ${dimText} mt-1`}>{t("landing.madeByTrader")}</p>
         </div>
+
       </section>
 
-      {/* ── Stats bar ──────────────────────────────────────────────────────── */}
-      <section className={`border-y ${borderColor} py-12 px-6`}>
-        <div className="max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 text-center">
-          <div>
-            <p className="text-lg md:text-xl font-bold">{t("landing.statsPlatforms")}</p>
-            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsPlatformsLabel")}<br />{t("landing.statsPlatformsList")}</p>
-          </div>
-          <div>
-            <p className="text-2xl md:text-3xl font-bold">{t("landing.statsMetrics")}</p>
-            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsMetricsLabel")}</p>
-          </div>
-          <div>
-            <p className="text-2xl md:text-3xl font-bold">{t("landing.statsFree")}</p>
-            <p className={`text-sm ${dimText} mt-1`}>{t("landing.statsFreeLabel")}</p>
-          </div>
+      {/* ── Platforms logo strip ──────────────────────────────────────────── */}
+      <section className={`border-y ${borderColor} py-8 px-6`}>
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-center gap-x-10 gap-y-4">
+          <p className={`text-xs uppercase tracking-[2px] ${dimText} w-full text-center md:w-auto md:border-r ${dark ? "md:border-white/10" : "md:border-gray-300"} md:pr-10`}>
+            {lang === "ru" ? "Работает с" : "Works with"}
+          </p>
+          {["MT5", "cTrader", "Bybit", "Binance"].map((name) => (
+            <span key={name} className={`text-xl md:text-2xl font-semibold ${dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"} transition-colors`}>
+              {name}
+            </span>
+          ))}
+          <span className={`text-sm ${dimText}`}>
+            {lang === "ru" ? "· и любой CSV/XLSX" : "· and any CSV/XLSX"}
+          </span>
         </div>
       </section>
 
