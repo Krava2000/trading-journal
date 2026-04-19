@@ -234,7 +234,7 @@ export default function LandingPage() {
               </div>
               <div className="space-y-1.5">
                 {[
-                  { ok: true,  text: lang === "ru" ? "Стоп-лосс всегда" : "Stop-loss always" },
+                  { ok: true,  text: lang === "ru" ? "Не усреднять убыточную позицию" : "Don't average down a losing position" },
                   { ok: true,  text: lang === "ru" ? "Только сетапы A+/A" : "Only A+/A setups" },
                   { ok: false, text: lang === "ru" ? "Без revenge-trading" : "No revenge trading" },
                 ].map((r, i) => (
@@ -374,9 +374,9 @@ export default function LandingPage() {
               </div>
               <p className={`text-xs leading-relaxed ${dark ? "text-gray-200" : "text-gray-800"}`}>
                 {lang === "ru" ? (
-                  <>После двух убытков подряд ваша 3-я сделка закрывается в минус <span className="font-semibold text-red-400">в 80% случаев</span>. Пропустите её — и за месяц сохраните <span className="font-semibold text-green-400">+$3,700</span>.</>
+                  <>После двух убытков подряд в один день ваша 3-я сделка закрывается в минус <span className="font-semibold text-red-400">в 80% случаев</span>. Пропустите её — и за месяц сохраните <span className="font-semibold text-green-400">+$3,700</span>.</>
                 ) : (
-                  <>After two losses in a row, your 3rd trade closes in the red <span className="font-semibold text-red-400">80% of the time</span>. Skip it — and you save <span className="font-semibold text-green-400">+$3,700</span> a month.</>
+                  <>After two losses in a row on the same day, your 3rd trade closes in the red <span className="font-semibold text-red-400">80% of the time</span>. Skip it — and you save <span className="font-semibold text-green-400">+$3,700</span> a month.</>
                 )}
               </p>
             </div>
