@@ -131,25 +131,25 @@ export default function AdminUsersPage() {
 
   return (
     <div className="p-3 sm:p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-end gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <div>
             <h2 className="text-xl font-bold">Users</h2>
             <p className="text-sm text-muted-foreground">{data?.total ?? 0} total</p>
           </div>
-          <Badge variant="outline" className="mb-0.5 font-normal">
+          <Badge variant="outline" className="mb-0.5 font-normal whitespace-nowrap">
             Demo logins today: <span className="font-semibold ml-1">{demoCount?.count ?? 0}</span>
           </Badge>
         </div>
-        <form onSubmit={handleSearch} className="flex gap-2">
+        <form onSubmit={handleSearch} className="flex gap-2 w-full sm:w-auto">
           <Input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by username or email..." className="w-64" />
-          <Button type="submit" variant="outline" size="sm"><Search size={14} /></Button>
+            placeholder="Search by username or email..." className="flex-1 sm:w-64" />
+          <Button type="submit" variant="outline" size="sm" className="shrink-0"><Search size={14} /></Button>
         </form>
       </div>
       <Card>
-        <CardContent className="p-0">
-          <table className="w-full text-sm">
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm min-w-[1100px]">
             <thead>
               <tr className="border-b border-border text-muted-foreground text-xs">
                 <th className="text-left p-3">Username</th>
