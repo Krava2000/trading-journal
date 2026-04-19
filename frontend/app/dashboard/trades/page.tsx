@@ -1454,7 +1454,7 @@ export default function TradesPage() {
             className="hidden sm:inline-flex"
             onClick={() => setShowExport(true)}
           >
-            <Download size={15} /> {t("trades.export")}
+            <Upload size={15} /> {t("trades.export")}
           </Button>
           <Button
             variant="outline"
@@ -1462,7 +1462,7 @@ export default function TradesPage() {
             className="hidden sm:inline-flex"
             onClick={() => setShowImport(true)}
           >
-            <Upload size={15} /> {t("trades.importMt5")}
+            <Download size={15} /> {t("trades.importMt5")}
           </Button>
           <Button
             size="sm"
