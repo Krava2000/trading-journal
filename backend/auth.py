@@ -70,13 +70,11 @@ def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    # 1. Prefer explicit Authorization Bearer header when present.
-    #    This lets the demo tab (Bearer = demo token) coexist with a
-    #    real-user cookie on the same domain — same-origin XHR sends
-    #    cookies regardless of axios.withCredentials, so we'd otherwise
-    #    pick up the real user's cookie and ignore the demo token.
-    # 2. Fall back to httpOnly cookie for regular sessions.
-    jwt_token = token or request.cookies.get(COOKIE_NAME)
+    # 1. Try httpOnly cookie first
+    jwt_token = request.cookies.get(COOKIE_NAME)
+    # 2. Fallback to Authorization Bearer header
+    if not jwt_token and token:
+        jwt_token = token
 
     if not jwt_token:
         raise credentials_exception
