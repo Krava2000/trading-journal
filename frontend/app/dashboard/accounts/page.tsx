@@ -453,7 +453,6 @@ export default function AccountsPage() {
                 onClick={() => { setPlatform("manual"); setShowForm(true); }}
                 className="relative flex flex-col items-center gap-4 p-8 rounded-2xl border border-border hover:border-green-500/50 hover:bg-green-500/5 transition-all cursor-pointer text-center"
               >
-                <Badge className="absolute -top-2.5 right-4 bg-green-600 text-white border-0 text-[10px]">{t("accounts.fileImportRecommended")}</Badge>
                 <div className="w-14 h-14 rounded-xl bg-green-500/10 flex items-center justify-center">
                   <FileUp size={28} className="text-green-500" />
                 </div>
@@ -629,11 +628,10 @@ export default function AccountsPage() {
             {/* File import — primary option */}
             <button
               onClick={() => { setPlatform("manual"); setShowPicker(false); setShowForm(true); }}
-              className="relative w-full flex items-center gap-4 p-5 rounded-xl border-2 border-dashed border-green-500/30 bg-green-500/5 hover:border-green-500/60 hover:bg-green-500/10 transition-all cursor-pointer text-left"
+              className="relative w-full flex items-center gap-4 p-4 rounded-xl border border-border hover:border-green-500/30 hover:bg-green-500/5 transition-all cursor-pointer text-left"
             >
-              <Badge className="absolute -top-2.5 right-4 bg-green-600 text-white border-0 text-[10px]">{t("accounts.fileImportRecommended")}</Badge>
-              <div className="w-12 h-12 rounded-xl bg-green-500/10 flex items-center justify-center shrink-0">
-                <FileUp size={24} className="text-green-500" />
+              <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
+                <FileUp size={20} className="text-green-500" />
               </div>
               <div>
                 <p className="font-semibold text-sm mb-0.5">{t("accounts.fileImportTitle")}</p>

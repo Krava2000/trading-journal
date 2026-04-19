@@ -102,7 +102,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const toolItems = [
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
-    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts" },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial },
   ];
 
@@ -111,6 +110,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const }] : []),
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
+    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0 },
     { href: "#demo", label: t("nav.viewDemo"), icon: Lightbulb, onClick: () => window.open("/demo", "_blank") },
   ];
 
