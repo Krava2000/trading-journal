@@ -182,6 +182,17 @@ export default function GuidePage() {
         </ul>
       </Section>
 
+      {/* AI Tips */}
+      <Section icon={Sparkles} title={t("guide.aiTipsTitle")}>
+        <ul className="list-disc list-inside space-y-1 pl-1">
+          <li>{t("guide.aiTipsL1")}</li>
+          <li>{t("guide.aiTipsL2")}</li>
+          <li>{t("guide.aiTipsL3")}</li>
+          <li>{t("guide.aiTipsL4")}</li>
+          <li>{t("guide.aiTipsL5")}</li>
+        </ul>
+      </Section>
+
       {/* Mindset */}
       <Section icon={Sun} title={t("guide.mindsetTitle")}>
         <p>{t("guide.mindsetP1")}</p>

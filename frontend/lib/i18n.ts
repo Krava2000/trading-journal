@@ -1381,6 +1381,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.analyticsL4": "По правилам — соблюдал правила: +62% винрейт. Нарушил: −$3,100. Цифры убедительнее мотивации",
     "guide.analyticsL5": "Комбо-анализ — фильтруйте сделки по любой комбинации сетапа, эмоции, правила и сессии. Видите похожий сетап на рынке? Откройте прошлые сделки и сравните скриншоты и заметки",
 
+    "guide.aiTipsTitle": "Как получить максимум от ИИ",
+    "guide.aiTipsL1": "Записывайте всё в заметки — наблюдения за рынком, выводы из обучающих видео, свои торговые идеи. ИИ может проанализировать весь этот контекст и помочь вам учиться быстрее на собственном опыте.",
+    "guide.aiTipsL2": "Размечайте сделки — ИИ работает на сырых данных, но с сетапами, эмоциями и правилами выводы становятся в разы точнее. Даже одно слово в заметке («нетерпение», «ранний вход») меняет результат.",
+    "guide.aiTipsL3": "Запускайте анализ раз в неделю — не каждый день. Нужен объём данных, чтобы паттерны были значимыми. Ритм: торговля → разметка → анализ в конце недели.",
+    "guide.aiTipsL4": "Задавайте конкретные вопросы ИИ Ментору — «Какой инструмент мне лучше не торговать?» работает лучше, чем «Дай совет». ИИ знает весь ваш контекст — используйте это.",
+    "guide.aiTipsL5": "Применяйте 1-2 рекомендации за раз — не все сразу. Выберите самый болезненный паттерн и сфокусируйтесь на нём одну неделю. Потом запустите анализ снова — и посмотрите, изменились ли цифры.",
+
     "guide.mindsetTitle": "Правильный настрой",
     "guide.mindsetP1": "Ведение дневника — это не наказание и не бюрократия. Это инструмент роста. Несколько советов:",
     "guide.mindsetL1": "Не будьте перфекционистом — лучше короткая запись каждый день, чем идеальная раз в неделю",
@@ -2820,6 +2827,13 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.analyticsL3": "By time — which day of week and hour you trade best",
     "guide.analyticsL4": "By rules — followed rules: +62% win rate. Broke them: −$3,100. Numbers beat motivation",
     "guide.analyticsL5": "Combo Analysis — filter trades by any combination of setup, emotion, rule, and session. See a similar setup on the market? Open past trades and compare screenshots and notes",
+
+    "guide.aiTipsTitle": "Get the most out of AI",
+    "guide.aiTipsL1": "Write everything in your notes — market observations, takeaways from educational videos, your trading ideas. AI can analyze all this context and help you learn faster from your own experience.",
+    "guide.aiTipsL2": "Label your trades — AI works on raw data, but with setups, emotions, and rules the insights become far more precise. Even one word in a note (\"impatience\", \"early entry\") changes the result.",
+    "guide.aiTipsL3": "Run analysis once a week — not every day. You need enough data for patterns to be meaningful. Rhythm: trade → label → analyze at the end of the week.",
+    "guide.aiTipsL4": "Ask specific questions to AI Mentor — \"Which instrument should I stop trading?\" works better than \"Give me advice\". AI knows your full context — use it.",
+    "guide.aiTipsL5": "Apply 1-2 recommendations at a time — not all at once. Pick the most painful pattern and focus on it for one week. Then run the analysis again — and see if the numbers changed.",
 
     "guide.mindsetTitle": "The Right Mindset",
     "guide.mindsetP1": "Keeping a journal isn't punishment or bureaucracy. It's a growth tool. A few tips:",
