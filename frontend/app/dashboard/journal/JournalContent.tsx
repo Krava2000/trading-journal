@@ -821,6 +821,28 @@ export default function JournalPage() {
                   </button>
                 )}
               </div>
+              {/* Tag chips */}
+              {(() => {
+                const allTags = [...new Set(notes.flatMap((n) => n.tags ?? []))].sort();
+                if (!allTags.length) return null;
+                return (
+                  <div className="flex gap-1 flex-wrap mt-2">
+                    {allTags.map((tag) => (
+                      <button
+                        key={tag}
+                        onClick={() => setSearchQuery(`#${tag}`)}
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full transition-colors ${
+                          searchQuery === `#${tag}`
+                            ? "bg-primary/20 text-primary"
+                            : "bg-muted/50 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                        }`}
+                      >
+                        #{tag}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
               {debouncedQuery && searchResults && (
                 <div className="mt-2 space-y-1 max-h-[200px] overflow-y-auto">
                   {searchResults.length === 0 ? (
