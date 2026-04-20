@@ -65,7 +65,7 @@ const FAQ_RU: { q: string; a: string }[] = [
 
 const appJsonLd = {
   "@context": "https://schema.org",
-  "@type": "FinanceApplication",
+  "@type": "SoftwareApplication",
   name: "DnevnikTrade",
   description,
   url,
