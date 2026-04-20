@@ -3018,7 +3018,7 @@ async def import_mapped(
         )
         _upsert(db, TradeModel, with_ext, ["user_id", "external_id"],
                 ["exit_price", "close_time", "profit_loss", "commission",
-                 "swap", "status", "stop_loss", "take_profit"])
+                 "swap", "status"])
         imported += len(with_ext) - existing
 
     dedup_skipped = 0
