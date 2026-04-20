@@ -295,8 +295,11 @@ def test_upload_trades_includes_sl_tp(client, auth_headers):
     db.close()
 
 
-def test_upload_trades_upsert_updates_sl_tp(client, auth_headers):
-    """Upsert should update SL/TP on re-sync."""
+def test_upload_trades_upsert_preserves_sl_tp(client, auth_headers):
+    """Upsert must NOT overwrite SL/TP on re-sync — user's manual edits in
+    the journal win over whatever the broker later re-emits. Regression
+    guard for the full-resync wipe on backend restart.
+    """
     resp = client.post("/api/accounts/", json={
         "name": "Upsert SL/TP Test",
         "initial_balance": 10000.0,
@@ -308,7 +311,7 @@ def test_upload_trades_upsert_updates_sl_tp(client, auth_headers):
 
     db = TestSession()
 
-    # First insert — no SL/TP
+    # First insert — broker SL/TP written on INSERT.
     trades = [{
         "symbol": "BTCUSDT",
         "direction": "sell",
@@ -319,23 +322,28 @@ def test_upload_trades_upsert_updates_sl_tp(client, auth_headers):
         "profit_loss": 500.0,
         "commission": 5.0,
         "swap": 0.0,
-        "stop_loss": None,
-        "take_profit": None,
+        "stop_loss": 72000.0,
+        "take_profit": 67000.0,
         "open_time": datetime(2026, 3, 10, tzinfo=timezone.utc),
         "close_time": datetime(2026, 3, 10, tzinfo=timezone.utc),
         "binance_trade_id": "f_inc_upsert_test_1",
     }]
     _upload_trades(db, acc_id, trades)
 
-    # Second insert — now with SL/TP
-    trades[0]["stop_loss"] = 72000.0
-    trades[0]["take_profit"] = 67000.0
+    # User fixes SL/TP in the journal.
+    from backend.models import Trade
+    db.query(Trade).filter(Trade.binance_trade_id == "f_inc_upsert_test_1").update({
+        "stop_loss": 71500.0,
+        "take_profit": 66500.0,
+    })
+    db.commit()
+
+    # Broker re-emits original SL/TP on a later sync — must not clobber.
     _upload_trades(db, acc_id, trades)
 
-    from backend.models import Trade
     trade = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_upsert_test_1").first()
-    assert trade.stop_loss == 72000.0
-    assert trade.take_profit == 67000.0
+    assert trade.stop_loss == 71500.0
+    assert trade.take_profit == 66500.0
     db.close()
 
 

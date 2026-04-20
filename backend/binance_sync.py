@@ -388,8 +388,10 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         .filter(and_(Trade.user_id == user_id, Trade.binance_trade_id.in_(trade_ids)))
         .count()
     )
+    # stop_loss / take_profit intentionally excluded — preserve user's
+    # manual edits in the journal. SL/TP are still written on first INSERT.
     upsert(db, Trade, rows, ["user_id", "binance_trade_id"],
-           ["status", "exit_price", "close_time", "profit_loss", "commission", "stop_loss", "take_profit"])
+           ["status", "exit_price", "close_time", "profit_loss", "commission"])
     db.commit()
     return len(rows) - existing
 

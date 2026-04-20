@@ -242,9 +242,11 @@ def _upload_cancelled_trades(db: Session, account_id: int, user_id: int, rows: l
         .filter(and_(Trade.user_id == user_id, Trade.ctrader_order_id.in_(order_ids)))
         .count()
     )
+    # stop_loss / take_profit intentionally excluded — preserve user's
+    # manual edits in the journal. SL/TP are still written on first INSERT.
     upsert(
         db, Trade, rows, ["user_id", "ctrader_order_id"],
-        ["entry_price", "stop_loss", "take_profit", "lots", "status"],
+        ["entry_price", "lots", "status"],
     )
     db.commit()
     return len(rows) - existing
@@ -263,10 +265,12 @@ def _upload_trades(db: Session, account_id: int, user_id: int, rows: list[dict])
         .filter(and_(Trade.user_id == user_id, Trade.ctrader_deal_id.in_(deal_ids)))
         .count()
     )
+    # stop_loss / take_profit intentionally excluded — preserve user's
+    # manual edits in the journal. SL/TP are still written on first INSERT.
     upsert(
         db, Trade, rows, ["user_id", "ctrader_deal_id"],
         ["exit_price", "close_time", "profit_loss", "commission", "swap",
-         "status", "stop_loss", "take_profit", "lots", "entry_price"],
+         "status", "lots", "entry_price"],
     )
     db.commit()
     return len(rows) - existing

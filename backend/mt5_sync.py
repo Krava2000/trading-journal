@@ -185,8 +185,10 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         .filter(and_(Trade.user_id == user_id, Trade.mt5_ticket.in_(tickets)))
         .count()
     )
+    # stop_loss / take_profit intentionally excluded — preserve user's
+    # manual edits in the journal. SL/TP are still written on first INSERT.
     upsert(db, Trade, rows, ["user_id", "mt5_ticket"],
-           ["status", "exit_price", "close_time", "profit_loss", "commission", "swap", "stop_loss", "take_profit"])
+           ["status", "exit_price", "close_time", "profit_loss", "commission", "swap"])
     db.commit()
     return len(rows) - existing
 
