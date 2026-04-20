@@ -248,21 +248,26 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Class A+ badge card (top right) */}
+            {/* Setup ratings card (top right) */}
             <div
-              className={`dt-float-b absolute top-0 right-0 w-[200px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              className={`dt-float-b absolute top-0 right-0 w-[220px] rounded-2xl border backdrop-blur-xl p-3 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
               style={{ boxShadow: dark ? "0 20px 50px -15px rgba(34,197,94,0.3)" : "0 15px 40px -10px rgba(34,197,94,0.2)" }}
             >
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white bg-green-500">A+</span>
-                <div>
-                  <p className="text-xs font-semibold">{lang === "ru" ? "Класс" : "Class"} A+</p>
-                  <p className={`text-[10px] ${dimText}`}>{lang === "ru" ? "лучший сетап" : "top setup"}</p>
-                </div>
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-2xl font-bold text-green-400">87%</span>
-                <span className={`text-[10px] ${dimText}`}>winrate</span>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">{lang === "ru" ? "Рейтинг сетапов" : "Setup Rating"}</p>
+              <div className="space-y-1.5">
+                {[
+                  { grade: "A+", color: "bg-green-500", name: "Order Block", wr: "87%", pnl: "+$4,800", pos: true },
+                  { grade: "A", color: "bg-blue-500", name: "FVG + Fibonacci", wr: "71%", pnl: "+$2,100", pos: true },
+                  { grade: "B", color: "bg-yellow-500", name: lang === "ru" ? "Отбой от уровня" : "Level bounce", wr: "45%", pnl: "-$300", pos: false },
+                  { grade: "C", color: "bg-red-500", name: lang === "ru" ? "Вход на импульсе" : "Impulse entry", wr: "22%", pnl: "-$1,900", pos: false },
+                ].map((r) => (
+                  <div key={r.grade} className="flex items-center gap-2">
+                    <span className={`w-6 h-5 rounded text-[10px] font-bold text-white flex items-center justify-center ${r.color}`}>{r.grade}</span>
+                    <span className="flex-1 text-[10px] truncate">{r.name}</span>
+                    <span className={`text-[10px] font-medium ${dimText}`}>{r.wr}</span>
+                    <span className={`text-[10px] font-semibold ${r.pos ? "text-green-400" : "text-red-400"}`}>{r.pnl}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -369,7 +374,7 @@ export default function LandingPage() {
               <div className="flex items-center gap-2 mb-2">
                 <Sparkles size={14} className="text-violet-400" />
                 <span className={`text-[10px] uppercase tracking-wider font-semibold ${dark ? "text-violet-300/80" : "text-violet-600/80"}`}>
-                  {lang === "ru" ? "AI-инсайт" : "AI insight"}
+                  {lang === "ru" ? "ИИ-анализ" : "AI insight"}
                 </span>
               </div>
               <p className={`text-xs leading-relaxed ${dark ? "text-gray-200" : "text-gray-800"}`}>
