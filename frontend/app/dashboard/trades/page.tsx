@@ -1291,7 +1291,13 @@ export default function TradesPage() {
         return (
           <div className="flex flex-wrap gap-1">
             {confluences.map((c, i) => (
-              <Badge key={`${c.id}-${i}`} className="bg-blue-900/50 text-blue-300 border-blue-800/50">
+              <Badge
+                key={`${c.id}-${i}`}
+                variant="outline"
+                className="gap-1 px-2 py-0.5 text-xs font-medium"
+                style={{ backgroundColor: c.color + "33", color: c.color, borderColor: c.color + "55" }}
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: c.color }} />
                 {c.name}
               </Badge>
             ))}
