@@ -3070,9 +3070,8 @@ async def upload_trade_images(
         data = await file.read()
         if len(data) > max_bytes:
             raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
-        ext = Path(file.filename or "img").suffix.lower()
-        if ext not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
-            ext = ".jpg"
+        from ..image_utils import compress_image
+        data, ext = compress_image(data)
         filename = f"{trade_id}_{uuid.uuid4().hex}{ext}"
         dest = UPLOADS_DIR / filename
         dest.write_bytes(data)

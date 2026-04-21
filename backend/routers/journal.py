@@ -162,9 +162,8 @@ async def upload_journal_image(
     if len(data) > max_bytes:
         raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    ext = Path(file.filename or "img.png").suffix or ".png"
-    if ext.lower() not in {".jpg", ".jpeg", ".png", ".gif", ".webp"}:
-        ext = ".png"
+    from ..image_utils import compress_image
+    data, ext = compress_image(data)
     name = f"journal_{user.id}_{uuid.uuid4().hex}{ext}"
     path = UPLOADS_DIR / name
     path.write_bytes(data)

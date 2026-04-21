@@ -180,13 +180,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         `}>
           <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
             {collapsed ? (
-              <Logo size={28} />
+              <Link href="/"><Logo size={28} /></Link>
             ) : (
               <>
-                <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+                <Link href="/" className="font-bold text-lg text-sidebar-foreground flex items-center gap-2 hover:opacity-80 transition-opacity">
                   <Logo size={28} />
                   DnevnikTrade
-                </h1>
+                </Link>
                 {user && (
                   <div className="flex items-center gap-2 mt-1">
                     <p className="text-xs text-muted-foreground">@{user.username}</p>
@@ -347,8 +347,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
               <PanelLeftOpen size={20} />
             </button>
-            <Logo size={24} />
-            <span className="font-semibold text-sm">DnevnikTrade</span>
+            <Link href="/" className="flex items-center gap-1.5 hover:opacity-80 transition-opacity">
+              <Logo size={24} />
+              <span className="font-semibold text-sm">DnevnikTrade</span>
+            </Link>
           </div>
           {/* Desktop collapse button */}
           <button
