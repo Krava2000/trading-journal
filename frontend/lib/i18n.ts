@@ -832,6 +832,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.photos": "Скриншоты сделки",
     "modal.dropPhotos": "Переместите скриншоты сюда или",
     "modal.selectFiles": "выберите файлы",
+    "modal.pasteHint": "или вставьте из буфера обмена (Ctrl+V)",
     "modal.deleteImageError": "Не удалось удалить изображение",
     "modal.saveError": "Ошибка сохранения",
 
@@ -2285,6 +2286,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.photos": "Setup screenshots",
     "modal.dropPhotos": "Drag screenshots here or",
     "modal.selectFiles": "select files",
+    "modal.pasteHint": "or paste from clipboard (Ctrl+V)",
     "modal.deleteImageError": "Failed to delete image",
     "modal.saveError": "Save error",
 

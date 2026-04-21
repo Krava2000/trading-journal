@@ -280,6 +280,29 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
     e.target.value = "";
   }
 
+  useEffect(() => {
+    if (readOnly) return;
+    if ((_sub?.plan || "free") === "free") return;
+    function onPaste(e: ClipboardEvent) {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        addFiles(files);
+      }
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [readOnly, _sub?.plan]);
+
   function removePending(idx: number) {
     URL.revokeObjectURL(pendingPreviews[idx]);
     setPendingFiles((prev) => prev.filter((_, i) => i !== idx));
@@ -869,7 +892,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 <p className="text-sm text-muted-foreground">
                   {t("modal.dropPhotos")} <span className="text-blue-400">{t("modal.selectFiles")}</span>
                 </p>
-                <p className="text-xs text-muted-foreground/60 mt-0.5">PNG, JPG, WebP, GIF</p>
+                <p className="text-xs text-muted-foreground/60 mt-0.5">PNG, JPG, WebP, GIF · {t("modal.pasteHint")}</p>
               </div>
               <input
                 ref={fileInputRef}
