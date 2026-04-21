@@ -396,7 +396,7 @@ export default function LandingPage() {
           <p className={`text-xs uppercase tracking-[2px] ${dimText} w-full text-center md:w-auto md:border-r ${dark ? "md:border-white/10" : "md:border-gray-300"} md:pr-10`}>
             {lang === "ru" ? "Работает с" : "Works with"}
           </p>
-          {["MT5", "cTrader", "Bybit", "Binance"].map((name) => (
+          {["MetaTrader 5", "cTrader", "Bybit", "Binance"].map((name) => (
             <span key={name} className={`text-xl md:text-2xl font-semibold ${dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"} transition-colors`}>
               {name}
             </span>

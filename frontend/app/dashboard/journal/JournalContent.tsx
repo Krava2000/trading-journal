@@ -264,14 +264,15 @@ function DayEditor({
   const [dragOver, setDragOver] = useState(false);
   const [editorEmpty, setEditorEmpty] = useState(true);
   const [showTemplateManager, setShowTemplateManager] = useState(false);
-  const [showTemplatePicker, setShowTemplatePicker] = useState(false);
-  const pickerRef = useRef<HTMLDivElement>(null);
+  const [showMyTemplates, setShowMyTemplates] = useState(false);
+  const myTemplatesRef = useRef<HTMLDivElement>(null);
   const upsert = useUpsertNote();
   const { data: _sub } = useMySubscription();
   const isPremium = (_sub?.plan || "free") !== "free";
   const user = useAuthStore((s) => s.user);
   const isDemo = !!user?.username?.startsWith("demo");
   const { data: userTemplates = [] } = useJournalTemplates();
+  const deleteTemplateMut = useDeleteTemplate();
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -377,22 +378,22 @@ function DayEditor({
     if (!editor) return;
     editor.commands.setContent(html || getJournalTemplate(lang));
     setEditorEmpty(false);
-    setShowTemplatePicker(false);
+    setShowMyTemplates(false);
     setSaved(false);
     triggerAutosave();
   }
 
-  // Close picker on outside click
+  // Close my-templates dropdown on outside click
   useEffect(() => {
-    if (!showTemplatePicker) return;
+    if (!showMyTemplates) return;
     function handleClick(e: MouseEvent) {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setShowTemplatePicker(false);
+      if (myTemplatesRef.current && !myTemplatesRef.current.contains(e.target as Node)) {
+        setShowMyTemplates(false);
       }
     }
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
-  }, [showTemplatePicker]);
+  }, [showMyTemplates]);
 
   const skipAutosave = useRef(false);
   const prevDateRef = useRef(date);
@@ -515,70 +516,76 @@ function DayEditor({
         );
       })()}
 
-      {/* Template button — shown when editor is empty */}
-      {editorEmpty && !isMentorView && (() => {
-        const hasCustom = userTemplates.length > 0;
-        return (
-          <div className="flex-shrink-0 relative" ref={pickerRef}>
-            <div className="flex gap-2">
+      {/* Templates — shown when editor is empty */}
+      {editorEmpty && !isMentorView && (
+        <div className="flex-shrink-0 flex gap-2">
+          {/* Built-in template */}
+          <button
+            onClick={() => insertTemplate()}
+            className="flex-1 flex items-center gap-3 px-4 py-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary/50 transition-colors text-left"
+          >
+            <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 text-primary shrink-0">
+              <FileText size={16} />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-medium text-foreground">{t("journal.templateBtn")}</p>
+              <p className="text-xs text-muted-foreground">{t("journal.templateHint")}</p>
+            </div>
+          </button>
+
+          {/* My templates */}
+          {!isDemo && (
+            <div className="relative w-1/3 shrink-0" ref={myTemplatesRef}>
               <button
-                onClick={() => hasCustom ? setShowTemplatePicker((v) => !v) : insertTemplate()}
-                className="flex-1 flex items-center gap-3 px-4 py-3 rounded-lg border border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary/50 transition-colors text-left"
+                onClick={() => setShowMyTemplates((v) => !v)}
+                className="w-full h-full flex items-center justify-center gap-2 px-4 rounded-lg border border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary/50 transition-colors"
               >
-                <div className="flex items-center justify-center w-8 h-8 rounded-md bg-primary/10 text-primary shrink-0">
-                  <FileText size={16} />
-                </div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-foreground">{t("journal.templateBtn")}</p>
-                  <p className="text-xs text-muted-foreground">{t("journal.templateHint")}</p>
-                </div>
-                {hasCustom && <ChevronDown size={16} className={`text-muted-foreground transition-transform ${showTemplatePicker ? "rotate-180" : ""}`} />}
+                <Pencil size={14} className="text-muted-foreground shrink-0" />
+                <span className="text-sm font-medium text-foreground whitespace-nowrap">{t("journal.myTemplatesBtn")}</span>
+                <ChevronDown size={14} className={`text-muted-foreground transition-transform ${showMyTemplates ? "rotate-180" : ""}`} />
               </button>
-              {!isDemo && (
-                <button
-                  onClick={() => setShowTemplateManager(true)}
-                  className="flex items-center gap-2 px-3 rounded-lg border border-dashed border-border hover:border-primary/30 hover:bg-primary/5 transition-colors text-muted-foreground hover:text-foreground"
-                  title={t("journal.templateManage")}
-                >
-                  <Pencil size={14} />
-                </button>
+
+              {showMyTemplates && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
+                  {userTemplates.length === 0 ? (
+                    <div className="px-3 py-4 text-center">
+                      <p className="text-sm text-muted-foreground">{t("journal.templateEmpty")}</p>
+                    </div>
+                  ) : (
+                    userTemplates.map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        className="flex items-center border-b border-border last:border-b-0 hover:bg-muted/50 transition-colors"
+                      >
+                        <button
+                          onClick={() => insertTemplate(tpl.content)}
+                          className="flex-1 flex items-center gap-2.5 px-3 py-2.5 text-left"
+                        >
+                          <FileText size={14} className="text-muted-foreground shrink-0" />
+                          <span className="text-sm">{tpl.name}</span>
+                        </button>
+                        <button
+                          onClick={() => deleteTemplateMut.mutate(tpl.id)}
+                          className="px-2.5 py-2.5 text-muted-foreground hover:text-red-400 transition-colors shrink-0"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                  <button
+                    onClick={() => { setShowMyTemplates(false); setShowTemplateManager(true); }}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 hover:bg-muted/50 transition-colors border-t border-border text-primary"
+                  >
+                    <Plus size={14} className="shrink-0" />
+                    <span className="text-sm font-medium">{t("journal.templateNew")}</span>
+                  </button>
+                </div>
               )}
             </div>
-
-            {/* Template picker dropdown */}
-            {showTemplatePicker && (
-              <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
-                <button
-                  onClick={() => insertTemplate()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors"
-                >
-                  <FileText size={14} className="text-primary shrink-0" />
-                  <span className="text-sm">{t("journal.templateDefault")}</span>
-                </button>
-                {userTemplates.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    onClick={() => insertTemplate(tpl.content)}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors border-t border-border"
-                  >
-                    <FileText size={14} className="text-muted-foreground shrink-0" />
-                    <span className="text-sm">{tpl.name}</span>
-                  </button>
-                ))}
-                {!isDemo && (
-                  <button
-                    onClick={() => { setShowTemplatePicker(false); setShowTemplateManager(true); }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-left hover:bg-muted/50 transition-colors border-t border-border text-muted-foreground"
-                  >
-                    <Pencil size={14} className="shrink-0" />
-                    <span className="text-xs">{t("journal.templateManage")}</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+          )}
+        </div>
+      )}
 
       {/* Editor */}
       <Card
