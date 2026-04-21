@@ -25,7 +25,7 @@ import { useMentorStore } from "@/store/mentor";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
-type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time" | "setup";
+type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time";
 type SortDir = "asc" | "desc";
 
 // Column IDs that can be toggled (actions column is always visible)
@@ -34,7 +34,7 @@ const ALL_COLUMN_IDS = [
   "lots", "profit_loss", "commission", "swap",
   "open_time", "close_time", "r_mfe",
   "confluences",
-  "emotion", "setup", "notes", "mt5_ticket",
+  "emotion", "notes", "mt5_ticket",
 ] as const;
 
 const DEFAULT_VISIBLE = new Set<string>([
@@ -87,7 +87,7 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
     "Entry Price", "Exit Price", "Stop Loss", "Take Profit",
     "Lots", "P&L ($)", "R-Multiple", "P&L (pips)", "Commission", "Swap",
     "Open Time", "Close Time",
-    "Setup", "Emotion",
+    "Emotion",
     "Notes", "Tags", "Confluences",
   ];
 
@@ -118,7 +118,6 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
       t.swap,
       format(new Date(t.open_time), "dd.MM.yyyy HH:mm"),
       t.close_time ? format(new Date(t.close_time), "dd.MM.yyyy HH:mm") : "",
-      t.setup ?? "",
       t.emotion ?? "",
       t.notes ?? "",
       t.tags.map((tag) => tag.name).join("; "),
@@ -1353,13 +1352,6 @@ export default function TradesPage() {
       meta: { align: "left" },
     },
     {
-      accessorKey: "setup",
-      header: t("trades.colSetup"),
-      enableSorting: true,
-      cell: ({ row }) => <span className="text-muted-foreground text-xs">{row.original.setup ?? "\u2014"}</span>,
-      meta: { align: "left" },
-    },
-    {
       id: "notes",
       accessorKey: "notes",
       header: t("trades.colNotes"),
@@ -1423,7 +1415,6 @@ export default function TradesPage() {
     r_mfe: "RR",
     confluences: t("trades.confluences"),
     emotion: t("trades.colEmotion"),
-    setup: t("trades.colSetup"),
     notes: t("trades.colNotes"),
     mt5_ticket: t("trades.colMt5Ticket"),
   }), [t]);
