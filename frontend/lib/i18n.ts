@@ -80,6 +80,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Dashboard overview
     "overview.title": "Обзор",
     "overview.subtitle": "Общая статистика по всем счетам",
+    "overview.allAccounts": "Все счета",
     "overview.today": "Сегодня",
     "overview.thisWeek": "Эта неделя",
     "overview.currentStreak": "Текущая серия",
@@ -1532,6 +1533,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Dashboard overview
     "overview.title": "Overview",
     "overview.subtitle": "Overall stats across all accounts",
+    "overview.allAccounts": "All accounts",
     "overview.today": "Today",
     "overview.thisWeek": "This week",
     "overview.currentStreak": "Current streak",

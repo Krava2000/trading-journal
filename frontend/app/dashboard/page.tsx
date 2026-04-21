@@ -37,9 +37,10 @@ const tt = {
 export default function DashboardPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const { data: analytics } = useAnalytics(undefined, undefined, fromDate || undefined, toDate || undefined);
+  const [accountId, setAccountId] = useState("");
+  const { data: analytics } = useAnalytics(accountId || undefined, undefined, fromDate || undefined, toDate || undefined);
   const { data: accounts = [] } = useAccounts();
-  const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
+  const { data: recentData } = useTrades(accountId || undefined, undefined, 1, 10, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
@@ -248,11 +249,23 @@ export default function DashboardPage() {
           <p className="text-muted-foreground text-xs sm:text-sm">{t("overview.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
+          {accounts.length > 1 && (
+            <select
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            >
+              <option value="">{t("overview.allAccounts")}</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>{acc.name}</option>
+              ))}
+            </select>
+          )}
           <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
           <span className="text-muted-foreground">—</span>
           <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
-          {(fromDate || toDate) && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); }}>
+          {(fromDate || toDate || accountId) && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setAccountId(""); }}>
               <X size={14} />
             </Button>
           )}
@@ -379,6 +392,7 @@ export default function DashboardPage() {
         <div className="flex-1 min-w-0 w-full">
           <DashboardCalendar
             accounts={accounts}
+            accountId={accountId || undefined}
             initialLatestTrade={recentData?.items?.[0]}
             onTradeUpdated={() => {
               qc.invalidateQueries({ queryKey: ["trades"] });
@@ -499,10 +513,12 @@ export default function DashboardPage() {
  *  from re-rendering when the user navigates between months. */
 function DashboardCalendar({
   accounts,
+  accountId,
   initialLatestTrade,
   onTradeUpdated,
 }: {
   accounts: Account[];
+  accountId?: string;
   initialLatestTrade?: Trade;
   onTradeUpdated: () => void;
 }) {
@@ -523,7 +539,7 @@ function DashboardCalendar({
   const fromDate = format(subDays(startOfMonth(month), 10), "yyyy-MM-dd");
   const toDate = format(addDays(endOfMonth(month), 10), "yyyy-MM-dd");
   const { data: calendarData } = useTrades(
-    undefined, undefined, 1, 2000,
+    accountId, undefined, 1, 2000,
     "open_time", "desc", undefined, false,
     fromDate, toDate,
   );
