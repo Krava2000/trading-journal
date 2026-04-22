@@ -37,6 +37,32 @@ def _decrypt_for_display(account: Account) -> Account:
     return account
 
 
+def _recompute_manual_balance(db, account: Account) -> None:
+    """Recompute current_balance for manual/file-import accounts on read.
+    Sync-based accounts (MT5/Bybit/Binance/cTrader) get current_balance from
+    the broker API, so we leave those alone. Manual accounts have no such
+    update path — reflect the imported trades' cumulative P&L instead."""
+    from sqlalchemy import func
+    from ..models import Trade
+    has_sync = bool(
+        account.mt5_login or account.bybit_api_key
+        or account.binance_api_key or account.ctrader_account_id
+    )
+    if has_sync:
+        return
+    pnl_sum = db.query(
+        func.coalesce(func.sum(
+            func.coalesce(Trade.profit_loss, 0)
+            + func.coalesce(Trade.commission, 0)
+            + func.coalesce(Trade.swap, 0)
+        ), 0)
+    ).filter(
+        Trade.account_id == account.id,
+        Trade.profit_loss.isnot(None),
+    ).scalar() or 0
+    account.current_balance = float(account.initial_balance or 0) + float(pnl_sum)
+
+
 @router.get("/", response_model=List[AccountOut])
 def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     from sqlalchemy import func
@@ -50,6 +76,7 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
     )
     for acc in accounts:
         acc.trade_count = counts.get(acc.id, 0)
+        _recompute_manual_balance(db, acc)
         _decrypt_for_display(acc)
     return accounts
 
@@ -99,6 +126,7 @@ def get_account(account_id: int, db: Session = Depends(get_db), user: User = Dep
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
+    _recompute_manual_balance(db, account)
     _decrypt_for_display(account)
     return account
 
