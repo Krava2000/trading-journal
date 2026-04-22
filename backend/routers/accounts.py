@@ -104,7 +104,7 @@ def get_account(account_id: int, db: Session = Depends(get_db), user: User = Dep
 
 
 @router.patch("/{account_id}", response_model=AccountOut)
-def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
@@ -116,6 +116,10 @@ def update_account(account_id: int, data: AccountUpdate, db: Session = Depends(g
         setattr(account, field, value)
     db.commit()
     db.refresh(account)
+    # Notify connected tabs so analytics/accounts/trades caches refresh —
+    # changing initial_balance rebuilds the drawdown/equity curves.
+    from ..ws_manager import manager
+    await manager.notify_user(user.id, {"type": "update", "resource": "all"})
     _decrypt_for_display(account)
     return account
 

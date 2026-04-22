@@ -7,7 +7,6 @@ import {
 } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
-import { useMySubscription } from "@/lib/queries";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
@@ -48,8 +47,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const dateLocale = lang === "ru" ? ru : enUS;
-  const { data: sub } = useMySubscription();
-  const canClick = (sub?.plan || "free") !== "free";
+  const canClick = true;
   const weekdays = t("calendar.weekdaysSun").split(",");
   const [selectedDay, setSelectedDay] = useState<DayStats | null>(null);
   const [selectedWeek, setSelectedWeek] = useState<{ idx: number; days: Date[]; pnl: number; tradingDays: number; trades: Trade[] } | null>(null);

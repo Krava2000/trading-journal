@@ -366,6 +366,25 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
     return True
 
 
+def _find_initial_deposit(mt5, name: str) -> float | None:
+    """Ищет самый ранний deal с type=BALANCE и profit>0 за всю историю.
+    Это первый депозит на счёт. Возвращает сумму или None, если не найдено."""
+    date_from = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    date_to = datetime.now(timezone.utc) + timedelta(hours=4)
+    deals = mt5.history_deals_get(date_from, date_to)
+    if not deals:
+        logger.warning(f"[{name}] history_deals_get returned nothing for full-history lookup")
+        return None
+    balance_deals = [
+        d for d in deals
+        if d.type == mt5.DEAL_TYPE_BALANCE and (d.profit or 0) > 0
+    ]
+    if not balance_deals:
+        return None
+    first = min(balance_deals, key=lambda d: d.time)
+    return float(first.profit)
+
+
 def _sync_one(mt5, db, account, last_synced: dict) -> int:
     """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
     import time
@@ -455,8 +474,13 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
         acc_obj.current_balance = info.balance
         acc_obj.current_equity = info.equity
         if not acc_obj.initial_balance or acc_obj.initial_balance == 0:
-            acc_obj.initial_balance = info.balance
-            logger.info(f"[{name}] Set initial_balance = {info.balance}")
+            initial = _find_initial_deposit(mt5, name)
+            if initial is None:
+                initial = info.balance
+                logger.info(f"[{name}] No BALANCE deal found, fallback initial_balance = {initial}")
+            else:
+                logger.info(f"[{name}] Found initial deposit from history: {initial}")
+            acc_obj.initial_balance = initial
         db.commit()
 
     last_synced[account.id] = now

@@ -31,6 +31,12 @@ export function useRealtimeSync() {
             if (resource === "all" || resource === "accounts") {
               queryClient.invalidateQueries({ queryKey: ["accounts"] });
             }
+            // Analytics depends on initial_balance (for drawdown/equity) and
+            // on the trades list — invalidate on any "all" push so the charts
+            // recompute instead of serving stale cached data.
+            if (resource === "all" || resource === "analytics") {
+              queryClient.invalidateQueries({ queryKey: ["analytics"] });
+            }
           }
         } catch {
           // ignore non-JSON (e.g. "pong")

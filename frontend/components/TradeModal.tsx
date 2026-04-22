@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
@@ -148,7 +148,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const qc = useQueryClient();
   const { data: _sub } = useMySubscription();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
-  const readOnly = isMentorView || (trade != null && (_sub?.plan || "free") === "free");
+  const readOnly = isMentorView;
   const [form, setForm] = useState(trade ? toFormValues(trade) : emptyForm);
   const [selectedConfluences, setSelectedConfluences] = useState<number[]>(
     trade?.confluences?.map((c) => c.id) ?? []
@@ -168,8 +168,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
 
   const { data: allConfluences = [] } = useConfluences();
   const { data: allRules = [] } = useRules();
-  const { data: existingChecks = [] } = useRuleChecks(trade?.id ?? 0);
-  const { data: existingSetupChecks = [] } = useSetupChecks(trade?.id ?? 0);
+  // Memoize the empty-array fallback — a fresh `[]` from destructure defaults
+  // breaks the ruleChecks/setupChecks useEffects (ref changes every render →
+  // infinite setState loop).
+  const { data: rawRuleChecks } = useRuleChecks(trade?.id ?? 0);
+  const existingChecks = useMemo(() => rawRuleChecks ?? [], [rawRuleChecks]);
+  const { data: rawSetupChecks } = useSetupChecks(trade?.id ?? 0);
+  const existingSetupChecks = useMemo(() => rawSetupChecks ?? [], [rawSetupChecks]);
   const { data: customEmotions = [] } = useCustomEmotions();
   const createEmotion = useCreateEmotion();
   const deleteEmotion = useDeleteEmotion();
@@ -204,22 +209,18 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const [ruleChecks, setRuleChecks] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
-    if (existingChecks.length > 0) {
-      const init: Record<number, boolean> = {};
-      for (const c of existingChecks) init[c.rule_id] = c.followed;
-      setRuleChecks(init);
-    }
+    const init: Record<number, boolean> = {};
+    for (const c of existingChecks) init[c.rule_id] = c.followed;
+    setRuleChecks(init);
   }, [existingChecks]);
 
   // Setup checks: map check_item_id -> followed (true/false/undefined=not checked)
   const [setupChecks, setSetupChecks] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
-    if (existingSetupChecks.length > 0) {
-      const init: Record<number, boolean> = {};
-      for (const c of existingSetupChecks) init[c.check_item_id] = c.followed;
-      setSetupChecks(init);
-    }
+    const init: Record<number, boolean> = {};
+    for (const c of existingSetupChecks) init[c.check_item_id] = c.followed;
+    setSetupChecks(init);
   }, [existingSetupChecks]);
 
   // Clean up setup checks when setups are removed
@@ -368,6 +369,8 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
       if (checksToSave.length > 0) {
         await api.put(`/rules/checks/${tradeId}`, checksToSave);
       }
+      qc.invalidateQueries({ queryKey: ["rule-checks"] });
+      qc.invalidateQueries({ queryKey: ["rule-checks-bulk"] });
 
       // Save setup checks — only for items belonging to currently selected setups
       const activeItemIds = new Set(

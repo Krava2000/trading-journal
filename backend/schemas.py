@@ -59,6 +59,7 @@ class AccountCreate(BaseModel):
 class AccountUpdate(BaseModel):
     name: Optional[str] = None
     broker: Optional[str] = None
+    initial_balance: Optional[float] = None
     current_balance: Optional[float] = None
     current_equity: Optional[float] = None
     is_active: Optional[bool] = None

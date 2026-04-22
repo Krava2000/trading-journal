@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft, Pencil } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -267,6 +267,30 @@ export default function AccountsPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [editBalanceTarget, setEditBalanceTarget] = useState<Account | null>(null);
+  const [editBalanceValue, setEditBalanceValue] = useState("");
+  const [editBalanceSaving, setEditBalanceSaving] = useState(false);
+
+  async function saveInitialBalance() {
+    if (!editBalanceTarget) return;
+    const raw = editBalanceValue.replace(",", ".").trim();
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return;
+    setEditBalanceSaving(true);
+    try {
+      await api.patch(`/accounts/${editBalanceTarget.id}`, { initial_balance: num });
+      setEditBalanceTarget(null);
+      setEditBalanceValue("");
+      await load();
+      // refetchType:"all" also refetches inactive queries — drawdown/equity
+      // live on the dashboard page, which is unmounted while we're here.
+      await queryClient.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Error");
+    } finally {
+      setEditBalanceSaving(false);
+    }
+  }
 
   async function deleteAccount() {
     if (!deleteTarget) return;
@@ -547,7 +571,22 @@ export default function AccountsPage() {
                 </span>
               </p>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>{t("accounts.initial")}: ${acc.initial_balance.toLocaleString()}</span>
+                <span className="inline-flex items-center gap-1">
+                  {t("accounts.initial")}: ${acc.initial_balance.toLocaleString()}
+                  {!isMentorView && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditBalanceTarget(acc);
+                        setEditBalanceValue(String(acc.initial_balance ?? 0));
+                      }}
+                      className="opacity-60 hover:opacity-100 hover:text-foreground transition"
+                      title={t("accounts.editInitialBalance")}
+                    >
+                      <Pencil size={11} />
+                    </button>
+                  )}
+                </span>
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
               </div>
 
@@ -854,6 +893,25 @@ export default function AccountsPage() {
               </div>
             </div>
 
+            {/* Initial balance — only for manual accounts. Sync-based
+                accounts get it auto-filled from the broker on first sync. */}
+            {platform === "manual" && (
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1">
+                  {t("accounts.initialBalance")}
+                  <span className="ml-1 opacity-60">({t("accounts.optional")})</span>
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form.initial_balance}
+                  onChange={(e) => set("initial_balance", e.target.value)}
+                  placeholder="0"
+                />
+              </div>
+            )}
+
             {/* Import file for file-import accounts */}
             {platform === "manual" && (
               <div>
@@ -1086,6 +1144,46 @@ export default function AccountsPage() {
           </div>
         </div>
       )}
+
+      {/* Edit initial balance dialog */}
+      <Dialog
+        open={editBalanceTarget !== null}
+        onOpenChange={(open) => { if (!open) { setEditBalanceTarget(null); setEditBalanceValue(""); } }}
+      >
+        <DialogContent className="sm:max-w-sm" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>{t("accounts.editInitialBalance")}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => { e.preventDefault(); saveInitialBalance(); }}
+            className="space-y-4 py-2"
+          >
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1">
+                {t("accounts.initialBalance")}
+                {editBalanceTarget?.currency ? ` (${editBalanceTarget.currency})` : ""}
+              </Label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={editBalanceValue}
+                onChange={(e) => setEditBalanceValue(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setEditBalanceTarget(null)}>
+                {t("accounts.cancel")}
+              </Button>
+              <Button type="submit" disabled={editBalanceSaving}>
+                {editBalanceSaving ? "…" : t("accounts.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* MT5 Server Guide Dialog */}
       <Dialog open={showServerGuide} onOpenChange={setShowServerGuide}>

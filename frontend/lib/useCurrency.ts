@@ -31,7 +31,7 @@ export function useCurrency() {
   /** Format with sign (+/-) and currency symbol */
   const format = useCallback((amount: number, sourceCurrency?: string | null, decimals = 2): string => {
     const val = convert(amount, sourceCurrency);
-    const sign = val >= 0 ? "+" : "";
+    const sign = val >= 0 ? "+" : "-";
     return `${sign}${symbol}${Math.abs(val).toFixed(decimals)}`;
   }, [convert, symbol]);
 
