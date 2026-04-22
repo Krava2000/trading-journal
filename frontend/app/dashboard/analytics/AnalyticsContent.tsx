@@ -6,6 +6,7 @@ import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/type
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, ComposedChart,
+  ScatterChart, Scatter,
 } from "recharts";
 import { format } from "date-fns";
 import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send } from "lucide-react";
@@ -564,6 +565,65 @@ function SymbolMultiSelect({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/* ── Duration Performance Scatter ────────────────────────────────────────── */
+function DurationPerfChart({ accountId, symbol }: { accountId?: string; symbol?: string }) {
+  const { symbol: currSym, convert } = useCurrency();
+  const t = useT();
+  const { data: analytics } = useAnalytics(accountId, symbol);
+
+  const durationPerf = useMemo(
+    () => (analytics?.duration_perf ?? []).map((p: { duration: number; pnl: number; win: boolean }) => ({
+      duration: p.duration,
+      pnl: convert(p.pnl),
+      win: p.win,
+    })),
+    [analytics?.duration_perf, convert],
+  );
+
+  const durationTicks = useMemo(() => {
+    if (durationPerf.length === 0) return [];
+    const max = Math.max(...durationPerf.map((d: { duration: number }) => d.duration));
+    if (max <= 60) return [1, 15, 30, 45, 60];
+    if (max <= 480) return [1, 60, 120, 240, 480];
+    if (max <= 1440) return [1, 60, 240, 720, 1440];
+    return [1, 60, 1440, 1440 * 3, 1440 * 7];
+  }, [durationPerf]);
+
+  function formatDuration(mins: number) {
+    if (mins < 60) return `${mins}m`;
+    if (mins < 1440) return `${Math.floor(mins / 60)}h${mins % 60 > 0 ? `${mins % 60}m` : ""}`;
+    return `${Math.floor(mins / 1440)}d${Math.floor((mins % 1440) / 60) > 0 ? `${Math.floor((mins % 1440) / 60)}h` : ""}`;
+  }
+
+  const tt = {
+    contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
+    itemStyle: { color: "#e5e7eb" },
+    labelStyle: { color: "#9ca3af" },
+  };
+
+  if (durationPerf.length === 0) return null;
+
+  return (
+    <div>
+      <h3 className="font-semibold mb-1">{t("analytics.tradeDuration")}</h3>
+      <p className="text-xs text-muted-foreground mb-4">{t("analytics.tradeDurationHint")}</p>
+      <ResponsiveContainer width="100%" height={300}>
+        <ScatterChart>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+          <XAxis dataKey="duration" type="number" tick={{ fontSize: 9, fill: "#6b7280" }}
+            tickLine={false} tickFormatter={formatDuration} ticks={durationTicks} scale="log" domain={["auto", "auto"]} />
+          <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
+            tickFormatter={(v) => `${currSym}${v}`} />
+          <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
+            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
+          <Scatter data={durationPerf.filter((d: { win: boolean }) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
+          <Scatter data={durationPerf.filter((d: { win: boolean }) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
+        </ScatterChart>
+      </ResponsiveContainer>
     </div>
   );
 }
@@ -1367,6 +1427,7 @@ function AnalyticsPageContent() {
                   );
                 })()}
 
+                <DurationPerfChart accountId={accountId || undefined} symbol={symbolFilterStr} />
                 <PnlHeatmap accountId={accountId || undefined} symbol={symbolFilterStr} />
               </>
             )}

@@ -9,13 +9,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts, useMySubscription } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
 import {
-  AreaChart, Area, BarChart, Bar, Cell, LineChart, Line,
-  ScatterChart, Scatter, XAxis, YAxis, CartesianGrid,
+  AreaChart, Area, BarChart, Bar, Cell,
+  XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
 import {
-  Wallet, TrendingUp, TrendingDown, BarChart3,
+  TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
   Download, Upload, Maximize2, Info, X,
 } from "lucide-react";
@@ -23,7 +23,6 @@ import { useCurrency } from "@/lib/useCurrency";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useT } from "@/lib/useT";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -40,7 +39,7 @@ export default function DashboardPage() {
   const [accountId, setAccountId] = useState("");
   const { data: analytics } = useAnalytics(accountId || undefined, undefined, fromDate || undefined, toDate || undefined);
   const { data: accounts = [] } = useAccounts();
-  const { data: recentData } = useTrades(accountId || undefined, undefined, 1, 10, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
+  const { data: recentData } = useTrades(accountId || undefined, undefined, 1, 30, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
@@ -52,7 +51,6 @@ export default function DashboardPage() {
 
   const a = analytics;
   const recentTrades = recentData?.items ?? [];
-
   // ── Server-computed data from analytics endpoint ───────────────────────
   const todayPnl = a?.today_stats?.pnl ?? 0;
   const todayCount = a?.today_stats?.count ?? 0;
@@ -61,19 +59,6 @@ export default function DashboardPage() {
   const dailyPnl = a?.daily_pnl ?? [];
   const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: d.equity })), [a?.equity_curve]);
   const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
-  const timePerf = a?.time_perf ?? [];
-
-  // Duration perf comes from /analytics (server-downsampled scatter). P&L
-  // values are in the trade's native currency — convert to the user's base
-  // currency here so the chart axis matches the rest of the dashboard.
-  const durationPerf = useMemo(
-    () => (a?.duration_perf ?? []).map((p) => ({
-      duration: p.duration,
-      pnl: convert(p.pnl),
-      win: p.win,
-    })),
-    [a?.duration_perf, convert],
-  );
 
   // Day win % from daily P&L
   const dayWinPct = useMemo(() => {
@@ -87,24 +72,6 @@ export default function DashboardPage() {
   const fmt = (n: number) => fmtCurrency(n);
   const fmtK = (v: number) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
 
-  function formatDuration(mins: number) {
-    if (mins < 60) return `${mins}m`;
-    if (mins < 1440) return `${Math.floor(mins / 60)}h${mins % 60 > 0 ? `${mins % 60}m` : ""}`;
-    return `${Math.floor(mins / 1440)}d${Math.floor((mins % 1440) / 60) > 0 ? `${Math.floor((mins % 1440) / 60)}h` : ""}`;
-  }
-  function formatMins(mins: number) {
-    return `${Math.floor(mins / 60).toString().padStart(2, "0")}:${(mins % 60).toString().padStart(2, "0")}`;
-  }
-
-  // Duration ticks
-  const durationTicks = useMemo(() => {
-    if (durationPerf.length === 0) return [];
-    const max = Math.max(...durationPerf.map((d) => d.duration));
-    if (max <= 60) return [1, 15, 30, 45, 60];
-    if (max <= 480) return [1, 60, 120, 240, 480];
-    if (max <= 1440) return [1, 60, 240, 720, 1440];
-    return [1, 60, 1440, 1440 * 3, 1440 * 7];
-  }, [durationPerf]);
 
   // ── Chart renderers ─────────────────────────────────────────────────
 
@@ -165,41 +132,6 @@ export default function DashboardPage() {
     );
   }
 
-  function renderTimePerf(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <ScatterChart>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="time" type="number" domain={[0, 1440]} tick={{ fontSize: 9, fill: "#6b7280" }}
-            tickLine={false} tickFormatter={formatMins} ticks={[0, 360, 720, 1080, 1440]} />
-          <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${v}`} />
-          <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
-            String(name) === "time" ? [formatMins(Number(v)), "Time"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
-          <Scatter data={timePerf.filter((d) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
-          <Scatter data={timePerf.filter((d) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
-        </ScatterChart>
-      </ResponsiveContainer>
-    );
-  }
-
-  function renderDurationPerf(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <ScatterChart>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="duration" type="number" tick={{ fontSize: 9, fill: "#6b7280" }}
-            tickLine={false} tickFormatter={formatDuration} ticks={durationTicks} scale="log" domain={["auto", "auto"]} />
-          <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${v}`} />
-          <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
-            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
-          <Scatter data={durationPerf.filter((d) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
-          <Scatter data={durationPerf.filter((d) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
-        </ScatterChart>
-      </ResponsiveContainer>
-    );
-  }
 
   // ── Expandable chart card ─────────────────────────────────────────
 
@@ -235,10 +167,6 @@ export default function DashboardPage() {
     );
   }
 
-  const typeBadge = (type: string) => {
-    const v = type === "real" ? "default" : type === "funded" ? "secondary" : "outline";
-    return <Badge variant={v as "default" | "secondary" | "outline"}>{type}</Badge>;
-  };
 
   return (
     <div className="p-3 sm:p-5 space-y-4">
@@ -346,30 +274,45 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      {/* ── Row 2: Net daily P&L | Recent trades | Account balance ──────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
+      {/* ── Row 2: Daily P&L | Equity | Drawdown ─────────────────────────── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
         <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
 
-        {/* Recent trades */}
-        <Card>
+        <ChartCard id="equity" title={t("overview.accountBalance")} hasData={equityCurve.length > 0}
+          renderChart={(h) => renderEquity(h)} renderExpanded={() => renderEquity(400)} />
+
+        <ChartCard id="drawdown" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
+          renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
+      </div>
+
+      {/* ── Row 3: Calendar + Latest Trades ─────────────────────────────── */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 sm:gap-4 items-start">
+        <div className="xl:col-span-2">
+          <DashboardCalendar
+            accounts={accounts}
+            accountId={accountId || undefined}
+            initialLatestTrade={recentData?.items?.[0]}
+            onTradeUpdated={() => {
+              qc.invalidateQueries({ queryKey: ["trades"] });
+              qc.invalidateQueries({ queryKey: ["analytics"] });
+            }}
+          />
+        </div>
+
+        <Card className="xl:sticky xl:top-4">
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-3">
               <p className="text-xs font-semibold text-muted-foreground">{t("overview.recentTrades")}</p>
               <Link href="/dashboard/trades" className="text-xs text-primary hover:underline">{t("overview.allTrades")}</Link>
             </div>
-            <div className="space-y-0.5 overflow-y-auto overflow-x-hidden max-h-[180px]">
-              <div className="flex items-center text-[10px] text-muted-foreground font-medium py-1 border-b border-border">
-                <span className="w-20">Close Date</span>
-                <span className="flex-1 text-center">Symbol</span>
-                <span className="w-20 text-right">Net P&L</span>
-              </div>
+            <div className="space-y-0.5 overflow-y-auto overflow-x-hidden max-h-[480px]">
               {recentTrades.map((tr: Trade) => (
                 <div key={tr.id} onClick={() => setEditTrade(tr)}
-                  className="flex items-center text-xs py-1.5 cursor-pointer hover:bg-muted/50 rounded px-1 -mx-1 transition-colors">
-                  <span className="text-muted-foreground w-20">{tr.close_time ? format(new Date(tr.close_time), "MM/dd/yyyy") : "—"}</span>
-                  <span className="font-medium flex-1 text-center truncate">{tr.symbol}</span>
-                  <span className={`font-semibold w-20 text-right ${
+                  className="flex items-center text-xs py-2 cursor-pointer hover:bg-muted/50 rounded px-2 -mx-1 transition-colors">
+                  <span className="text-muted-foreground w-20 shrink-0">{tr.close_time ? format(new Date(tr.close_time), "dd.MM.yy") : "—"}</span>
+                  <span className="font-medium flex-1 truncate">{tr.symbol}</span>
+                  <span className={`font-semibold shrink-0 ${
                     tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
                     {tr.profit_loss != null ? fmtAbs(tr.profit_loss, tr.currency) : "—"}
@@ -382,113 +325,8 @@ export default function DashboardPage() {
             </div>
           </CardContent>
         </Card>
-
-        <ChartCard id="equity" title={t("overview.accountBalance")} hasData={equityCurve.length > 0}
-          renderChart={(h) => renderEquity(h)} renderExpanded={() => renderEquity(400)} />
       </div>
 
-      {/* ── Row 3: Calendar + Drawdown / Time / Duration ─────────────────── */}
-      <div className="flex flex-col xl:flex-row gap-3 sm:gap-4 items-start">
-        <div className="flex-1 min-w-0 w-full">
-          <DashboardCalendar
-            accounts={accounts}
-            accountId={accountId || undefined}
-            initialLatestTrade={recentData?.items?.[0]}
-            onTradeUpdated={() => {
-              qc.invalidateQueries({ queryKey: ["trades"] });
-              qc.invalidateQueries({ queryKey: ["analytics"] });
-            }}
-          />
-        </div>
-
-        <div className="hidden xl:flex flex-col gap-4 w-[360px] shrink-0">
-          <ChartCard id="drawdown" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
-            renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
-
-          {isPro && (
-            <ChartCard id="timeperf" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
-              renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
-          )}
-        </div>
-      </div>
-
-      {/* ── Row 4: Trade duration performance (Pro only) ──────────────────── */}
-      {isPro && (
-        <ChartCard id="duration" title={t("overview.tradeDuration")} hasData={durationPerf.length > 0}
-          className="xl:max-w-[calc(100%-360px-1rem)]"
-          renderChart={(h) => renderDurationPerf(h)} renderExpanded={() => renderDurationPerf(400)} />
-      )}
-
-      {/* ── Drawdown / Time perf for smaller screens ──────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 xl:hidden">
-        <ChartCard id="drawdown-sm" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
-          renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
-        {isPro && (
-          <ChartCard id="timeperf-sm" title={t("overview.timePerformance")} hasData={timePerf.length > 0}
-            renderChart={(h) => renderTimePerf(h)} renderExpanded={() => renderTimePerf(400)} />
-        )}
-      </div>
-
-      {/* ── Accounts ───────────────────────────────────────────────────────── */}
-      <div>
-        <h3 className="text-lg font-semibold mb-3">{t("overview.accounts")}</h3>
-        {accounts.length === 0 ? (
-          <Card>
-            <CardContent className="p-8 text-center text-muted-foreground">
-              <Wallet size={32} className="mx-auto mb-2 opacity-40" />
-              <p>{t("overview.noAccounts")} <Link href="/dashboard/accounts" className="text-primary hover:underline">{t("overview.addAccountLink")}</Link></p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-            {accounts.map((acc) => {
-              const balance = acc.current_balance ?? acc.initial_balance;
-              const pnl = balance - acc.initial_balance;
-              const ddUsed = acc.max_drawdown && acc.initial_balance
-                ? Math.max(0, ((acc.initial_balance - balance) / acc.initial_balance) * 100)
-                : null;
-              return (
-                <Card key={acc.id}>
-                  <CardContent className="p-5">
-                    <div className="flex justify-between items-start mb-3">
-                      <div>
-                        <p className="font-semibold">{acc.name}</p>
-                        <p className="text-xs text-muted-foreground">{acc.broker || acc.prop_firm || "—"}</p>
-                      </div>
-                      {typeBadge(acc.account_type)}
-                    </div>
-                    <p className="text-xl font-bold">{currSym}{convert(balance, acc.currency).toLocaleString()}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                        {fmtCurrency(pnl, acc.currency)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("overview.from")} {currSym}{convert(acc.initial_balance, acc.currency).toLocaleString()}
-                      </span>
-                    </div>
-                    {acc.max_drawdown && ddUsed != null && (
-                      <div className="mt-3">
-                        <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
-                          <span>{t("overview.drawdown")}</span>
-                          <span>{ddUsed.toFixed(1)}% / {acc.max_drawdown}%</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              ddUsed / acc.max_drawdown > 0.8 ? "bg-red-500" : ddUsed / acc.max_drawdown > 0.5 ? "bg-yellow-500" : "bg-green-500"
-                            }`}
-                            style={{ width: `${Math.min(100, (ddUsed / acc.max_drawdown) * 100)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </div>
 
       {/* Trade edit modal */}
       {editTrade && (

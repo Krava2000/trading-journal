@@ -342,7 +342,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </aside>
 
         {/* Main content */}
-        <main className={`flex-1 overflow-auto ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
+        <main className={`flex-1 overflow-auto px-4 sm:px-6 lg:px-10 ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
           {/* Mobile top bar */}
           <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
             <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
