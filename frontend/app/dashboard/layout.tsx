@@ -102,7 +102,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const toolItems = [
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
-    { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial },
+    { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
   ];
 
   // Group 3: Bottom utility (larger gap)
@@ -110,7 +110,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const }] : []),
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
-    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0 },
+    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0, badgeColor: "green" as const },
   ];
 
   const allNavGroups = [
@@ -208,7 +208,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <p className="px-3 pt-1 pb-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-neutral-500">{group.label}</p>
                 )}
                 <div className="space-y-1">
-                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge }: any) => {
+                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, badgeColor }: any) => {
                     const active = pathname === href;
                     const locked = rp && !isPro;
                     return (
@@ -235,7 +235,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           className={`flex items-center ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm transition-colors ${
                             active
                               ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                              : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                              : showBadge && badgeColor === "green"
+                                ? "bg-green-500/15 text-green-400 hover:bg-green-500/25"
+                              : showBadge && badgeColor === "blue"
+                                ? "bg-blue-500/15 text-blue-400 hover:bg-blue-500/25"
+                                : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                           }`}
                         >
                           <Icon size={16} />
@@ -244,9 +248,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                               {label}
                               {sparkle && <Sparkles size={12} className="text-violet-400/70" />}
                             </span>
-                          )}
-                          {!collapsed && showBadge && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
                           )}
                           {!collapsed && href === "/dashboard/support" && unreadSupport > 0 && (
                             <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0">
