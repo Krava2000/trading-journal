@@ -344,8 +344,12 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         currency: form.currency || null,
         profit_loss: form.profit_loss ? Number(form.profit_loss) : null,
         mfe: form.mfe ? Number(form.mfe) : null,
-        open_time: new Date(form.open_time).toISOString(),
-        close_time: form.close_time ? new Date(form.close_time).toISOString() : null,
+        // Append "Z" so new Date() treats the datetime-local input as UTC,
+        // matching how backend returns and how slice(0,16) strips the TZ on
+        // load. Without this, each save shifted the value by the user's TZ
+        // offset (local→UTC roundtrip).
+        open_time: new Date(form.open_time + "Z").toISOString(),
+        close_time: form.close_time ? new Date(form.close_time + "Z").toISOString() : null,
         notes: form.notes || null,
         emotion: form.emotion || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
