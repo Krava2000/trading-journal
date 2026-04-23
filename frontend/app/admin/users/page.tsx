@@ -16,6 +16,16 @@ const PLAN_STYLES: Record<string, string> = {
   pro: "bg-violet-900/50 text-violet-400",
 };
 
+function timeAgo(iso: string | null): string {
+  if (!iso) return "—";
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 30 * 86400) return `${Math.floor(diff / 86400)}d ago`;
+  return format(new Date(iso), "dd.MM.yyyy");
+}
+
 function PlanCell({ userId, plan }: { userId: number; plan: string }) {
   const [loading, setLoading] = useState(false);
   const qc = useQueryClient();
@@ -163,7 +173,7 @@ export default function AdminUsersPage() {
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-left p-3">Registered</th>
-                <th className="text-left p-3">Last login</th>
+                <th className="text-left p-3">Last activity</th>
               </tr>
             </thead>
             <tbody>
@@ -236,8 +246,11 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="p-3 text-right">{u.trade_count}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>
-                  <td className="p-3 text-muted-foreground text-xs">
-                    {u.last_login_at ? format(new Date(u.last_login_at), "dd.MM.yyyy HH:mm") : "—"}
+                  <td
+                    className="p-3 text-muted-foreground text-xs"
+                    title={u.last_activity_at ? format(new Date(u.last_activity_at), "dd.MM.yyyy HH:mm") : ""}
+                  >
+                    {timeAgo(u.last_activity_at)}
                   </td>
                 </tr>
               ))}

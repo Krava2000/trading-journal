@@ -1,22 +1,11 @@
-"""Tests for /auth/demo cooldown: we skip the expensive reseed on
-back-to-back clicks but always refresh once the window expires."""
+"""Tests for demo-user lifecycle: /auth/demo is idempotent (never wipes
+on its own), while ``reseed_demo_user`` (called by the daily demo-reseed
+daemon) is the only place that regenerates fresh data."""
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
-import pytest
-
-from backend.routers import auth as auth_router
-from backend.models import User, Trade, Account
+from backend.models import User, Trade, Account, TradeDirection, TradeStatus
 from backend.tests.conftest import TestSession
-
-
-@pytest.fixture(autouse=True)
-def reset_cooldown_state():
-    """Demo cooldown is process-local — reset between tests so one test's
-    state does not bleed into the next."""
-    auth_router._last_demo_seed.clear()
-    yield
-    auth_router._last_demo_seed.clear()
 
 
 def _call_demo(client, lang="ru"):
@@ -32,7 +21,6 @@ def test_first_call_seeds_demo_user(client):
     try:
         user = db.query(User).filter(User.username == "demo").first()
         assert user is not None
-        # Seed produced an account and some trades
         assert db.query(Account).filter(Account.user_id == user.id).count() >= 1
         assert db.query(Trade).join(Account, Account.id == Trade.account_id) \
                  .filter(Account.user_id == user.id).count() > 0
@@ -40,17 +28,18 @@ def test_first_call_seeds_demo_user(client):
         db.close()
 
 
-def test_second_call_within_cooldown_skips_reseed(client):
+def test_second_call_does_not_wipe(client):
+    """Repeated /auth/demo must keep the existing demo user and its data.
+    Reseeding now happens only via the daily daemon, never in the request
+    path — so two concurrent visitors can't race on INSERT and a later
+    visitor can't pull the rug from under an earlier one's session."""
     _call_demo(client)
 
-    # Add a marker trade the normal seed would never insert. If a reseed
-    # happens on the second /demo call, _wipe_demo_user deletes it.
     db = TestSession()
     try:
         user = db.query(User).filter(User.username == "demo").first()
-        assert user is not None
+        original_id = user.id
         account = db.query(Account).filter(Account.user_id == user.id).first()
-        from backend.models import TradeDirection, TradeStatus
         marker = Trade(
             account_id=account.id,
             user_id=user.id,
@@ -70,28 +59,31 @@ def test_second_call_within_cooldown_skips_reseed(client):
     finally:
         db.close()
 
-    _call_demo(client)  # within cooldown — should NOT reseed
+    _call_demo(client)
 
     db = TestSession()
     try:
+        user = db.query(User).filter(User.username == "demo").first()
+        assert user.id == original_id, "demo user id changed — a wipe happened"
         still_there = db.query(Trade).filter(Trade.id == marker_id).first()
-        assert still_there is not None, "cooldown click wiped data — reseed should have been skipped"
+        assert still_there is not None, "marker trade was wiped by /auth/demo"
     finally:
         db.close()
 
 
-def test_reseed_happens_after_cooldown_expires(client):
-    _call_demo(client)
+def test_reseed_demo_user_wipes_and_recreates():
+    """The explicit ``reseed_demo_user`` (called by the daily daemon) is
+    what produces fresh demo data: wipe existing, then recreate."""
+    from backend.demo_seed import seed_demo_user, reseed_demo_user
 
-    # Insert marker as in the previous test
     db = TestSession()
     try:
-        user = db.query(User).filter(User.username == "demo").first()
-        account = db.query(Account).filter(Account.user_id == user.id).first()
-        from backend.models import TradeDirection, TradeStatus
+        original = seed_demo_user(db, lang="ru")
+        db.commit()
+        account = db.query(Account).filter(Account.user_id == original.id).first()
         marker = Trade(
             account_id=account.id,
-            user_id=user.id,
+            user_id=original.id,
             symbol="MARKER_XYZ",
             direction=TradeDirection.buy,
             status=TradeStatus.closed,
@@ -104,37 +96,38 @@ def test_reseed_happens_after_cooldown_expires(client):
         )
         db.add(marker)
         db.commit()
-        marker_id = marker.id
     finally:
         db.close()
 
-    # Rewind the cached timestamp past the cooldown
-    auth_router._last_demo_seed["ru"] = (
-        datetime.now(timezone.utc) - auth_router.DEMO_RESEED_COOLDOWN - timedelta(seconds=1)
-    )
-
-    _call_demo(client)  # cooldown expired — reseed must run
+    # Fresh session for the daemon's reseed — matches production where the
+    # daemon holds its own session, never the one handling requests.
+    db = TestSession()
+    try:
+        reseed_demo_user(db, lang="ru")
+        db.commit()
+    finally:
+        db.close()
 
     db = TestSession()
     try:
-        gone = db.query(Trade).filter(Trade.id == marker_id).first()
-        assert gone is None, "expired cooldown did not trigger a reseed"
+        gone = db.query(Trade).filter(Trade.symbol == "MARKER_XYZ").first()
+        assert gone is None, "reseed did not wipe the marker trade"
+        recreated = db.query(User).filter(User.username == "demo").first()
+        assert recreated is not None, "reseed did not recreate the demo user"
+        # Fresh data: seeded trades belong to the new user
+        assert db.query(Trade).join(Account, Account.id == Trade.account_id) \
+                 .filter(Account.user_id == recreated.id).count() > 0
     finally:
         db.close()
 
 
-def test_en_and_ru_cooldowns_are_independent(client):
+def test_en_and_ru_are_independent(client):
     _call_demo(client, lang="ru")
     _call_demo(client, lang="en")
 
-    # Both users should exist even though they were seeded back-to-back
     db = TestSession()
     try:
         assert db.query(User).filter(User.username == "demo").first() is not None
         assert db.query(User).filter(User.username == "demo_en").first() is not None
     finally:
         db.close()
-
-    # Each language tracked separately
-    assert "ru" in auth_router._last_demo_seed
-    assert "en" in auth_router._last_demo_seed

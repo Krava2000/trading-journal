@@ -93,6 +93,21 @@ def get_current_user(
         if token_iat < user.password_changed_at:
             raise credentials_exception
 
+    # Throttled activity stamp: at most one UPDATE per user per 60s.
+    # Drives the "Last activity" column in the admin panel. Swallow errors so
+    # a transient write failure never blocks request-handling.
+    # SQLite strips tzinfo on read, so treat naive datetimes as UTC.
+    now = datetime.now(timezone.utc)
+    last = user.last_activity_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    if last is None or (now - last) > timedelta(seconds=60):
+        try:
+            user.last_activity_at = now
+            db.commit()
+        except Exception:
+            db.rollback()
+
     return user
 
 

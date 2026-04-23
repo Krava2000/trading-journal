@@ -41,6 +41,7 @@ class User(Base):
     stripe_customer_id = Column(String, nullable=True, unique=True)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    last_activity_at = Column(DateTime(timezone=True), nullable=True)
     base_currency = Column(String, default="USD")
     has_viewed_tutorial = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

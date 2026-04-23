@@ -698,14 +698,43 @@ def _wipe_demo_user(db: Session, user_id: int):
 
 
 def seed_demo_user(db: Session, lang: str = "ru"):
-    """Create or refresh the demo user with pre-seeded data."""
+    """Return the demo user, creating it on first call.
+
+    Idempotent: if the demo user already exists, it's returned as-is.
+    Fresh data is produced by ``reseed_demo_user`` via the daily daemon
+    ``demo_reseed`` — never in the request path, which would race
+    between concurrent visitors and leave active sessions pointing
+    at a deleted ``user_id``.
+    """
+    is_en = lang == "en"
+    username = DEMO_USERNAME_EN if is_en else DEMO_USERNAME
+
+    existing = db.query(User).filter(User.username == username).first()
+    if existing:
+        return existing
+    return _create_demo_user(db, lang=lang)
+
+
+def reseed_demo_user(db: Session, lang: str = "ru"):
+    """Wipe the demo user (if any) and recreate with fresh pre-seeded data.
+
+    Only called by the daily ``demo_reseed`` daemon — never from an HTTP
+    handler, so concurrent visitors can never observe a half-wiped demo.
+    """
+    is_en = lang == "en"
+    username = DEMO_USERNAME_EN if is_en else DEMO_USERNAME
+
+    existing = db.query(User).filter(User.username == username).first()
+    if existing:
+        _wipe_demo_user(db, existing.id)
+    return _create_demo_user(db, lang=lang)
+
+
+def _create_demo_user(db: Session, lang: str = "ru"):
+    """Internal: create a fresh demo user. Assumes none exists."""
     is_en = lang == "en"
     username = DEMO_USERNAME_EN if is_en else DEMO_USERNAME
     email = DEMO_EMAIL_EN if is_en else DEMO_EMAIL
-
-    user = db.query(User).filter(User.username == username).first()
-    if user:
-        _wipe_demo_user(db, user.id)
 
     # Pick content based on language
     if is_en:

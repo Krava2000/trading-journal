@@ -244,6 +244,17 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration users.last_login_at failed: %s", e)
+    # users.last_activity_at — stamped by get_current_user on every authed
+    # request (throttled to at most once per 60s). Shown in admin instead of
+    # last_login_at so the dashboard reflects real engagement.
+    try:
+        if is_postgres:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ"))
+        else:
+            conn.execute(text("ALTER TABLE users ADD COLUMN last_activity_at TIMESTAMP"))
+    except Exception as e:
+        if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+            logger.warning("Migration users.last_activity_at failed: %s", e)
     # ai_mentor_messages.is_visible
     try:
         if is_postgres:
@@ -377,7 +388,7 @@ with engine.connect() as conn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed
     loop = asyncio.get_running_loop()
     mt5_sync.set_loop(loop)
     bybit_sync.set_loop(loop)
@@ -385,6 +396,7 @@ async def lifespan(app: FastAPI):
     db_backup.start_backup_thread()
     ctrader_sync.start_sync_loop()
     subscription_expiry.start_expiry_thread()
+    demo_reseed.start_demo_reseed_thread()
     yield
 
 

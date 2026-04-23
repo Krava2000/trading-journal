@@ -231,6 +231,7 @@ export interface AdminUser {
   is_admin: boolean;
   created_at: string;
   last_login_at: string | null;
+  last_activity_at: string | null;
   account_count: number;
   account_platforms?: Array<"mt5" | "binance" | "bybit" | "ctrader" | "manual">;
   trade_count: number;
