@@ -37,6 +37,10 @@ def _count_this_week(user_id: int, db: Session) -> int:
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=1500)
+    account_id: int | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+    symbol: str | None = None
 
 
 class MentorMessageOut(BaseModel):
@@ -95,8 +99,8 @@ def ask_mentor(
 
     # Collect context
     from .ai_analysis import _collect_stats, _collect_diary_data
-    stats = _collect_stats(user, db)
-    diary = _collect_diary_data(user, db)
+    stats = _collect_stats(user, db, account_id=body.account_id, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
+    diary = _collect_diary_data(user, db, account_id=body.account_id, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
 
     if not stats and not diary:
         raise HTTPException(400, "Not enough data for AI analysis. Add more trades first.")

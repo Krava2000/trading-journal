@@ -1792,17 +1792,17 @@ function AnalyticsPageContent() {
 
         {/* ── AI ANALYSIS ──────────────────────────────────────────────────── */}
         <TabsContent value="ai">
-          <AIAnalysisTab />
+          <AIAnalysisTab accountId={accountId} />
         </TabsContent>
 
         {/* ── AI DIARY ──────────────────────────────────────────────────────── */}
         <TabsContent value="ai-diary">
-          <AIDiaryTab />
+          <AIDiaryTab accountId={accountId} />
         </TabsContent>
 
         {/* ── AI MENTOR ─────────────────────────────────────────────────────── */}
         <TabsContent value="ai-mentor">
-          <AIMentorTab />
+          <AIMentorTab accountId={accountId} />
         </TabsContent>
       </Tabs>
     </div>
@@ -1845,7 +1845,7 @@ function AnalyticsPageContent() {
 }
 
 
-function AIDiaryTab() {
+function AIDiaryTab({ accountId }: { accountId?: string }) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
   const { data: diary, isLoading } = useAIDiary();
@@ -1872,7 +1872,8 @@ function AIDiaryTab() {
   };
 
   const handleGenerate = () => {
-    const params: { lang: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
+    const params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
+    if (accountId) params.account_id = accountId;
     if (filterMode === "filtered") {
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo) params.date_to = dateTo;
@@ -2060,7 +2061,7 @@ function AIDiaryTab() {
   );
 }
 
-function AIAnalysisTab() {
+function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
   const { data: ai, isLoading } = useAIAnalysis();
@@ -2087,7 +2088,8 @@ function AIAnalysisTab() {
   };
 
   const handleGenerate = () => {
-    const params: { lang: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
+    const params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
+    if (accountId) params.account_id = accountId;
     if (filterMode === "filtered") {
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo) params.date_to = dateTo;
@@ -2239,15 +2241,28 @@ function AIAnalysisTab() {
 }
 
 // ── AI MENTOR TAB ─────────────────────────────────────────────────────────────
-function AIMentorTab() {
+function AIMentorTab({ accountId }: { accountId?: string }) {
   const t = useT();
   const isDemo = useAuthStore((s) => s.user?.username === "demo" || s.user?.username === "demo_en");
   const { data: history = [] } = useAIMentorHistory();
   const { data: remaining } = useAIMentorRemaining();
+  const { data: symbols = [] } = useSymbols();
   const askMutation = useAskMentor();
   const deleteMutation = useDeleteMentorMessage();
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
+
+  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
+  const [symbolDropdownOpen, setSymbolDropdownOpen] = useState(false);
+  const [symbolSearch, setSymbolSearch] = useState("");
+  const symbolBtnRef = useRef<HTMLDivElement>(null);
+
+  const toggleSymbol = (s: string) => {
+    setSelectedSymbols((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
+  };
 
   const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
   const limitReached = (remaining?.remaining ?? 0) <= 0;
@@ -2255,7 +2270,16 @@ function AIMentorTab() {
   function handleAsk() {
     if (!question.trim() || wordCount > 200 || limitReached) return;
     setError("");
-    askMutation.mutate(question.trim(), {
+    const params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = {
+      question: question.trim(),
+    };
+    if (accountId) params.account_id = accountId;
+    if (filterMode === "filtered") {
+      if (dateFrom) params.date_from = dateFrom;
+      if (dateTo) params.date_to = dateTo;
+      if (selectedSymbols.length) params.symbol = selectedSymbols.join(",");
+    }
+    askMutation.mutate(params, {
       onSuccess: () => setQuestion(""),
       onError: (err: unknown) => {
         const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
@@ -2289,6 +2313,83 @@ function AIMentorTab() {
               className="w-full bg-background border border-input rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-ring resize-none"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleAsk(); } }}
             />
+
+            {/* Filter toggle */}
+            <div className="flex gap-4 border-b border-border">
+              {([["all", t("analytics.aiAllTrades")], ["filtered", t("analytics.aiFilteredTrades")]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setFilterMode(key as "all" | "filtered")}
+                  className={`pb-2 text-sm font-medium transition-colors border-b-2 -mb-px ${filterMode === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                >{label}</button>
+              ))}
+            </div>
+
+            {/* Filter controls */}
+            {filterMode === "filtered" && (
+              <div className="flex flex-wrap gap-2 items-end">
+                <div className="flex-1 min-w-[120px]">
+                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
+                  <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-sm h-9" />
+                </div>
+                <div className="flex-1 min-w-[120px]">
+                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
+                  <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-sm h-9" />
+                </div>
+                <div className="flex-1 min-w-[140px]" ref={symbolBtnRef}>
+                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
+                  <button
+                    onClick={() => setSymbolDropdownOpen((v) => !v)}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
+                  >
+                    <span className={`truncate ${selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
+                      {selectedSymbols.length ? selectedSymbols.join(", ") : t("analytics.aiAllInstruments")}
+                    </span>
+                    <ChevronDown size={14} className="text-muted-foreground shrink-0" />
+                  </button>
+                  {symbolDropdownOpen && symbolBtnRef.current && (() => {
+                    const rect = symbolBtnRef.current!.getBoundingClientRect();
+                    return (
+                      <>
+                        <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
+                        <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={{ top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: "min(320px, 50vh)" }}>
+                          <div className="p-1.5 border-b border-border shrink-0">
+                            <input
+                              autoFocus
+                              value={symbolSearch}
+                              onChange={(e) => setSymbolSearch(e.target.value)}
+                              placeholder="Search..."
+                              className="w-full px-2.5 py-1.5 rounded-md bg-muted text-sm outline-none placeholder:text-muted-foreground"
+                            />
+                          </div>
+                          <div className="overflow-y-auto p-1">
+                            {symbols.filter((s) => s.toLowerCase().includes(symbolSearch.toLowerCase())).map((s) => (
+                              <button
+                                key={s}
+                                onClick={() => toggleSymbol(s)}
+                                className={`w-full text-left px-3 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${selectedSymbols.includes(s) ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}
+                              >
+                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${selectedSymbols.includes(s) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
+                                  {selectedSymbols.includes(s) && <X size={10} className="text-primary-foreground" />}
+                                </span>
+                                {s}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+                {(dateFrom || dateTo || selectedSymbols.length > 0) && (
+                  <button
+                    onClick={() => { setDateFrom(""); setDateTo(""); setSelectedSymbols([]); }}
+                    className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  >{t("analytics.aiClearFilter")}</button>
+                )}
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Button

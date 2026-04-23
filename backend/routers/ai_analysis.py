@@ -44,12 +44,15 @@ def _get_cached(user_id: int, db: Session, analysis_type: str = "stats") -> AIAn
     ).order_by(AIAnalysis.created_at.desc()).first()
 
 
-def _collect_stats(user: User, db: Session, *, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
+def _collect_stats(user: User, db: Session, *, account_id: int | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
     """Collect aggregated analytics for the AI prompt. Returns None if no trades."""
     from ..models import Trade, Account, Rule, TradeRuleCheck, Confluence, TradeConfluence
     from sqlalchemy import case
 
-    account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
+    if account_id:
+        account_ids = [account_id]
+    else:
+        account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
     if not account_ids:
         return None
 
@@ -312,6 +315,7 @@ def get_analysis(
 @router.post("/generate")
 def generate_analysis(
     lang: str = Query("ru"),
+    account_id: int | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     symbol: str | None = Query(None),
@@ -334,7 +338,7 @@ def generate_analysis(
         raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
 
     # Collect stats (with optional filters)
-    stats = _collect_stats(user, db, date_from=date_from, date_to=date_to, symbol=symbol)
+    stats = _collect_stats(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
     if not stats:
         raise HTTPException(status_code=400, detail="Not enough trades (minimum 5)")
 
@@ -380,12 +384,15 @@ def generate_analysis(
 
 # ── Diary & Notes AI Analysis ─────────────────────────────────────────────────
 
-def _collect_diary_data(user: User, db: Session, *, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
+def _collect_diary_data(user: User, db: Session, *, account_id: int | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
     """Collect trade notes + diary entries for AI diary analysis."""
     import re
     from ..models import Trade, Account, DailyNote
 
-    account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
+    if account_id:
+        account_ids = [account_id]
+    else:
+        account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
     if not account_ids:
         return None
 
@@ -513,6 +520,7 @@ def get_diary_analysis(
 @router.post("/diary/generate")
 def generate_diary_analysis(
     lang: str = Query("ru"),
+    account_id: int | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     symbol: str | None = Query(None),
@@ -532,7 +540,7 @@ def generate_diary_analysis(
     if used >= MAX_PER_WEEK:
         raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
 
-    data = _collect_diary_data(user, db, date_from=date_from, date_to=date_to, symbol=symbol)
+    data = _collect_diary_data(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
     if not data:
         raise HTTPException(status_code=400, detail="Not enough notes (minimum 5 trade notes or 3 diary entries)")
 

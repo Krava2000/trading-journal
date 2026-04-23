@@ -58,8 +58,9 @@ export function useAIAnalysis() {
 export function useGenerateAIAnalysis() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { lang: string; date_from?: string; date_to?: string; symbol?: string }) => {
+    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) => {
       const p = new URLSearchParams({ lang: params.lang });
+      if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
       if (params.date_to) p.set("date_to", params.date_to);
       if (params.symbol) p.set("symbol", params.symbol);
@@ -80,8 +81,9 @@ export function useAIDiary() {
 export function useGenerateAIDiary() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { lang: string; date_from?: string; date_to?: string; symbol?: string }) => {
+    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) => {
       const p = new URLSearchParams({ lang: params.lang });
+      if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
       if (params.date_to) p.set("date_to", params.date_to);
       if (params.symbol) p.set("symbol", params.symbol);
@@ -111,8 +113,14 @@ export function useAIMentorRemaining() {
 export function useAskMentor() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (question: string) =>
-      api.post<import("./types").MentorMessage>("/ai-mentor/ask", { question }).then((r) => r.data),
+    mutationFn: (params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) =>
+      api.post<import("./types").MentorMessage>("/ai-mentor/ask", {
+        question: params.question,
+        ...(params.account_id ? { account_id: Number(params.account_id) } : {}),
+        ...(params.date_from ? { date_from: params.date_from } : {}),
+        ...(params.date_to ? { date_to: params.date_to } : {}),
+        ...(params.symbol ? { symbol: params.symbol } : {}),
+      }).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEYS.aiMentor() });
       qc.invalidateQueries({ queryKey: KEYS.aiMentorRemaining() });
