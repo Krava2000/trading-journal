@@ -229,6 +229,24 @@ def _collect_stats(user: User, db: Session, *, date_from: str | None = None, dat
     if sess_rows:
         stats["by_session"] = {r.session: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1), "pnl": round(float(r.pnl or 0), 0)} for r in sess_rows}
 
+    # By setup/confluence
+    conf_rows = db.query(
+        Confluence.name,
+        func.count().label("total"),
+        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
+        func.sum(Trade.profit_loss).label("pnl"),
+        func.avg(Trade.profit_loss).label("avg_pnl"),
+    ).select_from(Trade).join(TradeConfluence, Trade.id == TradeConfluence.trade_id).join(
+        Confluence, TradeConfluence.confluence_id == Confluence.id
+    ).filter(*pnl_filter).group_by(Confluence.name).all()
+
+    if conf_rows:
+        stats["by_setup"] = {
+            r.name: {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
+                      "pnl": round(float(r.pnl or 0), 0), "avg_pnl": round(float(r.avg_pnl or 0), 0)}
+            for r in conf_rows
+        }
+
     return stats
 
 
@@ -256,7 +274,7 @@ No introductions, no conclusions, no numbering — just the insights separated b
 
 The data may include: by_symbol (per-instrument stats), by_direction (long vs short), by_day_of_week,
 by_trades_per_day (overtrading patterns — does performance drop when taking many trades?),
-commission/swap totals, and optionally by_rule, by_emotion, by_session if the trader has labeled their trades.
+commission/swap totals, and optionally by_setup (per-setup/confluence performance), by_rule, by_emotion, by_session if the trader has labeled their trades.
 {lang_instruction}"""
 
     user_msg = f"Here are the trader's aggregated statistics (currency: {currency}):\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
