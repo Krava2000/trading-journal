@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
@@ -120,6 +121,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   ];
 
   const [openInfo, setOpenInfo] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   const [verifyResending, setVerifyResending] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
   const { feature: paywallFeature, show: showPaywall, hide: hidePaywall } = usePaywallStore();
@@ -269,9 +272,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           )}
                         </Link>
                         )}
-                        {openInfo === href && infoKey && (
+                        {openInfo === href && infoKey && mounted && createPortal(
                           <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setOpenInfo(null)}>
-                            <div className="w-[calc(100%-2rem)] max-w-sm max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                            <div className="w-[calc(100%-2rem)] max-w-xl max-h-[80vh] overflow-y-auto rounded-xl border border-border bg-popover p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-start justify-between mb-3">
                                 <div className="flex items-center gap-2">
                                   <Icon size={18} className="text-primary" />
@@ -285,7 +288,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 {t(infoKey)}
                               </div>
                             </div>
-                          </div>
+                          </div>,
+                          document.body
                         )}
                       </div>
                     );
