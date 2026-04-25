@@ -4,7 +4,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -45,55 +45,9 @@ class TestParseDbUrl:
         assert info["scheme"] == "sqlite"
 
 
-# ── Retention ──────────────────────────────────────────────────────────────────
-
-class TestCleanupOldBackups:
-    def _make_file(self, dir_path: Path, name: str, age_days: float) -> Path:
-        p = dir_path / name
-        p.write_bytes(b"x")
-        age_sec = age_days * 86400
-        mtime = time.time() - age_sec
-        os.utime(p, (mtime, mtime))
-        return p
-
-    def test_deletes_older_than_keep_days(self, tmp_path):
-        old = self._make_file(tmp_path, "trading_journal_old.dump", age_days=10)
-        fresh = self._make_file(tmp_path, "trading_journal_new.dump", age_days=1)
-        deleted = db_backup.cleanup_old_backups(tmp_path, keep_days=5)
-        assert deleted == 1
-        assert not old.exists()
-        assert fresh.exists()
-
-    def test_keeps_file_exactly_at_boundary(self, tmp_path):
-        # Boundary is strictly-older-than cutoff, so a file right at the edge stays
-        boundary = self._make_file(tmp_path, "boundary.dump", age_days=4.99)
-        db_backup.cleanup_old_backups(tmp_path, keep_days=5)
-        assert boundary.exists()
-
-    def test_ignores_unrelated_extensions(self, tmp_path):
-        note = self._make_file(tmp_path, "note.txt", age_days=100)
-        db_backup.cleanup_old_backups(tmp_path, keep_days=5)
-        # Only .dump and .db are pruned — other files are left alone
-        assert note.exists()
-
-    def test_ignores_tmp_files(self, tmp_path):
-        # In-progress dumps end in .tmp and must not be touched by retention
-        tmp = self._make_file(tmp_path, "trading_journal_wip.dump.tmp", age_days=100)
-        db_backup.cleanup_old_backups(tmp_path, keep_days=5)
-        assert tmp.exists()
-
-    def test_missing_directory_is_noop(self, tmp_path):
-        assert db_backup.cleanup_old_backups(tmp_path / "nope", keep_days=5) == 0
-
-    def test_zero_keep_days_deletes_everything(self, tmp_path):
-        f = self._make_file(tmp_path, "a.dump", age_days=0.01)
-        db_backup.cleanup_old_backups(tmp_path, keep_days=0)
-        assert not f.exists()
-
-    def test_deletes_sqlite_backups_too(self, tmp_path):
-        old_sqlite = self._make_file(tmp_path, "sqlite_old.db", age_days=10)
-        db_backup.cleanup_old_backups(tmp_path, keep_days=5)
-        assert not old_sqlite.exists()
+# Note: local-retention helpers (cleanup_old_backups, _latest_backup_mtime)
+# were removed when the daemon moved to Drive-only. Drive retention is
+# tested in test_gdrive_backup.py.
 
 
 # ── make_backup (SQLite branch only — pg_dump needs real Postgres) ────────────
@@ -204,19 +158,43 @@ class TestMakeUploadsBackup:
         assert tmps == []
 
 
-class TestLatestBackupMtime:
-    def test_empty_dir_returns_none(self, tmp_path):
-        assert db_backup._latest_backup_mtime(tmp_path) is None
+class TestDriveLatestBackupTime:
+    """The catch-up decision now reads Drive instead of local mtimes."""
 
-    def test_missing_dir_returns_none(self, tmp_path):
-        assert db_backup._latest_backup_mtime(tmp_path / "nope") is None
+    def test_empty_drive_returns_none(self):
+        from unittest.mock import patch
+        with patch("backend.gdrive_backup.list_backups", return_value=[]):
+            assert db_backup._drive_latest_backup_time() is None
 
-    def test_returns_latest_mtime(self, tmp_path):
-        (tmp_path / "old.dump").write_bytes(b"x")
-        old_mtime = time.time() - 86400
-        os.utime(tmp_path / "old.dump", (old_mtime, old_mtime))
-        (tmp_path / "new.dump").write_bytes(b"x")
-        latest = db_backup._latest_backup_mtime(tmp_path)
-        assert latest is not None
-        # The "new" file was touched just now, so latest ≈ now
-        assert abs(latest - time.time()) < 5
+    def test_returns_latest_drive_createdtime(self):
+        from unittest.mock import patch
+        files = [
+            {"name": "trading_journal_2026-04-20_120000.dump",
+             "createdTime": "2026-04-20T12:00:00Z"},
+            {"name": "trading_journal_2026-04-25_010000.dump",
+             "createdTime": "2026-04-25T01:00:00Z"},  # most recent
+            {"name": "trading_journal_2026-04-22_180000.dump",
+             "createdTime": "2026-04-22T18:00:00Z"},
+        ]
+        with patch("backend.gdrive_backup.list_backups", return_value=files):
+            ts = db_backup._drive_latest_backup_time()
+        assert ts is not None
+        # The 2026-04-25 entry should win
+        assert datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().startswith(
+            "2026-04-25T01:00:00"
+        )
+
+    def test_ignores_unrelated_drive_files(self):
+        """Files in the same folder that aren't ours (a human dropped a doc)
+        must not be considered when picking the catch-up cutoff."""
+        from unittest.mock import patch
+        files = [
+            {"name": "random_doc.txt", "createdTime": "2030-01-01T00:00:00Z"},
+            {"name": "trading_journal_2026-04-25_010000.dump",
+             "createdTime": "2026-04-25T01:00:00Z"},
+        ]
+        with patch("backend.gdrive_backup.list_backups", return_value=files):
+            ts = db_backup._drive_latest_backup_time()
+        # Should only see the .dump, not the unrelated 2030 doc
+        assert ts is not None
+        assert datetime.fromtimestamp(ts, tz=timezone.utc).year == 2026

@@ -1,13 +1,19 @@
-"""Automatic daily DB backup.
+"""Automatic daily DB backup — uploaded to Google Drive only.
 
 Started from main.lifespan as a background thread. At every local midnight,
-runs pg_dump (or a file copy for SQLite in dev/tests) and then prunes dumps
-older than settings.BACKUP_KEEP_DAYS. A catch-up backup runs on first
-startup so a midnight restart doesn't miss the window.
+runs pg_dump (or a file copy for SQLite in dev/tests), zips the uploads
+tree alongside it, uploads both to Drive, and deletes the local copies.
+A catch-up backup runs on first startup if Drive's most recent backup is
+older than 24 hours, so a restart past the scheduled hour doesn't silently
+skip a day.
 
 pg_dump must be available: either on PATH, or override via settings.PG_DUMP_PATH.
 On Windows PostgreSQL installs the binary lives under
 ``C:\\Program Files\\PostgreSQL\\<ver>\\bin\\pg_dump.exe``.
+
+Drive must be configured (GDRIVE_BACKUP_ENABLED + folder + credentials)
+for the backup thread to start at all — otherwise the dumps would have
+nowhere to go.
 """
 from __future__ import annotations
 
@@ -15,6 +21,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import zipfile
@@ -158,60 +165,40 @@ def make_uploads_backup(backup_dir: Path, uploads_dir: Path) -> Path | None:
     return final
 
 
-# ── Retention ─────────────────────────────────────────────────────────────────
+# ── Catch-up: when did Drive last receive a backup? ──────────────────────────
 
-# Extensions we recognize as our own backups. Anything else in the dir is
-# left alone by retention so a human-dropped file never gets nuked.
-_BACKUP_EXTENSIONS = (".dump", ".db", ".zip")
-
-
-def cleanup_old_backups(backup_dir: Path, keep_days: int) -> int:
-    """Delete backup files older than ``keep_days``. Returns number deleted.
-
-    Uses file mtime rather than parsing the timestamp out of the filename so
-    it keeps working if the naming scheme ever changes. Ignores ``.tmp``
-    files — they either belong to an in-progress dump or were orphaned on a
-    crash and are cheap to leave for manual review.
-    """
-    if not backup_dir.exists():
-        return 0
-    cutoff = time.time() - max(0, keep_days) * 86400
-    deleted = 0
-    for f in backup_dir.iterdir():
-        if not f.is_file():
+def _drive_latest_backup_time() -> float | None:
+    """Return the timestamp of the most recent Drive-stored backup, or
+    ``None`` if there are none / Drive is unreachable. Used to decide
+    whether a startup catch-up cycle is needed."""
+    from . import gdrive_backup
+    files = gdrive_backup.list_backups()
+    latest = 0.0
+    for f in files:
+        if not gdrive_backup._is_backup_file(f.get("name", "")):
             continue
-        if f.suffix not in _BACKUP_EXTENSIONS:
-            continue
-        if f.stat().st_mtime >= cutoff:
+        created = f.get("createdTime")
+        if not created:
             continue
         try:
-            f.unlink()
-            deleted += 1
-        except OSError as e:
-            logger.warning("Failed to delete old backup %s: %s", f, e)
-    return deleted
-
-
-def _latest_backup_mtime(backup_dir: Path) -> float | None:
-    if not backup_dir.exists():
-        return None
-    latest = 0.0
-    for f in backup_dir.iterdir():
-        if f.is_file() and f.suffix in _BACKUP_EXTENSIONS:
-            latest = max(latest, f.stat().st_mtime)
+            ts = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        latest = max(latest, ts)
     return latest or None
 
 
 # ── Scheduler thread ───────────────────────────────────────────────────────────
 
 def _mirror_to_gdrive_safe(local_path: Path) -> None:
-    """Invoke the Google Drive mirror if it's configured. Separate helper
-    so a crash there can't nuke the scheduler loop."""
+    """Upload one file to Drive. Separate helper so a crash here can't
+    nuke the scheduler loop. Drive retention runs once per cycle in
+    ``_run_cycle`` rather than per file."""
     try:
         from . import gdrive_backup
-        gdrive_backup.mirror_to_gdrive(local_path)
+        gdrive_backup.upload_file(local_path)
     except Exception:
-        logger.exception("Drive mirror failed for %s", local_path)
+        logger.exception("Drive upload failed for %s", local_path)
 
 
 def _seconds_until_next_midnight(now: datetime | None = None) -> float:
@@ -222,7 +209,9 @@ def _seconds_until_next_midnight(now: datetime | None = None) -> float:
 
 
 def start_backup_thread(stop_event: threading.Event | None = None) -> threading.Thread | None:
-    """Start the daily backup daemon. No-op if disabled in settings.
+    """Start the daily backup daemon. No-op if disabled or if Drive isn't
+    configured — backups now go to Drive only, so skipping Drive means
+    skipping the cycle entirely.
 
     Returns the thread handle (for tests) or None if backups are disabled.
     """
@@ -230,38 +219,46 @@ def start_backup_thread(stop_event: threading.Event | None = None) -> threading.
         logger.info("Automatic DB backup disabled (BACKUP_ENABLED=false)")
         return None
 
-    backup_dir = Path(settings.BACKUP_DIR)
+    from . import gdrive_backup
+    if not gdrive_backup._is_enabled():
+        logger.warning(
+            "Backups skipped: Drive not configured. Set GDRIVE_BACKUP_ENABLED=true "
+            "and provide OAuth or service-account credentials to enable offsite backups."
+        )
+        return None
+
     db_url = settings.DATABASE_URL
-    keep_days = settings.BACKUP_KEEP_DAYS
     pg_dump = settings.PG_DUMP_PATH
     uploads_dir = Path(__file__).parent / "uploads"
     stop = stop_event or threading.Event()
 
     def _run_cycle(phase: str) -> None:
-        """One DB dump + one uploads snapshot + local/drive retention.
-
-        Phased into catch-up and nightly branches so they can share this
-        body without drifting apart.
-        """
+        """One DB dump + one uploads snapshot, both uploaded to Drive then
+        deleted locally. Drive retention runs once at the end."""
+        # Each cycle gets its own scratch dir so crashes can't strand files
+        # and concurrent runs (shouldn't happen, but) can't collide.
+        workspace = Path(tempfile.mkdtemp(prefix="trading_journal_backup_"))
         try:
-            db_path = make_backup(backup_dir, db_url, pg_dump)
-            uploads_path = make_uploads_backup(backup_dir, uploads_dir)
-            deleted = cleanup_old_backups(backup_dir, keep_days)
-            if deleted:
-                logger.info("Pruned %d old backup file(s)", deleted)
-            # Mirror both to Drive — fire independently so a failure on one
-            # doesn't block the other.
+            db_path = make_backup(workspace, db_url, pg_dump)
+            uploads_path = make_uploads_backup(workspace, uploads_dir)
             if db_path is not None:
                 _mirror_to_gdrive_safe(db_path)
             if uploads_path is not None:
                 _mirror_to_gdrive_safe(uploads_path)
+            try:
+                gdrive_backup.cleanup_old_backups(settings.GDRIVE_KEEP_DAYS)
+            except Exception:
+                logger.exception("Drive retention failed")
         except Exception:
             logger.exception("%s backup failed", phase)
+        finally:
+            # Wipe the workspace either way — local copies aren't kept.
+            shutil.rmtree(workspace, ignore_errors=True)
 
     def _loop():
-        # Catch-up: if we haven't backed up in the last 24h, do it now so that
-        # a restart past the scheduled hour doesn't silently skip a day.
-        latest = _latest_backup_mtime(backup_dir)
+        # Catch-up: if Drive has no backup younger than 23h, run one now —
+        # a midnight restart shouldn't silently skip a day.
+        latest = _drive_latest_backup_time()
         if latest is None or (time.time() - latest) > 23 * 3600:
             logger.info("Running catch-up backup on startup")
             _run_cycle("Startup catch-up")

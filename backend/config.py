@@ -32,9 +32,10 @@ class Settings(BaseSettings):
     SUPPORT_NOTIFY_EMAIL: str = ""         # Email to notify on new support tickets (falls back to CRYPTO_NOTIFY_EMAIL)
 
     # ── Automatic daily DB backup ─────────────────────────────────────────
+    # Backups are uploaded to Google Drive only — no local copy is kept.
+    # Requires GDRIVE_* settings below to be configured; otherwise the
+    # scheduler logs a warning at startup and stays idle.
     BACKUP_ENABLED: bool = True
-    BACKUP_DIR: str = "backups"            # Relative to project root (or absolute)
-    BACKUP_KEEP_DAYS: int = 5              # Older dumps are deleted after each run
     PG_DUMP_PATH: str = "pg_dump"          # Override if pg_dump.exe isn't on PATH
 
     # ── Offsite backup to Google Drive (optional) ─────────────────────────
