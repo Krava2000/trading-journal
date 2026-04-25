@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
+import { PnLBadge } from "@/components/PnLBadge";
 import { useLangStore } from "@/store/lang";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -296,9 +297,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
             {selectedDay && (
               <DialogDescription>
                 {selectedDay.tradeCount} {t("overview.trades")}{" "}
-                <span className={selectedDay.pnl >= 0 ? "text-green-500" : "text-red-500"}>
-                  {fmtCurrency(selectedDay.pnl)}
-                </span>
+                <PnLBadge value={selectedDay.pnl} shade={500} />
                 {" "}{selectedDay.winRate.toFixed(0)}% {t("overview.winRate").toLowerCase()}
               </DialogDescription>
             )}
@@ -363,9 +362,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
             {selectedWeek && (
               <DialogDescription>
                 {selectedWeek.trades.length} {t("overview.trades")}{" "}
-                <span className={selectedWeek.pnl >= 0 ? "text-green-500" : "text-red-500"}>
-                  {fmtCurrency(selectedWeek.pnl)}
-                </span>
+                <PnLBadge value={selectedWeek.pnl} shade={500} />
                 {" "}{selectedWeek.tradingDays} {t("calendar.days")}
               </DialogDescription>
             )}

@@ -14,6 +14,9 @@ import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
+import { useAIFilter, AIFilterPanel } from "./AIFilterPanel";
+import { PnLBadge } from "@/components/PnLBadge";
+import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -274,9 +277,7 @@ function TradesListModal({
               <DialogTitle className="text-lg font-bold">{title}</DialogTitle>
               <p className="text-xs text-muted-foreground">
                 {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(1)}% ·{" "}
-                <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
-                  {fmt(stats.totalPnl)}
-                </span>
+                <PnLBadge value={stats.totalPnl} />
               </p>
             </div>
             <Button variant="ghost" size="icon-sm" onClick={onClose}>
@@ -422,9 +423,7 @@ function InlineTradesList({
       {showStats && (
         <p className="text-xs text-muted-foreground">
           {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate}% ·{" "}
-          <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
-            {fmtCurrency(stats.totalPnl)}
-          </span>
+          <PnLBadge value={stats.totalPnl} />
         </p>
       )}
       <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
@@ -1022,9 +1021,7 @@ function ComboTab({
         <Card className="p-5 space-y-3">
           <p className="text-xs text-muted-foreground">
             {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(0)}% ·{" "}
-            <span className={stats.totalPnl >= 0 ? "text-green-400" : "text-red-400"}>
-              {fmtCurrency(stats.totalPnl)}
-            </span>
+            <PnLBadge value={stats.totalPnl} />
           </p>
           <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
             <Table>
@@ -1070,7 +1067,8 @@ function AnalyticsPageContent() {
   const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
   const fmt = (n: number) => fmtCurrency(n);
   const [tab, setTab] = useState<Tab>("overview");
-  const [accountId, setAccountId] = useState("");
+  const filter = useDateAccountFilter();
+  const { accountId, setAccountId, fromDate, setFromDate, toDate, setToDate } = filter;
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
 
   const [sortCol, setSortCol] = useState("winRate");
@@ -1081,14 +1079,12 @@ function AnalyticsPageContent() {
   const [showTradeModal, setShowTradeModal] = useState(false);
   const [instrumentSymbol, setInstrumentSymbol] = useState<string | null>(null);
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
   const qc = useQueryClient();
 
   const { data: accounts = [] } = useAccounts();
   const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
-  const { data: analyticsAll } = useAnalytics(accountId || undefined);
-  const { data: analytics } = useAnalytics(accountId || undefined, symbolFilterStr, fromDate || undefined, toDate || undefined);
+  const { data: analyticsAll } = useAnalytics(filter.params.accountId);
+  const { data: analytics } = useAnalytics(filter.params.accountId, symbolFilterStr, filter.params.fromDate, filter.params.toDate);
 
   // All symbols for the filter dropdown
   const { data: symbolsData } = useSymbols();
@@ -1342,9 +1338,7 @@ function AnalyticsPageContent() {
                           <h3 className="font-semibold">{dayStat.day}</h3>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {dayStat.trades} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {dayStat.winRate}% ·{" "}
-                            <span className={dayStat.pnl >= 0 ? "text-green-400" : "text-red-400"}>
-                              {fmt(dayStat.pnl)}
-                            </span>
+                            <PnLBadge value={dayStat.pnl} />
                           </p>
                         </div>
                         <Button variant="ghost" size="icon-sm" onClick={() => setSelectedDayIdx(null)}>
@@ -1465,7 +1459,7 @@ function AnalyticsPageContent() {
                           <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
                             <span>{best.count} {t("analytics.tradesShort")}</span>
                             <span className="text-foreground font-medium">WR {best.win_rate}%</span>
-                            <span className={`font-medium ${best.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(best.total_pnl)}</span>
+                            <PnLBadge value={best.total_pnl} className="font-medium" />
                           </div>
                         </div>
                       )) : (
@@ -1494,7 +1488,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1521,7 +1515,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1548,7 +1542,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <span className={`w-20 text-right font-medium ${tg.total_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>{fmtCurrency(tg.total_pnl)}</span>
+                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1853,33 +1847,15 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = user?.username?.startsWith("demo") ?? false;
   const { data: symbols = [] } = useSymbols();
-
-  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
-  const [symbolDropdownOpen, setSymbolDropdownOpen] = useState(false);
-  const [symbolSearch, setSymbolSearch] = useState("");
-  const symbolBtnRef = useRef<HTMLDivElement>(null);
+  const filter = useAIFilter();
 
   const used = diary?.used_this_week ?? 0;
   const max = diary?.max_per_week ?? 3;
   const remaining = max - used;
   const limitReached = remaining <= 0;
 
-  const toggleSymbol = (s: string) => {
-    setSelectedSymbols((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
-  };
-
   const handleGenerate = () => {
-    const params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
-    if (accountId) params.account_id = accountId;
-    if (filterMode === "filtered") {
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-      if (selectedSymbols.length) params.symbol = selectedSymbols.join(",");
-    }
-    generate.mutate(params);
+    generate.mutate({ lang, ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() });
   };
 
   return (
@@ -1959,86 +1935,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
               <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
             ) : (
               <div className="space-y-4">
-                <div className="flex gap-4 border-b border-border">
-                  {([["all", t("analytics.aiAllTrades")], ["filtered", t("analytics.aiFilteredTrades")]] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      onClick={() => setFilterMode(key as "all" | "filtered")}
-                      className={`pb-2 text-sm font-medium transition-colors border-b-2 -mb-px ${filterMode === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-                    >{label}</button>
-                  ))}
-                </div>
-
-                {filterMode === "filtered" && (
-                  <div className="flex flex-wrap gap-2 items-end">
-                    <div className="flex-1 min-w-[120px]">
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
-                      <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-sm h-9" />
-                    </div>
-                    <div className="flex-1 min-w-[120px]">
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
-                      <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-sm h-9" />
-                    </div>
-                    <div className="flex-1 min-w-[140px]" ref={symbolBtnRef}>
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
-                      <button
-                        onClick={() => setSymbolDropdownOpen((v) => !v)}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
-                      >
-                        <span className={`truncate ${selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
-                          {selectedSymbols.length ? selectedSymbols.join(", ") : t("analytics.aiAllInstruments")}
-                        </span>
-                        <ChevronDown size={14} className="text-muted-foreground shrink-0" />
-                      </button>
-                      {symbolDropdownOpen && symbolBtnRef.current && (() => {
-                        const rect = symbolBtnRef.current!.getBoundingClientRect();
-                        const spaceBelow = window.innerHeight - rect.bottom - 8;
-                        const spaceAbove = rect.top - 8;
-                        const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
-                        const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
-                        const posStyle = flipUp
-                          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
-                          : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH };
-                        return (
-                          <>
-                            <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
-                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
-                              <div className="p-1.5 border-b border-border shrink-0">
-                                <input
-                                  autoFocus
-                                  value={symbolSearch}
-                                  onChange={(e) => setSymbolSearch(e.target.value)}
-                                  placeholder="Search..."
-                                  className="w-full px-2.5 py-1.5 rounded-md bg-muted text-sm outline-none placeholder:text-muted-foreground"
-                                />
-                              </div>
-                              <div className="overflow-y-auto p-1">
-                                {symbols.filter((s) => s.toLowerCase().includes(symbolSearch.toLowerCase())).map((s) => (
-                                  <button
-                                    key={s}
-                                    onClick={() => toggleSymbol(s)}
-                                    className={`w-full text-left px-3 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${selectedSymbols.includes(s) ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}
-                                  >
-                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${selectedSymbols.includes(s) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
-                                      {selectedSymbols.includes(s) && <X size={10} className="text-primary-foreground" />}
-                                    </span>
-                                    {s}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
-                    {(dateFrom || dateTo || selectedSymbols.length > 0) && (
-                      <button
-                        onClick={() => { setDateFrom(""); setDateTo(""); setSelectedSymbols([]); }}
-                        className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                      >{t("analytics.aiClearFilter")}</button>
-                    )}
-                  </div>
-                )}
+                <AIFilterPanel filter={filter} symbols={symbols} />
 
                 <Button
                   onClick={handleGenerate}
@@ -2076,33 +1973,15 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = user?.username?.startsWith("demo") ?? false;
   const { data: symbols = [] } = useSymbols();
-
-  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
-  const [symbolDropdownOpen, setSymbolDropdownOpen] = useState(false);
-  const [symbolSearch, setSymbolSearch] = useState("");
-  const symbolBtnRef = useRef<HTMLDivElement>(null);
+  const filter = useAIFilter();
 
   const used = ai?.used_this_week ?? 0;
   const max = ai?.max_per_week ?? 3;
   const remaining = max - used;
   const limitReached = remaining <= 0;
 
-  const toggleSymbol = (s: string) => {
-    setSelectedSymbols((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
-  };
-
   const handleGenerate = () => {
-    const params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = { lang };
-    if (accountId) params.account_id = accountId;
-    if (filterMode === "filtered") {
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-      if (selectedSymbols.length) params.symbol = selectedSymbols.join(",");
-    }
-    generate.mutate(params);
+    generate.mutate({ lang, ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() });
   };
 
   return (
@@ -2143,88 +2022,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
               <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
             ) : (
               <div className="space-y-4">
-                {/* Filter toggle */}
-                <div className="flex gap-4 border-b border-border">
-                  {([["all", t("analytics.aiAllTrades")], ["filtered", t("analytics.aiFilteredTrades")]] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      onClick={() => setFilterMode(key as "all" | "filtered")}
-                      className={`pb-2 text-sm font-medium transition-colors border-b-2 -mb-px ${filterMode === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-                    >{label}</button>
-                  ))}
-                </div>
-
-                {/* Filter controls */}
-                {filterMode === "filtered" && (
-                  <div className="flex flex-wrap gap-2 items-end">
-                    <div className="flex-1 min-w-[120px]">
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
-                      <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-sm h-9" />
-                    </div>
-                    <div className="flex-1 min-w-[120px]">
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
-                      <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-sm h-9" />
-                    </div>
-                    <div className="flex-1 min-w-[140px]" ref={symbolBtnRef}>
-                      <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
-                      <button
-                        onClick={() => setSymbolDropdownOpen((v) => !v)}
-                        className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
-                      >
-                        <span className={`truncate ${selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
-                          {selectedSymbols.length ? selectedSymbols.join(", ") : t("analytics.aiAllInstruments")}
-                        </span>
-                        <ChevronDown size={14} className="text-muted-foreground shrink-0" />
-                      </button>
-                      {symbolDropdownOpen && symbolBtnRef.current && (() => {
-                        const rect = symbolBtnRef.current!.getBoundingClientRect();
-                        const spaceBelow = window.innerHeight - rect.bottom - 8;
-                        const spaceAbove = rect.top - 8;
-                        const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
-                        const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
-                        const posStyle = flipUp
-                          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
-                          : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH };
-                        return (
-                          <>
-                            <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
-                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
-                              <div className="p-1.5 border-b border-border shrink-0">
-                                <input
-                                  autoFocus
-                                  value={symbolSearch}
-                                  onChange={(e) => setSymbolSearch(e.target.value)}
-                                  placeholder="Search..."
-                                  className="w-full px-2.5 py-1.5 rounded-md bg-muted text-sm outline-none placeholder:text-muted-foreground"
-                                />
-                              </div>
-                              <div className="overflow-y-auto p-1">
-                                {symbols.filter((s) => s.toLowerCase().includes(symbolSearch.toLowerCase())).map((s) => (
-                                  <button
-                                    key={s}
-                                    onClick={() => toggleSymbol(s)}
-                                    className={`w-full text-left px-3 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${selectedSymbols.includes(s) ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}
-                                  >
-                                    <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${selectedSymbols.includes(s) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
-                                      {selectedSymbols.includes(s) && <X size={10} className="text-primary-foreground" />}
-                                    </span>
-                                    {s}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
-                    {(dateFrom || dateTo || selectedSymbols.length > 0) && (
-                      <button
-                        onClick={() => { setDateFrom(""); setDateTo(""); setSelectedSymbols([]); }}
-                        className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                      >{t("analytics.aiClearFilter")}</button>
-                    )}
-                  </div>
-                )}
+                <AIFilterPanel filter={filter} symbols={symbols} />
 
                 <Button
                   onClick={handleGenerate}
@@ -2265,18 +2063,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
   const deleteMutation = useDeleteMentorMessage();
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
-
-  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
-  const [symbolDropdownOpen, setSymbolDropdownOpen] = useState(false);
-  const [symbolSearch, setSymbolSearch] = useState("");
-  const symbolBtnRef = useRef<HTMLDivElement>(null);
-
-  const toggleSymbol = (s: string) => {
-    setSelectedSymbols((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
-  };
+  const filter = useAIFilter();
 
   const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
   const limitReached = (remaining?.remaining ?? 0) <= 0;
@@ -2284,22 +2071,16 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
   function handleAsk() {
     if (!question.trim() || wordCount > 200 || limitReached) return;
     setError("");
-    const params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string } = {
-      question: question.trim(),
-    };
-    if (accountId) params.account_id = accountId;
-    if (filterMode === "filtered") {
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
-      if (selectedSymbols.length) params.symbol = selectedSymbols.join(",");
-    }
-    askMutation.mutate(params, {
-      onSuccess: () => setQuestion(""),
-      onError: (err: unknown) => {
-        const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-        setError(typeof msg === "string" ? msg : "Error");
-      },
-    });
+    askMutation.mutate(
+      { question: question.trim(), ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() },
+      {
+        onSuccess: () => setQuestion(""),
+        onError: (err: unknown) => {
+          const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+          setError(typeof msg === "string" ? msg : "Error");
+        },
+      }
+    );
   }
 
   return (
@@ -2328,81 +2109,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleAsk(); } }}
             />
 
-            {/* Filter toggle */}
-            <div className="flex gap-4 border-b border-border">
-              {([["all", t("analytics.aiAllTrades")], ["filtered", t("analytics.aiFilteredTrades")]] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setFilterMode(key as "all" | "filtered")}
-                  className={`pb-2 text-sm font-medium transition-colors border-b-2 -mb-px ${filterMode === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-                >{label}</button>
-              ))}
-            </div>
-
-            {/* Filter controls */}
-            {filterMode === "filtered" && (
-              <div className="flex flex-wrap gap-2 items-end">
-                <div className="flex-1 min-w-[120px]">
-                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
-                  <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-sm h-9" />
-                </div>
-                <div className="flex-1 min-w-[120px]">
-                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
-                  <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-sm h-9" />
-                </div>
-                <div className="flex-1 min-w-[140px]" ref={symbolBtnRef}>
-                  <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
-                  <button
-                    onClick={() => setSymbolDropdownOpen((v) => !v)}
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
-                  >
-                    <span className={`truncate ${selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
-                      {selectedSymbols.length ? selectedSymbols.join(", ") : t("analytics.aiAllInstruments")}
-                    </span>
-                    <ChevronDown size={14} className="text-muted-foreground shrink-0" />
-                  </button>
-                  {symbolDropdownOpen && symbolBtnRef.current && (() => {
-                    const rect = symbolBtnRef.current!.getBoundingClientRect();
-                    return (
-                      <>
-                        <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
-                        <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={{ top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: "min(320px, 50vh)" }}>
-                          <div className="p-1.5 border-b border-border shrink-0">
-                            <input
-                              autoFocus
-                              value={symbolSearch}
-                              onChange={(e) => setSymbolSearch(e.target.value)}
-                              placeholder="Search..."
-                              className="w-full px-2.5 py-1.5 rounded-md bg-muted text-sm outline-none placeholder:text-muted-foreground"
-                            />
-                          </div>
-                          <div className="overflow-y-auto p-1">
-                            {symbols.filter((s) => s.toLowerCase().includes(symbolSearch.toLowerCase())).map((s) => (
-                              <button
-                                key={s}
-                                onClick={() => toggleSymbol(s)}
-                                className={`w-full text-left px-3 py-1.5 rounded-md text-sm flex items-center gap-2 transition-colors ${selectedSymbols.includes(s) ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}
-                              >
-                                <span className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${selectedSymbols.includes(s) ? "bg-primary border-primary" : "border-muted-foreground/30"}`}>
-                                  {selectedSymbols.includes(s) && <X size={10} className="text-primary-foreground" />}
-                                </span>
-                                {s}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    );
-                  })()}
-                </div>
-                {(dateFrom || dateTo || selectedSymbols.length > 0) && (
-                  <button
-                    onClick={() => { setDateFrom(""); setDateTo(""); setSelectedSymbols([]); }}
-                    className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                  >{t("analytics.aiClearFilter")}</button>
-                )}
-              </div>
-            )}
+            <AIFilterPanel filter={filter} symbols={symbols} />
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">

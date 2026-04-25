@@ -20,6 +20,7 @@ import {
   Download, Upload, Maximize2, Info, X,
 } from "lucide-react";
 import { useCurrency } from "@/lib/useCurrency";
+import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,12 +35,11 @@ const tt = {
 };
 
 export default function DashboardPage() {
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [accountId, setAccountId] = useState("");
-  const { data: analytics } = useAnalytics(accountId || undefined, undefined, fromDate || undefined, toDate || undefined);
+  const filter = useDateAccountFilter();
+  const { accountId, setAccountId, fromDate, setFromDate, toDate, setToDate } = filter;
+  const { data: analytics } = useAnalytics(filter.params.accountId, undefined, filter.params.fromDate, filter.params.toDate);
   const { data: accounts = [] } = useAccounts();
-  const { data: recentData } = useTrades(accountId || undefined, undefined, 1, 30, "open_time", "desc", undefined, false, fromDate || undefined, toDate || undefined);
+  const { data: recentData } = useTrades(filter.params.accountId, undefined, 1, 30, "open_time", "desc", undefined, false, filter.params.fromDate, filter.params.toDate);
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
@@ -192,8 +192,8 @@ export default function DashboardPage() {
           <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
           <span className="text-muted-foreground">—</span>
           <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
-          {(fromDate || toDate || accountId) && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setAccountId(""); }}>
+          {filter.hasActive && (
+            <Button variant="ghost" size="sm" onClick={filter.clear}>
               <X size={14} />
             </Button>
           )}

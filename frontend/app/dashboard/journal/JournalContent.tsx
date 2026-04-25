@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useCurrency } from "@/lib/useCurrency";
+import { PnLBadge } from "@/components/PnLBadge";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -509,9 +510,7 @@ function DayEditor({
             <span className="text-muted-foreground">{dayTrades.length} {t("journal.trades")}</span>
             <span className="text-green-400">{wins}W</span>
             <span className="text-red-400">{losses}L</span>
-            <span className={pnl >= 0 ? "text-green-400" : "text-red-400"}>
-              {fmtCurrency(pnl)}
-            </span>
+            <PnLBadge value={pnl} />
           </div>
         );
       })()}
@@ -902,9 +901,7 @@ export default function JournalPage() {
               <CardContent className="p-3 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <h4 className="text-[10px] text-muted-foreground uppercase tracking-wide">{d}</h4>
-                  <span className={`text-xs font-medium ${pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                    {fmtCurrency(pnl)}
-                  </span>
+                  <PnLBadge value={pnl} className="text-xs font-medium" />
                 </div>
                 <div className="space-y-0.5">
                   {dt.map((t) => (
@@ -922,9 +919,7 @@ export default function JournalPage() {
                         {" "}{t.symbol}
                       </span>
                       {t.profit_loss != null && (
-                        <span className={t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}>
-                          {fmtCurrency(t.profit_loss, t.currency)}
-                        </span>
+                        <PnLBadge value={t.profit_loss} sourceCurrency={t.currency} />
                       )}
                     </Button>
                   ))}

@@ -24,6 +24,7 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/comp
 import { DatePicker } from "@/components/ui/date-picker";
 import { useCurrency } from "@/lib/useCurrency";
 import { useMentorStore } from "@/store/mentor";
+import { PnLBadge } from "@/components/PnLBadge";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -1305,17 +1306,14 @@ export default function TradesPage() {
       accessorKey: "profit_loss",
       header: t("trades.pnl"),
       enableSorting: true,
-      cell: ({ row }) => {
-        const pl = row.original.profit_loss;
-        return (
-          <span className={`font-medium ${
-            pl == null ? "text-muted-foreground" :
-            pl >= 0 ? "text-green-400" : "text-red-400"
-          }`}>
-            {pl != null ? fmtAbs(pl, row.original.currency) : "\u2014"}
-          </span>
-        );
-      },
+      cell: ({ row }) => (
+        <PnLBadge
+          value={row.original.profit_loss}
+          sourceCurrency={row.original.currency}
+          noSign
+          className="font-medium"
+        />
+      ),
       meta: { align: "right" },
     },
     {
