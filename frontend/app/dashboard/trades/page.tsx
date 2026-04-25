@@ -10,7 +10,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { useActiveAccount } from "@/lib/useActiveAccount";
 import { useT } from "@/lib/useT";
+import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { consumePendingImport } from "@/lib/pendingImport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -242,7 +244,7 @@ const MAPPABLE_FIELDS = [
 
 type ImportStep = "upload" | "mapping" | "done";
 
-function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }: {
+function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, initialFile, initialCurrency }: {
   accounts: { id: number; name: string; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -251,6 +253,10 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
   // ?openImport=N redirect from the accounts page after a format-not-
   // recognized auto-import failure.
   initialAccountId?: string;
+  // When the accounts page hands the original file over (universal-account
+  // creation + auto-detect failure), preload it and jump straight to mapping.
+  initialFile?: File | null;
+  initialCurrency?: string;
 }) {
   const t = useT();
   const { enabled: singleMode, accountId: activeAccountId } = useActiveAccount();
@@ -258,17 +264,40 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
     || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
   const [accountId, setAccountId] = useState(defaultId);
 
+  // Init runs once per open transition (false→true). `initFiredRef` guards
+  // against re-running when accounts.length changes mid-open — that would
+  // reset step/file and blow away in-progress mapping. The accountId gets
+  // its own effect below so a late-arriving accounts list still updates the
+  // selector when the user hasn't picked yet.
+  const initFiredRef = useRef(false);
   useEffect(() => {
-    if (open) {
-      const id = initialAccountId
-        || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
-      setAccountId(id);
-      setStep("upload");
-      setResult(null);
-      setError("");
-      setAutoFallback(false);
+    if (!open) { initFiredRef.current = false; return; }
+    if (initFiredRef.current) return;
+    initFiredRef.current = true;
+    const id = initialAccountId
+      || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
+    setAccountId(id);
+    setStep("upload");
+    setResult(null);
+    setError("");
+    setAutoFallback(false);
+    if (initialFile) {
+      setFile(initialFile);
+      if (initialCurrency) setImportCurrency(initialCurrency);
+      setAutoFallback(true);
+      setAutoPreviewPending(true);
     }
-  }, [open, accounts.length, initialAccountId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Late-arriving accounts: if the modal opened before useAccounts resolved
+  // and the user hasn't touched the selector yet, default it to the first
+  // account once the list lands.
+  useEffect(() => {
+    if (!open || initialAccountId || accountId) return;
+    const fallback = singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? "");
+    if (fallback) setAccountId(fallback);
+  }, [open, accounts.length, initialAccountId, accountId, singleMode, activeAccountId, accounts]);
 
   const [importCurrency, setImportCurrency] = useState("USD");
   const [tzOffset, setTzOffset] = useState("auto");
@@ -303,6 +332,9 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
   // True when we land in the mapping step because auto-detect failed, not
   // because the user clicked "Ручной маппинг" themselves.
   const [autoFallback, setAutoFallback] = useState(false);
+  // Set when the modal opens with a preloaded file from the accounts page —
+  // we auto-run preview once `file` state lands, skipping the file picker.
+  const [autoPreviewPending, setAutoPreviewPending] = useState(false);
   // Per-value buy/sell assignment for the direction column. Keys are the raw
   // cell values exactly as returned by /preview-csv (original casing preserved).
   const [directionValues, setDirectionValues] = useState<Record<string, "buy" | "sell">>({});
@@ -458,6 +490,17 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId }:
       setLoading(false);
     }
   }
+
+  // Auto-run preview when the modal opens with a preloaded file (universal-
+  // account fallback flow). We wait for both file and accountId to land in
+  // state before firing — handlePreview reads `file` from closure.
+  useEffect(() => {
+    if (autoPreviewPending && file && accountId) {
+      setAutoPreviewPending(false);
+      handlePreview();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPreviewPending, file, accountId]);
 
   // ── Template helpers ────────────────────────────────────────────────────────
 
@@ -1056,6 +1099,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
 export default function TradesPage() {
   const t = useT();
   const confirm = useConfirm();
+  const router = useRouter();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
@@ -1065,6 +1109,8 @@ export default function TradesPage() {
   const [showExport, setShowExport] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [importForAccountId, setImportForAccountId] = useState<string | undefined>(undefined);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+  const [pendingImportCurrency, setPendingImportCurrency] = useState<string | undefined>(undefined);
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(15);
@@ -1091,6 +1137,13 @@ export default function TradesPage() {
     const v = params.get("openImport");
     if (!v) return;
     setImportForAccountId(v);
+    // If the accounts page handed off the original file, jump straight to
+    // the column mapper instead of making the user re-pick file + account.
+    const pending = consumePendingImport();
+    if (pending && String(pending.accountId) === v) {
+      setPendingImportFile(pending.file);
+      setPendingImportCurrency(pending.currency);
+    }
     setShowImport(true);
     params.delete("openImport");
     const clean = params.toString();
@@ -1132,6 +1185,21 @@ export default function TradesPage() {
   const { data: symbolsData } = useSymbols(accountFilter || undefined);
   const allSymbols = symbolsData ?? [];
   const deleteMutation = useDeleteTrade();
+
+  // Returns true if it's safe to proceed (the user has at least one account).
+  // When the user has none, we show a confirm dialog and route them to the
+  // accounts page on accept; either way the caller should bail.
+  async function guardNoAccounts(): Promise<boolean> {
+    if (accounts.length > 0) return true;
+    const ok = await confirm({
+      title: t("trades.noAccountTitle"),
+      description: t("trades.noAccountDesc"),
+      confirmLabel: t("trades.noAccountConfirm"),
+      cancelLabel: t("trades.noAccountCancel"),
+    });
+    if (ok) router.push("/dashboard/accounts");
+    return false;
+  }
 
   function load() {
     refetch();
@@ -1457,13 +1525,20 @@ export default function TradesPage() {
             variant="outline"
             size="sm"
             className="hidden sm:inline-flex"
-            onClick={() => setShowImport(true)}
+            onClick={async () => {
+              if (!(await guardNoAccounts())) return;
+              setShowImport(true);
+            }}
           >
             <Download size={15} /> {t("trades.importMt5")}
           </Button>
           <Button
             size="sm"
-            onClick={() => { setEditTrade(null); setShowModal(true); }}
+            onClick={async () => {
+              if (!(await guardNoAccounts())) return;
+              setEditTrade(null);
+              setShowModal(true);
+            }}
           >
             <Plus size={16} /> <span className="hidden sm:inline">{t("trades.add")}</span>
           </Button>
@@ -1666,9 +1741,11 @@ export default function TradesPage() {
       <ImportModal
         accounts={accounts}
         open={showImport}
-        onOpenChange={(v) => { setShowImport(v); if (!v) setImportForAccountId(undefined); }}
+        onOpenChange={(v) => { setShowImport(v); if (!v) { setImportForAccountId(undefined); setPendingImportFile(null); setPendingImportCurrency(undefined); } }}
         onDone={load}
         initialAccountId={importForAccountId}
+        initialFile={pendingImportFile}
+        initialCurrency={pendingImportCurrency}
       />
 
       {showModal && (

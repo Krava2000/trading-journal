@@ -10,6 +10,7 @@ import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMentorStore } from "@/store/mentor";
+import { setPendingImport } from "@/lib/pendingImport";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -83,6 +84,11 @@ export default function AccountsPage() {
   async function load() {
     const res = await api.get<Account[]>("/accounts/");
     setAccounts(res.data);
+    // Other pages (trades, dashboard) read accounts via TanStack Query.
+    // This page maintains its own local list, so any time it refreshes we
+    // also nudge the shared cache — otherwise newly-created accounts won't
+    // appear elsewhere until a hard reload.
+    queryClient.invalidateQueries({ queryKey: ["accounts"] });
   }
 
   useEffect(() => { load(); }, []);
@@ -170,6 +176,13 @@ export default function AccountsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     try {
+      // Only send credentials for the chosen platform. Without this gate,
+      // stale form state (browser autofill, dialogs cancelled mid-edit) can
+      // leak e.g. a bybit_api_key into a Universal account, making it show
+      // up under multiple platform groups in the list.
+      const isMt5 = platform === "mt5";
+      const isBinance = platform === "binance";
+      const isBybit = platform === "bybit";
       const res = await api.post("/accounts/", {
         name: form.name,
         broker: form.broker || null,
@@ -179,15 +192,15 @@ export default function AccountsPage() {
         prop_firm: form.prop_firm || null,
         max_drawdown: form.max_drawdown ? Number(form.max_drawdown) : null,
         profit_target: form.profit_target ? Number(form.profit_target) : null,
-        mt5_login: form.mt5_login ? Number(form.mt5_login) : null,
-        mt5_password: form.mt5_password || null,
-        mt5_server: form.mt5_server || null,
-        bybit_api_key: form.bybit_api_key || null,
-        bybit_api_secret: form.bybit_api_secret || null,
-        bybit_testnet: form.bybit_testnet,
-        binance_api_key: form.binance_api_key || null,
-        binance_api_secret: form.binance_api_secret || null,
-        binance_testnet: form.binance_testnet,
+        mt5_login: isMt5 && form.mt5_login ? Number(form.mt5_login) : null,
+        mt5_password: isMt5 ? form.mt5_password || null : null,
+        mt5_server: isMt5 ? form.mt5_server || null : null,
+        bybit_api_key: isBybit ? form.bybit_api_key || null : null,
+        bybit_api_secret: isBybit ? form.bybit_api_secret || null : null,
+        bybit_testnet: isBybit ? form.bybit_testnet : false,
+        binance_api_key: isBinance ? form.binance_api_key || null : null,
+        binance_api_secret: isBinance ? form.binance_api_secret || null : null,
+        binance_testnet: isBinance ? form.binance_testnet : false,
       });
       const newAcc = res.data;
       const hasMt5 = form.mt5_login && form.mt5_password;
@@ -228,6 +241,15 @@ export default function AccountsPage() {
         !lowerErr.includes("zip") &&
         !lowerErr.includes("empty") &&
         !lowerErr.includes("пустой");
+
+      // Hand the file to the trades-page mapper before clearing form state.
+      if (isFormatError && importFile) {
+        setPendingImport({
+          file: importFile,
+          accountId: newAcc.id,
+          currency: form.currency || "USD",
+        });
+      }
 
       setForm(emptyForm);
       setImportFile(null);
@@ -862,7 +884,17 @@ export default function AccountsPage() {
       </Dialog>
 
       {/* Форма добавления */}
-      <Dialog open={showForm} onOpenChange={setShowForm}>
+      <Dialog open={showForm} onOpenChange={(open) => {
+        setShowForm(open);
+        if (!open) {
+          // Always start the next open from a blank form. Without this, fields
+          // typed (or browser-autofilled) into a previously-cancelled dialog
+          // can carry into the next account creation.
+          setForm(emptyForm);
+          setImportFile(null);
+          setPlatform(null);
+        }
+      }}>
         <DialogContent className="sm:max-w-lg" showCloseButton>
           <DialogHeader>
             <DialogTitle>{t("accounts.newAccount")}</DialogTitle>
@@ -1015,7 +1047,12 @@ export default function AccountsPage() {
             )}
 
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
+              <Button type="button" variant="ghost" onClick={() => {
+                setShowForm(false);
+                setForm(emptyForm);
+                setImportFile(null);
+                setPlatform(null);
+              }}>
                 {t("accounts.cancel")}
               </Button>
               <Button type="submit">
@@ -1029,7 +1066,7 @@ export default function AccountsPage() {
       {/* Format-not-recognized fallback: route to the trades-page mapper */}
       <Dialog
         open={mappingFallback !== null}
-        onOpenChange={(open) => { if (!open) setMappingFallback(null); }}
+        onOpenChange={(open) => { if (!open) { setMappingFallback(null); setPendingImport(null); } }}
       >
         <DialogContent className="sm:max-w-sm" showCloseButton>
           <div className="flex flex-col items-center text-center py-4 gap-4">
@@ -1046,7 +1083,7 @@ export default function AccountsPage() {
               <Button
                 variant="ghost"
                 className="flex-1"
-                onClick={() => setMappingFallback(null)}
+                onClick={() => { setMappingFallback(null); setPendingImport(null); }}
               >
                 {t("accounts.cancel")}
               </Button>
