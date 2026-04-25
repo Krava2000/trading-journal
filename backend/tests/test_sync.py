@@ -203,15 +203,17 @@ def test_sync_one_raises_on_bad_login():
 
     mock_account = MagicMock()
     mock_account.mt5_login = 12345
-    mock_account.mt5_password = "encrypted_pwd"
+    # MagicMock skips the EncryptedString TypeDecorator, so we simulate the
+    # post-load state by setting plaintext directly (matching what real ORM
+    # consumers see).
+    mock_account.mt5_password = "decrypted_pwd"
     mock_account.mt5_server = "TestServer"
     mock_account.name = "TestAcc"
     mock_account.id = 1
 
     mock_db = MagicMock()
 
-    with patch("backend.encryption.decrypt", return_value="decrypted_pwd"), \
-         patch("backend.mt5_sync._kill_mt5"):
+    with patch("backend.mt5_sync._kill_mt5"):
         with pytest.raises(RuntimeError, match="Could not connect"):
             _sync_one(mock_mt5, mock_db, mock_account, {})
 
@@ -229,19 +231,21 @@ def test_sync_one_succeeds_on_good_login():
 
     mock_account = MagicMock()
     mock_account.mt5_login = 12345
-    mock_account.mt5_password = "encrypted_pwd"
+    # MagicMock skips the EncryptedString TypeDecorator, so we simulate the
+    # post-load state by setting plaintext directly (matching what real ORM
+    # consumers see).
+    mock_account.mt5_password = "decrypted_pwd"
     mock_account.mt5_server = "TestServer"
     mock_account.name = "TestAcc"
     mock_account.id = 1
 
     mock_db = MagicMock()
 
-    with patch("backend.encryption.decrypt", return_value="decrypted_pwd"):
-        with patch("backend.mt5_sync._get_cancelled_orders", return_value=[]):
-            with patch("backend.mt5_sync._upload_trades", return_value=0):
-                with patch("backend.mt5_sync._apply_close_updates", return_value=0):
-                    with patch("backend.mt5_sync._upload_cancelled", return_value=0):
-                        result = _sync_one(mock_mt5, mock_db, mock_account, {})
+    with patch("backend.mt5_sync._get_cancelled_orders", return_value=[]):
+        with patch("backend.mt5_sync._upload_trades", return_value=0):
+            with patch("backend.mt5_sync._apply_close_updates", return_value=0):
+                with patch("backend.mt5_sync._upload_cancelled", return_value=0):
+                    result = _sync_one(mock_mt5, mock_db, mock_account, {})
     assert result == 0
     mock_mt5.login.assert_called_once_with(12345, password="decrypted_pwd", server="TestServer", timeout=3000)
 

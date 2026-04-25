@@ -24,7 +24,6 @@ from typing import Optional
 import requests
 from sqlalchemy.orm import Session
 
-from . import encryption
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -223,9 +222,9 @@ def refresh_if_needed(db: Session, account) -> str:
     if not account.ctrader_refresh_token:
         raise NeedsReauthError("No refresh token on file")
 
-    # Decrypt current values
-    current_access = encryption.decrypt(account.ctrader_access_token) if account.ctrader_access_token else None
-    current_refresh = encryption.decrypt(account.ctrader_refresh_token)
+    # Tokens auto-decrypted by EncryptedString on load.
+    current_access = account.ctrader_access_token
+    current_refresh = account.ctrader_refresh_token
 
     expires_at = account.ctrader_token_expires_at
     # Normalize naive timestamps (SQLite) to UTC
@@ -247,8 +246,9 @@ def refresh_if_needed(db: Session, account) -> str:
         account.ctrader_needs_reauth = True
         db.commit()
         raise
-    account.ctrader_access_token = encryption.encrypt(bundle.access_token)
-    account.ctrader_refresh_token = encryption.encrypt(bundle.refresh_token)
+    # EncryptedString encrypts these on commit.
+    account.ctrader_access_token = bundle.access_token
+    account.ctrader_refresh_token = bundle.refresh_token
     account.ctrader_token_expires_at = bundle.expires_at
     account.ctrader_needs_reauth = False
     db.commit()

@@ -381,7 +381,6 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
     import time
     from .models import Account as AccountModel
-    from .encryption import decrypt
 
     t0 = time.monotonic()
     name = account.name
@@ -389,7 +388,8 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
 
     logger.info(f"[{name}] Starting sync for MT5 #{login}")
 
-    password = decrypt(account.mt5_password)
+    # mt5_password is auto-decrypted by EncryptedString on load — plaintext here.
+    password = account.mt5_password
     server = account.mt5_server or ""
 
     if not _ensure_mt5_ready(mt5, login, password, server, name):
@@ -507,7 +507,6 @@ def _sync_loop():
             else:
                 # Bare init failed — try with each known account's login
                 logger.warning(f"MT5 bare initialize failed: {mt5.last_error()}, trying with account logins...")
-                from .encryption import decrypt
                 db2 = SessionLocal()
                 try:
                     all_accs = db2.query(Account).filter(
@@ -520,8 +519,8 @@ def _sync_loop():
 
                 for acc in all_accs:
                     try:
-                        pwd = decrypt(acc.mt5_password)
-                        if mt5.initialize(login=acc.mt5_login, password=pwd, server=acc.mt5_server or ""):
+                        # mt5_password auto-decrypted on load by EncryptedString.
+                        if mt5.initialize(login=acc.mt5_login, password=acc.mt5_password, server=acc.mt5_server or ""):
                             initialized = True
                             logger.info(f"MT5 initialized with account #{acc.mt5_login}")
                             break

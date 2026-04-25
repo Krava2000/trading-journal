@@ -9,7 +9,6 @@ import pytest
 import requests
 
 from backend import ctrader_oauth
-from backend import encryption
 
 
 # ── State store ──────────────────────────────────────────────────────────────
@@ -133,12 +132,16 @@ class TestRefreshToken:
 # ── refresh_if_needed (DB-aware) ──────────────────────────────────────────────
 
 class _FakeAccount:
-    """Just enough to satisfy `refresh_if_needed` without pulling in SQLAlchemy."""
+    """Just enough to satisfy `refresh_if_needed` without pulling in SQLAlchemy.
+
+    Tokens are stored as plaintext: this fake bypasses the EncryptedString
+    TypeDecorator (which only runs at the SQL boundary), so we mimic the
+    post-load state the production code sees — already-decrypted strings.
+    """
     def __init__(self, access, refresh, expires_at, needs_reauth=False):
-        # Encrypt like the real DB row so decrypt() can read them back
         self.id = 1
-        self.ctrader_access_token = encryption.encrypt(access) if access else None
-        self.ctrader_refresh_token = encryption.encrypt(refresh) if refresh else None
+        self.ctrader_access_token = access
+        self.ctrader_refresh_token = refresh
         self.ctrader_token_expires_at = expires_at
         self.ctrader_needs_reauth = needs_reauth
 
@@ -170,8 +173,11 @@ class TestRefreshIfNeeded:
         )):
             token = ctrader_oauth.refresh_if_needed(db, acc)
         assert token == "new_atk"
-        assert encryption.decrypt(acc.ctrader_access_token) == "new_atk"
-        assert encryption.decrypt(acc.ctrader_refresh_token) == "new_rtk"
+        # _FakeAccount bypasses the column type, so the assignment in
+        # refresh_if_needed lands as plaintext — matches production behaviour
+        # where readers see the post-decrypt value.
+        assert acc.ctrader_access_token == "new_atk"
+        assert acc.ctrader_refresh_token == "new_rtk"
         assert acc.ctrader_needs_reauth is False
         assert db.committed == 1
 

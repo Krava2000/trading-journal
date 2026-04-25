@@ -29,7 +29,6 @@ from .. import ctrader_oauth as oauth
 from ..auth import COOKIE_NAME, _decode_token_full, check_not_demo, get_current_user
 from ..config import settings
 from ..database import get_db
-from ..encryption import encrypt
 from ..models import Account, User
 
 logger = logging.getLogger(__name__)
@@ -268,8 +267,10 @@ def link_accounts(
             by_id[int(aid)] = a
 
     created: list[int] = []
-    access_enc = encrypt(handshake.access_token)
-    refresh_enc = encrypt(handshake.refresh_token)
+    # Tokens are encrypted by the EncryptedString column type on commit —
+    # we just hand the model plaintext.
+    access_plain = handshake.access_token
+    refresh_plain = handshake.refresh_token
 
     for ctid in body.ctrader_account_ids:
         info = by_id.get(int(ctid))
@@ -296,8 +297,8 @@ def link_accounts(
 
         is_live = bool(info.get("live"))
         if existing:
-            existing.ctrader_access_token = access_enc
-            existing.ctrader_refresh_token = refresh_enc
+            existing.ctrader_access_token = access_plain
+            existing.ctrader_refresh_token = refresh_plain
             existing.ctrader_token_expires_at = handshake.expires_at
             existing.ctrader_broker_name = broker
             existing.ctrader_needs_reauth = False
@@ -314,8 +315,8 @@ def link_accounts(
             currency=currency,
             initial_balance=float(balance) if balance is not None else 0.0,
             ctrader_account_id=ctid,
-            ctrader_access_token=access_enc,
-            ctrader_refresh_token=refresh_enc,
+            ctrader_access_token=access_plain,
+            ctrader_refresh_token=refresh_plain,
             ctrader_token_expires_at=handshake.expires_at,
             ctrader_broker_name=broker,
             ctrader_needs_reauth=False,

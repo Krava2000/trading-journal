@@ -499,7 +499,11 @@ def test_fetch_futures_trades_filters_small_pnl():
 # ── Encryption of Binance fields ──────────────────────────────────────────
 
 def test_binance_keys_encrypted_in_db(client, auth_headers):
-    """Binance API key and secret should be encrypted in DB, not plaintext."""
+    """Binance API key and secret should be encrypted at the DB layer.
+
+    With the EncryptedString TypeDecorator, ORM access returns plaintext —
+    we have to drop to raw SQL to inspect what's actually stored on disk.
+    """
     resp = client.post("/api/accounts/", json={
         "name": "Encryption Test",
         "initial_balance": 10000.0,
@@ -508,19 +512,25 @@ def test_binance_keys_encrypted_in_db(client, auth_headers):
     }, headers=auth_headers)
     acc_id = resp.json()["id"]
 
+    from sqlalchemy import text
     from backend.tests.conftest import TestSession
     from backend.models import Account
     db = TestSession()
+
+    # Raw SQL bypasses TypeDecorator → we see ciphertext
+    raw = db.execute(
+        text("SELECT binance_api_key, binance_api_secret FROM accounts WHERE id = :id"),
+        {"id": acc_id},
+    ).first()
+    assert raw.binance_api_key != "plaintext_api_key_1234"
+    assert raw.binance_api_secret != "plaintext_secret_key_1234"
+    assert raw.binance_api_key.startswith("gAAAAA")
+    assert raw.binance_api_secret.startswith("gAAAAA")
+
+    # ORM access returns plaintext via EncryptedString.process_result_value
     acc = db.query(Account).filter(Account.id == acc_id).first()
-
-    # Raw DB value should NOT be the plaintext
-    assert acc.binance_api_key != "plaintext_api_key_1234"
-    assert acc.binance_api_secret != "plaintext_secret_key_1234"
-
-    # But decryption should return original
-    from backend.encryption import decrypt
-    assert decrypt(acc.binance_api_key) == "plaintext_api_key_1234"
-    assert decrypt(acc.binance_api_secret) == "plaintext_secret_key_1234"
+    assert acc.binance_api_key == "plaintext_api_key_1234"
+    assert acc.binance_api_secret == "plaintext_secret_key_1234"
     db.close()
 
 

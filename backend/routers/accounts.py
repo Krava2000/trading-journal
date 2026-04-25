@@ -5,36 +5,35 @@ from ..database import get_db
 from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
 from ..auth import get_current_user, get_effective_user, check_not_demo
-from ..encryption import encrypt, decrypt
 from ..plan_utils import get_user_plan, account_limit
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 
-def _encrypt_sensitive(data: dict) -> dict:
-    """Шифрует чувствительные поля перед сохранением в БД."""
-    for field in ("mt5_password", "bybit_api_key", "bybit_api_secret", "binance_api_key", "binance_api_secret"):
-        if field in data and data[field] is not None:
-            data[field] = encrypt(data[field])
-    return data
-
-
-def _mask_key(encrypted_value: str | None) -> str | None:
-    """Маскирует API ключ для отображения (first 4 + last 4)."""
-    if not encrypted_value:
+def _mask(value: str | None) -> str | None:
+    """Mask a credential string as ``first4****last4`` for API responses.
+    Returns ``None`` for null and ``"****"`` for short values."""
+    if not value:
         return None
-    raw = decrypt(encrypted_value)
-    if not raw or len(raw) <= 8:
+    if len(value) <= 8:
         return "****"
-    return raw[:4] + "****" + raw[-4:]
+    return value[:4] + "****" + value[-4:]
 
 
-def _decrypt_for_display(account: Account) -> Account:
-    """Маскирует API ключи для отображения без изменения значения в ORM сессии."""
+def _mask_for_response(account: Account) -> Account:
+    """Replace API keys on the in-memory model with their masked form so the
+    response schema serializes only the mask. Mutates the object — call only
+    right before returning from the endpoint, after which the request ends
+    and the ORM session closes without committing the masked values back.
+
+    Operates on already-decrypted plaintext (the EncryptedString column type
+    handles decryption on load). Bybit + Binance keys are masked; passwords
+    and secrets are never returned to the client at all (the schema omits
+    them). cTrader tokens are also never exposed."""
     if account.bybit_api_key:
-        object.__setattr__(account, "bybit_api_key", _mask_key(account.bybit_api_key))
+        object.__setattr__(account, "bybit_api_key", _mask(account.bybit_api_key))
     if account.binance_api_key:
-        object.__setattr__(account, "binance_api_key", _mask_key(account.binance_api_key))
+        object.__setattr__(account, "binance_api_key", _mask(account.binance_api_key))
     return account
 
 
@@ -78,7 +77,7 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
     for acc in accounts:
         acc.trade_count = counts.get(acc.id, 0)
         _recompute_manual_balance(db, acc)
-        _decrypt_for_display(acc)
+        _mask_for_response(acc)
     return accounts
 
 
@@ -92,12 +91,13 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
     if current_count >= limit:
         raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limit} max)")
 
-    dump = _encrypt_sensitive(data.model_dump())
-    account = Account(**dump, user_id=user.id)
+    # Sensitive fields (mt5_password, *_api_key, *_api_secret) are encrypted
+    # transparently by the EncryptedString column type — we hand it plaintext.
+    account = Account(**data.model_dump(), user_id=user.id)
     db.add(account)
     db.commit()
     db.refresh(account)
-    _decrypt_for_display(account)
+    _mask_for_response(account)
     return account
 
 
@@ -126,7 +126,7 @@ def get_account(account_id: int, db: Session = Depends(get_db), user: User = Dep
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
     _recompute_manual_balance(db, account)
-    _decrypt_for_display(account)
+    _mask_for_response(account)
     return account
 
 
@@ -138,8 +138,8 @@ async def update_account(account_id: int, data: AccountUpdate, db: Session = Dep
         raise HTTPException(status_code=404, detail="Account not found")
     # exclude_unset so explicit nulls clear fields (e.g. removing broker,
     # credentials, or a prop-firm override); omitted fields stay untouched.
-    dump = _encrypt_sensitive(data.model_dump(exclude_unset=True))
-    for field, value in dump.items():
+    # Sensitive fields are encrypted transparently on commit.
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(account, field, value)
     db.commit()
     db.refresh(account)
@@ -147,7 +147,7 @@ async def update_account(account_id: int, data: AccountUpdate, db: Session = Dep
     # changing initial_balance rebuilds the drawdown/equity curves.
     from ..ws_manager import manager
     await manager.notify_user(user.id, {"type": "update", "resource": "all"})
-    _decrypt_for_display(account)
+    _mask_for_response(account)
     return account
 
 

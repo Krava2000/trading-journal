@@ -6,6 +6,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import enum
 from .database import Base
+from .encryption import EncryptedString
 
 
 class AccountType(str, enum.Enum):
@@ -72,29 +73,32 @@ class Account(Base):
     max_drawdown = Column(Float, nullable=True)        # Максимальная просадка %
     profit_target = Column(Float, nullable=True)       # Цель по прибыли %
 
-    # MT5 credentials (опционально — для автологина)
+    # MT5 credentials (опционально — для автологина).
+    # `mt5_password` is transparently Fernet-encrypted via EncryptedString:
+    # application code reads/writes plaintext, the cipher only exists in DB.
     mt5_login = Column(Integer, nullable=True)
-    mt5_password = Column(String, nullable=True)
+    mt5_password = Column(EncryptedString, nullable=True)
     mt5_server = Column(String, nullable=True)
 
-    # Bybit API credentials (опционально — для авто-синка через Bybit API)
-    bybit_api_key = Column(String, nullable=True)
-    bybit_api_secret = Column(String, nullable=True)
+    # Bybit API credentials (опционально — для авто-синка через Bybit API).
+    # Both fields auto-encrypted via EncryptedString.
+    bybit_api_key = Column(EncryptedString, nullable=True)
+    bybit_api_secret = Column(EncryptedString, nullable=True)
     bybit_testnet = Column(Boolean, default=False)
 
-    # Binance API credentials
-    binance_api_key = Column(String, nullable=True)
-    binance_api_secret = Column(String, nullable=True)
+    # Binance API credentials. Both fields auto-encrypted via EncryptedString.
+    binance_api_key = Column(EncryptedString, nullable=True)
+    binance_api_secret = Column(EncryptedString, nullable=True)
     binance_testnet = Column(Boolean, default=False)
 
     # cTrader Open API (OAuth 2.0 + protobuf). Access/refresh tokens are
-    # Fernet-encrypted the same way as Bybit/Binance keys. `ctrader_account_id`
-    # is Spotware's numeric ctidTraderAccountId (one DB row per trading account
+    # Fernet-encrypted via EncryptedString. `ctrader_account_id` is
+    # Spotware's numeric ctidTraderAccountId (one DB row per trading account
     # under the OAuth session). `needs_reauth` is flipped to True when a token
     # refresh fails — the sync loop skips the account until the user reconnects.
     ctrader_account_id = Column(BigInteger, nullable=True)
-    ctrader_access_token = Column(String, nullable=True)
-    ctrader_refresh_token = Column(String, nullable=True)
+    ctrader_access_token = Column(EncryptedString, nullable=True)
+    ctrader_refresh_token = Column(EncryptedString, nullable=True)
     ctrader_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     ctrader_broker_name = Column(String, nullable=True)
     ctrader_needs_reauth = Column(Boolean, default=False)

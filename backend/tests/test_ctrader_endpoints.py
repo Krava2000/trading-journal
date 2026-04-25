@@ -11,7 +11,6 @@ from unittest.mock import patch
 import pytest
 
 from backend import ctrader_oauth as oauth
-from backend import encryption
 from backend.routers import ctrader_oauth as router_mod
 from backend.tests.conftest import TestSession
 
@@ -147,16 +146,24 @@ class TestLinkEndpoint:
 
         # Verify the DB row
         db = TestSession()
+        from sqlalchemy import text
         from backend.models import Account
+        # Raw SQL: bypass the EncryptedString TypeDecorator to see ciphertext on disk.
+        raw = db.execute(
+            text("SELECT ctrader_access_token, ctrader_refresh_token FROM accounts WHERE id = :id"),
+            {"id": ids[0]},
+        ).first()
+        assert raw.ctrader_access_token != "ACCESS_TOKEN"
+        assert raw.ctrader_refresh_token != "REFRESH_TOKEN"
+        assert raw.ctrader_access_token.startswith("gAAAAA")
+        assert raw.ctrader_refresh_token.startswith("gAAAAA")
+
+        # ORM access: TypeDecorator decrypts transparently.
         acc = db.query(Account).filter(Account.id == ids[0]).first()
         assert acc is not None
         assert acc.ctrader_account_id == 12345
-        # Tokens are encrypted at rest — stored blob should NOT be the plaintext
-        assert acc.ctrader_access_token != "ACCESS_TOKEN"
-        assert acc.ctrader_refresh_token != "REFRESH_TOKEN"
-        # But they decrypt back to the originals
-        assert encryption.decrypt(acc.ctrader_access_token) == "ACCESS_TOKEN"
-        assert encryption.decrypt(acc.ctrader_refresh_token) == "REFRESH_TOKEN"
+        assert acc.ctrader_access_token == "ACCESS_TOKEN"
+        assert acc.ctrader_refresh_token == "REFRESH_TOKEN"
         assert acc.ctrader_broker_name == "IC Markets"
         assert acc.ctrader_needs_reauth is False
         db.close()

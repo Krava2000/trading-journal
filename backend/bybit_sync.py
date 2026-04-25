@@ -299,13 +299,13 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
         logger.error(f"[Bybit][{name}] pybit not installed")
         raise RuntimeError("pybit не установлен. Выполни: pip install pybit")
 
-    from .encryption import decrypt
     logger.info(f"[Bybit][{name}] Starting sync (account_id={account.id})")
 
+    # Bybit creds auto-decrypted by EncryptedString on load.
     session = HTTP(
         testnet=account.bybit_testnet or False,
-        api_key=decrypt(account.bybit_api_key),
-        api_secret=decrypt(account.bybit_api_secret),
+        api_key=account.bybit_api_key,
+        api_secret=account.bybit_api_secret,
     )
 
     if days:

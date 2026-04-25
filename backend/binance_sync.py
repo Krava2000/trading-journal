@@ -398,15 +398,11 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
         logger.error(f"[Binance][{name}] python-binance not installed")
         raise RuntimeError("python-binance not installed. Run: pip install python-binance")
 
-    from .encryption import decrypt
-
     logger.info(f"[Binance][{name}] Starting sync (account_id={account.id}, days={days})")
 
-    api_key = decrypt(account.binance_api_key)
-    api_secret = decrypt(account.binance_api_secret)
+    # Binance creds auto-decrypted by EncryptedString on load.
     testnet = account.binance_testnet or False
-
-    client = Client(api_key, api_secret, testnet=testnet)
+    client = Client(account.binance_api_key, account.binance_api_secret, testnet=testnet)
 
     if days:
         date_from = datetime.now(timezone.utc) - timedelta(days=days)

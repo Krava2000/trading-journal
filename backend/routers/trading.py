@@ -18,8 +18,8 @@ def _login_account(mt5, account: Account) -> bool:
     if not mt5.initialize():
         raise HTTPException(status_code=503, detail="MT5 терминал недоступен")
     if account.mt5_login and account.mt5_password:
-        from ..encryption import decrypt
-        ok = mt5.login(account.mt5_login, password=decrypt(account.mt5_password), server=account.mt5_server or "")
+        # mt5_password auto-decrypted by EncryptedString on load.
+        ok = mt5.login(account.mt5_login, password=account.mt5_password, server=account.mt5_server or "")
         if not ok:
             raise HTTPException(status_code=400, detail="MT5 login failed")
     return True
