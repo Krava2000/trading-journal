@@ -6,6 +6,7 @@ from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
 from ..auth import get_current_user, get_effective_user, check_not_demo
 from ..encryption import encrypt, decrypt
+from ..plan_utils import get_user_plan, account_limit
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -85,13 +86,11 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
 def create_account(data: AccountCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     # Check account limit by plan
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limits = {"free": 1, "pro": 999, "gold": 999, "max": 999}
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     current_count = db.query(Account).filter(Account.user_id == user.id).count()
-    if current_count >= limits.get(plan, 1):
-        raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limits[plan]} max)")
+    if current_count >= limit:
+        raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limit} max)")
 
     dump = _encrypt_sensitive(data.model_dump())
     account = Account(**dump, user_id=user.id)
@@ -185,10 +184,8 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     if not accounts:
         return {"ok": True, "message": "No MT5 accounts to sync"}
     # Limit by plan
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limit = 999 if plan in ("pro", "gold", "max") else 1
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     ids = [a.id for a in accounts[:limit]]
     threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), kwargs={"user_id": user.id}, daemon=True).start()
 
@@ -244,10 +241,8 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
     if not account.mt5_login:
         raise HTTPException(status_code=400, detail="No MT5 credentials")
     # Check if account is within plan limit
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limit = 999 if plan in ("pro", "gold", "max") else 1
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
@@ -266,10 +261,8 @@ def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail="Account not found")
     if not account.binance_api_key or not account.binance_api_secret:
         raise HTTPException(status_code=400, detail="No Binance credentials")
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limit = 999 if plan in ("pro", "gold", "max") else 1
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
@@ -289,10 +282,8 @@ def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db)
         raise HTTPException(status_code=404, detail="Account not found")
     if not account.bybit_api_key or not account.bybit_api_secret:
         raise HTTPException(status_code=400, detail="No Bybit credentials")
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limit = 999 if plan in ("pro", "gold", "max") else 1
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
@@ -315,10 +306,8 @@ def connect_ctrader(account_id: int, db: Session = Depends(get_db), user: User =
         raise HTTPException(status_code=400, detail="No cTrader credentials")
     if account.ctrader_needs_reauth:
         raise HTTPException(status_code=400, detail="cTrader account needs re-auth — reconnect it via the Accounts page")
-    from ..models import Subscription
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
-    limit = 999 if plan in ("pro", "gold", "max") else 1
+    plan = get_user_plan(db, user.id)
+    limit = account_limit(plan)
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")

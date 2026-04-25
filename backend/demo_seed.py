@@ -17,6 +17,7 @@ from .models import (
     DailyNote, Subscription,
 )
 from .auth import hash_password
+from .sync_common import calc_session as _calc_session
 
 DEMO_USERNAME = "demo"
 DEMO_USERNAME_EN = "demo_en"
@@ -44,14 +45,6 @@ def _ds(date_str: str) -> str:
     return (original + _SHIFT).strftime("%Y-%m-%d")
 
 
-def _calc_session(open_time) -> str | None:
-    if not open_time:
-        return None
-    h = open_time.hour
-    if h < 6: return "night"
-    if h < 12: return "morning"
-    if h < 17: return "day"
-    return "evening"
 
 
 # ── Confluence / setup definitions ──────────────────────────────────────────

@@ -15,16 +15,6 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-
-
-def _calc_session(open_time) -> str | None:
-    if not open_time:
-        return None
-    h = open_time.hour
-    if h < 6: return "night"
-    if h < 12: return "morning"
-    if h < 17: return "day"
-    return "evening"
 from typing import Optional
 
 from sqlalchemy import and_
@@ -33,6 +23,7 @@ from sqlalchemy.orm import Session
 from . import ctrader_oauth
 from .config import settings
 from .database import SessionLocal
+from .sync_common import calc_session as _calc_session
 from .db_utils import upsert
 from .models import Account, Trade, TradeDirection, TradeStatus
 

@@ -2,9 +2,10 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import User, MentorLink, MentorConnection, Subscription
+from ..models import User, MentorLink, MentorConnection
 from ..schemas import MentorLinkOut, MentorLinkGenerated, MentorConnectRequest, MentorStudentOut
 from ..auth import get_current_user, hash_password, verify_password, check_not_demo
+from ..plan_utils import get_user_plan
 
 router = APIRouter(prefix="/mentor", tags=["mentor"])
 
@@ -106,12 +107,11 @@ def get_students(user: User = Depends(get_current_user), db: Session = Depends(g
     )
     results = []
     for conn, student in connections:
-        sub = db.query(Subscription).filter(Subscription.user_id == student.id).first()
         results.append(MentorStudentOut(
             student_user_id=student.id,
             username=student.username,
             connected_at=conn.connected_at,
-            plan=sub.plan if sub else "free",
+            plan=get_user_plan(db, student.id),
         ))
     return results
 

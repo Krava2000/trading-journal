@@ -6,19 +6,11 @@ Bybit Background Sync
 
 import asyncio
 import logging
-
-
-def _calc_session(open_time) -> str | None:
-    if not open_time:
-        return None
-    h = open_time.hour
-    if h < 6: return "night"
-    if h < 12: return "morning"
-    if h < 17: return "day"
-    return "evening"
 import time
 import threading
 from datetime import datetime, timezone, timedelta
+
+from .sync_common import calc_session as _calc_session
 
 logger = logging.getLogger("bybit_sync")
 

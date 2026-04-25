@@ -13,24 +13,12 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence, ImportTemplate
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
+from ..sync_common import calc_session as _calc_session
 from ..auth import get_current_user, get_effective_user, check_not_demo
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
 
-
-def _calc_session(open_time: datetime | None) -> str | None:
-    """Derive session from trade open_time hour: night/morning/day/evening."""
-    if not open_time:
-        return None
-    h = open_time.hour
-    if h < 6:
-        return "night"
-    if h < 12:
-        return "morning"
-    if h < 17:
-        return "day"
-    return "evening"
 
 router = APIRouter(prefix="/trades", tags=["trades"])
 

@@ -9,15 +9,7 @@ import logging
 import threading
 from datetime import datetime, timezone, timedelta
 
-
-def _calc_session(open_time) -> str | None:
-    if not open_time:
-        return None
-    h = open_time.hour
-    if h < 6: return "night"
-    if h < 12: return "morning"
-    if h < 17: return "day"
-    return "evening"
+from .sync_common import calc_session as _calc_session
 
 logger = logging.getLogger("mt5_sync")
 

@@ -10,8 +10,9 @@ from sqlalchemy import func
 
 from ..config import settings
 from ..database import get_db
-from ..models import User, AIAnalysis, Subscription
+from ..models import User, AIAnalysis
 from ..auth import get_current_user, get_effective_user
+from ..plan_utils import get_user_plan, PLAN_FREE
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
@@ -324,12 +325,11 @@ def generate_analysis(
 ):
     """Generate a new AI analysis. Rate-limited to 3/week per user."""
     # Check plan
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
+    plan = get_user_plan(db, user.id)
     is_demo = user.username in ("demo", "demo_en")
     if is_demo:
         raise HTTPException(status_code=403, detail="Demo account is read-only")
-    if plan == "free":
+    if plan == PLAN_FREE:
         raise HTTPException(status_code=403, detail="Pro plan required")
 
     # Rate limit
@@ -528,12 +528,11 @@ def generate_diary_analysis(
     user: User = Depends(get_current_user),
 ):
     """Generate AI analysis from diary entries and trade notes."""
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    plan = sub.plan if sub else "free"
+    plan = get_user_plan(db, user.id)
     is_demo = user.username in ("demo", "demo_en")
     if is_demo:
         raise HTTPException(status_code=403, detail="Demo account is read-only")
-    if plan == "free":
+    if plan == PLAN_FREE:
         raise HTTPException(status_code=403, detail="Pro plan required")
 
     used = _count_this_week(user.id, db, "diary")
