@@ -383,7 +383,7 @@ class Subscription(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
-    plan = Column(String, default="free")  # "free" | "gold" | "max"
+    plan = Column(String, default="free")  # "free" | "pro"
     status = Column(String, default="active")  # "active" | "cancelled" | "past_due"
     current_period_start = Column(DateTime(timezone=True), nullable=True)
     current_period_end = Column(DateTime(timezone=True), nullable=True)

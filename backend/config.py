@@ -23,8 +23,7 @@ class Settings(BaseSettings):
     APP_URL: str = "http://localhost:3000"
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
-    STRIPE_PRICE_GOLD: str = ""           # Pro monthly ($12)
-    STRIPE_PRICE_MAX: str = ""            # legacy
+    STRIPE_PRICE_PRO: str = ""            # Pro monthly ($12)
     STRIPE_PRICE_PRO_PLUS_6: str = ""     # Pro+ 6 months ($65)
     STRIPE_PRICE_PRO_PLUS_12: str = ""    # Pro+ 12 months ($97)
     ANTHROPIC_API_KEY: str = ""            # Claude Haiku for AI trade analysis
@@ -69,7 +68,10 @@ class Settings(BaseSettings):
     CTRADER_HOST_TYPE: str = "live"         # "live" or "demo" — picks protobuf host
     CTRADER_SYNC_INTERVAL_MINUTES: int = 5
 
-    model_config = {"env_file": str(ENV_FILE)}
+    # `extra="ignore"` lets us drop unused env vars from this schema without
+    # forcing a synchronised .env edit on every box — pydantic-settings is
+    # strict by default and would otherwise reject a stale STRIPE_PRICE_MAX.
+    model_config = {"env_file": str(ENV_FILE), "extra": "ignore"}
 
 settings = Settings()
 

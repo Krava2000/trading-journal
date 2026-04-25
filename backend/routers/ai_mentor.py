@@ -11,7 +11,8 @@ from sqlalchemy import func
 
 from ..config import settings
 from ..database import get_db
-from ..models import User, AIMentorMessage, Subscription
+from ..models import User, AIMentorMessage
+from ..plan_utils import get_user_plan, is_pro
 from ..auth import get_current_user, get_effective_user, check_not_demo
 
 logger = logging.getLogger(__name__)
@@ -88,8 +89,7 @@ def ask_mentor(
     check_not_demo(user)
 
     # Pro check
-    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    if not sub or sub.plan != "pro":
+    if not is_pro(get_user_plan(db, user.id)):
         raise HTTPException(403, "Pro plan required")
 
     # Rate limit
