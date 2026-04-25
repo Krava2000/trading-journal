@@ -1992,10 +1992,17 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
                       </button>
                       {symbolDropdownOpen && symbolBtnRef.current && (() => {
                         const rect = symbolBtnRef.current!.getBoundingClientRect();
+                        const spaceBelow = window.innerHeight - rect.bottom - 8;
+                        const spaceAbove = rect.top - 8;
+                        const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+                        const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
+                        const posStyle = flipUp
+                          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
+                          : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH };
                         return (
                           <>
                             <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
-                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={{ top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: "min(320px, 50vh)" }}>
+                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
                               <div className="p-1.5 border-b border-border shrink-0">
                                 <input
                                   autoFocus
@@ -2171,10 +2178,17 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
                       </button>
                       {symbolDropdownOpen && symbolBtnRef.current && (() => {
                         const rect = symbolBtnRef.current!.getBoundingClientRect();
+                        const spaceBelow = window.innerHeight - rect.bottom - 8;
+                        const spaceAbove = rect.top - 8;
+                        const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+                        const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
+                        const posStyle = flipUp
+                          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
+                          : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH };
                         return (
                           <>
                             <div className="fixed inset-0 z-[100]" onClick={() => { setSymbolDropdownOpen(false); setSymbolSearch(""); }} />
-                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={{ top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: "min(320px, 50vh)" }}>
+                            <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
                               <div className="p-1.5 border-b border-border shrink-0">
                                 <input
                                   autoFocus
