@@ -11,7 +11,7 @@ interface BlogCardProps {
   readingTime: number;
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
+export const CATEGORY_COLORS: Record<string, string> = {
   "Обучение": "bg-blue-500/10 text-blue-400 border-blue-500/20",
   "Руководство": "bg-blue-500/10 text-blue-400 border-blue-500/20",
   "Аналитика": "bg-violet-500/10 text-violet-400 border-violet-500/20",

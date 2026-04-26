@@ -475,6 +475,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Accounts
     "accounts.title": "Счета",
     "accounts.countLabel": "счетов",
+    "accounts.importHelp": "Проблемы с импортом?",
+    "accounts.importHelpLink": "Загляните в наш блог",
     "accounts.syncAll": "Синхронизировать все",
     "accounts.addAccount": "Добавить счёт",
     "accounts.choosePlatform": "Как добавить сделки?",
@@ -1161,6 +1163,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "blog.subtitle": "Практические статьи о трейдинге, аналитике и дисциплине",
     "blog.readTime": "{min} мин чтения",
     "blog.showMore": "Показать ещё",
+    "blog.clearFilter": "Сбросить",
     "blog.ctaTitle": "Хватит гадать — пусть данные покажут",
     "blog.ctaText1": "Загрузите сделки от любого брокера. Журнал, аналитика, календарь — бесплатно и без ограничений.",
     "blog.ctaText2": "Готовы копнуть глубже? Система сама оценит вашу торговлю и покажет, что улучшить.",
@@ -1939,6 +1942,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Accounts
     "accounts.title": "Accounts",
     "accounts.countLabel": "accounts",
+    "accounts.importHelp": "Having trouble with import?",
+    "accounts.importHelpLink": "Check out our blog",
     "accounts.syncAll": "Sync all",
     "accounts.addAccount": "Add account",
     "accounts.choosePlatform": "How to add trades?",
@@ -2621,6 +2626,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "blog.subtitle": "Practical articles about trading, analytics, and discipline",
     "blog.readTime": "{min} min read",
     "blog.showMore": "Show more",
+    "blog.clearFilter": "Clear",
     "blog.ctaTitle": "Stop guessing — let the data show you",
     "blog.ctaText1": "Upload trades from any broker. Journal, analytics, calendar — free and unlimited.",
     "blog.ctaText2": "Ready to go deeper? The system will evaluate your trading and show what to improve.",

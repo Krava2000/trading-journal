@@ -473,6 +473,11 @@ export default function AccountsPage() {
           <h2 className="text-lg sm:text-xl font-bold">{t("accounts.title")}</h2>
           <p className="text-xs sm:text-sm text-muted-foreground">{accounts.length} {t("accounts.countLabel")}</p>
         </div>
+        <div className="flex items-center gap-4">
+          <p className="text-xs text-muted-foreground hidden sm:block">
+            {t("accounts.importHelp")}{" "}
+            <a href="/blog" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{t("accounts.importHelpLink")}</a>
+          </p>
         <div className="flex gap-2">
           {!isMentorView && <Button variant="outline" size="sm" onClick={syncAll} disabled={!!syncing || getCooldown("all") > 0}>
             <RefreshCcw size={16} className={syncing === -1 ? "animate-spin" : ""} />
@@ -482,6 +487,7 @@ export default function AccountsPage() {
             <Plus size={16} /> <span className="hidden sm:inline">{t("accounts.addAccount")}</span>
             {accountLimitReached && <Lock size={12} className="ml-1" />}
           </Button>}
+        </div>
         </div>
       </div>
 
