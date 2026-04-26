@@ -1884,7 +1884,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
           <>
             {diary?.insights && diary.insights.length > 0 && (() => {
               // Group lines: section headers, then point title + body pairs
-              const lines = diary.insights.map((l) => l.replace(/\*\*/g, ""));
+              const lines = diary.insights.map((l) => l.replace(/\*\*/g, "")).filter((l) => l.trim() !== "---" && l.trim() !== "—" && l.trim() !== "");
               const elements: React.ReactNode[] = [];
               let i = 0;
               while (i < lines.length) {
