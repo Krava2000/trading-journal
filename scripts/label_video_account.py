@@ -158,35 +158,56 @@ TRADE_LABELS = [
 # ── Trade → Confluence mapping (by trade index → list of confluence indices) ──
 TRADE_CONFLUENCES = {
     0: [0, 2],           # Order Block, BOS
+    1: [5],              # Supply/Demand zone (reversal)
+    2: [3],              # Key level (trend continuation)
     3: [0, 1, 3],        # OB, FVG, Key level
+    4: [7],              # Trendline (counter-trend)
     5: [6],              # Liquidity sweep
+    6: [3, 7],           # Key level, Trendline (bounce attempt)
+    7: [7],              # Trendline (revenge)
+    8: [3, 6],           # Key level, Liq sweep (S&P reversal)
     9: [4],              # Fibonacci
+    10: [3, 7],          # Key level, Trendline (bounce attempt)
+    11: [3],             # Key level (trend continuation)
+    12: [3],             # Key level (S&P bounce)
+    13: [3, 4],          # Key level, Fibonacci
+    14: [5],             # Supply/Demand zone (scalp)
     15: [0, 1, 4],       # OB, FVG, Fib
     16: [5],             # Supply zone
     17: [2],             # BOS
+    18: [3],             # Key level (NFP trend)
+    19: [1, 5],          # FVG, Supply (early)
+    20: [7],             # Trendline (false breakout)
     21: [0, 2, 5],       # OB, BOS, Supply
     22: [3, 6],          # Key level, Liq sweep
     23: [0, 1, 4],       # OB, FVG, Fib
+    24: [3],             # Key level (before FOMC)
+    25: [3],             # Key level (no confirmation)
+    26: [7],             # Trendline (counter-trend)
     27: [0, 7],          # OB, Trendline
+    28: [5],             # Supply/Demand zone (scalp)
+    29: [3, 7],          # Key level, Trendline (tight stop)
     30: [0, 2],          # OB, BOS
+    31: [2, 7],          # BOS, Trendline
+    32: [5],             # Supply/Demand zone (BTC double top)
+    33: [5],             # Supply/Demand zone (early short)
     34: [2],             # BOS
+    35: [3],             # Key level (EUR trend)
     36: [0, 3],          # OB, Key level
-    40: [2, 5],          # BOS, Demand zone
-    42: [1, 4, 5, 6],    # FVG, Fib, Supply, Liq
-    43: [0, 1, 4],       # OB, FVG, Fib
+    37: [3, 7],          # Key level, Trendline
+    38: [3],             # Key level (EUR support)
+    39: [7],             # Trendline (counter-trend)
+    40: [2, 3],          # BOS, Key level
+    41: [3],             # Key level (EUR trend)
+    42: [1, 4, 6],       # FVG, Fib, Liq
+    43: [0, 1, 4],       # OB, FVG, Fib (BTC fib)
+    44: [0, 1],          # OB, FVG (early entry)
+    45: [3],             # Key level (reversal)
     46: [6],             # Liq sweep
     47: [0, 1, 4],       # OB, FVG, Fib
+    48: [7],             # Trendline (scalp spike)
     49: [1, 4],          # FVG, Fib
     50: [2],             # BOS
-    # Losses with confluences
-    4: [7],              # Trendline (counter-trend)
-    7: [7],              # Trendline (revenge)
-    20: [7],             # Trendline (false breakout)
-    26: [7],             # Trendline (counter-trend)
-    37: [3, 7],          # Key level, Trendline
-    19: [1, 5],          # FVG, Supply (early)
-    24: [3],             # Key level (before FOMC)
-    39: [7],             # Trendline (counter-trend)
 }
 
 # ── Rule checks (rule_index → {trade_index: followed}) ──────────────────────
@@ -303,8 +324,13 @@ def main():
         db.flush()
         print("✓ Pro subscription active")
 
+        # ── Clean up old links first (before deleting confluences/rules) ──
+        trade_ids = [t.id for t in trades]
+        db.query(TradeConfluence).filter(TradeConfluence.trade_id.in_(trade_ids)).delete(synchronize_session=False)
+        db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(trade_ids)).delete(synchronize_session=False)
+        db.flush()
+
         # ── Create confluences ───────────────────────────────────────
-        # Remove existing first
         db.query(Confluence).filter(Confluence.user_id == user.id).delete()
         db.flush()
 
@@ -343,12 +369,6 @@ def main():
             trade.market_context = market_context
             trade.session = calc_session(trade.open_time)
         print(f"✓ {min(len(trades), len(TRADE_LABELS))} trades labeled")
-
-        # ── Remove old confluence/rule links ──────────────────────────
-        trade_ids = [t.id for t in trades]
-        db.query(TradeConfluence).filter(TradeConfluence.trade_id.in_(trade_ids)).delete(synchronize_session=False)
-        db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(trade_ids)).delete(synchronize_session=False)
-        db.flush()
 
         # ── Trade ↔ Confluence links ─────────────────────────────────
         link_count = 0
