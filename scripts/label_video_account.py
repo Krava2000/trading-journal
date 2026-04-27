@@ -23,6 +23,7 @@ from backend.models import (
     User, Account, Trade, Confluence, TradeConfluence,
     Rule, TradeRuleCheck, DailyNote, Subscription,
 )
+from backend.sync_common import calc_session
 
 # ── Confluences (same as demo) ───────────────────────────────────────────────
 CONFLUENCES = [
@@ -340,6 +341,7 @@ def main():
             trade.entry_quality = entry_quality
             trade.exit_reason = exit_reason
             trade.market_context = market_context
+            trade.session = calc_session(trade.open_time)
         print(f"✓ {min(len(trades), len(TRADE_LABELS))} trades labeled")
 
         # ── Remove old confluence/rule links ──────────────────────────
