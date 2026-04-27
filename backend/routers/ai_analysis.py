@@ -17,7 +17,7 @@ from ..plan_utils import get_user_plan, PLAN_FREE
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
 
-MAX_PER_WEEK = 3
+MAX_PER_WEEK = 3  # weekly limit per user/type
 
 
 def _week_start() -> datetime:
@@ -297,6 +297,15 @@ commission/swap totals, and optionally by_setup (per-setup/confluence performanc
     return insights[:5]
 
 
+def _parse_insights(raw: str) -> list[str]:
+    """Tolerate corrupted rows so one bad insight doesn't break the whole response."""
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except (json.JSONDecodeError, TypeError):
+        return []
+
+
 @router.get("/")
 def get_analysis(
     db: Session = Depends(get_db),
@@ -306,11 +315,34 @@ def get_analysis(
     cached = _get_cached(user.id, db, "stats")
     used = _count_this_week(user.id, db, "stats")
     return {
-        "insights": json.loads(cached.insights) if cached else None,
+        "id": cached.id if cached else None,
+        "insights": _parse_insights(cached.insights) if cached else None,
         "generated_at": cached.created_at.isoformat() if cached else None,
         "used_this_week": used,
         "max_per_week": MAX_PER_WEEK,
     }
+
+
+@router.get("/history")
+def get_analysis_history(
+    analysis_type: str = Query("stats", alias="type", regex="^(stats|diary)$"),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_effective_user),
+):
+    """Return past AI analyses for the user, newest first (capped)."""
+    rows = db.query(AIAnalysis).filter(
+        AIAnalysis.user_id == user.id,
+        AIAnalysis.analysis_type == analysis_type,
+    ).order_by(AIAnalysis.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": r.id,
+            "generated_at": r.created_at.isoformat(),
+            "insights": _parse_insights(r.insights),
+        }
+        for r in rows
+    ]
 
 
 @router.post("/generate")
@@ -375,6 +407,7 @@ def generate_analysis(
     db.refresh(analysis)
 
     return {
+        "id": analysis.id,
         "insights": insights,
         "generated_at": analysis.created_at.isoformat(),
         "used_this_week": _count_this_week(user.id, db, "stats"),
@@ -510,7 +543,8 @@ def get_diary_analysis(
     cached = _get_cached(user.id, db, "diary")
     used = _count_this_week(user.id, db, "diary")
     return {
-        "insights": json.loads(cached.insights) if cached else None,
+        "id": cached.id if cached else None,
+        "insights": _parse_insights(cached.insights) if cached else None,
         "generated_at": cached.created_at.isoformat() if cached else None,
         "used_this_week": used,
         "max_per_week": MAX_PER_WEEK,
@@ -562,6 +596,7 @@ def generate_diary_analysis(
     db.refresh(analysis)
 
     return {
+        "id": analysis.id,
         "insights": insights,
         "generated_at": analysis.created_at.isoformat(),
         "used_this_week": _count_this_week(user.id, db, "diary"),

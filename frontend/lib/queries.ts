@@ -25,6 +25,7 @@ export const KEYS = {
   ruleChecksBulk: () => ["rule-checks-bulk", _sid()],
   goals: () => ["goals", _sid()],
   aiAnalysis: () => ["ai-analysis", _sid()],
+  aiAnalysisHistory: (type: "stats" | "diary") => ["ai-analysis-history", _sid(), type],
   aiDiary: () => ["ai-diary", _sid()],
   aiMentor: () => ["ai-mentor", _sid()],
   aiMentorRemaining: () => ["ai-mentor-remaining", _sid()],
@@ -41,6 +42,7 @@ export function useAccounts() {
 
 // ── Trades ────────────────────────────────────────────────────────────────────
 export interface AIAnalysisResult {
+  id: number | null;
   insights: string[] | null;
   generated_at: string | null;
   used_this_week: number;
@@ -66,7 +68,24 @@ export function useGenerateAIAnalysis() {
       if (params.symbol) p.set("symbol", params.symbol);
       return api.post<AIAnalysisResult>(`/ai-analysis/generate?${p}`).then((r) => r.data);
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiAnalysis() }); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEYS.aiAnalysis() });
+      qc.invalidateQueries({ queryKey: KEYS.aiAnalysisHistory("stats") });
+    },
+  });
+}
+
+export interface AIAnalysisHistoryEntry {
+  id: number;
+  generated_at: string;
+  insights: string[];
+}
+
+export function useAIAnalysisHistory(type: "stats" | "diary") {
+  return useQuery({
+    queryKey: KEYS.aiAnalysisHistory(type),
+    queryFn: () => api.get<AIAnalysisHistoryEntry[]>(`/ai-analysis/history?type=${type}`).then((r) => r.data),
+    staleTime: 1000 * 60 * 5,
   });
 }
 
@@ -89,7 +108,10 @@ export function useGenerateAIDiary() {
       if (params.symbol) p.set("symbol", params.symbol);
       return api.post<AIAnalysisResult>(`/ai-analysis/diary/generate?${p}`).then((r) => r.data);
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: KEYS.aiDiary() }); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEYS.aiDiary() });
+      qc.invalidateQueries({ queryKey: KEYS.aiAnalysisHistory("diary") });
+    },
   });
 }
 

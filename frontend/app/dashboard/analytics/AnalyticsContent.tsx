@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
-import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences } from "@/lib/queries";
+import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import {
@@ -1839,6 +1839,114 @@ function AnalyticsPageContent() {
 }
 
 
+function renderStatsInsights(insights: string[]) {
+  return (
+    <div className="space-y-3">
+      {insights.map((insight, i) => (
+        <div key={i} className="flex gap-3 p-4 rounded-xl bg-violet-500/5 border border-violet-500/10">
+          <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+          <p className="text-sm leading-relaxed">{insight}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function renderDiaryInsights(insightsRaw: string[]) {
+  const lines = insightsRaw
+    .map((l) => l.replace(/\*\*/g, ""))
+    .filter((l) => {
+      const trimmed = l.trim();
+      return trimmed !== "" && trimmed !== "---" && trimmed !== "—";
+    });
+  const elements: React.ReactNode[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const isSectionHeader = /^#{1,3}\s/.test(line) || /^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(line);
+    if (isSectionHeader) {
+      const clean = line.replace(/^#{1,3}\s*/, "");
+      elements.push(<h4 key={i} className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mt-4 first:mt-0">{clean}</h4>);
+      i++;
+      continue;
+    }
+    const isPointTitle = /^\d+\.\s/.test(line);
+    if (isPointTitle && i + 1 < lines.length && !/^\d+\.\s/.test(lines[i + 1]) && !/^#{1,3}\s/.test(lines[i + 1]) && !/^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(lines[i + 1])) {
+      elements.push(
+        <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
+          <p className="text-sm font-medium mb-1">{line}</p>
+          <p className="text-sm text-muted-foreground leading-relaxed">{lines[i + 1]}</p>
+        </div>
+      );
+      i += 2;
+    } else {
+      elements.push(
+        <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
+          <p className="text-sm leading-relaxed">{line}</p>
+        </div>
+      );
+      i++;
+    }
+  }
+  return <div className="space-y-2">{elements}</div>;
+}
+
+function AIHistorySection({ type, renderInsights, currentId }: {
+  type: "stats" | "diary";
+  renderInsights: (insights: string[]) => React.ReactNode;
+  currentId?: number | null;
+}) {
+  const t = useT();
+  const { data: history = [], isLoading } = useAIAnalysisHistory(type);
+  const [open, setOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+
+  const past = history.filter((h) => h.id !== currentId);
+
+  if (isLoading || past.length === 0) return null;
+
+  return (
+    <div className="mt-6 pt-6 border-t border-border">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center justify-between w-full text-sm font-medium text-foreground hover:text-foreground/80 transition-colors"
+      >
+        <span className="flex items-center gap-2">
+          <ChevronRight size={16} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          {t("analytics.aiHistory")}
+          <span className="text-xs text-muted-foreground">({past.length})</span>
+        </span>
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-2">
+          {past.map((entry: AIAnalysisHistoryEntry) => {
+            const isExpanded = expandedId === entry.id;
+            return (
+              <div key={entry.id} className="rounded-lg border border-border bg-muted/20">
+                <button
+                  onClick={() => setExpandedId(isExpanded ? null : entry.id)}
+                  className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-muted/30 transition-colors rounded-lg"
+                >
+                  <span className="text-sm">
+                    {new Date(entry.generated_at).toLocaleString()}
+                  </span>
+                  <ChevronDown size={14} className={`text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                </button>
+                {isExpanded && (
+                  <div className="px-3 pb-3 pt-1">
+                    {renderInsights(entry.insights)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AIDiaryTab({ accountId }: { accountId?: string }) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
@@ -1882,53 +1990,16 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
           <div className="text-center py-8 text-muted-foreground animate-pulse">Loading...</div>
         ) : (
           <>
-            {diary?.insights && diary.insights.length > 0 && (() => {
-              // Group lines: section headers, then point title + body pairs
-              const lines = diary.insights.map((l) => l.replace(/\*\*/g, "")).filter((l) => l.trim() !== "---" && l.trim() !== "—" && l.trim() !== "");
-              const elements: React.ReactNode[] = [];
-              let i = 0;
-              while (i < lines.length) {
-                const line = lines[i];
-                const isSectionHeader = /^#{1,3}\s/.test(line) || /^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(line);
-                if (isSectionHeader) {
-                  const clean = line.replace(/^#{1,3}\s*/, "");
-                  elements.push(<h4 key={i} className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mt-4 first:mt-0">{clean}</h4>);
-                  i++;
-                  continue;
-                }
-                // Check if this is a numbered point title (e.g. "1. Something")
-                const isPointTitle = /^\d+\.\s/.test(line);
-                if (isPointTitle && i + 1 < lines.length && !/^\d+\.\s/.test(lines[i + 1]) && !/^#{1,3}\s/.test(lines[i + 1]) && !/^(ПАТТЕРНЫ|СИЛЬНЫЕ|ПЛАН|BEHAVIORAL|STRENGTHS|ACTION)/i.test(lines[i + 1])) {
-                  // Merge title + body
-                  elements.push(
-                    <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
-                      <p className="text-sm font-medium mb-1">{line}</p>
-                      <p className="text-sm text-muted-foreground leading-relaxed">{lines[i + 1]}</p>
-                    </div>
-                  );
-                  i += 2;
-                } else {
-                  elements.push(
-                    <div key={i} className="rounded-lg bg-blue-500/5 border border-blue-500/10 px-3 py-2.5">
-                      <p className="text-sm leading-relaxed">{line}</p>
-                    </div>
-                  );
-                  i++;
-                }
-              }
-              return (
-                <div className="space-y-2 mb-6">
-                  {elements}
-                  {diary.generated_at && (
-                    <p className="text-xs text-muted-foreground text-right">
-                      {t("analytics.aiGeneratedAt")}: {new Date(diary.generated_at).toLocaleString()}
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
             {diary?.insights && diary.insights.length > 0 && (
-              <p className="text-[11px] text-muted-foreground/50 mt-2">{t("analytics.aiDisclaimer")}</p>
+              <div className="mb-6">
+                {renderDiaryInsights(diary.insights)}
+                {diary.generated_at && (
+                  <p className="text-xs text-muted-foreground text-right mt-2">
+                    {t("analytics.aiGeneratedAt")}: {new Date(diary.generated_at).toLocaleString()}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground/50 mt-2">{t("analytics.aiDisclaimer")}</p>
+              </div>
             )}
 
             {isDemo ? null : limitReached ? (
@@ -1958,6 +2029,12 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
                 {(generate.error as any)?.response?.data?.detail || "Error"}
               </p>
             )}
+
+            <AIHistorySection
+              type="diary"
+              renderInsights={renderDiaryInsights}
+              currentId={diary?.id}
+            />
           </>
         )}
       </Card>
@@ -2002,15 +2079,10 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
         ) : (
           <>
             {ai?.insights && ai.insights.length > 0 && (
-              <div className="space-y-3 mb-6">
-                {ai.insights.map((insight, i) => (
-                  <div key={i} className="flex gap-3 p-4 rounded-xl bg-violet-500/5 border border-violet-500/10">
-                    <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
-                    <p className="text-sm leading-relaxed">{insight}</p>
-                  </div>
-                ))}
+              <div className="mb-6">
+                {renderStatsInsights(ai.insights)}
                 {ai.generated_at && (
-                  <p className="text-xs text-muted-foreground text-right">
+                  <p className="text-xs text-muted-foreground text-right mt-2">
                     {t("analytics.aiGeneratedAt")}: {new Date(ai.generated_at).toLocaleString()}
                   </p>
                 )}
@@ -2045,6 +2117,12 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
                 {(generate.error as any)?.response?.data?.detail || "Error"}
               </p>
             )}
+
+            <AIHistorySection
+              type="stats"
+              renderInsights={renderStatsInsights}
+              currentId={ai?.id}
+            />
           </>
         )}
       </Card>
