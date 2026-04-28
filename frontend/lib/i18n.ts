@@ -1322,6 +1322,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.title": "Как эффективно вести торговый дневник",
     "guide.subtitle": "Практическое руководство, которое поможет вам превратить ведение дневника в привычку и улучшить результаты торговли.",
     "guide.credibility": "На основе опыта в 3 000+ сделок за несколько лет активной торговли.",
+    "guide.youtubeLink": "Посмотрите видео-обзор всех функций на YouTube",
 
     "guide.whyTitle": "Зачем вести торговый дневник?",
     "guide.whyP1": "Проблема не в том, что у вас нет данных. Проблема в том, что данные разрозненные. Сделки в терминале, заметки в блокноте, эмоции в голове, правила на бумажке. Ничего не связано. Анализировать это — всё равно что собирать пазл, когда половина кусочков в другой коробке.",
@@ -2788,6 +2789,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "guide.title": "How to Keep an Effective Trading Journal",
     "guide.subtitle": "A practical guide to help you build a journaling habit and improve your trading results.",
     "guide.credibility": "Based on experience from 3,000+ trades over several years of active trading.",
+    "guide.youtubeLink": "Watch a full feature overview on YouTube",
 
     "guide.whyTitle": "Why Keep a Trading Journal?",
     "guide.whyP1": "The problem isn't that you don't have data. The problem is your data is scattered. Trades in the terminal, notes in a notepad, emotions in your head, rules on a sticky note. Nothing connects. Analyzing this is like assembling a puzzle with half the pieces in another box.",
