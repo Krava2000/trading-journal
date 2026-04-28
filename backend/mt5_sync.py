@@ -217,6 +217,67 @@ def _apply_close_updates(db, account_id: int, updates: list) -> int:
     return count
 
 
+def _backfill_sl_tp(mt5, db, account_id: int, name: str):
+    """Fill in missing SL/TP for trades that were synced without them.
+
+    Fetches orders over a wide date range (365 days) and matches by
+    position_id.  Only writes to NULL fields — never overwrites user edits.
+    """
+    from .models import Trade
+    from sqlalchemy import or_
+
+    missing = (
+        db.query(Trade)
+        .filter(
+            Trade.account_id == account_id,
+            Trade.mt5_ticket.isnot(None),
+            or_(Trade.stop_loss.is_(None), Trade.take_profit.is_(None)),
+        )
+        .all()
+    )
+    if not missing:
+        return
+
+    # Fetch orders over wide range to find the original SL/TP
+    wide_from = datetime.now(timezone.utc) - timedelta(days=365)
+    wide_to = datetime.now(timezone.utc) + timedelta(hours=4)
+    orders = mt5.history_orders_get(wide_from, wide_to)
+    if not orders:
+        return
+
+    # Build map: position_id → (sl, tp), last non-zero value wins
+    order_map: dict[int, tuple[float | None, float | None]] = {}
+    for o in sorted(orders, key=lambda x: x.time_setup):
+        pid = o.position_id
+        if not pid:
+            continue
+        prev_sl, prev_tp = order_map.get(pid, (None, None))
+        order_map[pid] = (
+            o.sl if o.sl else prev_sl,
+            o.tp if o.tp else prev_tp,
+        )
+
+    filled = 0
+    for trade in missing:
+        sl_tp = order_map.get(trade.mt5_ticket)
+        if not sl_tp:
+            continue
+        sl, tp = sl_tp
+        changed = False
+        if trade.stop_loss is None and sl:
+            trade.stop_loss = sl
+            changed = True
+        if trade.take_profit is None and tp:
+            trade.take_profit = tp
+            changed = True
+        if changed:
+            filled += 1
+
+    if filled:
+        db.commit()
+        logger.info(f"[{name}] Backfilled SL/TP for {filled} trades")
+
+
 def _get_cancelled_orders(mt5, date_from: datetime) -> list:
     orders = mt5.history_orders_get(date_from, datetime.now(timezone.utc) + timedelta(hours=4))
     if not orders:
@@ -456,6 +517,9 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
 
     new_trades = _upload_trades(db, account.id, trades)
     new_trades += _apply_close_updates(db, account.id, close_updates)
+
+    # Backfill missing SL/TP from order history (wide date range)
+    _backfill_sl_tp(mt5, db, account.id, name)
 
     cancelled = _get_cancelled_orders(mt5, date_from)
     new_cancelled = _upload_cancelled(db, account.id, cancelled)
