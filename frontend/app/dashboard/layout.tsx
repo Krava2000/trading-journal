@@ -17,7 +17,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useMySubscription, useAccounts, useUnreadTicketCount } from "@/lib/queries";
+import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis } from "@/lib/queries";
 import Logo from "@/components/Logo";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
@@ -74,6 +74,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { data: accounts = [] } = useAccounts();
   const { data: unreadSupport = 0 } = useUnreadTicketCount("support");
   const { data: unreadFeature = 0 } = useUnreadTicketCount("feature");
+  const { data: aiData } = useAIAnalysis();
+  const aiFreeAvailable = (aiData?.used_this_week ?? 0) < (aiData?.max_per_week ?? 1);
   const plan = sub?.plan || "free";
   const accountLimit = plan === "free" ? 1 : 999;
   const overLimit = accounts.length > accountLimit;
@@ -112,6 +114,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0, badgeColor: "green" as const },
+    ...(!isPro && !viewingStudentId ? [{ href: "/dashboard/ai-free", label: t("nav.aiFree"), icon: Sparkles, showBadge: aiFreeAvailable, badgeColor: "violet" as const, present: true }] : []),
   ];
 
   const allNavGroups = [
@@ -211,7 +214,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <p className="px-3 pt-1 pb-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-neutral-500">{group.label}</p>
                 )}
                 <div className="space-y-1">
-                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, badgeColor }: any) => {
+                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, badgeColor, present }: any) => {
                     const active = pathname === href;
                     const locked = rp && !isPro;
                     return (
@@ -242,6 +245,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 ? "bg-green-500/15 text-green-400 hover:bg-green-500/25"
                               : showBadge && badgeColor === "blue"
                                 ? "bg-blue-500/15 text-blue-400 hover:bg-blue-500/25"
+                              : showBadge && badgeColor === "violet"
+                                ? "bg-violet-500/15 text-violet-400 hover:bg-violet-500/25"
                                 : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                           }`}
                         >
@@ -250,6 +255,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             <span className="flex-1 truncate flex items-center gap-1.5">
                               {label}
                               {sparkle && <Sparkles size={12} className="text-violet-400/70" />}
+                              {present && <span className="text-xs" aria-hidden>🎁</span>}
                             </span>
                           )}
                           {!collapsed && href === "/dashboard/support" && unreadSupport > 0 && (

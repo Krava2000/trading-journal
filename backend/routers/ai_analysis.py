@@ -17,7 +17,9 @@ from ..plan_utils import get_user_plan, PLAN_FREE
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
 
-MAX_PER_WEEK = 3  # weekly limit per user/type
+MAX_PER_WEEK_STATS_PRO = 5    # Pro limit for trade analysis
+MAX_PER_WEEK_DIARY_PRO = 3    # Pro limit for diary analysis
+MAX_PER_WEEK_FREE = 1         # Free limit (stats analysis only — diary/mentor stay Pro-only)
 
 
 def _week_start() -> datetime:
@@ -314,12 +316,14 @@ def get_analysis(
     """Return cached AI analysis and usage info."""
     cached = _get_cached(user.id, db, "stats")
     used = _count_this_week(user.id, db, "stats")
+    plan = get_user_plan(db, user.id)
+    max_per_week = MAX_PER_WEEK_FREE if plan == PLAN_FREE else MAX_PER_WEEK_STATS_PRO
     return {
         "id": cached.id if cached else None,
         "insights": _parse_insights(cached.insights) if cached else None,
         "generated_at": cached.created_at.isoformat() if cached else None,
         "used_this_week": used,
-        "max_per_week": MAX_PER_WEEK,
+        "max_per_week": max_per_week,
     }
 
 
@@ -355,19 +359,18 @@ def generate_analysis(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Generate a new AI analysis. Rate-limited to 3/week per user."""
+    """Generate a new AI analysis. Rate-limited per plan (Free: 1/week, Pro: 3/week)."""
     # Check plan
     plan = get_user_plan(db, user.id)
     is_demo = user.username in ("demo", "demo_en")
     if is_demo:
         raise HTTPException(status_code=403, detail="Demo account is read-only")
-    if plan == PLAN_FREE:
-        raise HTTPException(status_code=403, detail="Pro plan required")
 
-    # Rate limit
+    # Rate limit (plan-aware)
+    max_per_week = MAX_PER_WEEK_FREE if plan == PLAN_FREE else MAX_PER_WEEK_STATS_PRO
     used = _count_this_week(user.id, db, "stats")
-    if used >= MAX_PER_WEEK:
-        raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
+    if used >= max_per_week:
+        raise HTTPException(status_code=429, detail=f"Limit reached ({max_per_week} per week)")
 
     # Collect stats (with optional filters)
     stats = _collect_stats(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
@@ -411,7 +414,7 @@ def generate_analysis(
         "insights": insights,
         "generated_at": analysis.created_at.isoformat(),
         "used_this_week": _count_this_week(user.id, db, "stats"),
-        "max_per_week": MAX_PER_WEEK,
+        "max_per_week": MAX_PER_WEEK_STATS_PRO if plan != PLAN_FREE else MAX_PER_WEEK_FREE,
     }
 
 
@@ -547,7 +550,7 @@ def get_diary_analysis(
         "insights": _parse_insights(cached.insights) if cached else None,
         "generated_at": cached.created_at.isoformat() if cached else None,
         "used_this_week": used,
-        "max_per_week": MAX_PER_WEEK,
+        "max_per_week": MAX_PER_WEEK_DIARY_PRO,
     }
 
 
@@ -570,8 +573,8 @@ def generate_diary_analysis(
         raise HTTPException(status_code=403, detail="Pro plan required")
 
     used = _count_this_week(user.id, db, "diary")
-    if used >= MAX_PER_WEEK:
-        raise HTTPException(status_code=429, detail="Limit reached (3 per week)")
+    if used >= MAX_PER_WEEK_DIARY_PRO:
+        raise HTTPException(status_code=429, detail=f"Limit reached ({MAX_PER_WEEK_DIARY_PRO} per week)")
 
     data = _collect_diary_data(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
     if not data:
@@ -600,5 +603,5 @@ def generate_diary_analysis(
         "insights": insights,
         "generated_at": analysis.created_at.isoformat(),
         "used_this_week": _count_this_week(user.id, db, "diary"),
-        "max_per_week": MAX_PER_WEEK,
+        "max_per_week": MAX_PER_WEEK_DIARY_PRO,
     }

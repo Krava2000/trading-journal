@@ -657,7 +657,7 @@ export default function LandingPage() {
                 {t("landing.ctaGetStarted")}
               </Link>
               <ul className="space-y-3">
-                {[1,2,3,4,5,6].map((i) => (
+                {[1,2,3,4,5,6,7].map((i) => (
                   <li key={i} className="flex items-start gap-3 text-sm">
                     <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
                     <span className={featureText}>{t(`landing.pricingFeatFree${i}`)}</span>

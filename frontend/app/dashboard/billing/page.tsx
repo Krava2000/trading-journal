@@ -70,7 +70,7 @@ export default function BillingPage() {
   const premiumPeriod = billingPeriod === "month" ? t("landing.periodMonth") : billingPeriod === "6mo" ? t("landing.period6mo") : t("landing.period12mo");
   const premiumSub = billingPeriod === "6mo" ? `${t("landing.perMonth6")} · ${t("landing.save6")}` : billingPeriod === "12mo" ? `${t("landing.perMonth12")} · ${t("landing.save12")}` : null;
 
-  const freeFeatures = [1,2,3,4,5,6].map((i) => t(`landing.pricingFeatFree${i}`));
+  const freeFeatures = [1,2,3,4,5,6,7].map((i) => t(`landing.pricingFeatFree${i}`));
   const proFeatures = [1,2,3,4,5,6,7].map((i) => t(`landing.pricingFeatPro${i}`));
 
   return (
