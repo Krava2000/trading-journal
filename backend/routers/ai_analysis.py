@@ -329,7 +329,7 @@ def get_analysis(
 
 @router.get("/history")
 def get_analysis_history(
-    analysis_type: str = Query("stats", alias="type", regex="^(stats|diary)$"),
+    analysis_type: str = Query("stats", alias="type", pattern="^(stats|diary)$"),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
