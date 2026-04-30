@@ -217,6 +217,68 @@ def _apply_close_updates(db, account_id: int, updates: list) -> int:
     return count
 
 
+def _backfill_close_data(mt5, db, account_id: int, name: str):
+    """Mark trades as closed if MT5 has a closing deal we missed.
+
+    Some brokers/configurations return close deals with entry types other
+    than DEAL_ENTRY_OUT (e.g. INOUT, OUT_BY, or non-standard values), which
+    the main sync silently drops. This backfill catches those cases by
+    checking open trades in the DB against the wider deal history in MT5.
+
+    Only updates trades currently in status=open. User-edited closed trades
+    are never touched.
+    """
+    from .models import Trade, TradeStatus
+
+    open_trades = (
+        db.query(Trade)
+        .filter(
+            Trade.account_id == account_id,
+            Trade.status == TradeStatus.open,
+            Trade.mt5_ticket.isnot(None),
+        )
+        .all()
+    )
+    if not open_trades:
+        return
+
+    # Fetch deals over wide range to find any closing deals we missed
+    wide_from = datetime.now(timezone.utc) - timedelta(days=365)
+    wide_to = datetime.now(timezone.utc) + timedelta(hours=4)
+    deals = mt5.history_deals_get(wide_from, wide_to)
+    if not deals:
+        return
+
+    # Build map: position_id → latest closing deal (any non-IN entry type)
+    close_map: dict = {}
+    for d in sorted(deals, key=lambda x: x.time):
+        if d.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+            continue
+        if d.entry == mt5.DEAL_ENTRY_IN:
+            continue  # skip opening deals
+        if not d.position_id:
+            continue
+        # Closing deal (OUT, INOUT, OUT_BY, or any non-IN type)
+        close_map[d.position_id] = d
+
+    fixed = 0
+    for trade in open_trades:
+        c = close_map.get(trade.mt5_ticket)
+        if not c:
+            continue
+        trade.status = TradeStatus.closed
+        trade.exit_price = c.price
+        trade.close_time = datetime.fromtimestamp(c.time, tz=timezone.utc)
+        trade.profit_loss = c.profit
+        trade.commission = (trade.commission or 0) + (c.commission or 0)
+        trade.swap = c.swap or 0
+        fixed += 1
+
+    if fixed:
+        db.commit()
+        logger.info(f"[{name}] Backfilled close data for {fixed} trades")
+
+
 def _backfill_sl_tp(mt5, db, account_id: int, name: str):
     """Fill in missing SL/TP for trades that were synced without them.
 
@@ -517,6 +579,9 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
 
     new_trades = _upload_trades(db, account.id, trades)
     new_trades += _apply_close_updates(db, account.id, close_updates)
+
+    # Backfill missing close data for trades whose close deal had unrecognized entry type
+    _backfill_close_data(mt5, db, account.id, name)
 
     # Backfill missing SL/TP from order history (wide date range)
     _backfill_sl_tp(mt5, db, account.id, name)
