@@ -2,13 +2,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { UserCheck, Trash2, Sun, Moon, Check, CreditCard } from "lucide-react";
-import { useActiveAccount } from "@/lib/useActiveAccount";
-import { useAccounts, useMySubscription } from "@/lib/queries";
+import { Trash2, Sun, Moon, Check, CreditCard } from "lucide-react";
+import { useMySubscription } from "@/lib/queries";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 import type { AccentColor } from "@/store/theme";
@@ -45,8 +41,6 @@ export default function SettingsPage() {
   const { user, logout, fetchMe } = useAuthStore();
   const { theme, accent, toggleTheme, setAccent } = useThemeStore();
   const { lang, setLang } = useLangStore();
-  const { data: accounts = [] } = useAccounts();
-  const { enabled, accountId, setEnabled, setAccountId } = useActiveAccount();
   const { data: sub } = useMySubscription();
   const plan = sub?.plan || "free";
   const isPro = plan === "pro" || plan === "gold" || plan === "max";
@@ -149,44 +143,6 @@ export default function SettingsPage() {
               ))}
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* ── Single account mode ──────────────────────────────────────────── */}
-      <Card>
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <UserCheck size={20} className={enabled ? "text-primary" : "text-muted-foreground"} />
-              <div>
-                <p className="font-medium text-sm">{t("overview.singleAccount")}</p>
-                <p className="text-xs text-muted-foreground">{t("overview.singleAccountDesc")}</p>
-              </div>
-            </div>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
-          </div>
-          {enabled && (
-            <div className="mt-4 pt-4 border-t border-border">
-              <Label className="mb-1">{t("overview.activeAccount")}</Label>
-              {accounts.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  <Link href="/dashboard/accounts" className="text-primary hover:underline">{t("overview.addAccount")}</Link>
-                </p>
-              ) : (
-                <Select value={accountId ? String(accountId) : null} onValueChange={(v) => setAccountId(v === "none" ? null : Number(v))}>
-                  <SelectTrigger className="w-full max-w-xs">
-                    <SelectValue placeholder={t("overview.selectAccount")}>{(value: string) => { const acc = accounts.find(x => String(x.id) === value); return acc ? acc.name : t("overview.selectAccount"); }}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none" label={t("overview.selectAccount")}>{t("overview.selectAccount")}</SelectItem>
-                    {accounts.map((acc) => (
-                      <SelectItem key={acc.id} value={String(acc.id)} label={acc.name}>{acc.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-          )}
         </CardContent>
       </Card>
 

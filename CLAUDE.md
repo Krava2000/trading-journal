@@ -120,7 +120,6 @@ taskkill //F //IM node.exe //T
 - `i18n.ts` — 340+ translation keys for RU/EN
 - `useT.ts` — `useT()` hook for translations with param interpolation
 - `useCurrency.ts` — `useCurrency()` hook: `format(amount, sourceCurrency?)` → "+$123.45", `formatNoSign()`, `convert()`, `symbol`. Fetches exchange rates from `/exchange-rates` (cached 1h). Used across all dashboard pages
-- `useActiveAccount.ts` — Selected account tracking for single-account mode
 - `queryClient.ts` — Configured TanStack Query client
 
 #### Dashboard pages (`app/dashboard/`)

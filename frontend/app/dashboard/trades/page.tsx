@@ -8,7 +8,6 @@ import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade, useSymbols } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
-import { useActiveAccount } from "@/lib/useActiveAccount";
 import { useT } from "@/lib/useT";
 import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -260,9 +259,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
   initialCurrency?: string;
 }) {
   const t = useT();
-  const { enabled: singleMode, accountId: activeAccountId } = useActiveAccount();
-  const defaultId = initialAccountId
-    || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
+  const defaultId = initialAccountId || (accounts[0]?.id?.toString() ?? "");
   const [accountId, setAccountId] = useState(defaultId);
 
   // Init runs once per open transition (false→true). `initFiredRef` guards
@@ -275,8 +272,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
     if (!open) { initFiredRef.current = false; return; }
     if (initFiredRef.current) return;
     initFiredRef.current = true;
-    const id = initialAccountId
-      || (singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? ""));
+    const id = initialAccountId || (accounts[0]?.id?.toString() ?? "");
     setAccountId(id);
     setStep("upload");
     setResult(null);
@@ -296,9 +292,9 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
   // account once the list lands.
   useEffect(() => {
     if (!open || initialAccountId || accountId) return;
-    const fallback = singleMode && activeAccountId ? activeAccountId.toString() : (accounts[0]?.id?.toString() ?? "");
+    const fallback = accounts[0]?.id?.toString() ?? "";
     if (fallback) setAccountId(fallback);
-  }, [open, accounts.length, initialAccountId, accountId, singleMode, activeAccountId, accounts]);
+  }, [open, accounts.length, initialAccountId, accountId, accounts]);
 
   const [importCurrency, setImportCurrency] = useState("USD");
   const [tzOffset, setTzOffset] = useState("auto");
@@ -939,25 +935,19 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
           <DialogTitle>{t("trades.importTitle")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          {singleMode && activeAccountId ? (
-            <p className="text-xs text-blue-400 bg-blue-500/10 rounded-lg px-3 py-2">
-              {t("trades.importAccountFor")} <strong>{accounts.find(a => a.id === activeAccountId)?.name ?? activeAccountId}</strong>
-            </p>
-          ) : (
-            <div>
-              <Label className="text-xs text-muted-foreground mb-1">{t("trades.importAccount")}</Label>
-              <Select value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder={t("trades.importSelectAccount")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.importSelectAccount"); }}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {accounts.map((a) => (
-                    <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1">{t("trades.importAccount")}</Label>
+            <Select value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder={t("trades.importSelectAccount")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.importSelectAccount"); }}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {accounts.map((a) => (
+                  <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCsvFile")}</Label>
             <div className="flex items-center gap-2">
