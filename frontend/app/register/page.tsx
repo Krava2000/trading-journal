@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import api from "@/lib/api";
@@ -33,6 +33,15 @@ function readRefCookie(): string | null {
 }
 
 export default function RegisterPage() {
+  // useSearchParams требует Suspense boundary для prerender-стадии Next.js build.
+  return (
+    <Suspense fallback={null}>
+      <RegisterPageInner />
+    </Suspense>
+  );
+}
+
+function RegisterPageInner() {
   const googleReady = useRef(false);
   const [form, setForm] = useState({ email: "", username: "", password: "" });
   const [acceptedTerms, setAcceptedTerms] = useState(false);
