@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -8,8 +8,13 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models import User, Subscription
+from ..models import User, Subscription, PartnerCommission
 from ..auth import get_current_user
+from ..ws_manager import notify_user_sync
+
+# Hold-период для комиссии партнёра — после этого pending → approved.
+# Совпадает со сроком, в течение которого Stripe принимает chargeback/dispute.
+PARTNER_COMMISSION_HOLD_DAYS = 14
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -178,6 +183,12 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         _handle_subscription_deleted(data, db)
     elif event_type == "invoice.payment_failed":
         _handle_payment_failed(data, db)
+    elif event_type == "invoice.paid":
+        # Покрывает первый платёж и каждое продление подписки. Используется
+        # для начисления партнёрской комиссии (lifetime, со всех платежей).
+        _handle_invoice_paid(data, db)
+    elif event_type == "charge.refunded":
+        _handle_charge_refunded(data, db)
 
     return JSONResponse({"ok": True})
 
@@ -281,3 +292,207 @@ def _handle_payment_failed(invoice, db: Session):
         sub.status = "past_due"
         db.commit()
         logger.info("Payment failed: user=%s marked as past_due", user.id)
+
+
+# ─── Партнёрская комиссия ────────────────────────────────────────────────────
+
+def award_partner_commission(
+    db: Session,
+    referral_user: User,
+    amount_paid_usd: float,
+    charge_id: str,
+    payment_type: str = "stripe",
+) -> PartnerCommission | None:
+    """Начислить комиссию рефереру за платёж реферала.
+
+    Возвращает созданную запись или None если: реферер не задан, реферер не
+    партнёр, charge_id уже использовался (дедуп), сумма ≤ 0.
+
+    Безопасно вызывать как из Stripe webhook (`charge_id = invoice.charge`),
+    так и из крипто-биллинга (`charge_id = f"crypto:{cp.id}"`).
+    """
+    if not referral_user or not referral_user.referrer_id:
+        return None
+    if amount_paid_usd <= 0:
+        return None
+    if not charge_id:
+        logger.warning("award_partner_commission: missing charge_id, user=%s", referral_user.id)
+        return None
+
+    partner = db.query(User).filter(User.id == referral_user.referrer_id).first()
+    if not partner or not partner.is_partner or not partner.is_active:
+        return None
+
+    # Дедуп — UNIQUE на stripe_charge_id всё равно защищает, но проверка
+    # отдельным запросом даёт более понятную трассу.
+    existing = db.query(PartnerCommission).filter(
+        PartnerCommission.stripe_charge_id == charge_id
+    ).first()
+    if existing:
+        logger.info("Partner commission already exists for charge=%s", charge_id)
+        return existing
+
+    pct = float(partner.commission_percent or 0.0)
+    commission = round(amount_paid_usd * pct / 100.0, 2)
+    now = datetime.now(timezone.utc)
+
+    record = PartnerCommission(
+        partner_user_id=partner.id,
+        referral_user_id=referral_user.id,
+        stripe_charge_id=charge_id,
+        payment_type=payment_type,
+        amount_paid=round(amount_paid_usd, 2),
+        commission_amount=commission,
+        commission_percent_snapshot=pct,
+        status="pending",
+        approve_at=now + timedelta(days=PARTNER_COMMISSION_HOLD_DAYS),
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    logger.info(
+        "Partner commission awarded: partner=%s referral=%s amount=%.2f commission=%.2f charge=%s",
+        partner.id, referral_user.id, amount_paid_usd, commission, charge_id,
+    )
+    notify_user_sync(partner.id, {"type": "update", "resource": "partner"})
+    return record
+
+
+def _resolve_charge_id(invoice_dict: dict) -> str | None:
+    """Достать реальный charge.id из invoice payload.
+
+    В новых Stripe API `invoice.charge` deprecated, но `invoice.payment_intent`
+    есть всегда для подписок. Если в payload только PI, разворачиваем его в
+    charge.id через retrieve — это критично для корректной работы
+    `charge.refunded` (которая всегда приходит с charge.id, не payment_intent).
+    """
+    direct = invoice_dict.get("charge")
+    if direct:
+        return str(direct)
+    pi = invoice_dict.get("payment_intent")
+    if not pi:
+        return None
+    try:
+        intent = stripe.PaymentIntent.retrieve(pi)
+        latest = getattr(intent, "latest_charge", None) or intent.to_dict().get("latest_charge")
+        if latest:
+            return str(latest)
+    except Exception as e:
+        logger.warning("Failed to resolve charge for payment_intent=%s: %s", pi, e)
+    return None
+
+
+def _handle_invoice_paid(invoice, db: Session):
+    """Начислить партнёрскую комиссию за оплаченный invoice (первый или продление)."""
+    sd = invoice.to_dict() if hasattr(invoice, 'to_dict') else invoice
+    customer_id = sd.get("customer")
+    user = _find_user_by_customer(customer_id, db)
+    if not user:
+        return
+    if not user.referrer_id:
+        return  # без реферера комиссии нет
+
+    charge_id = _resolve_charge_id(sd)
+    if not charge_id:
+        # Иногда invoice без charge (proration ровно в 0); пропускаем
+        logger.debug("invoice.paid without resolvable charge for user=%s", user.id)
+        return
+
+    amount_cents = sd.get("amount_paid") or 0
+    if not amount_cents or amount_cents <= 0:
+        # 100% coupon / proration zero / refund-and-reissue. Не комиссируем.
+        logger.debug("invoice.paid skipped: amount_paid=%s for user=%s", amount_cents, user.id)
+        return
+
+    award_partner_commission(
+        db,
+        referral_user=user,
+        amount_paid_usd=float(amount_cents) / 100.0,
+        charge_id=charge_id,
+        payment_type="stripe",
+    )
+
+
+def _notify_admin_refund_on_paid(record: "PartnerCommission", charge_id: str) -> None:
+    """Email админу когда refund прилетел на уже выплаченную комиссию.
+
+    Это редкий, но важный случай: партнёру уже отправлены деньги, а реферал
+    получил возврат. Бизнес-решение — рефанд из своего кармана или удержание
+    из следующей выплаты — принимает админ вручную.
+    """
+    notify_email = settings.CRYPTO_NOTIFY_EMAIL
+    if not notify_email or not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
+        logger.warning(
+            "Refund-on-paid notification skipped — SMTP or CRYPTO_NOTIFY_EMAIL not configured "
+            "(commission_id=%s charge=%s)", record.id, charge_id
+        )
+        return
+
+    import smtplib
+    from email.mime.text import MIMEText
+    from email.mime.multipart import MIMEMultipart
+
+    subject = f"[ACTION REQUIRED] Refund on paid partner commission #{record.id}"
+    html = f"""
+    <div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">
+      <h2 style="color:#dc2626">Refund on already-paid partner commission</h2>
+      <p>Stripe sent <code>charge.refunded</code> for a charge whose partner commission
+      has already been marked as paid out.</p>
+      <table style="width:100%;border-collapse:collapse">
+        <tr><td style="padding:6px 0;color:#888">Commission ID</td><td style="padding:6px 0"><strong>#{record.id}</strong></td></tr>
+        <tr><td style="padding:6px 0;color:#888">Partner user_id</td><td style="padding:6px 0">{record.partner_user_id}</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Referral user_id</td><td style="padding:6px 0">{record.referral_user_id}</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Charge</td><td style="padding:6px 0;word-break:break-all"><code>{charge_id}</code></td></tr>
+        <tr><td style="padding:6px 0;color:#888">Amount paid (USD)</td><td style="padding:6px 0">${record.amount_paid:.2f}</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Commission paid (USD)</td><td style="padding:6px 0"><strong>${record.commission_amount:.2f}</strong></td></tr>
+        <tr><td style="padding:6px 0;color:#888">Payout ID</td><td style="padding:6px 0">{record.payout_id or '—'}</td></tr>
+      </table>
+      <p style="color:#888;font-size:12px;margin-top:16px">
+        Manual reconciliation required: deduct from next payout or absorb the loss.
+      </p>
+    </div>
+    """
+
+    try:
+        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = f"DnevnikTrade <{from_addr}>"
+        msg["To"] = notify_email
+        msg.attach(MIMEText(html, "html"))
+
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+            server.starttls()
+            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
+            server.sendmail(from_addr, notify_email, msg.as_string())
+        logger.info("Refund-on-paid notification sent to %s (commission_id=%s)", notify_email, record.id)
+    except Exception as e:
+        logger.exception("Failed to send refund-on-paid notification: %s", e)
+
+
+def _handle_charge_refunded(charge, db: Session):
+    """Отменить комиссию партнёра при возврате платежа."""
+    sd = charge.to_dict() if hasattr(charge, 'to_dict') else charge
+    charge_id = sd.get("id")
+    if not charge_id:
+        return
+
+    record = db.query(PartnerCommission).filter(
+        PartnerCommission.stripe_charge_id == str(charge_id)
+    ).first()
+    if not record:
+        return
+
+    if record.status in ("pending", "approved"):
+        record.status = "cancelled"
+        record.refunded_at = datetime.now(timezone.utc)
+        db.commit()
+        logger.info("Partner commission cancelled (refund): id=%s charge=%s", record.id, charge_id)
+        notify_user_sync(record.partner_user_id, {"type": "update", "resource": "partner"})
+    elif record.status == "paid":
+        # Уже выплачено — баланс не трогаем, но шлём admin alert для ручной сверки
+        logger.warning(
+            "Refund for already-paid commission: id=%s charge=%s — manual reconciliation needed",
+            record.id, charge_id,
+        )
+        _notify_admin_refund_on_paid(record, str(charge_id))

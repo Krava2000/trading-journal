@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
@@ -26,6 +26,12 @@ declare global {
   }
 }
 
+function readRefCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const m = document.cookie.match(/(?:^|;\s*)ref_code=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export default function RegisterPage() {
   const googleReady = useRef(false);
   const [form, setForm] = useState({ email: "", username: "", password: "" });
@@ -36,14 +42,28 @@ export default function RegisterPage() {
   const [resending, setResending] = useState(false);
   const [resendMsg, setResendMsg] = useState("");
   const [checking, setChecking] = useState(false);
+  const [refCode, setRefCode] = useState<string | null>(null);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const t = useT();
+
+  useEffect(() => {
+    // Реф-код приоритет: ?ref=CODE → cookie. Сохраняем код в state, чтобы
+    // отправить его на /auth/register, но самому юзеру партнёрство не светим.
+    const queryRef = searchParams.get("ref");
+    const code = queryRef || readRefCookie();
+    if (code && /^[A-Za-z0-9_-]{4,16}$/.test(code)) {
+      setRefCode(code);
+    }
+  }, [searchParams]);
 
   async function handleGoogleResponse(response: { credential: string }) {
     setLoading(true);
     setError("");
     try {
-      await api.post("/auth/google", { credential: response.credential });
+      const payload: Record<string, string> = { credential: response.credential };
+      if (refCode) payload.referral_code = refCode;
+      await api.post("/auth/google", payload);
       await useAuthStore.getState().fetchMe();
       router.push("/dashboard");
     } catch {
@@ -82,7 +102,9 @@ export default function RegisterPage() {
     setLoading(true);
     setError("");
     try {
-      await api.post("/auth/register", form);
+      const payload: Record<string, string> = { ...form };
+      if (refCode) payload.referral_code = refCode;
+      await api.post("/auth/register", payload);
       setRegistered(true);
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;

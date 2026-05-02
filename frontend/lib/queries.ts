@@ -738,3 +738,72 @@ export function useAdminRejectCrypto() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "crypto"] }); },
   });
 }
+
+// ── Partner program ─────────────────────────────────────────────────────────
+import type {
+  PartnerStats, PaginatedReferrals, PaginatedCommissions,
+  PartnerPayout, AdminPartnerPayout, PayoutMethod, PayoutStatus,
+} from "./types";
+
+export function usePartnerStats() {
+  return useQuery({
+    queryKey: ["partner", "stats"],
+    queryFn: () => api.get<PartnerStats>("/partner/me").then((r) => r.data),
+    staleTime: 30_000,
+  });
+}
+
+export function usePartnerReferrals(offset = 0, limit = 50) {
+  return useQuery({
+    queryKey: ["partner", "referrals", offset, limit],
+    queryFn: () => api.get<PaginatedReferrals>(`/partner/referrals?offset=${offset}&limit=${limit}`).then((r) => r.data),
+  });
+}
+
+export function usePartnerCommissions(status?: string, offset = 0, limit = 50) {
+  return useQuery({
+    queryKey: ["partner", "commissions", status ?? "all", offset, limit],
+    queryFn: () => {
+      const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+      if (status) params.set("status", status);
+      return api.get<PaginatedCommissions>(`/partner/commissions?${params.toString()}`).then((r) => r.data);
+    },
+  });
+}
+
+export function usePartnerPayouts() {
+  return useQuery({
+    queryKey: ["partner", "payouts"],
+    queryFn: () => api.get<PartnerPayout[]>("/partner/payouts").then((r) => r.data),
+  });
+}
+
+export function useRequestPayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { amount: number; method: PayoutMethod; payout_details: string }) =>
+      api.post<PartnerPayout>("/partner/payouts", body).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["partner"] });
+    },
+  });
+}
+
+// Admin
+export function useAdminPayouts(status?: PayoutStatus | "") {
+  return useQuery({
+    queryKey: ["admin", "payouts", status || "all"],
+    queryFn: () => api.get<AdminPartnerPayout[]>(`/admin/payouts${status ? `?status=${status}` : ""}`).then((r) => r.data),
+  });
+}
+
+export function useUpdateAdminPayout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ payoutId, status, admin_note }: { payoutId: number; status: "paid" | "rejected"; admin_note?: string }) =>
+      api.patch(`/admin/payouts/${payoutId}`, { status, admin_note }).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "payouts"] });
+    },
+  });
+}

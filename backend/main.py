@@ -9,7 +9,7 @@ from .database import engine
 from . import models
 from .config import settings
 from .logging_config import setup_logging
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing, mentor
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing, mentor, partner
 import re
 
 setup_logging()
@@ -264,6 +264,56 @@ with engine.connect() as conn:
     except Exception as e:
         if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
             logger.warning("Migration ai_mentor_messages.is_visible failed: %s", e)
+    # Partner program: extend users table
+    _user_partner_cols = [
+        ("is_partner", "BOOLEAN DEFAULT FALSE"),
+        ("referral_code", "VARCHAR(16)"),
+        ("referrer_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+        ("commission_percent", "FLOAT DEFAULT 30.0"),
+    ]
+    for col, col_type in _user_partner_cols:
+        try:
+            _validate_identifier(col)
+            if is_postgres:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {col_type}"))
+            else:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {col_type}"))
+        except Exception as e:
+            if "duplicate column" not in str(e).lower() and "already exists" not in str(e).lower():
+                logger.warning("Migration users.%s failed: %s", col, e)
+    try:
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users(referral_code)"))
+    except Exception as e:
+        if "already exists" not in str(e).lower():
+            logger.warning("Index ix_users_referral_code failed: %s", e)
+    try:
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_referrer_id ON users(referrer_id)"))
+    except Exception as e:
+        if "already exists" not in str(e).lower():
+            logger.warning("Index ix_users_referrer_id failed: %s", e)
+    # Бэкфилл legacy NULL значений (для юзеров, существовавших до миграции —
+    # ALTER ... DEFAULT не трогает существующие строки в старых версиях PG).
+    try:
+        conn.execute(text("UPDATE users SET commission_percent = 30.0 WHERE commission_percent IS NULL"))
+        conn.execute(text("UPDATE users SET is_partner = FALSE WHERE is_partner IS NULL"))
+    except Exception as e:
+        logger.warning("Backfill users partner cols failed: %s", e)
+    # Гарантия одного pending payout одновременно (защита от race condition).
+    # Postgres: partial index. SQLite: эмулируем (работает только для exists pending).
+    try:
+        if is_postgres:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_pending_payout "
+                "ON partner_payouts(partner_user_id) WHERE status='pending'"
+            ))
+        else:
+            # SQLite поддерживает partial indexes начиная с 3.8
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_one_pending_payout "
+                "ON partner_payouts(partner_user_id) WHERE status='pending'"
+            ))
+    except Exception as e:
+        logger.warning("Index uq_one_pending_payout failed: %s", e)
     # daily_notes.tags
     try:
         if is_postgres:
@@ -388,8 +438,10 @@ with engine.connect() as conn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion
+    from .ws_manager import set_main_loop
     loop = asyncio.get_running_loop()
+    set_main_loop(loop)
     mt5_sync.set_loop(loop)
     bybit_sync.set_loop(loop)
     ctrader_sync.set_loop(loop)
@@ -397,6 +449,7 @@ async def lifespan(app: FastAPI):
     ctrader_sync.start_sync_loop()
     subscription_expiry.start_expiry_thread()
     demo_reseed.start_demo_reseed_thread()
+    partner_promotion.start_promotion_thread()
     yield
 
 
@@ -468,6 +521,7 @@ api_router.include_router(stripe_billing.router)
 from .routers import crypto_billing
 api_router.include_router(crypto_billing.router)
 api_router.include_router(mentor.router)
+api_router.include_router(partner.router)
 from .routers import ai_analysis, ai_mentor
 api_router.include_router(ai_analysis.router)
 api_router.include_router(ai_mentor.router)

@@ -2,6 +2,7 @@ import time
 import threading
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
 from sqlalchemy.orm import Session
@@ -75,6 +76,30 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 _IS_HTTPS = settings.APP_URL.startswith("https")
 
+# Cookie с реф-кодом ставится фронтовым middleware при заходе на ?ref=CODE.
+# Хранится 30 дней, читается на регистрации.
+REFERRAL_COOKIE_NAME = "ref_code"
+
+
+def _resolve_referrer(db: Session, code: Optional[str], new_email: str) -> Optional[int]:
+    """Находит партнёра по коду. Игнорирует невалидный/неактивный код, защита
+    от self-referral по email. Возвращает referrer_id или None."""
+    if not code:
+        return None
+    code = code.strip()
+    if not code or len(code) > 16:
+        return None
+    partner = (
+        db.query(User)
+        .filter(User.referral_code == code, User.is_partner == True, User.is_active == True)
+        .first()
+    )
+    if not partner:
+        return None
+    if new_email and partner.email and partner.email.lower() == new_email.lower():
+        return None  # self-referral
+    return partner.id
+
 def _set_token_cookie(response: Response, token: str):
     response.set_cookie(
         key=COOKIE_NAME,
@@ -87,7 +112,7 @@ def _set_token_cookie(response: Response, token: str):
     )
 
 @router.post("/register", response_model=UserOut, status_code=201)
-def register(data: UserCreate, request: Request, db: Session = Depends(get_db)):
+def register(data: UserCreate, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = request.client.host if request.client else "unknown"
     if register_limiter.is_limited(ip):
         raise HTTPException(status_code=429, detail="Too many registration attempts. Please try again later.")
@@ -98,14 +123,24 @@ def register(data: UserCreate, request: Request, db: Session = Depends(get_db)):
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="Username already taken")
 
+    # Реф-код берём из тела (приоритет) или cookie. Невалидный код просто
+    # игнорируется — регистрацию не блокируем.
+    ref_code = data.referral_code or request.cookies.get(REFERRAL_COOKIE_NAME)
+    referrer_id = _resolve_referrer(db, ref_code, data.email)
+
     user = User(
         email=data.email,
         username=data.username,
         hashed_password=hash_password(data.password),
+        referrer_id=referrer_id,
     )
     db.add(user)
     db.commit()
     db.refresh(user)
+
+    # Очистить ref-cookie после привязки
+    if ref_code:
+        response.delete_cookie(key=REFERRAL_COOKIE_NAME, path="/")
 
     # Create free subscription
     from ..models import Subscription
@@ -147,7 +182,7 @@ def logout(response: Response):
     return {"ok": True}
 
 @router.post("/google")
-def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
+def google_login(data: dict, request: Request, response: Response, db: Session = Depends(get_db)):
     """Login or register via Google OAuth ID token."""
     from google.oauth2 import id_token
     from google.auth.transport import requests as google_requests
@@ -184,11 +219,17 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
             username = f"{base}{counter}"
             counter += 1
 
+        # Захват реф-кода из cookie или тела запроса (на стороне Google
+        # OAuth клиент может передать ref в data вместе с credential).
+        ref_code = data.get("referral_code") or request.cookies.get(REFERRAL_COOKIE_NAME)
+        referrer_id = _resolve_referrer(db, ref_code, email)
+
         user = User(
             email=email,
             username=username,
             hashed_password=hash_password(secrets.token_hex(32)),
             is_verified=True,
+            referrer_id=referrer_id,
         )
         db.add(user)
         db.commit()
@@ -199,6 +240,9 @@ def google_login(data: dict, response: Response, db: Session = Depends(get_db)):
         sub = Subscription(user_id=user.id, plan="free", status="active")
         db.add(sub)
         db.commit()
+
+        if ref_code:
+            response.delete_cookie(key=REFERRAL_COOKIE_NAME, path="/")
 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()

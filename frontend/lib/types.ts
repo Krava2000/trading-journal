@@ -229,6 +229,10 @@ export interface AdminUser {
   is_verified: boolean;
   is_active: boolean;
   is_admin: boolean;
+  is_partner?: boolean;
+  referral_code?: string | null;
+  referrer_id?: number | null;
+  commission_percent?: number;
   created_at: string;
   last_login_at: string | null;
   last_activity_at: string | null;
@@ -240,6 +244,77 @@ export interface AdminUser {
   plan_end: string | null;
   manual_override: boolean;
   payment_source: string | null;
+}
+
+// ─── Partner program ────────────────────────────────────────────────────────
+export interface PartnerStats {
+  referral_code: string | null;
+  referral_link: string | null;
+  commission_percent: number;
+  total_earned: number;
+  available: number;
+  pending_amount: number;
+  paid_out: number;
+  cancelled_amount: number;
+  referrals_count: number;
+  paid_referrals_count: number;
+  next_approve_at: string | null;
+}
+
+export interface Referral {
+  id: number;
+  masked_email: string;
+  username: string;
+  registered_at: string;
+  has_active_subscription: boolean;
+}
+
+export interface PaginatedReferrals {
+  items: Referral[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface PartnerCommissionItem {
+  id: number;
+  referral_username: string;
+  amount_paid: number;
+  commission_amount: number;
+  commission_percent_snapshot: number;
+  payment_type: string;
+  status: "pending" | "approved" | "cancelled" | "paid";
+  created_at: string | null;
+  approve_at: string | null;
+  refunded_at: string | null;
+  paid_at: string | null;
+}
+
+export interface PaginatedCommissions {
+  items: PartnerCommissionItem[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export type PayoutMethod = "usdt_trc20" | "usdt_erc20" | "other";
+export type PayoutStatus = "pending" | "paid" | "rejected";
+
+export interface PartnerPayout {
+  id: number;
+  amount: number;
+  method: PayoutMethod;
+  payout_details: string;
+  status: PayoutStatus;
+  requested_at: string;
+  processed_at: string | null;
+  admin_note: string | null;
+}
+
+export interface AdminPartnerPayout extends PartnerPayout {
+  partner_user_id: number;
+  partner_username: string;
+  partner_email: string;
 }
 
 export interface PaginatedAdminUsers {

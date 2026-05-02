@@ -1,5 +1,29 @@
 from fastapi import WebSocket
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
+
+# Главный event loop приложения. Устанавливается из main.py lifespan и
+# используется sync-кодом (Stripe webhook, admin endpoints) для
+# планирования notify_user через asyncio.run_coroutine_threadsafe.
+_main_loop: asyncio.AbstractEventLoop | None = None
+
+
+def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
+    global _main_loop
+    _main_loop = loop
+
+
+def notify_user_sync(user_id: int, payload: dict) -> None:
+    """Безопасный вызов manager.notify_user из синхронного контекста.
+    Если loop не сохранён — тихо пропускает (например при тестах)."""
+    if _main_loop is None:
+        return
+    try:
+        asyncio.run_coroutine_threadsafe(manager.notify_user(user_id, payload), _main_loop)
+    except Exception as e:
+        logger.debug("notify_user_sync(%s) failed: %s", user_id, e)
 
 
 class ConnectionManager:

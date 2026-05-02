@@ -7,7 +7,7 @@ import { useAuthStore } from "@/store/auth";
 import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -115,6 +115,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
     { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0, badgeColor: "green" as const },
     ...(!isPro && !viewingStudentId ? [{ href: "/dashboard/ai-free", label: t("nav.aiFree"), icon: Sparkles, showBadge: aiFreeAvailable, badgeColor: "violet" as const, present: true }] : []),
+    ...(user?.is_partner && !viewingStudentId ? [{ href: "/dashboard/partner", label: t("nav.partner"), icon: Handshake, infoKey: "navInfo.partner" }] : []),
   ];
 
   const allNavGroups = [

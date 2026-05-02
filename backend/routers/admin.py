@@ -1,4 +1,6 @@
+import logging
 import os
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -9,9 +11,36 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models import User, Account, Trade, TradeImage, FeatureRequest, Subscription, SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal
-from ..schemas import UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate
-from ..auth import require_admin
+from ..models import (
+    User, Account, Trade, TradeImage, FeatureRequest, Subscription,
+    SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal,
+    PartnerCommission, PartnerPayout,
+)
+from ..schemas import (
+    UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate,
+    PartnerPayoutAdminUpdate, PartnerPayoutAdminOut,
+)
+from ..auth import require_admin, DEMO_USERNAMES
+from ..ws_manager import notify_user_sync
+
+logger = logging.getLogger(__name__)
+
+
+_REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # без 0/O/1/I/L
+
+
+def _generate_referral_code(db: Session, length: int = 8) -> str:
+    """Сгенерировать уникальный реферальный код. До 5 ретраев при коллизии."""
+    for _ in range(5):
+        code = "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(length))
+        if not db.query(User).filter(User.referral_code == code).first():
+            return code
+    # Fallback: расширяем длину
+    return "".join(secrets.choice(_REFERRAL_ALPHABET) for _ in range(length + 4))
+
+
+def _is_demo_user(user: User) -> bool:
+    return user.username in DEMO_USERNAMES
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 JOURNAL_DIR = UPLOADS_DIR / "journal"
@@ -203,11 +232,26 @@ def get_user(user_id: int, admin: User = Depends(require_admin), db: Session = D
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
 
-    return {
+    payload = {
         **result.model_dump(),
         "accounts": [{"id": a.id, "name": a.name, "account_type": a.account_type, "initial_balance": a.initial_balance, "current_balance": a.current_balance, "trade_count": len(a.trades)} for a in accounts],
         "subscription": {"plan": sub.plan, "status": sub.status} if sub else {"plan": "free", "status": "active"},
     }
+
+    if user.is_partner:
+        referrals_count = db.query(User).filter(User.referrer_id == user.id).count()
+        total_earned = db.query(func.coalesce(func.sum(PartnerCommission.commission_amount), 0.0)).filter(
+            PartnerCommission.partner_user_id == user.id,
+            PartnerCommission.status.in_(("approved", "paid")),
+        ).scalar() or 0.0
+        payload["partner"] = {
+            "referral_code": user.referral_code,
+            "referral_link": f"{settings.APP_URL}/?ref={user.referral_code}" if user.referral_code else None,
+            "commission_percent": user.commission_percent,
+            "referrals_count": referrals_count,
+            "total_earned": float(total_earned),
+        }
+    return payload
 
 
 @router.patch("/users/{user_id}")
@@ -216,10 +260,27 @@ def update_user(user_id: int, data: UserAdminUpdate, admin: User = Depends(requi
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    for field, value in data.model_dump(exclude_unset=True).items():
+    updates = data.model_dump(exclude_unset=True)
+
+    # Защита от выдачи партнёрки демо-юзеру
+    if updates.get("is_partner") is True and _is_demo_user(user):
+        raise HTTPException(status_code=400, detail="Cannot make demo user a partner")
+
+    was_partner = user.is_partner
+    for field, value in updates.items():
         setattr(user, field, value)
+
+    # Сгенерировать referral_code при первом включении партнёрства
+    if user.is_partner and not user.referral_code:
+        user.referral_code = _generate_referral_code(db)
+
     db.commit()
     db.refresh(user)
+
+    # Если is_partner поменялся — фронт должен перечитать /auth/me
+    if "is_partner" in updates and updates["is_partner"] != was_partner:
+        notify_user_sync(user.id, {"type": "update", "resource": "auth"})
+
     return UserAdminOut.model_validate(user)
 
 
@@ -320,6 +381,115 @@ def update_subscription(user_id: int, data: SubscriptionUpdate, admin: User = De
         "plan": sub.plan,
         "status": sub.status,
     }
+
+
+# ─── Partner payouts (Admin) ────────────────────────────────────────────────
+
+@router.get("/payouts", response_model=list[PartnerPayoutAdminOut])
+def list_payouts(
+    status: str = "",
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Запросы партнёров на вывод. status пуст = все, иначе фильтр по статусу."""
+    query = db.query(PartnerPayout).order_by(PartnerPayout.requested_at.desc())
+    if status:
+        if status not in ("pending", "paid", "rejected"):
+            raise HTTPException(status_code=400, detail="Invalid status filter")
+        query = query.filter(PartnerPayout.status == status)
+    payouts = query.all()
+    user_ids = {p.partner_user_id for p in payouts}
+    users_map = {u.id: u for u in db.query(User).filter(User.id.in_(user_ids)).all()} if user_ids else {}
+    result: list[PartnerPayoutAdminOut] = []
+    for p in payouts:
+        u = users_map.get(p.partner_user_id)
+        result.append(PartnerPayoutAdminOut(
+            id=p.id,
+            partner_user_id=p.partner_user_id,
+            partner_username=u.username if u else "",
+            partner_email=u.email if u else "",
+            amount=p.amount,
+            method=p.method,
+            payout_details=p.payout_details,
+            status=p.status,
+            requested_at=p.requested_at,
+            processed_at=p.processed_at,
+            admin_note=p.admin_note,
+        ))
+    return result
+
+
+@router.patch("/payouts/{payout_id}")
+def update_payout(
+    payout_id: int,
+    data: PartnerPayoutAdminUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Пометить запрос как paid (списать соответствующую сумму с approved
+    комиссий) или rejected.
+
+    `with_for_update()` сериализует concurrent клики Mark Paid: второй вызов
+    дождётся коммита первого и увидит уже не-pending статус → 400. Без этого
+    в REPEATABLE READ изоляции возможно двойное списание комиссий.
+    SQLite игнорирует FOR UPDATE — там single-writer защищён сам по себе.
+    """
+    payout = (
+        db.query(PartnerPayout)
+        .filter(PartnerPayout.id == payout_id)
+        .with_for_update()
+        .first()
+    )
+    if not payout:
+        raise HTTPException(status_code=404, detail="Payout not found")
+    if payout.status != "pending":
+        raise HTTPException(status_code=400, detail=f"Payout already {payout.status}")
+
+    if data.status == "rejected":
+        payout.status = "rejected"
+        payout.admin_note = data.admin_note
+        payout.processed_at = datetime.now(timezone.utc)
+        db.commit()
+        notify_user_sync(payout.partner_user_id, {"type": "update", "resource": "partner"})
+        return {"id": payout.id, "status": payout.status}
+
+    # status == "paid": набираем approved комиссии до payout.amount
+    target = round(payout.amount, 2)
+    tolerance = 0.01
+    approved = (
+        db.query(PartnerCommission)
+        .filter(
+            PartnerCommission.partner_user_id == payout.partner_user_id,
+            PartnerCommission.status == "approved",
+            PartnerCommission.payout_id.is_(None),
+        )
+        .order_by(PartnerCommission.created_at.asc())
+        .all()
+    )
+    accumulated = 0.0
+    chosen: list[PartnerCommission] = []
+    for c in approved:
+        chosen.append(c)
+        accumulated += c.commission_amount
+        if accumulated + tolerance >= target:
+            break
+    if accumulated + tolerance < target:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Insufficient approved balance: {accumulated:.2f} < {target:.2f}",
+        )
+
+    now = datetime.now(timezone.utc)
+    for c in chosen:
+        c.status = "paid"
+        c.paid_at = now
+        c.payout_id = payout.id
+    payout.status = "paid"
+    payout.processed_at = now
+    payout.admin_note = data.admin_note
+    db.commit()
+    notify_user_sync(payout.partner_user_id, {"type": "update", "resource": "partner"})
+    return {"id": payout.id, "status": payout.status, "covered_commissions": len(chosen)}
 
 
 # ─── Support Tickets (Admin) ────────────────────────────────────────────────

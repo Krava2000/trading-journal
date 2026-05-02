@@ -39,6 +39,10 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     is_verified = Column(Boolean, default=False)
     is_admin = Column(Boolean, default=False)
+    is_partner = Column(Boolean, default=False, nullable=False)
+    referral_code = Column(String(16), unique=True, index=True, nullable=True)
+    referrer_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    commission_percent = Column(Float, default=30.0, nullable=False)
     stripe_customer_id = Column(String, nullable=True, unique=True)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
@@ -48,6 +52,7 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     accounts = relationship("Account", back_populates="owner")
+    referrer = relationship("User", remote_side=[id], foreign_keys=[referrer_id])
 
 
 # ─── Торговые счета ───────────────────────────────────────────────────────────
@@ -414,6 +419,58 @@ class CryptoPayment(Base):
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User")
+
+
+# ─── Партнёрская программа ────────────────────────────────────────────────────
+
+class PartnerCommission(Base):
+    """Начисленная комиссия партнёру за платёж его реферала.
+
+    Жизненный цикл: pending → approved (через 14 дней hold-периода) → paid
+    (когда админ помечает PartnerPayout как выплаченный). Из pending/approved
+    может уйти в cancelled при `charge.refunded`. `stripe_charge_id` UNIQUE —
+    защита от двойного начисления при ретрансляции webhook.
+    """
+    __tablename__ = "partner_commissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    partner_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    referral_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    stripe_charge_id = Column(String, unique=True, nullable=False, index=True)  # для крипты — "crypto:<id>"
+    payment_type = Column(String, default="stripe")  # "stripe" | "crypto"
+    amount_paid = Column(Float, nullable=False)               # сумма платежа в USD
+    commission_amount = Column(Float, nullable=False)         # наша часть в USD
+    commission_percent_snapshot = Column(Float, nullable=False)  # ставка на момент начисления
+    status = Column(String, default="pending", index=True)    # pending | approved | cancelled | paid
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    approve_at = Column(DateTime(timezone=True), nullable=False)  # created_at + 14 days
+    refunded_at = Column(DateTime(timezone=True), nullable=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    payout_id = Column(Integer, ForeignKey("partner_payouts.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    partner = relationship("User", foreign_keys=[partner_user_id])
+    referral = relationship("User", foreign_keys=[referral_user_id])
+    payout = relationship("PartnerPayout", foreign_keys=[payout_id], back_populates="commissions")
+
+
+class PartnerPayout(Base):
+    """Запрос партнёра на вывод средств. Создаётся партнёром, обрабатывается
+    админом вручную (внешний перевод USDT/карта/etc). При `paid` соответствующие
+    PartnerCommission получают `payout_id` и переходят в статус `paid`."""
+    __tablename__ = "partner_payouts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    partner_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount = Column(Float, nullable=False)
+    method = Column(String, nullable=False)        # usdt_trc20 | usdt_erc20 | card | other
+    payout_details = Column(Text, nullable=False)  # реквизиты (адрес/карта/IBAN/etc)
+    status = Column(String, default="pending", index=True)  # pending | paid | rejected
+    requested_at = Column(DateTime(timezone=True), server_default=func.now())
+    processed_at = Column(DateTime(timezone=True), nullable=True)
+    admin_note = Column(Text, nullable=True)
+
+    partner = relationship("User", foreign_keys=[partner_user_id])
+    commissions = relationship("PartnerCommission", foreign_keys="PartnerCommission.payout_id", back_populates="payout")
 
 
 # ─── Feature Requests ────────────────────────────────────────────────────────

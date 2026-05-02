@@ -7,8 +7,10 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Trash2, Shield, ShieldOff, CheckCircle, XCircle } from "lucide-react";
+import { ArrowLeft, Trash2, Shield, ShieldOff, CheckCircle, XCircle, Handshake, Copy, Check } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
+import { useT } from "@/lib/useT";
 
 export default function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -16,6 +18,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
   const qc = useQueryClient();
   const [loading, setLoading] = useState("");
   const confirm = useConfirm();
+  const t = useT();
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["admin", "user", id],
@@ -52,9 +55,21 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
       if (act === "removeAdmin") updates.is_admin = false;
       if (act === "activate") updates.is_active = true;
       if (act === "deactivate") updates.is_active = false;
+      if (act === "makePartner") updates.is_partner = true;
+      if (act === "removePartner") updates.is_partner = false;
       await api.patch(`/admin/users/${id}`, updates);
       qc.invalidateQueries({ queryKey: ["admin", "user", id] });
       qc.invalidateQueries({ queryKey: ["admin", "users"] });
+    } finally {
+      setLoading("");
+    }
+  }
+
+  async function saveCommissionPercent(value: number) {
+    setLoading("commission");
+    try {
+      await api.patch(`/admin/users/${id}`, { commission_percent: value });
+      qc.invalidateQueries({ queryKey: ["admin", "user", id] });
     } finally {
       setLoading("");
     }
@@ -77,6 +92,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
           ? <Badge className="bg-green-900/50 text-green-400 border-transparent">Verified</Badge>
           : <Badge variant="outline">Not verified</Badge>}
         {user.is_admin && <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge>}
+        {user.is_partner && <Badge className="bg-violet-900/50 text-violet-400 border-transparent">{t("admin.users.partner")}</Badge>}
         {!user.is_active && <Badge variant="destructive">Deactivated</Badge>}
       </div>
       <Card>
@@ -131,6 +147,15 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
                 <ShieldOff size={14} className="mr-1.5" /> Remove Admin
               </Button>
             )}
+            {!user.is_partner ? (
+              <Button variant="outline" size="sm" onClick={() => action("makePartner")} disabled={!!loading}>
+                <Handshake size={14} className="mr-1.5" /> {t("admin.users.makePartner")}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => action("removePartner")} disabled={!!loading}>
+                <Handshake size={14} className="mr-1.5" /> Remove Partner
+              </Button>
+            )}
             <Button variant="destructive" size="sm" onClick={() => action("delete")} disabled={!!loading}>
               <Trash2 size={14} className="mr-1.5" /> Delete User
             </Button>
@@ -167,6 +192,96 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
           </div>
         </CardContent>
       </Card>
+      {/* Partner program */}
+      {user.is_partner && user.partner && (
+        <PartnerSection
+          referralCode={user.partner.referral_code}
+          referralLink={user.partner.referral_link}
+          commissionPercent={user.partner.commission_percent}
+          referralsCount={user.partner.referrals_count}
+          totalEarned={user.partner.total_earned}
+          onSaveCommission={saveCommissionPercent}
+          loading={loading === "commission"}
+        />
+      )}
     </div>
+  );
+}
+
+function PartnerSection({
+  referralCode,
+  referralLink,
+  commissionPercent,
+  referralsCount,
+  totalEarned,
+  onSaveCommission,
+  loading,
+}: {
+  referralCode: string | null;
+  referralLink: string | null;
+  commissionPercent: number;
+  referralsCount: number;
+  totalEarned: number;
+  onSaveCommission: (value: number) => Promise<void>;
+  loading: boolean;
+}) {
+  const [pct, setPct] = useState(String(commissionPercent ?? 30));
+  const [copied, setCopied] = useState(false);
+
+  function copy() {
+    if (!referralLink) return;
+    navigator.clipboard.writeText(referralLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <Card>
+      <CardContent className="p-5 space-y-4">
+        <p className="text-sm font-semibold text-muted-foreground">Partner</p>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <span className="text-muted-foreground">Referral code:</span>
+            <span className="ml-2 font-mono font-medium">{referralCode ?? "—"}</span>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Referrals:</span>
+            <span className="ml-2 font-medium">{referralsCount}</span>
+          </div>
+          <div className="col-span-2">
+            <span className="text-muted-foreground">Total earned:</span>
+            <span className="ml-2 font-medium">${totalEarned.toFixed(2)}</span>
+          </div>
+        </div>
+        {referralLink && (
+          <div className="flex gap-2">
+            <Input readOnly value={referralLink} className="font-mono text-xs" />
+            <Button onClick={copy} variant="outline" size="sm" className="gap-2 shrink-0">
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+            </Button>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <label className="text-xs text-muted-foreground">Commission %</label>
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              step="0.5"
+              value={pct}
+              onChange={(e) => setPct(e.target.value)}
+            />
+          </div>
+          <Button
+            size="sm"
+            disabled={loading || Number(pct) === commissionPercent}
+            onClick={() => onSaveCommission(Number(pct))}
+          >
+            Save
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

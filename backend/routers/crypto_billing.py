@@ -219,6 +219,20 @@ def admin_confirm(
     if user:
         _notify_user_confirmed(user, sub, stripe_cancelled)
 
+    # Начислить комиссию партнёру (если у юзера есть referrer)
+    if user and user.referrer_id:
+        try:
+            from .stripe_billing import award_partner_commission
+            award_partner_commission(
+                db,
+                referral_user=user,
+                amount_paid_usd=float(payment.amount),
+                charge_id=f"crypto:{payment.id}",
+                payment_type="crypto",
+            )
+        except Exception as e:
+            logger.warning("Partner commission award failed for crypto payment %s: %s", payment.id, e)
+
     return {
         "status": "confirmed",
         "plan": sub.plan,

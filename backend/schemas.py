@@ -10,6 +10,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     username: str = Field(min_length=3)
     password: str = Field(min_length=8)
+    referral_code: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{4,16}$")
 
 class UserOut(BaseModel):
     id: int
@@ -17,6 +18,7 @@ class UserOut(BaseModel):
     username: str
     is_verified: bool = False
     is_admin: bool = False
+    is_partner: bool = False
     base_currency: str = "USD"
     has_viewed_tutorial: bool = False
     created_at: datetime
@@ -320,6 +322,10 @@ class UserAdminOut(BaseModel):
     is_verified: bool
     is_active: bool
     is_admin: bool
+    is_partner: bool = False
+    referral_code: Optional[str] = None
+    referrer_id: Optional[int] = None
+    commission_percent: float = 30.0
     created_at: datetime
     last_login_at: Optional[datetime] = None
     last_activity_at: Optional[datetime] = None
@@ -333,6 +339,8 @@ class UserAdminUpdate(BaseModel):
     is_verified: Optional[bool] = None
     is_active: Optional[bool] = None
     is_admin: Optional[bool] = None
+    is_partner: Optional[bool] = None
+    commission_percent: Optional[float] = Field(default=None, ge=0, le=100)
 
 
 # ─── Subscription ────────────────────────────────────────────────────────────
@@ -455,3 +463,98 @@ class ImportTemplateOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ─── Partner program ─────────────────────────────────────────────────────────
+
+class PartnerStatsOut(BaseModel):
+    referral_code: Optional[str] = None
+    referral_link: Optional[str] = None
+    commission_percent: float = 30.0
+    total_earned: float = 0.0
+    available: float = 0.0
+    pending_amount: float = 0.0
+    paid_out: float = 0.0
+    cancelled_amount: float = 0.0
+    referrals_count: int = 0
+    paid_referrals_count: int = 0
+    # Дата ближайшего перехода pending → approved (earliest approve_at среди
+    # pending комиссий). null если pending-комиссий нет.
+    next_approve_at: Optional[datetime] = None
+
+
+class ReferralOut(BaseModel):
+    id: int
+    masked_email: str
+    username: str
+    registered_at: datetime
+    has_active_subscription: bool = False
+
+
+class PartnerCommissionOut(BaseModel):
+    """Денормализованный вид: referral_username джойнится в роутере."""
+    id: int
+    referral_username: str
+    amount_paid: float
+    commission_amount: float
+    commission_percent_snapshot: float
+    payment_type: str
+    status: str
+    created_at: Optional[datetime] = None
+    approve_at: Optional[datetime] = None
+    refunded_at: Optional[datetime] = None
+    paid_at: Optional[datetime] = None
+
+
+class PaginatedCommissionsOut(BaseModel):
+    items: list[PartnerCommissionOut]
+    total: int
+    offset: int
+    limit: int
+
+
+class PaginatedReferralsOut(BaseModel):
+    items: list[ReferralOut]
+    total: int
+    offset: int
+    limit: int
+
+
+class PartnerPayoutOut(BaseModel):
+    id: int
+    amount: float
+    method: str
+    payout_details: str
+    status: str
+    requested_at: datetime
+    processed_at: Optional[datetime] = None
+    admin_note: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class PartnerPayoutCreate(BaseModel):
+    amount: float = Field(gt=0)
+    method: str = Field(pattern=r"^(usdt_trc20|usdt_erc20|other)$")
+    payout_details: str = Field(min_length=4, max_length=500)
+
+
+class PartnerPayoutAdminUpdate(BaseModel):
+    status: str = Field(pattern=r"^(paid|rejected)$")
+    admin_note: Optional[str] = Field(default=None, max_length=500)
+
+
+class PartnerPayoutAdminOut(BaseModel):
+    id: int
+    partner_user_id: int
+    partner_username: str
+    partner_email: str
+    amount: float
+    method: str
+    payout_details: str
+    status: str
+    requested_at: datetime
+    processed_at: Optional[datetime] = None
+    admin_note: Optional[str] = None
+
+

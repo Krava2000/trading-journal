@@ -7,6 +7,7 @@ interface User {
   username: string;
   is_verified: boolean;
   is_admin: boolean;
+  is_partner?: boolean;
   base_currency: string;
   has_viewed_tutorial: boolean;
 }

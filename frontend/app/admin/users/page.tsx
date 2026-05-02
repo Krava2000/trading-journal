@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Search, ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight, Check, Handshake } from "lucide-react";
 import { format } from "date-fns";
 
 const PLAN_STYLES: Record<string, string> = {
@@ -191,7 +191,15 @@ export default function AdminUsersPage() {
                     {u.is_verified ? <Badge className="bg-green-900/50 text-green-400 border-transparent">Yes</Badge> : <Badge variant="outline">No</Badge>}
                   </td>
                   <td className="p-3 text-center">
-                    {u.is_admin ? <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge> : <span className="text-muted-foreground">—</span>}
+                    <div className="inline-flex items-center justify-center gap-1.5">
+                      {u.is_admin && <Badge className="bg-red-900/50 text-red-400 border-transparent">Admin</Badge>}
+                      {u.is_partner && (
+                        <span title="Partner" className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-violet-900/50 text-violet-400">
+                          <Handshake size={12} />
+                        </span>
+                      )}
+                      {!u.is_admin && !u.is_partner && <span className="text-muted-foreground">—</span>}
+                    </div>
                   </td>
                   <PlanCell userId={u.id} plan={u.plan || "free"} />
                   <td className="p-3 text-center text-xs text-muted-foreground">

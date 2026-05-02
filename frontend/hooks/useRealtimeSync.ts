@@ -37,6 +37,21 @@ export function useRealtimeSync() {
             if (resource === "all" || resource === "analytics") {
               queryClient.invalidateQueries({ queryKey: ["analytics"] });
             }
+            // Партнёрская программа: новая комиссия / refund / выплата.
+            // Также инвалидируем admin payouts, если админ просматривает.
+            if (resource === "all" || resource === "partner") {
+              queryClient.invalidateQueries({ queryKey: ["partner"] });
+              queryClient.invalidateQueries({ queryKey: ["admin", "payouts"] });
+            }
+            // Сменилось `is_partner` (админ выдал партнёрку) — фронт перечитает
+            // /auth/me и покажет/скроет вкладку "Кабинет партнёра".
+            if (resource === "auth") {
+              queryClient.invalidateQueries({ queryKey: ["auth"] });
+              // useAuthStore не использует TanStack Query — триггерим re-fetch вручную
+              import("@/store/auth").then(({ useAuthStore }) => {
+                useAuthStore.getState().fetchMe();
+              });
+            }
           }
         } catch {
           // ignore non-JSON (e.g. "pong")
