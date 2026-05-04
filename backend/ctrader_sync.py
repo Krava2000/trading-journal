@@ -383,13 +383,18 @@ def _active_accounts(db: Session) -> list[Account]:
 
 
 def _run_once() -> None:
+    import sentry_sdk
+    from .observability import set_sentry_component
+    set_sentry_component("ctrader_sync")
+
     db = SessionLocal()
     try:
         for acc in _active_accounts(db):
             try:
                 _sync_one(db, acc)
-            except Exception:
+            except Exception as e:
                 logger.exception("cTrader sync crashed for acc=%s", acc.id)
+                sentry_sdk.capture_exception(e)
     finally:
         db.close()
 
@@ -397,6 +402,10 @@ def _run_once() -> None:
 def sync_accounts_now(account_ids: list[int]) -> None:
     """One-shot sync for a specific list of cTrader account IDs. Invoked by
     the manual "Sync now" button; runs in its own thread."""
+    import sentry_sdk
+    from .observability import set_sentry_component
+    set_sentry_component("ctrader_sync")
+
     if not settings.CTRADER_ENABLED:
         logger.info("cTrader sync disabled — ignoring sync_accounts_now")
         return
@@ -415,6 +424,7 @@ def sync_accounts_now(account_ids: list[int]) -> None:
                 _sync_one(db, acc)
             except Exception as e:
                 logger.exception("cTrader manual sync crashed for acc=%s", acc.id)
+                sentry_sdk.capture_exception(e)
                 err = str(e)
             _update_status(accounts_done=sync_status["accounts_done"] + 1)
         _update_status(state="error" if err else "idle", current_account=None, error=err)
@@ -443,8 +453,10 @@ def start_sync_loop(stop_event: threading.Event | None = None) -> threading.Thre
             t0 = time.monotonic()
             try:
                 _run_once()
-            except Exception:
+            except Exception as e:
                 logger.exception("cTrader sync cycle failed")
+                import sentry_sdk
+                sentry_sdk.capture_exception(e)
             # Subtract elapsed to keep a roughly constant period.
             wait = max(1.0, interval_sec - (time.monotonic() - t0))
             if stop.wait(wait):

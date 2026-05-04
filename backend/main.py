@@ -9,10 +9,15 @@ from .database import engine
 from . import models
 from .config import settings
 from .logging_config import setup_logging
+from .observability import init_sentry
 from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, goals, backup, admin, subscription, tickets, stripe_billing, mentor, partner
 import re
 
 setup_logging()
+# Sentry must initialize before FastAPI() so FastApiIntegration can wrap
+# request handlers, and before the migration block so migration crashes
+# are captured.
+init_sentry()
 
 # ── SQL Identifier Validation ─────────────────────────────────────────────────
 # Prevent potential SQL injection in migration DDL statements by validating

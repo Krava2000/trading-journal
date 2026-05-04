@@ -69,6 +69,19 @@ class Settings(BaseSettings):
     CTRADER_HOST_TYPE: str = "live"         # "live" or "demo" — picks protobuf host
     CTRADER_SYNC_INTERVAL_MINUTES: int = 5
 
+    # ── Sentry error tracking ─────────────────────────────────────────────
+    # Empty DSN disables Sentry entirely (init_sentry is a no-op). Tests
+    # also skip init via PYTEST_CURRENT_TEST and SENTRY_ENVIRONMENT=test.
+    # See backend/observability.py for init logic and PII scrubbing.
+    SENTRY_DSN: str = ""
+    SENTRY_ENVIRONMENT: str = "dev"            # "dev" | "staging" | "prod" | "test"
+    # Free Developer plan caps total monthly events (errors + transactions
+    # share the budget). Default 0.0 keeps us inside 5k errors/month — bump
+    # to 0.05–0.1 only if you upgrade the plan or want APM specifically.
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
+    SENTRY_PROFILES_SAMPLE_RATE: float = 0.0   # profiler disabled (paid feature)
+    SENTRY_RELEASE: str = ""                   # git sha, optional
+
     # `extra="ignore"` lets us drop unused env vars from this schema without
     # forcing a synchronised .env edit on every box — pydantic-settings is
     # strict by default and would otherwise reject a stale STRIPE_PRICE_MAX.

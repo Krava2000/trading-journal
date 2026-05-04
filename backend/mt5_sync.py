@@ -731,6 +731,10 @@ def start(loop: asyncio.AbstractEventLoop):
 
 def sync_accounts_now(account_ids: list[int], user_id: int = 0):
     """Sync specific accounts immediately. _ensure_mt5_ready handles terminal lifecycle."""
+    import sentry_sdk
+    from .observability import set_sentry_component
+    set_sentry_component("mt5_sync")
+
     try:
         import MetaTrader5 as mt5
     except ImportError:
@@ -757,6 +761,7 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
             _notify(user_id or account.user_id, "all")
         except Exception as e:
             logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
+            sentry_sdk.capture_exception(e)
             with _status_lock:
                 sync_status["account_errors"][aid] = str(e)
             _notify(user_id or (account.user_id if account else 0), "accounts")

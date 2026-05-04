@@ -439,6 +439,10 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
 
 def sync_accounts_now(account_ids: list[int], days: int = None):
     """Sync specific Binance accounts immediately. Called from API endpoint."""
+    import sentry_sdk
+    from .observability import set_sentry_component
+    set_sentry_component("binance_sync")
+
     from .database import SessionLocal
     from .models import Account
 
@@ -456,6 +460,7 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
             _notify(account.user_id, "all")
         except Exception as e:
             logger.error(f"[Binance][{account.name if account else aid}] FAILED: {e}", exc_info=True)
+            sentry_sdk.capture_exception(e)
         finally:
             db.close()
 

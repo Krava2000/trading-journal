@@ -24,6 +24,15 @@ app.dependency_overrides[get_db] = override_get_db
 
 
 @pytest.fixture(autouse=True)
+def _no_sentry(monkeypatch):
+    """Belt-and-suspenders: pytest already sets PYTEST_CURRENT_TEST which
+    init_sentry() honors, but we also blank the DSN and force env=test in
+    case a developer runs a non-pytest script that imports the app."""
+    monkeypatch.setenv("SENTRY_DSN", "")
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", "test")
+
+
+@pytest.fixture(autouse=True)
 def reset_db():
     Base.metadata.create_all(bind=engine)
     yield

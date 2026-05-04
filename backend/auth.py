@@ -108,6 +108,9 @@ def get_current_user(
         except Exception:
             db.rollback()
 
+    from .observability import set_sentry_user
+    set_sentry_user(user.id)
+
     return user
 
 
