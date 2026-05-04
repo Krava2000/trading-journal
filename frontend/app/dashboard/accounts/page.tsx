@@ -74,10 +74,6 @@ export default function AccountsPage() {
   const [showServerGuide, setShowServerGuide] = useState(false);
   const [showAutoSyncPicker, setShowAutoSyncPicker] = useState(false);
   const [importSuccess, setImportSuccess] = useState<{ name: string; count: number } | null>(null);
-  // Set when auto-import fails because the parser couldn't recognize the
-  // file format. We offer the user the manual column mapper instead of
-  // leaving them with an empty account.
-  const [mappingFallback, setMappingFallback] = useState<{ accountId: number; accountName: string } | null>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
 
@@ -258,8 +254,10 @@ export default function AccountsPage() {
       load();
 
       if (isFormatError) {
-        // Offer the manual mapper for this newly-created account
-        setMappingFallback({ accountId: newAcc.id, accountName: accName });
+        // Auto-detect failed — jump straight to the manual column mapper
+        // on the trades page. The original file is already handed off via
+        // setPendingImport above, so the mapper opens with the file ready.
+        router.push(`/dashboard/trades?openImport=${newAcc.id}`);
         return;
       }
 
@@ -1066,45 +1064,6 @@ export default function AccountsPage() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Format-not-recognized fallback: route to the trades-page mapper */}
-      <Dialog
-        open={mappingFallback !== null}
-        onOpenChange={(open) => { if (!open) { setMappingFallback(null); setPendingImport(null); } }}
-      >
-        <DialogContent className="sm:max-w-sm" showCloseButton>
-          <div className="flex flex-col items-center text-center py-4 gap-4">
-            <div className="w-14 h-14 rounded-full bg-amber-500/10 flex items-center justify-center">
-              <HelpCircle size={28} className="text-amber-400" />
-            </div>
-            <div>
-              <h3 className="text-lg font-semibold mb-1">{t("accounts.mappingFallbackTitle")}</h3>
-              <p className="text-sm text-muted-foreground">
-                {t("accounts.mappingFallbackDesc", { name: mappingFallback?.accountName ?? "" })}
-              </p>
-            </div>
-            <div className="flex gap-2 w-full">
-              <Button
-                variant="ghost"
-                className="flex-1"
-                onClick={() => { setMappingFallback(null); setPendingImport(null); }}
-              >
-                {t("accounts.cancel")}
-              </Button>
-              <Button
-                className="flex-1"
-                onClick={() => {
-                  const id = mappingFallback?.accountId;
-                  setMappingFallback(null);
-                  if (id) router.push(`/dashboard/trades?openImport=${id}`);
-                }}
-              >
-                {t("accounts.mappingFallbackOpen")}
-              </Button>
-            </div>
-          </div>
         </DialogContent>
       </Dialog>
 
