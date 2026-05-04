@@ -65,5 +65,12 @@ class ConnectionManager:
         for user_id in user_ids:
             await self.notify_user(user_id, payload)
 
+    def active_count(self) -> int:
+        """Sum of active sockets across all user_ids. No lock needed —
+        single-threaded asyncio: connect/disconnect are coroutines and
+        the comprehension here has no await, so nothing can interleave.
+        Sync method, callable from /health/detailed without going async."""
+        return sum(len(conns) for conns in self._connections.values())
+
 
 manager = ConnectionManager()

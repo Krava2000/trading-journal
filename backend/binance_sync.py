@@ -18,6 +18,28 @@ logger = logging.getLogger("binance_sync")
 DAYS_INITIAL = 180  # 6 months — covers most recent trading history
 
 
+# Sync status — same shape as bybit_sync / mt5_sync / ctrader_sync so
+# /health/detailed can return all four uniformly.
+_status_lock = threading.Lock()
+sync_status: dict = {
+    "state": "idle",            # "idle" | "syncing" | "error"
+    "current_account": None,
+    "accounts_done": 0,
+    "accounts_total": 0,
+    "error": None,
+}
+
+
+def _update_status(**kwargs):
+    with _status_lock:
+        sync_status.update(kwargs)
+
+
+def get_status() -> dict:
+    with _status_lock:
+        return dict(sync_status)
+
+
 def _notify(user_id: int, resource: str = "all"):
     from .ws_manager import manager
     try:
@@ -447,21 +469,26 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
     from .models import Account
 
     logger.info(f"[Binance] Starting sync for {len(account_ids)} account(s): {account_ids}, days={days}")
+    _update_status(state="syncing", accounts_total=len(account_ids), accounts_done=0, error=None, current_account=None)
     last_synced: dict = {}
+    err: str | None = None
 
-    for aid in account_ids:
+    for i, aid in enumerate(account_ids):
         db = SessionLocal()
         try:
             account = db.query(Account).filter(Account.id == aid).first()
             if not account:
                 logger.warning(f"[Binance] Account id={aid} not found, skipping")
                 continue
+            _update_status(current_account=account.name, accounts_done=i)
             new = _sync_one(db, account, last_synced, days=days)
             _notify(account.user_id, "all")
         except Exception as e:
             logger.error(f"[Binance][{account.name if account else aid}] FAILED: {e}", exc_info=True)
             sentry_sdk.capture_exception(e)
+            err = str(e)
         finally:
             db.close()
 
     logger.info(f"[Binance] Finished sync")
+    _update_status(state="error" if err else "idle", current_account=None, accounts_done=len(account_ids), error=err)

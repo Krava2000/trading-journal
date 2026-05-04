@@ -539,6 +539,11 @@ app.include_router(api_router)
 # WebSocket and internal routes stay at root (no /api prefix)
 app.include_router(ws.router)
 
+# /health endpoints — root-mounted so UptimeRobot can hit
+# https://dnevnik.trade/health without rewrites.
+from .routers import health as health_router
+app.include_router(health_router.router)
+
 # Serve uploaded files through an authenticated endpoint (not StaticFiles)
 # to prevent unauthenticated access to user images.
 from fastapi.responses import FileResponse
