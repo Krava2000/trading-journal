@@ -1,7 +1,7 @@
 "use client";
 import { useState, useMemo, memo, useRef, useEffect } from "react";
 import { format } from "date-fns";
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle, Info } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
@@ -720,16 +720,13 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
               </div>
             )}
             {autoFallback && (
-              <div className="flex items-start gap-2 text-sm text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
-                <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              <div className="flex items-start gap-2 text-sm text-foreground bg-muted/40 border border-border rounded-lg p-3">
+                <Info size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
                 <span>{t("trades.importAutoFallback")}</span>
               </div>
             )}
-            <p className="text-xs text-muted-foreground">
-              {t("trades.importMappingHint") || `Found ${fileHeaders.length} columns, ${rowCount} rows. Map your file columns to trade fields.`}
-            </p>
             {!mapping.external_id && (
-              <p className="text-[11px] text-blue-300/90 bg-blue-500/10 border border-blue-500/20 rounded px-2 py-1.5">
+              <p className="text-[11px] text-muted-foreground bg-muted/40 border border-border rounded px-2 py-1.5">
                 {t("trades.importExternalIdTip")}
               </p>
             )}
