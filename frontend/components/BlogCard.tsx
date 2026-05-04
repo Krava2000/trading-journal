@@ -18,11 +18,13 @@ export const CATEGORY_COLORS: Record<string, string> = {
   "Психология": "bg-amber-500/10 text-amber-400 border-amber-500/20",
   "Сравнение": "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
   "Импорт": "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+  "Проп-фирмы": "bg-rose-500/15 text-rose-300 border-rose-500/30",
   "Guide": "bg-blue-500/10 text-blue-400 border-blue-500/20",
   "Analytics": "bg-violet-500/10 text-violet-400 border-violet-500/20",
   "Psychology": "bg-amber-500/10 text-amber-400 border-amber-500/20",
   "Comparison": "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
   "Import": "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+  "Prop firms": "bg-rose-500/15 text-rose-300 border-rose-500/30",
 };
 
 const DEFAULT_COLOR = "bg-white/5 text-gray-400 border-white/10";
