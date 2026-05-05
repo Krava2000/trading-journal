@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useJournal, useUpsertNote, useSearchJournal, useTrades, useMySubscription, useLatestJournalDate, useJournalTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate } from "@/lib/queries";
+import { useJournal, useUpsertNote, useSearchJournal, useTrades, useMySubscription, useLatestJournalDate, useJournalTags, useJournalTemplates, useCreateTemplate, useUpdateTemplate, useDeleteTemplate } from "@/lib/queries";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, ChevronDown, Save, Bold, Italic, Underline as UnderlineIcon, List, ListOrdered, Image as ImageIcon, Heading1, Heading2, Undo, Redo, Strikethrough, X, FileText, Pencil, ImagePlus, Plus, Trash2, Search } from "lucide-react";
@@ -712,6 +712,7 @@ export default function JournalPage() {
 
   const month = format(currentMonth, "yyyy-MM");
   const { data: notes = [] } = useJournal(month);
+  const { data: allTags = [] } = useJournalTags();
   const { data: tradesData } = useTrades(undefined, undefined, 1, 1000, "open_time", "asc");
 
   // Auto-navigate to latest entry month if current month is empty (skip for demo)
@@ -828,27 +829,23 @@ export default function JournalPage() {
                 )}
               </div>
               {/* Tag chips */}
-              {(() => {
-                const allTags = [...new Set(notes.flatMap((n) => n.tags ?? []))].sort();
-                if (!allTags.length) return null;
-                return (
-                  <div className="flex gap-1 flex-wrap mt-2">
-                    {allTags.map((tag) => (
-                      <button
-                        key={tag}
-                        onClick={() => setSearchQuery(`#${tag}`)}
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full transition-colors ${
-                          searchQuery === `#${tag}`
-                            ? "bg-primary/20 text-primary"
-                            : "bg-muted/50 text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
+              {allTags.length > 0 && (
+                <div className="flex gap-1 flex-wrap mt-2">
+                  {allTags.map((tag) => (
+                    <button
+                      key={tag}
+                      onClick={() => setSearchQuery(`#${tag}`)}
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full transition-colors ${
+                        searchQuery === `#${tag}`
+                          ? "bg-primary/20 text-primary"
+                          : "bg-muted/50 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              )}
               {debouncedQuery && searchResults && (
                 <div className="mt-2 space-y-1 max-h-[200px] overflow-y-auto">
                   {searchResults.length === 0 ? (

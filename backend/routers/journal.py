@@ -72,6 +72,24 @@ def latest_note_date(db: Session = Depends(get_db), user: User = Depends(get_eff
     return {"date": note[0] if note else None}
 
 
+@router.get("/tags")
+def list_all_tags(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
+    rows = (
+        db.query(DailyNote.tags)
+        .filter(DailyNote.user_id == user.id, DailyNote.tags.isnot(None))
+        .all()
+    )
+    seen: set[str] = set()
+    for (raw,) in rows:
+        try:
+            for tag in _json.loads(raw) or []:
+                if isinstance(tag, str):
+                    seen.add(tag)
+        except (ValueError, TypeError):
+            continue
+    return sorted(seen)
+
+
 @router.get("/search")
 def search_journal(
     q: str = Query(..., min_length=1, max_length=200),

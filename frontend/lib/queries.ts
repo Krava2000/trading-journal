@@ -20,6 +20,7 @@ export const KEYS = {
   accounts: () => ["accounts", _sid()],
   confluences: () => ["confluences", _sid()],
   journal: (month?: string) => ["journal", _sid(), month],
+  journalTags: () => ["journal-tags", _sid()],
   rules: () => ["rules", _sid()],
   ruleChecks: (tradeId: number) => ["rule-checks", _sid(), tradeId],
   ruleChecksBulk: () => ["rule-checks-bulk", _sid()],
@@ -303,12 +304,23 @@ export function useLatestJournalDate() {
   });
 }
 
+export function useJournalTags() {
+  return useQuery({
+    queryKey: KEYS.journalTags(),
+    queryFn: () => api.get<string[]>("/journal/tags").then((r) => r.data),
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
 export function useUpsertNote() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ date, content, mood }: { date: string; content: string; mood?: number }) =>
       api.put<DailyNote>(`/journal/${date}`, { date, content, mood }).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["journal"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["journal"] });
+      qc.invalidateQueries({ queryKey: KEYS.journalTags() });
+    },
   });
 }
 
