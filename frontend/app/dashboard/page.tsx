@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useCurrency } from "@/lib/useCurrency";
 import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
+import { chartDateFormatters } from "@/lib/utils";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,8 @@ export default function DashboardPage() {
   const dailyPnl = a?.daily_pnl ?? [];
   const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: d.equity })), [a?.equity_curve]);
   const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
+  const equityDateFmt = useMemo(() => chartDateFormatters(equityCurve.map((d) => d.date)), [equityCurve]);
+  const drawdownDateFmt = useMemo(() => chartDateFormatters(drawdownData.map((d) => d.date)), [drawdownData]);
 
   // Day win % from daily P&L
   const dayWinPct = useMemo(() => {
@@ -103,9 +106,9 @@ export default function DashboardPage() {
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={equityDateFmt.tick} />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} domain={["dataMin", "dataMax"]} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} labelFormatter={equityDateFmt.label} />
           <Area type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} fill="url(#eqGrad)" />
         </AreaChart>
       </ResponsiveContainer>
@@ -123,9 +126,9 @@ export default function DashboardPage() {
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={drawdownDateFmt.tick} />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} />
+          <Tooltip {...tt} formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} labelFormatter={drawdownDateFmt.label} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>

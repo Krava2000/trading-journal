@@ -1105,7 +1105,6 @@ function AnalyticsPageContent() {
 
   // Derived from analytics (server-computed)
   const a = analytics;
-  const equityCurve = a?.equity_curve ?? [];
   const bySymbol = a?.by_symbol ?? [];
   const streakData = a?.streaks ?? null;
   const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };

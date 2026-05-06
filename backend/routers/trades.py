@@ -479,7 +479,9 @@ def get_analytics(
         equity += pl
         eq_abs += pl
         ct = r.close_time
-        date_str = ct.strftime("%d.%m") if ct else ""
+        # ISO so the frontend can format ticks and tooltips with year info.
+        # `DD.MM` alone caused chart ambiguity once data spanned >1 year.
+        date_str = ct.strftime("%Y-%m-%d") if ct else ""
         date_key = ct.strftime("%m/%d/%y") if ct else ""
 
         equity_curve.append({"date": date_str, "equity": round(equity, 2)})

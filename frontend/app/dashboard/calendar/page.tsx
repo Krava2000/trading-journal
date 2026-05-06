@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
+import { chartDateFormatters } from "@/lib/utils";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
 
@@ -235,6 +236,7 @@ export default function CalendarPage() {
     })),
     [analytics?.streaks],
   );
+  const drawdownDateFmt = useMemo(() => chartDateFormatters(drawdownData.map((d) => d.date)), [drawdownData]);
 
   const timePerf = useMemo(() => closedTrades.map((t) => {
     const d = new Date(t.open_time);
@@ -299,10 +301,10 @@ export default function CalendarPage() {
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={drawdownDateFmt.tick} />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
             tickFormatter={(v) => `${v}%`} />
-          <Tooltip {...tt} formatter={(v) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} />
+          <Tooltip {...tt} formatter={(v) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} labelFormatter={drawdownDateFmt.label} />
           <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
         </AreaChart>
       </ResponsiveContainer>
