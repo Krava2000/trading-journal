@@ -1,3 +1,4 @@
+import logging
 import time
 import threading
 from collections import defaultdict
@@ -5,33 +6,90 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
-from ..database import get_db
-from ..models import User
+from ..database import SessionLocal, get_db
+from ..models import Account, User
 from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
 from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME
 from ..config import settings
 from ..email_service import send_verification_email
 
+logger = logging.getLogger(__name__)
 
-def _trigger_user_sync(user_id: int, db: Session):
-    """Trigger MT5 sync for user's accounts in background thread."""
-    from ..models import Account
-    accounts = db.query(Account).filter(
-        Account.user_id == user_id,
-        Account.mt5_login.isnot(None),
-        Account.mt5_password.isnot(None),
-        Account.is_active == True,
-    ).all()
-    if not accounts:
-        return
-    account_ids = [a.id for a in accounts]
 
-    def _sync():
-        from .. import mt5_sync
-        mt5_sync.sync_accounts_now(account_ids)
+# Per-user lock guards against two concurrent logins both trying to rotate the
+# same refresh token. Without it, the second thread reads the now-stale RT,
+# Spotware rejects it as already-rotated, and we'd flip needs_reauth=True on a
+# perfectly healthy account. The master lock keeps the dict mutation safe;
+# setdefault in CPython is also atomic but we want explicit semantics here.
+_ctrader_refresh_locks_master = threading.Lock()
+_ctrader_refresh_locks: dict[int, threading.Lock] = {}
 
-    threading.Thread(target=_sync, daemon=True).start()
+
+def _get_ctrader_refresh_lock(user_id: int) -> threading.Lock:
+    with _ctrader_refresh_locks_master:
+        lock = _ctrader_refresh_locks.get(user_id)
+        if lock is None:
+            lock = threading.Lock()
+            _ctrader_refresh_locks[user_id] = lock
+        return lock
+
+
+# Refresh at most ~once a day per account. cTrader access tokens live ~1h, so
+# expires_at = last_refresh + 1h. "Last refresh > 22h ago" ⇒ expires_at older
+# than (now - 22h). Stops a sliding-cookie user (login every hour) from
+# spamming Spotware, and combined with the per-user lock makes the
+# concurrent-login race a no-op for the second thread.
+_REFRESH_DEBOUNCE = timedelta(hours=22)
+
+
+def _refresh_ctrader_tokens_for_user(user_id: int):
+    """Rotate cTrader OAuth tokens for the user's active accounts that have a
+    cTrader OAuth connection.
+
+    Spotware refresh tokens expire after ~30 days of inactivity. Since
+    broker syncs are on-demand, a passive user could lose their refresh
+    token before ever clicking "Sync". Calling this on every login keeps
+    the rotation clock alive without touching the trading API.
+
+    Runs in its own SessionLocal — the request-scoped session is already
+    closed by the time the worker thread executes.
+    """
+    from .. import ctrader_oauth
+
+    with _get_ctrader_refresh_lock(user_id):
+        db = SessionLocal()
+        try:
+            cutoff = datetime.now(timezone.utc) - _REFRESH_DEBOUNCE
+            accounts = db.query(Account).filter(
+                Account.user_id == user_id,
+                Account.ctrader_refresh_token.isnot(None),
+                Account.ctrader_needs_reauth == False,  # noqa: E712 SQL boolean cmp
+                Account.is_active == True,  # noqa: E712
+                or_(
+                    Account.ctrader_token_expires_at.is_(None),
+                    Account.ctrader_token_expires_at < cutoff,
+                ),
+            ).all()
+            for acc in accounts:
+                try:
+                    bundle = ctrader_oauth.refresh_token(acc.ctrader_refresh_token)
+                except ctrader_oauth.NeedsReauthError:
+                    acc.ctrader_needs_reauth = True
+                    db.commit()
+                    logger.info("cTrader account %s needs reauth (refresh rejected)", acc.id)
+                    continue
+                except Exception:
+                    logger.warning("cTrader token refresh failed for account %s", acc.id, exc_info=True)
+                    db.rollback()
+                    continue
+                acc.ctrader_access_token = bundle.access_token
+                acc.ctrader_refresh_token = bundle.refresh_token
+                acc.ctrader_token_expires_at = bundle.expires_at
+                db.commit()
+        finally:
+            db.close()
 
 
 class RateLimiter:
@@ -171,6 +229,8 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
 
+    threading.Thread(target=_refresh_ctrader_tokens_for_user, args=(user.id,), daemon=True).start()
+
     token = create_access_token({"sub": user.username})
     _set_token_cookie(response, token)
 
@@ -246,6 +306,8 @@ def google_login(data: dict, request: Request, response: Response, db: Session =
 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
+
+    threading.Thread(target=_refresh_ctrader_tokens_for_user, args=(user.id,), daemon=True).start()
 
     jwt_token = create_access_token({"sub": user.username})
     _set_token_cookie(response, jwt_token)
