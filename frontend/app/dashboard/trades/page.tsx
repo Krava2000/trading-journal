@@ -27,7 +27,7 @@ import { PnLBadge } from "@/components/PnLBadge";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
-type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time";
+type SortKey = "symbol" | "direction" | "entry_price" | "exit_price" | "lots" | "profit_loss" | "open_time" | "r_mfe";
 type SortDir = "asc" | "desc";
 
 // Column IDs that can be toggled (actions column is always visible)
@@ -1317,7 +1317,11 @@ export default function TradesPage() {
     {
       id: "r_mfe",
       header: "RR",
-      enableSorting: false,
+      enableSorting: true,
+      // TanStack Table's getCanSort() requires column.accessorFn — without
+      // one the header isn't clickable. Sort runs server-side via
+      // manualSorting, so the value here is unused; null is fine.
+      accessorFn: () => null,
       cell: ({ row }) => {
         const tr = row.original;
         if (!tr.stop_loss || !tr.exit_price) return <span className="text-muted-foreground">{"\u2014"}</span>;

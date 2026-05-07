@@ -60,6 +60,20 @@ _SORT_COLUMNS = {
     "setup": Trade.setup,
 }
 
+# Realised RR: (reward / risk) where direction flips the sign of `reward`.
+# NULL when the trade is open, has no SL, or entry == SL — those rows sort to
+# the end via nullslast() regardless of direction.
+_RR_EXPR = case(
+    (Trade.exit_price.is_(None), None),
+    (Trade.stop_loss.is_(None), None),
+    (Trade.entry_price == Trade.stop_loss, None),
+    (
+        Trade.direction == "buy",
+        (Trade.exit_price - Trade.entry_price) / func.abs(Trade.entry_price - Trade.stop_loss),
+    ),
+    else_=(Trade.entry_price - Trade.exit_price) / func.abs(Trade.entry_price - Trade.stop_loss),
+)
+
 @router.get("/symbols", response_model=List[str])
 def get_symbols(
     account_id: Optional[int] = Query(None),
@@ -121,8 +135,13 @@ def get_trades(
 
     total = base_q.count()
 
-    sort_col = _SORT_COLUMNS.get(sort_by, Trade.open_time)
-    ordered = base_q.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
+    if sort_by == "r_mfe":
+        sort_col = _RR_EXPR
+        direction = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
+        ordered = base_q.order_by(direction.nullslast(), Trade.id.desc())
+    else:
+        sort_col = _SORT_COLUMNS.get(sort_by, Trade.open_time)
+        ordered = base_q.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
 
     # Paginate by ID first, then load relations separately (avoids joinedload LIMIT bug)
     ids = [r.id for r in ordered.with_entities(Trade.id).offset((page - 1) * page_size).limit(page_size).all()]
