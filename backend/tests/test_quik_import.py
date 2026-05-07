@@ -308,7 +308,7 @@ class TestQuikGrouping:
         execs = _parse_quik_executions(content)
         trades = _group_quik_executions(execs, account_id=1)
         sber = next(t for t in trades if t["symbol"] == "SBER")
-        assert sber["commission"] == pytest.approx(2.85 + 1.43 + 4.31, abs=0.01)
+        assert sber["commission"] == pytest.approx(-(2.85 + 1.43 + 4.31), abs=0.01)  # negative cost
 
     def test_quik_trade_num_key(self):
         """quik_trade_num should be semicolon-joined sorted trade nums."""

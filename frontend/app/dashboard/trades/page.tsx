@@ -8,6 +8,7 @@ import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade, useSymbols } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
+import { tradePnL } from "@/lib/pnl";
 import { useT } from "@/lib/useT";
 import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -1295,7 +1296,7 @@ export default function TradesPage() {
       enableSorting: true,
       cell: ({ row }) => (
         <PnLBadge
-          value={row.original.profit_loss}
+          value={tradePnL(row.original)}
           sourceCurrency={row.original.currency}
           noSign
           className="font-medium"

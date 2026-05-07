@@ -23,6 +23,9 @@ UPLOADS_DIR.mkdir(exist_ok=True)
 router = APIRouter(prefix="/trades", tags=["trades"])
 
 
+from ..analytics_helpers import NET_PNL  # noqa: E402  (after router for grouping)
+
+
 def _downsample(series: list, max_points: int) -> list:
     """Reduce a sequential series to at most ``max_points`` entries while
     preserving shape and always keeping the last point. Used for equity
@@ -55,7 +58,10 @@ _SORT_COLUMNS = {
     "entry_price": Trade.entry_price,
     "exit_price": Trade.exit_price,
     "lots": Trade.lots,
-    "profit_loss": Trade.profit_loss,
+    # Sort by net P&L so the order matches what the trades table cell renders
+    # (net_pnl ?? profit_loss). Sorting by gross would put fee-eaten winners
+    # above net losers, contradicting the displayed value.
+    "profit_loss": NET_PNL,
     "open_time": Trade.open_time,
     "setup": Trade.setup,
 }
@@ -229,15 +235,18 @@ def get_analytics(
     # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────
     row = db.query(
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.count(case((Trade.profit_loss < 0, 1))).label("losses"),
-        func.sum(Trade.profit_loss).label("total_pnl"),
-        func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gross_profit"),
-        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gross_loss"),
-        func.max(Trade.profit_loss).label("best"),
-        func.min(Trade.profit_loss).label("worst"),
-        func.avg(case((Trade.profit_loss > 0, Trade.profit_loss))).label("avg_profit"),
-        func.avg(case((Trade.profit_loss < 0, Trade.profit_loss))).label("avg_loss"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.count(case((NET_PNL < 0, 1))).label("losses"),
+        func.sum(NET_PNL).label("total_pnl"),
+        # Sum of winners' net P&L and abs(sum of losers'). Named winners_sum /
+        # losers_sum because the values are net of fees — the conventional
+        # "gross profit / gross loss" labels would mislead.
+        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("winners_sum"),
+        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("losers_sum"),
+        func.max(NET_PNL).label("best"),
+        func.min(NET_PNL).label("worst"),
+        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_profit"),
+        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
     ).filter(*pnl_filter).one()
 
     total = row.total or 0
@@ -257,10 +266,10 @@ def get_analytics(
     wins = row.wins or 0
     losses_c = row.losses or 0
     total_pnl = round(float(row.total_pnl or 0), 2)
-    gross_profit = float(row.gross_profit or 0)
-    gross_loss = float(row.gross_loss or 0)
+    winners_sum = float(row.winners_sum or 0)
+    losers_sum = float(row.losers_sum or 0)
     win_rate = round(wins / total * 100, 2)
-    pf = round(gross_profit / gross_loss, 2) if gross_loss > 0 else 0
+    pf = round(winners_sum / losers_sum, 2) if losers_sum > 0 else 0
     avg_profit = round(float(row.avg_profit or 0), 2)
     avg_loss = round(float(row.avg_loss or 0), 2)
     best = float(row.best or 0)
@@ -276,8 +285,8 @@ def get_analytics(
     ls_rows = db.query(
         Trade.direction,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter).group_by(Trade.direction).all()
 
     ls = {"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None}
@@ -316,8 +325,8 @@ def get_analytics(
     # ── 4. P&L by symbol (top 10) ────────────────────────────────────────────
     symbol_rows = db.query(
         Trade.symbol,
-        func.sum(Trade.profit_loss).label("pnl"),
-    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(Trade.profit_loss)).desc()).limit(10).all()
+        func.sum(NET_PNL).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(NET_PNL)).desc()).limit(10).all()
 
     by_symbol = [{"symbol": r.symbol, "pl": round(float(r.pnl), 2)} for r in symbol_rows]
 
@@ -325,12 +334,12 @@ def get_analytics(
     conf_rows = db.query(
         ConfModel.id, ConfModel.name, ConfModel.color,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.count(case((Trade.profit_loss < 0, 1))).label("losses"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
-        func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
-        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.count(case((NET_PNL < 0, 1))).label("losses"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
+        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
+        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
     ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
         *pnl_filter
     ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
@@ -350,7 +359,7 @@ def get_analytics(
     # by the inner join (they wouldn't contribute to setup stats anyway).
     from collections import defaultdict
     tc_rows = (
-        db.query(TC.trade_id, ConfModel.name, Trade.profit_loss)
+        db.query(TC.trade_id, ConfModel.name, NET_PNL.label("net_pnl"))
         .select_from(Trade)
         .join(TC, Trade.id == TC.trade_id)
         .join(ConfModel, TC.confluence_id == ConfModel.id)
@@ -362,7 +371,7 @@ def get_analytics(
     trade_pnl_map: dict[int, float] = {}
     for tc in tc_rows:
         trade_confs[tc.trade_id].append(tc.name)
-        trade_pnl_map[tc.trade_id] = float(tc.profit_loss)
+        trade_pnl_map[tc.trade_id] = float(tc.net_pnl)
 
     # Group trades by individual setups AND all sub-combos
     from itertools import combinations
@@ -431,8 +440,8 @@ def get_analytics(
     hour_rows = db.query(
         hour_expr.label("h"),
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(hour_expr).all()
 
     by_hour = [{"hour": f"{r.h}:00", "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in hour_rows if r.total > 0]
@@ -442,15 +451,18 @@ def get_analytics(
     day_rows = db.query(
         dow_expr.label("d"),
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(dow_expr).all()
 
     by_day = [{"day": day_names[r.d], "day_idx": r.d, "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in day_rows]
 
     # ── 7. Equity curve + Streaks + R-distribution + Daily P&L (Python loop) ─
+    # Pull commission/swap alongside profit_loss so per-trade pnl reflects fees
+    # the same way the SQL aggregates above do.
     light_rows = db.query(
         Trade.close_time, Trade.open_time, Trade.profit_loss,
+        Trade.commission, Trade.swap,
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
     ).filter(*pnl_filter, Trade.close_time.isnot(None)).order_by(Trade.close_time.asc()).all()
 
@@ -494,7 +506,7 @@ def get_analytics(
     week_start = today - timedelta(days=today.weekday())
 
     for r in light_rows:
-        pl = float(r.profit_loss)
+        pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
         equity += pl
         eq_abs += pl
         ct = r.close_time
@@ -589,12 +601,15 @@ def get_analytics(
     closed_pnls_out = _downsample(closed_pnls, 500)
     pnl_heatmap = list(heatmap_map.values())
 
-    # Current streak (from last trade backwards)
+    # Current streak (from last trade backwards) — uses net pnl for win/loss
+    def _net(r):
+        return float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
+
     current_streak = 0
     if light_rows:
-        last_win = float(light_rows[-1].profit_loss) > 0
+        last_win = _net(light_rows[-1]) > 0
         for r in reversed(light_rows):
-            if (float(r.profit_loss) > 0) == last_win:
+            if (_net(r) > 0) == last_win:
                 current_streak += 1
             else:
                 break
@@ -634,9 +649,9 @@ def get_analytics(
         RuleModel.id, RuleModel.name, RuleModel.color,
         TRC.followed,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).select_from(Trade).join(TRC, Trade.id == TRC.trade_id).join(RuleModel, TRC.rule_id == RuleModel.id).filter(
         *pnl_filter
     ).group_by(RuleModel.id, RuleModel.name, RuleModel.color, TRC.followed).all()
@@ -662,9 +677,9 @@ def get_analytics(
     emo_rows = db.query(
         Trade.emotion,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.emotion.isnot(None), Trade.emotion != "").group_by(Trade.emotion).all()
 
     by_emotion = sorted([{
@@ -680,9 +695,9 @@ def get_analytics(
     eq_rows = db.query(
         Trade.entry_quality,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.entry_quality.isnot(None), Trade.entry_quality != "").group_by(Trade.entry_quality).all()
 
     eq_order = {"exact": 0, "ok": 1, "early": 2, "late": 3}
@@ -699,9 +714,9 @@ def get_analytics(
     sess_rows = db.query(
         Trade.session,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.session.isnot(None), Trade.session != "").group_by(Trade.session).all()
 
     by_session = sorted([{
@@ -1610,7 +1625,7 @@ def _group_quik_executions(executions: list[dict], account_id: int) -> list[dict
                 "exit_price": round(exit_price, 6),
                 "lots": matched_qty,
                 "profit_loss": round(pnl, 2),
-                "commission": round(total_commission, 2),
+                "commission": -round(abs(total_commission), 2),
                 "swap": 0.0,
                 "open_time": entry_fills[0]["datetime"],
                 "close_time": exit_fills[-1]["datetime"],
@@ -1636,7 +1651,7 @@ def _group_quik_executions(executions: list[dict], account_id: int) -> list[dict
                 "exit_price": None,
                 "lots": total_qty,
                 "profit_loss": None,
-                "commission": round(total_commission, 2),
+                "commission": -round(abs(total_commission), 2),
                 "swap": 0.0,
                 "open_time": side_fills[0]["datetime"],
                 "close_time": None,
@@ -1660,7 +1675,7 @@ def _parse_quik_ungrouped(executions: list[dict], account_id: int) -> list[dict]
             "exit_price": ex["price"],
             "lots": ex["quantity"],
             "profit_loss": 0.0,
-            "commission": ex["commission"],
+            "commission": -abs(ex["commission"]),
             "swap": 0.0,
             "open_time": ex["datetime"],
             "close_time": ex["datetime"],
@@ -1917,7 +1932,7 @@ def _parse_binance_csv(content: bytes, account_id: int, tz_offset: int = 0) -> l
             "exit_price": round(exit_price, 8),
             "lots": round(total_qty, 8),
             "profit_loss": round(total_pnl, 2),
-            "commission": round(total_fee, 2),
+            "commission": -round(abs(total_fee), 2),
             "swap": 0.0,
             "open_time": open_time,
             "close_time": close_time,
@@ -2395,7 +2410,7 @@ def _parse_bybit_csv(content: bytes, account_id: int) -> list[dict]:
             "exit_price": round(exit_price, 8),
             "lots": round(total_qty, 8),
             "profit_loss": round(total_pnl, 2),
-            "commission": round(total_fee, 2),
+            "commission": -round(abs(total_fee), 2),
             "swap": 0.0,
             "open_time": open_time,
             "close_time": close_time,

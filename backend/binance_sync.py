@@ -148,7 +148,10 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 sym = c.get("symbol", "")
                 ts = int(c["time"])
                 key = f"{sym}_{ts // 60000}"
-                comm_map[key] = comm_map.get(key, 0) + abs(float(c.get("income", 0)))
+                # Stored negative (cost) so net PnL = profit_loss + commission + swap
+                # works consistently. Binance reports COMMISSION income negative
+                # already, but normalize via -abs() in case any entry comes positive.
+                comm_map[key] = comm_map.get(key, 0) - abs(float(c.get("income", 0)))
             logger.info(f"[Futures] Fetched {len(commissions)} commission entries")
         except Exception as e:
             logger.warning(f"[Futures] Failed to fetch commissions: {e}")

@@ -316,9 +316,9 @@ export default function DashboardPage() {
                   <span className="text-muted-foreground w-20 shrink-0">{tr.close_time ? format(new Date(tr.close_time), "dd.MM.yy") : "—"}</span>
                   <span className="font-medium flex-1 truncate">{tr.symbol}</span>
                   <span className={`font-semibold shrink-0 ${
-                    tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                    tr.net_pnl == null ? "text-muted-foreground" : tr.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
-                    {tr.profit_loss != null ? fmtAbs(tr.profit_loss, tr.currency) : "—"}
+                    {tr.net_pnl != null ? fmtAbs(tr.net_pnl, tr.currency) : "—"}
                   </span>
                 </div>
               ))}

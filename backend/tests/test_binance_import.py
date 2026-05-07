@@ -257,7 +257,9 @@ class TestParseBinanceCsv:
         from backend.routers.trades import _parse_binance_csv
         trades = _parse_binance_csv(_make_csv(), account_id=1, tz_offset=0)
         short_trade = [t for t in trades if t["binance_trade_id"] == "f_ord_ORD_CLOSE_1"][0]
-        assert short_trade["commission"] == pytest.approx(36.75)  # 22.05 + 14.7
+        # Stored negative (cost) so net PnL = profit_loss + commission + swap
+        # works consistently with synced trades and the accounts balance calc.
+        assert short_trade["commission"] == pytest.approx(-36.75)  # -(22.05 + 14.7)
 
     def test_entry_price_calculation_short(self):
         from backend.routers.trades import _parse_binance_csv
@@ -632,7 +634,7 @@ class TestParseBybitCsv:
         assert short["lots"] == pytest.approx(1.0)
         assert short["entry_price"] == pytest.approx(74000.0)
         assert short["exit_price"] == pytest.approx(73500.0)
-        assert short["commission"] == pytest.approx(40.30)
+        assert short["commission"] == pytest.approx(-40.30)  # negative cost
 
     def test_long_trade(self):
         from backend.routers.trades import _parse_bybit_csv

@@ -62,10 +62,13 @@ def _compute_progress(goal: Goal, db: Session, user: User) -> tuple[float, float
     if not trades:
         return 0.0, 0.0
 
+    def _net(t):
+        return float(t.profit_loss) + float(t.commission or 0) + float(t.swap or 0)
+
     if goal.target_type == "profit":
-        current = sum(t.profit_loss for t in trades)
+        current = sum(_net(t) for t in trades)
     elif goal.target_type == "winrate":
-        wins = sum(1 for t in trades if t.profit_loss > 0)
+        wins = sum(1 for t in trades if _net(t) > 0)
         current = (wins / len(trades)) * 100
     elif goal.target_type == "trades":
         current = float(len(trades))

@@ -386,6 +386,40 @@ with engine.connect() as conn:
             except Exception:
                 pass
 
+    # ── Commission sign normalization ─────────────────────────────────────
+    # Bybit/Binance sync used to abs() fees, storing them as positive values.
+    # Net PnL = profit_loss + commission + swap relies on commission/swap being
+    # signed (negative for cost), so flip sign on rows where commission is
+    # currently positive. Scope:
+    #   - bybit_order_id / binance_trade_id NOT NULL → Bybit/Binance sync rows
+    #     and their CSV imports (CSV paths tag the same dedup column).
+    #   - quik_trade_num NOT NULL → QUIK CSV imports (also abs()'d previously).
+    # MT5/cTrader/manual rows (no exchange dedup id) are left alone; their
+    # commission is already correctly signed by the broker/user.
+    try:
+        # Cheap existence check first so post-migration boots skip the UPDATE
+        # scan entirely (no rows match once the legacy abs()'d values are
+        # flipped — but the planner would still walk the table without this).
+        needs_fix = conn.execute(text(
+            "SELECT 1 FROM trades "
+            "WHERE commission > 0 AND ("
+            "  bybit_order_id IS NOT NULL"
+            "  OR binance_trade_id IS NOT NULL"
+            "  OR quik_trade_num IS NOT NULL"
+            ") LIMIT 1"
+        )).first()
+        if needs_fix:
+            conn.execute(text(
+                "UPDATE trades SET commission = -commission "
+                "WHERE commission > 0 AND ("
+                "  bybit_order_id IS NOT NULL"
+                "  OR binance_trade_id IS NOT NULL"
+                "  OR quik_trade_num IS NOT NULL"
+                ")"
+            ))
+    except Exception as e:
+        logger.warning("Commission sign normalization failed: %s", e)
+
     # New composite uniques (same DDL on both dialects).
     for name, cols in [
         ("uq_trades_user_mt5_ticket",       "user_id, mt5_ticket"),

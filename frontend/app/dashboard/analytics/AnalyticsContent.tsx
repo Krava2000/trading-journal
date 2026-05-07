@@ -3,6 +3,7 @@ import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
+import { tradePnL } from "@/lib/pnl";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, Cell, RadarChart, Radar, PolarGrid, PolarAngleAxis, ComposedChart,
@@ -34,13 +35,17 @@ import { useAuthStore } from "@/store/auth";
 type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 type SortDir = "asc" | "desc";
 
+function _pnl(t: Trade): number {
+  return tradePnL(t)!;
+}
+
 function computeStats(trades: Trade[]) {
   const pnlTrades = trades.filter((t) => t.profit_loss != null);
-  const wins = pnlTrades.filter((t) => t.profit_loss! > 0);
-  const losses = pnlTrades.filter((t) => t.profit_loss! < 0);
-  const totalPnl = pnlTrades.reduce((s, t) => s + t.profit_loss!, 0);
-  const grossProfit = wins.reduce((s, t) => s + t.profit_loss!, 0);
-  const grossLoss = Math.abs(losses.reduce((s, t) => s + t.profit_loss!, 0));
+  const wins = pnlTrades.filter((t) => _pnl(t) > 0);
+  const losses = pnlTrades.filter((t) => _pnl(t) < 0);
+  const totalPnl = pnlTrades.reduce((s, t) => s + _pnl(t), 0);
+  const grossProfit = wins.reduce((s, t) => s + _pnl(t), 0);
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + _pnl(t), 0));
   const winRate = pnlTrades.length > 0 ? (wins.length / pnlTrades.length) * 100 : 0;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
   const avgPnl = pnlTrades.length > 0 ? totalPnl / pnlTrades.length : 0;
@@ -349,9 +354,9 @@ function TradesListModal({
                     <TableCell className="text-right font-mono text-xs">{t.exit_price ?? "—"}</TableCell>
                     <TableCell className="text-right">{t.lots}</TableCell>
                     <TableCell className={`text-right font-medium ${
-                      t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                      t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                     }`}>
-                      {t.profit_loss != null ? fmt(t.profit_loss) : "—"}
+                      {t.net_pnl != null ? fmt(t.net_pnl) : "—"}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
@@ -404,8 +409,8 @@ function InlineTradesList({
 
   const stats = useMemo(() => {
     const pnlTrades = trades.filter((t) => t.profit_loss != null);
-    const wins = pnlTrades.filter((t) => t.profit_loss! > 0);
-    const totalPnl = pnlTrades.reduce((s, t) => s + t.profit_loss!, 0);
+    const wins = pnlTrades.filter((t) => _pnl(t) > 0);
+    const totalPnl = pnlTrades.reduce((s, t) => s + _pnl(t), 0);
     return { count: trades.length, winRate: pnlTrades.length ? Math.round(wins.length / pnlTrades.length * 100) : 0, totalPnl };
   }, [trades]);
 
@@ -447,8 +452,8 @@ function InlineTradesList({
                   </Badge>
                 </TableCell>
                 <TableCell className="text-xs font-medium">{t.symbol}</TableCell>
-                <TableCell className={`text-xs text-right font-medium ${t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
-                  {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
+                <TableCell className={`text-xs text-right font-medium ${t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                  {t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
@@ -1044,8 +1049,8 @@ function ComboTab({
                       </Badge>
                     </TableCell>
                     <TableCell className="text-xs font-medium">{tr.symbol}</TableCell>
-                    <TableCell className={`text-xs text-right font-medium ${tr.profit_loss == null ? "text-muted-foreground" : tr.profit_loss >= 0 ? "text-green-400" : "text-red-400"}`}>
-                      {tr.profit_loss != null ? fmtAbs(tr.profit_loss, tr.currency) : "—"}
+                    <TableCell className={`text-xs text-right font-medium ${tr.net_pnl == null ? "text-muted-foreground" : tr.net_pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
+                      {tr.net_pnl != null ? fmtAbs(tr.net_pnl, tr.currency) : "—"}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {format(new Date(tr.open_time), "dd.MM.yy HH:mm")}

@@ -106,8 +106,10 @@ def _fetch_closed_pnl_chunk(session, start_ms: int, end_ms: int) -> list:
             exit_price = float(item.get("avgExitPrice") or item.get("exitPrice") or 0)
             qty = float(item.get("qty") or item.get("size") or 0)
             pnl = float(item.get("closedPnl") or 0)
-            # Commission from openFee + closeFee (available in closed PnL response)
-            commission = abs(float(item.get("openFee") or 0)) + abs(float(item.get("closeFee") or 0))
+            # Commission from openFee + closeFee (available in closed PnL response).
+            # Stored negative (cost) so net PnL = profit_loss + commission + swap works
+            # consistently with MT5/cTrader/manual entries.
+            commission = -(abs(float(item.get("openFee") or 0)) + abs(float(item.get("closeFee") or 0)))
 
             trades.append({
                 "symbol": item["symbol"],

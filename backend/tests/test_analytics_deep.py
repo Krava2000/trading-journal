@@ -327,3 +327,71 @@ def test_long_short_breakdown(client, auth_headers, account):
     assert ls["short_win_rate"] == pytest.approx(33.3, abs=0.1)
     # Short PnL: 100 - 100 - 100 = -100
     assert ls["short_pnl"] == pytest.approx(-100.0, abs=0.01)
+
+
+# ---------------------------------------------------------------------------
+# Net P&L (commission/swap) — regression for the abs()-fees bug
+# ---------------------------------------------------------------------------
+
+def test_analytics_subtracts_commission_and_swap(client, auth_headers, account):
+    """Every aggregate must reflect commission + swap. Locks down the abs()
+    regression where Bybit/Binance fees were stored positive and analytics
+    summed gross profit_loss without subtracting fees."""
+    aid = account["id"]
+    # Two trades that flip win→loss when fees are applied.
+    #   gross  +10, commission  -3, swap  -2   →  net +5  (still a win)
+    #   gross  +10, commission  -8, swap  -5   →  net -3  (FLIPS to loss)
+    #   gross  -20, commission  -2, swap   0   →  net -22 (still a loss)
+    trades = [
+        {**make_trade(aid, "EURUSD", "buy",  1.10, 1.11, 1.0,  10.0, "2026-04-01T10:00:00"),
+         "commission": -3.0, "swap": -2.0},
+        {**make_trade(aid, "EURUSD", "buy",  1.10, 1.11, 1.0,  10.0, "2026-04-02T10:00:00"),
+         "commission": -8.0, "swap": -5.0},
+        {**make_trade(aid, "EURUSD", "sell", 1.10, 1.12, 1.0, -20.0, "2026-04-03T10:00:00"),
+         "commission": -2.0, "swap":  0.0},
+    ]
+    _create_trades(client, auth_headers, trades)
+
+    data = client.get("/api/trades/analytics", headers=auth_headers).json()
+
+    # Net totals: (10-3-2) + (10-8-5) + (-20-2-0) = 5 + (-3) + (-22) = -20
+    assert data["total_profit_loss"] == pytest.approx(-20.0, abs=0.01)
+    # Win/loss classification uses NET, so trade #2 is a loss (gross +10, net -3)
+    assert data["winning_trades"] == 1
+    assert data["losing_trades"] == 2
+    # Best = 5 (net), not 10 (gross). Worst = -22 (net), not -20 (gross).
+    assert data["best_trade"] == pytest.approx(5.0, abs=0.01)
+    assert data["worst_trade"] == pytest.approx(-22.0, abs=0.01)
+    # Equity curve final point is the net total
+    assert data["equity_curve"][-1]["equity"] == pytest.approx(-20.0, abs=0.01)
+
+
+def test_trade_out_exposes_net_pnl(client, auth_headers, account):
+    """TradeOut.net_pnl must equal profit_loss + commission + swap."""
+    aid = account["id"]
+    payload = {**make_trade(aid, "BTCUSD", "buy", 30000, 31000, 0.1, 100.0,
+                             "2026-04-04T10:00:00"),
+               "commission": -7.5, "swap": -2.5}
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["profit_loss"] == pytest.approx(100.0)
+    assert body["net_pnl"] == pytest.approx(90.0)
+
+
+def test_net_pnl_null_for_open_trade(client, auth_headers, account):
+    """net_pnl must be None when profit_loss is None (open trade)."""
+    aid = account["id"]
+    payload = {
+        "account_id": aid,
+        "symbol": "EURUSD",
+        "direction": "buy",
+        "entry_price": 1.10,
+        "lots": 1.0,
+        "status": "open",
+        "open_time": "2026-04-05T10:00:00",
+        "commission": -1.0,
+    }
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert resp.status_code == 201
+    assert resp.json()["net_pnl"] is None

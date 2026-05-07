@@ -50,6 +50,7 @@ def _get_cached(user_id: int, db: Session, analysis_type: str = "stats") -> AIAn
 def _collect_stats(user: User, db: Session, *, account_id: int | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
     """Collect aggregated analytics for the AI prompt. Returns None if no trades."""
     from ..models import Trade, Account, Rule, TradeRuleCheck, Confluence, TradeConfluence
+    from ..analytics_helpers import NET_PNL
     from sqlalchemy import case
 
     if account_id:
@@ -74,12 +75,12 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     # Core stats — total doubles as the pre-check, so no separate count query.
     row = db.query(
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(case((Trade.profit_loss > 0, Trade.profit_loss))).label("avg_win"),
-        func.avg(case((Trade.profit_loss < 0, Trade.profit_loss))).label("avg_loss"),
-        func.sum(case((Trade.profit_loss > 0, Trade.profit_loss), else_=0)).label("gp"),
-        func.sum(case((Trade.profit_loss < 0, -Trade.profit_loss), else_=0)).label("gl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_win"),
+        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
+        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
+        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
     ).filter(*pnl_filter).one()
 
     if not row.total or row.total < 5:
@@ -103,8 +104,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     sym_rows = db.query(
         Trade.symbol,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
         func.avg(Trade.lots).label("avg_lots"),
     ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.count().desc()).limit(10).all()
 
@@ -119,8 +120,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     dir_rows = db.query(
         Trade.direction,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter).group_by(Trade.direction).all()
 
     if dir_rows:
@@ -137,8 +138,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     dow_rows = db.query(
         dow_expr.label("dow"),
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter).group_by(dow_expr).order_by(dow_expr).all()
 
     if dow_rows:
@@ -166,8 +167,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
             else_="7+",
         ).label("bucket"),
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).join(daily_sub, func.date(Trade.open_time) == daily_sub.c.day).filter(
         *pnl_filter
     ).group_by("bucket").all()
@@ -198,8 +199,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     rule_rows = db.query(
         Rule.name, TradeRuleCheck.followed,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).select_from(Trade).join(TradeRuleCheck, Trade.id == TradeRuleCheck.trade_id).join(Rule, TradeRuleCheck.rule_id == Rule.id).filter(
         *pnl_filter
     ).group_by(Rule.name, TradeRuleCheck.followed).all()
@@ -217,8 +218,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     emo_rows = db.query(
         Trade.emotion,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter, Trade.emotion.isnot(None), Trade.emotion != "").group_by(Trade.emotion).all()
 
     if emo_rows:
@@ -228,8 +229,8 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     sess_rows = db.query(
         Trade.session,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
     ).filter(*pnl_filter, Trade.session.isnot(None), Trade.session != "").group_by(Trade.session).all()
 
     if sess_rows:
@@ -239,9 +240,9 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
     conf_rows = db.query(
         Confluence.name,
         func.count().label("total"),
-        func.count(case((Trade.profit_loss > 0, 1))).label("wins"),
-        func.sum(Trade.profit_loss).label("pnl"),
-        func.avg(Trade.profit_loss).label("avg_pnl"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
     ).select_from(Trade).join(TradeConfluence, Trade.id == TradeConfluence.trade_id).join(
         Confluence, TradeConfluence.confluence_id == Confluence.id
     ).filter(*pnl_filter).group_by(Confluence.name).all()
@@ -460,7 +461,7 @@ def _collect_diary_data(user: User, db: Session, *, account_id: int | None = Non
             "exit": round(float(t.exit_price), 5) if t.exit_price else None,
             "sl": round(float(t.stop_loss), 5) if t.stop_loss else None,
             "tp": round(float(t.take_profit), 5) if t.take_profit else None,
-            "pnl": round(float(t.profit_loss), 2),
+            "pnl": round(float(t.profit_loss) + float(t.commission or 0) + float(t.swap or 0), 2),
             "session": t.session,
             "note": " ".join(words),
         })

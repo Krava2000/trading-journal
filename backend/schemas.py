@@ -229,6 +229,10 @@ class TradeOut(BaseModel):
     profit_loss_pips: Optional[float]
     commission: float
     swap: float
+    # Net of commission and swap (None for non-closed trades). Computed from
+    # the signed columns: commission/swap are stored negative when they are
+    # costs, so addition gives the realized PnL the user actually saw.
+    net_pnl: Optional[float] = None
     mfe: Optional[float]
     open_time: datetime
     close_time: Optional[datetime]
@@ -245,6 +249,16 @@ class TradeOut(BaseModel):
     images: List[TradeImageOut] = []
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="after")
+    def _fill_net_pnl(self):
+        if self.profit_loss is None:
+            self.net_pnl = None
+        else:
+            self.net_pnl = round(
+                self.profit_loss + (self.commission or 0) + (self.swap or 0), 2
+            )
+        return self
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -282,6 +296,9 @@ class PaginatedTrades(BaseModel):
 
 class AnalyticsSummary(BaseModel):
     total_trades: int
+    # winning_trades / losing_trades / win_rate / total_profit_loss /
+    # avg_profit / avg_loss / profit_factor / best_trade / worst_trade are all
+    # net of commission and swap. Field names kept for API stability.
     winning_trades: int
     losing_trades: int
     win_rate: float

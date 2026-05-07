@@ -3,6 +3,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
+import { tradePnL } from "@/lib/pnl";
 import TradeCalendar from "@/components/TradeCalendar";
 import ChartModal from "@/components/ChartModal";
 import {
@@ -207,7 +208,7 @@ export default function CalendarPage() {
     const map = new Map<string, number>();
     closedTrades.forEach((t) => {
       const key = format(new Date(t.close_time!), "MM/dd/yy");
-      map.set(key, (map.get(key) || 0) + convert(t.profit_loss!, t.currency));
+      map.set(key, (map.get(key) || 0) + convert(tradePnL(t)!, t.currency));
     });
     return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
   }, [closedTrades, convert]);
@@ -220,7 +221,7 @@ export default function CalendarPage() {
   const equityCurve = useMemo(() => {
     let equity = totalInitialBalance;
     return closedTrades.map((t) => {
-      equity += convert(t.profit_loss!, t.currency);
+      equity += convert(tradePnL(t)!, t.currency);
       return { date: format(new Date(t.close_time!), "MM/dd/yy"), balance: parseFloat(equity.toFixed(2)) };
     });
   }, [closedTrades, totalInitialBalance, convert]);
@@ -240,7 +241,7 @@ export default function CalendarPage() {
 
   const timePerf = useMemo(() => closedTrades.map((t) => {
     const d = new Date(t.open_time);
-    const pnl = convert(t.profit_loss!, t.currency);
+    const pnl = convert(tradePnL(t)!, t.currency);
     return { time: d.getHours() * 60 + d.getMinutes(), pnl, win: pnl >= 0 };
   }), [closedTrades, convert]);
 
@@ -389,9 +390,9 @@ export default function CalendarPage() {
                   <span className="text-muted-foreground w-20">{format(new Date(t.open_time), "MM/dd/yyyy")}</span>
                   <span className="font-medium flex-1 text-center">{t.symbol}</span>
                   <span className={`font-semibold w-20 text-right ${
-                    t.profit_loss == null ? "text-muted-foreground" : t.profit_loss >= 0 ? "text-green-400" : "text-red-400"
+                    t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
-                    {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
+                    {t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}
                   </span>
                 </div>
               ))}

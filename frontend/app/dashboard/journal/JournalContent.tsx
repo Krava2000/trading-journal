@@ -14,6 +14,7 @@ import ResizableImage from "@/components/ResizableImage";
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
 import { Trade, Account, DailyNote } from "@/lib/types";
+import { tradePnL } from "@/lib/pnl";
 import TradeModal from "@/components/TradeModal";
 import { useAccounts } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
@@ -502,9 +503,9 @@ function DayEditor({
         });
         if (!dayTrades.length) return null;
         const closed = dayTrades.filter((t) => t.profit_loss != null && t.close_time?.slice(0, 10) === date);
-        const pnl = closed.reduce((s, t) => s + convert(t.profit_loss!, t.currency), 0);
-        const wins = closed.filter((t) => t.profit_loss! > 0).length;
-        const losses = closed.filter((t) => t.profit_loss! < 0).length;
+        const pnl = closed.reduce((s, t) => s + convert(tradePnL(t)!, t.currency), 0);
+        const wins = closed.filter((t) => tradePnL(t)! > 0).length;
+        const losses = closed.filter((t) => tradePnL(t)! < 0).length;
         return (
           <div className="flex-shrink-0 flex items-center gap-3 text-xs bg-muted/50 rounded-lg px-3 py-1.5">
             <span className="text-muted-foreground">{dayTrades.length} {t("journal.trades")}</span>
@@ -892,7 +893,7 @@ export default function JournalPage() {
             return td === d || cd === d;
           });
           if (!dt.length) return null;
-          const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + convert(t.profit_loss!, t.currency), 0);
+          const pnl = dt.filter((t) => t.profit_loss != null).reduce((s, t) => s + convert(tradePnL(t)!, t.currency), 0);
           return (
             <Card key={d} size="sm" className="p-0">
               <CardContent className="p-3 space-y-1.5">
@@ -916,7 +917,7 @@ export default function JournalPage() {
                         {" "}{t.symbol}
                       </span>
                       {t.profit_loss != null && (
-                        <PnLBadge value={t.profit_loss} sourceCurrency={t.currency} />
+                        <PnLBadge value={tradePnL(t)} sourceCurrency={t.currency} />
                       )}
                     </Button>
                   ))}

@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { Trade, Account } from "@/lib/types";
+import { tradePnL } from "@/lib/pnl";
 import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths,
@@ -101,8 +102,8 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
     const key = format(date, "yyyy-MM-dd");
     const dayTrades = dayMap.get(key) || [];
     const closedTrades = dayTrades.filter((t) => t.profit_loss != null);
-    const pnl = closedTrades.reduce((sum, t) => sum + convert(t.profit_loss ?? 0, t.currency), 0);
-    const wins = closedTrades.filter((t) => (t.profit_loss ?? 0) > 0).length;
+    const pnl = closedTrades.reduce((sum, t) => sum + convert(tradePnL(t) ?? 0, t.currency), 0);
+    const wins = closedTrades.filter((t) => (tradePnL(t) ?? 0) > 0).length;
     const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
     return { date, trades: dayTrades, pnl, winRate, tradeCount: dayTrades.length };
   }
@@ -336,10 +337,10 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                     <td className="px-4 py-2 text-right text-muted-foreground">{t.exit_price ?? "—"}</td>
                     <td className="px-4 py-2 text-right text-muted-foreground">{t.lots}</td>
                     <td className={`px-4 py-2 text-right font-semibold ${
-                      t.profit_loss == null ? "text-muted-foreground"
-                        : t.profit_loss >= 0 ? "text-green-500" : "text-red-500"
+                      t.net_pnl == null ? "text-muted-foreground"
+                        : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"
                     }`}>
-                      {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
+                      {t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}
                     </td>
                     <td className="px-4 py-2 text-right">
                       <span className="text-xs text-muted-foreground">✎</span>
@@ -405,10 +406,10 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                     <td className="px-4 py-2 text-right text-muted-foreground">{t.exit_price ?? "—"}</td>
                     <td className="px-4 py-2 text-right text-muted-foreground">{t.lots}</td>
                     <td className={`px-4 py-2 text-right font-semibold ${
-                      t.profit_loss == null ? "text-muted-foreground"
-                        : t.profit_loss >= 0 ? "text-green-500" : "text-red-500"
+                      t.net_pnl == null ? "text-muted-foreground"
+                        : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"
                     }`}>
-                      {t.profit_loss != null ? fmtAbs(t.profit_loss, t.currency) : "—"}
+                      {t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}
                     </td>
                     <td className="px-4 py-2 text-right">
                       <span className="text-xs text-muted-foreground">✎</span>
