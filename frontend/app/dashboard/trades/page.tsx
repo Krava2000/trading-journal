@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, memo, useRef, useEffect } from "react";
+import { useState, useMemo, memo, useRef, useEffect, Suspense } from "react";
 import { format } from "date-fns";
 import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle, Info } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
@@ -1086,7 +1086,7 @@ function SymbolMultiSelect({ allSymbols, selected, onChange }: { allSymbols: str
   );
 }
 
-export default function TradesPage() {
+function TradesPageContent() {
   const t = useT();
   const confirm = useConfirm();
   const router = useRouter();
@@ -1780,5 +1780,15 @@ export default function TradesPage() {
         />
       )}
     </div>
+  );
+}
+
+// Wrap in Suspense — useSearchParams() forces this for static generation
+// (Next.js 15+: prerender bails without a boundary).
+export default function TradesPage() {
+  return (
+    <Suspense fallback={null}>
+      <TradesPageContent />
+    </Suspense>
   );
 }
