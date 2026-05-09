@@ -202,6 +202,10 @@ class TradeUpdate(BaseModel):
     emotion: Optional[str] = None
     tag_ids: Optional[List[int]] = None
     confluence_ids: Optional[List[int]] = None
+    is_missed: Optional[bool] = None
+    missed_distance: Optional[str] = None
+    missed_entry_zone: Optional[str] = None
+    missed_outcome: Optional[str] = None
 
 class TradeImageOut(BaseModel):
     id: int
@@ -243,6 +247,10 @@ class TradeOut(BaseModel):
     mt5_ticket: Optional[int]
     ctrader_deal_id: Optional[str] = None
     external_id: Optional[str] = None
+    is_missed: bool = False
+    missed_distance: Optional[str] = None
+    missed_entry_zone: Optional[str] = None
+    missed_outcome: Optional[str] = None
     created_at: datetime
     tags: List[TagOut] = []
     confluences: List[ConfluenceOut] = []
@@ -328,6 +336,11 @@ class AnalyticsSummary(BaseModel):
     closed_pnls: Optional[List[float]] = None
     pnl_heatmap: Optional[List[dict]] = None
     duration_perf: Optional[List[dict]] = None
+    # Aggregates over trades flagged as missed (subtype of cancelled). The
+    # MVP UI uses total_*, by_setup and by_initial_reaction; the rest is
+    # exposed so future analytics views (distance/entry-zone heatmaps, the
+    # 6-bar distribution) can land without backend changes.
+    missed_stats: Optional[dict] = None
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────

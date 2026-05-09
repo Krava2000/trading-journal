@@ -178,6 +178,14 @@ class Trade(Base):
     status_class   = Column(String, nullable=True)     # miss_delivered | miss_breached | cancel_delivered | cancel_breached
     source         = Column(String, nullable=True)     # ai | manual | ai_manual
 
+    # "Missed" — a subtype of cancelled. Trader cancelled the limit because
+    # price reacted before reaching entry; we still want to track these for
+    # setup analysis. is_missed implies status == cancelled.
+    is_missed         = Column(Boolean, default=False, nullable=False)
+    missed_distance   = Column(String, nullable=True)  # "close" | "normal" | "far" — how far price reacted relative to entry/TP
+    missed_entry_zone = Column(String, nullable=True)  # "early" | "mid" | "end" — where in the entry zone the limit was placed
+    missed_outcome    = Column(String, nullable=True)  # "a" | "b" | "c" | "d" | "e" | "f"
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

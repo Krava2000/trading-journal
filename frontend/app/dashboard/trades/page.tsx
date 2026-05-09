@@ -5,12 +5,12 @@ import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, C
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
-import { useTrades, useAccounts, useDeleteTrade, useSymbols } from "@/lib/queries";
+import { useTrades, useAccounts, useDeleteTrade, useSaveTrade, useSymbols } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
 import { useT } from "@/lib/useT";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { consumePendingImport } from "@/lib/pendingImport";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useCurrency } from "@/lib/useCurrency";
+import { fmtPrice } from "@/lib/utils";
 import { useMentorStore } from "@/store/mentor";
 import { PnLBadge } from "@/components/PnLBadge";
 
@@ -1093,7 +1094,12 @@ export default function TradesPage() {
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState("");
-  const [showCancelled, setShowCancelled] = useState(false);
+  // Empty-state link from analytics → /dashboard/trades?cancelled=1 pre-opens
+  // cancelled view so the user can flag promahs without an extra click. We
+  // read once at mount and ignore later URL changes — toggling the checkbox
+  // afterwards shouldn't fight with the param.
+  const searchParams = useSearchParams();
+  const [showCancelled, setShowCancelled] = useState(() => searchParams?.get("cancelled") === "1");
   const [showModal, setShowModal] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -1174,6 +1180,7 @@ export default function TradesPage() {
   const { data: symbolsData } = useSymbols(accountFilter || undefined);
   const allSymbols = symbolsData ?? [];
   const deleteMutation = useDeleteTrade();
+  const saveTrade = useSaveTrade();
 
   // Returns true if it's safe to proceed (the user has at least one account).
   // When the user has none, we show a confirm dialog and route them to the
@@ -1235,7 +1242,7 @@ export default function TradesPage() {
       cell: ({ row }) => {
         const tr = row.original;
         return (
-          <span className={`font-medium ${tr.status === "cancelled" ? "line-through text-muted-foreground" : ""}`}>
+          <span className={`font-medium ${tr.status === "cancelled" && !tr.is_missed ? "line-through text-muted-foreground" : ""}`}>
             {tr.symbol}
           </span>
         );
@@ -1248,6 +1255,14 @@ export default function TradesPage() {
       enableSorting: true,
       cell: ({ row }) => {
         const tr = row.original;
+        // Cancelled badge toggles `is_missed`. Toggling is only possible when
+        // the user is viewing cancelled trades (otherwise plain-cancelled rows
+        // are hidden and there is no way to clear an accidental flag).
+        const onToggleMissed = (e: React.MouseEvent) => {
+          e.stopPropagation();
+          if (!showCancelled) return;
+          saveTrade.mutate({ id: tr.id, data: { is_missed: !tr.is_missed } });
+        };
         return (
           <div className="flex items-center gap-1">
             <Badge className={
@@ -1256,7 +1271,24 @@ export default function TradesPage() {
               {tr.direction === "buy" ? t("trades.buy") : t("trades.sell")}
             </Badge>
             {tr.status === "cancelled" && (
-              <Badge variant="secondary">{t("trades.cancelledBadge")}</Badge>
+              tr.is_missed ? (
+                <Badge
+                  onClick={onToggleMissed}
+                  className={`bg-amber-500/15 text-amber-300 border-amber-500/40 ${showCancelled ? "cursor-pointer ring-1 ring-transparent hover:ring-amber-300/60 hover:bg-amber-500/25 transition-shadow" : ""}`}
+                  title={showCancelled ? t("trades.missedBadgeHint") : undefined}
+                >
+                  {t("trades.missedBadge")}
+                </Badge>
+              ) : (
+                <Badge
+                  onClick={onToggleMissed}
+                  variant="secondary"
+                  className={showCancelled ? "cursor-pointer ring-1 ring-transparent hover:ring-amber-300/60 hover:bg-amber-500/15 hover:text-amber-300 transition-colors" : ""}
+                  title={showCancelled ? t("trades.cancelledBadgeHint") : undefined}
+                >
+                  {t("trades.cancelledBadge")}
+                </Badge>
+              )
             )}
           </div>
         );
@@ -1268,7 +1300,7 @@ export default function TradesPage() {
       header: t("trades.entry"),
       enableSorting: true,
       cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.entry_price}</span>
+        <span className="text-muted-foreground">{fmtPrice(row.original.entry_price)}</span>
       ),
       meta: { align: "right" },
     },
@@ -1277,7 +1309,7 @@ export default function TradesPage() {
       header: t("trades.exit"),
       enableSorting: true,
       cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.exit_price ?? "\u2014"}</span>
+        <span className="text-muted-foreground">{fmtPrice(row.original.exit_price)}</span>
       ),
       meta: { align: "right" },
     },
@@ -1367,14 +1399,14 @@ export default function TradesPage() {
       accessorKey: "stop_loss",
       header: t("trades.colSl"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground">{row.original.stop_loss ?? "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground">{fmtPrice(row.original.stop_loss)}</span>,
       meta: { align: "right" },
     },
     {
       accessorKey: "take_profit",
       header: t("trades.colTp"),
       enableSorting: false,
-      cell: ({ row }) => <span className="text-muted-foreground">{row.original.take_profit ?? "\u2014"}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground">{fmtPrice(row.original.take_profit)}</span>,
       meta: { align: "right" },
     },
     {
@@ -1652,7 +1684,7 @@ export default function TradesPage() {
                   <TableRow
                     key={row.id}
                     className={`border-border/50 hover:bg-muted/30 cursor-pointer transition-colors ${
-                      tr.status === "cancelled" ? "opacity-50" : ""
+                      tr.status === "cancelled" ? (tr.is_missed ? "opacity-70" : "opacity-50") : ""
                     }`}
                     onClick={() => openEdit(tr)}
                   >

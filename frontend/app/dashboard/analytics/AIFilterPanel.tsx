@@ -18,9 +18,15 @@ export interface AIFilter {
   setDateTo: (s: string) => void;
   selectedSymbols: string[];
   setSelectedSymbols: (s: string[]) => void;
-  /** Returns the API-shape filter params (date_from / date_to / symbol).
-   *  Empty object when filterMode is "all" or no fields are set. */
-  buildParams: () => { date_from?: string; date_to?: string; symbol?: string };
+  /** When true, the AI prompt receives a counterfactual `missed` block (cancelled
+   *  limit orders the trader tagged as missed). Orthogonal to filterMode — applies
+   *  in both "all" and "filtered" scopes. Default true. */
+  includeMissed: boolean;
+  setIncludeMissed: (v: boolean) => void;
+  /** Returns the API-shape filter params (date_from / date_to / symbol /
+   *  include_missed). `include_missed` is always sent so the backend default
+   *  doesn't drift from UI intent. */
+  buildParams: () => { date_from?: string; date_to?: string; symbol?: string; include_missed: boolean };
 }
 
 export function useAIFilter(): AIFilter {
@@ -28,13 +34,17 @@ export function useAIFilter(): AIFilter {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
+  const [includeMissed, setIncludeMissed] = useState<boolean>(true);
 
   const buildParams = () => {
-    if (filterMode !== "filtered") return {};
-    const p: { date_from?: string; date_to?: string; symbol?: string } = {};
-    if (dateFrom) p.date_from = dateFrom;
-    if (dateTo) p.date_to = dateTo;
-    if (selectedSymbols.length) p.symbol = selectedSymbols.join(",");
+    const p: { date_from?: string; date_to?: string; symbol?: string; include_missed: boolean } = {
+      include_missed: includeMissed,
+    };
+    if (filterMode === "filtered") {
+      if (dateFrom) p.date_from = dateFrom;
+      if (dateTo) p.date_to = dateTo;
+      if (selectedSymbols.length) p.symbol = selectedSymbols.join(",");
+    }
     return p;
   };
 
@@ -43,11 +53,22 @@ export function useAIFilter(): AIFilter {
     dateFrom, setDateFrom,
     dateTo, setDateTo,
     selectedSymbols, setSelectedSymbols,
+    includeMissed, setIncludeMissed,
     buildParams,
   };
 }
 
-export function AIFilterPanel({ filter, symbols }: { filter: AIFilter; symbols: string[] }) {
+export function AIFilterPanel({
+  filter,
+  symbols,
+  // Diary AI ignores the missed block (see useGenerateAIDiary). Hiding the
+  // checkbox there avoids the UX dishonesty of a toggle that does nothing.
+  showIncludeMissed = true,
+}: {
+  filter: AIFilter;
+  symbols: string[];
+  showIncludeMissed?: boolean;
+}) {
   const t = useT();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -142,6 +163,18 @@ export function AIFilterPanel({ filter, symbols }: { filter: AIFilter; symbols: 
             >{t("analytics.aiClearFilter")}</button>
           )}
         </div>
+      )}
+
+      {showIncludeMissed && (
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer select-none" title={t("analytics.aiIncludeMissedHint")}>
+          <input
+            type="checkbox"
+            checked={filter.includeMissed}
+            onChange={(e) => filter.setIncludeMissed(e.target.checked)}
+            className="h-4 w-4 rounded border-input accent-primary"
+          />
+          <span className="text-foreground">{t("analytics.aiIncludeMissed")}</span>
+        </label>
       )}
     </div>
   );

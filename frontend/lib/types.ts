@@ -89,10 +89,18 @@ export interface Trade {
   mt5_ticket: number | null;
   created_at: string;
   session: string | null;
+  is_missed: boolean;
+  missed_distance: MissedDistance | null;
+  missed_entry_zone: MissedEntryZone | null;
+  missed_outcome: MissedOutcome | null;
   tags: Tag[];
   confluences: Confluence[];
   images: TradeImage[];
 }
+
+export type MissedDistance = "close" | "normal" | "far";
+export type MissedEntryZone = "early" | "mid" | "end";
+export type MissedOutcome = "a" | "b" | "c" | "d" | "e" | "f";
 
 export interface Rule {
   id: number;
@@ -198,6 +206,29 @@ export interface Analytics {
   closed_pnls: number[] | null;
   pnl_heatmap: { day: number; hour: number; pnl: number; count: number }[] | null;
   duration_perf: { duration: number; pnl: number; win: boolean }[] | null;
+  missed_stats: MissedStats | null;
+}
+
+export type MissedOutcomeClass = "worked" | "lost" | "stalled" | "unspecified";
+
+export interface MissedSetupRow {
+  setup: string;
+  total: number;
+  worked: number;
+  lost: number;
+  stalled: number;
+  unspecified: number;
+}
+
+export interface MissedStats {
+  total_missed: number;
+  total_cancelled: number;
+  summary: { stalled: number; worked: number; lost: number; unspecified: number };
+  by_outcome: Record<"a" | "b" | "c" | "d" | "e" | "f", number>;
+  by_setup: MissedSetupRow[];
+  by_initial_reaction: Record<"small" | "to_tp" | "large", { worked: number; lost: number; stalled: number }>;
+  by_distance: Record<string, Record<MissedOutcomeClass, number>>;
+  by_entry_zone: Record<string, Record<MissedOutcomeClass, number>>;
 }
 
 export interface TradeGrade { combo: string; count: number; wins: number; losses: number; win_rate: number; total_pnl: number; avg_pnl: number; profit_factor: number; grade: string; }

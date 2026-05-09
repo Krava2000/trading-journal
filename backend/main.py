@@ -98,6 +98,11 @@ _trade_cols = [
     # manual-mapping imports from unsupported brokers.
     ("user_id", "INTEGER"),
     ("external_id", "VARCHAR"),
+    # "Missed" tracking — subtype of cancelled trades.
+    ("is_missed", "BOOLEAN DEFAULT FALSE"),
+    ("missed_distance", "VARCHAR"),
+    ("missed_entry_zone", "VARCHAR"),
+    ("missed_outcome", "VARCHAR"),
 ]
 
 with engine.connect() as conn:

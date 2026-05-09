@@ -100,6 +100,7 @@ def get_trades(
     symbol: Optional[str] = Query(None),
     setup: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    is_missed: Optional[bool] = Query(None),
     include_cancelled: bool = Query(False),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
@@ -137,7 +138,12 @@ def get_trades(
     if status:
         base_q = base_q.filter(Trade.status == status)
     elif not include_cancelled:
-        base_q = base_q.filter(Trade.status != "cancelled")
+        # Missed trades stay visible in the normal view (subtype of cancelled,
+        # but the trader still wants to see them for setup pattern context).
+        base_q = base_q.filter((Trade.status != "cancelled") | (Trade.is_missed.is_(True)))
+
+    if is_missed is not None:
+        base_q = base_q.filter(Trade.is_missed.is_(is_missed))
 
     total = base_q.count()
 
@@ -260,6 +266,19 @@ def get_analytics(
             equity_curve=[], by_symbol=[], confluence_stats=[],
             streaks=None, time_stats={"by_hour": [], "by_day": []},
             discipline=None,
+            missed_stats={
+                "total_missed": 0, "total_cancelled": 0,
+                "summary": {"stalled": 0, "worked": 0, "lost": 0, "unspecified": 0},
+                "by_outcome": {k: 0 for k in ["a", "b", "c", "d", "e", "f"]},
+                "by_setup": [],
+                "by_initial_reaction": {
+                    "small": {"worked": 0, "lost": 0, "stalled": 0},
+                    "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
+                    "large": {"worked": 0, "lost": 0, "stalled": 0},
+                },
+                "by_distance": {},
+                "by_entry_zone": {},
+            },
         )
         return empty
 
@@ -308,6 +327,125 @@ def get_analytics(
     cancel_total = cancel_row.total or 0
     cancel_count = cancel_row.cancelled or 0
     cancel_pct = round(cancel_count / cancel_total * 100, 1) if cancel_total > 0 else None
+
+    # ── 3b. Missed-trade analytics ────────────────────────────────────────────
+    # Trader categorises missed limit-orders into 6 outcomes (a–f) plus optional
+    # distance and entry-zone tags. Compute everything once here so the
+    # frontend Promahi tab and any future drill-down views read from the same
+    # response without extra round-trips.
+    missed_rows = db.query(Trade).options(
+        subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
+    ).filter(
+        *acct_filter,
+        Trade.is_missed.is_(True),
+    ).all()
+    missed_total = len(missed_rows)
+    # PROFIT outcomes (would have hit TP if limit kept): d, e, f
+    # SL outcomes (limit would have filled and hit SL): b, c
+    # STALLED outcome (price ran past TP without filling): a
+    PROFIT_OUTCOMES = {"d", "e", "f"}
+    SL_OUTCOMES = {"b", "c"}
+    STALLED_OUTCOMES = {"a"}
+    # Initial reaction grouping the trader uses to read price action live:
+    #   small reaction → c, d, f
+    #   to-TP reaction → b, e
+    #   large reaction → a
+    INITIAL_SMALL = {"c", "d", "f"}
+    INITIAL_TO_TP = {"b", "e"}
+    INITIAL_LARGE = {"a"}
+
+    by_outcome: dict[str, int] = {k: 0 for k in ["a", "b", "c", "d", "e", "f"]}
+    unspecified_outcome = 0
+    setup_buckets: dict[str, dict] = {}
+    initial_buckets = {
+        "small": {"worked": 0, "lost": 0, "stalled": 0},
+        "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
+        "large": {"worked": 0, "lost": 0, "stalled": 0},
+    }
+    by_distance: dict[str, dict[str, int]] = {
+        d: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
+        for d in ["close", "normal", "far", "unspecified"]
+    }
+    by_entry_zone: dict[str, dict[str, int]] = {
+        z: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
+        for z in ["early", "mid", "end", "unspecified"]
+    }
+
+    for tr in missed_rows:
+        oc = tr.missed_outcome
+        if oc in by_outcome:
+            by_outcome[oc] += 1
+        else:
+            unspecified_outcome += 1
+
+        if oc in PROFIT_OUTCOMES:
+            outcome_class = "worked"
+        elif oc in SL_OUTCOMES:
+            outcome_class = "lost"
+        elif oc in STALLED_OUTCOMES:
+            outcome_class = "stalled"
+        else:
+            outcome_class = "unspecified"
+
+        # Per-setup. The trader's "setup" mental model lives in confluences
+        # (multi-select), not the legacy `setup` string column. A trade with
+        # multiple confluences contributes to each one's bucket independently
+        # — that's the desired behaviour for setup analysis (a trade is part
+        # of every confluence pattern it touches).
+        conf_names = [
+            tc.confluence.name for tc in tr.confluences if tc.confluence and tc.confluence.name
+        ]
+        if not conf_names:
+            fallback = (tr.setup or "").strip() or "—"
+            conf_names = [fallback]
+        for setup_key in conf_names:
+            bucket = setup_buckets.setdefault(setup_key, {
+                "setup": setup_key,
+                "total": 0, "worked": 0, "lost": 0, "stalled": 0, "unspecified": 0,
+            })
+            bucket["total"] += 1
+            bucket[outcome_class] += 1
+
+        # Initial reaction grouping (only meaningful when outcome is set)
+        if oc in INITIAL_SMALL:
+            initial_buckets["small"][outcome_class] += 1
+        elif oc in INITIAL_TO_TP:
+            initial_buckets["to_tp"][outcome_class] += 1
+        elif oc in INITIAL_LARGE:
+            initial_buckets["large"][outcome_class] += 1
+
+        # Distance × outcome (Phase 2 surface, computed up-front)
+        d_key = tr.missed_distance or "unspecified"
+        if d_key not in by_distance:
+            d_key = "unspecified"
+        by_distance[d_key][outcome_class] += 1
+
+        # Entry zone × outcome
+        z_key = tr.missed_entry_zone or "unspecified"
+        if z_key not in by_entry_zone:
+            z_key = "unspecified"
+        by_entry_zone[z_key][outcome_class] += 1
+
+    # Setup table sorted by absolute count desc — biggest pockets first.
+    by_setup = sorted(setup_buckets.values(), key=lambda x: x["total"], reverse=True)
+
+    summary_counts = {
+        "stalled": sum(by_outcome[k] for k in STALLED_OUTCOMES),
+        "worked":  sum(by_outcome[k] for k in PROFIT_OUTCOMES),
+        "lost":    sum(by_outcome[k] for k in SL_OUTCOMES),
+        "unspecified": unspecified_outcome,
+    }
+
+    missed_stats = {
+        "total_missed": missed_total,
+        "total_cancelled": cancel_count,
+        "summary": summary_counts,
+        "by_outcome": by_outcome,
+        "by_setup": by_setup,
+        "by_initial_reaction": initial_buckets,
+        "by_distance": by_distance,
+        "by_entry_zone": by_entry_zone,
+    }
 
     # Avg daily cancel %
     if is_sqlite:
@@ -763,6 +901,7 @@ def get_analytics(
         closed_pnls=closed_pnls_out,
         pnl_heatmap=pnl_heatmap,
         duration_perf=duration_perf_data,
+        missed_stats=missed_stats,
     )
 
 # ─── Import templates (user-scoped column-mapping presets) ───────────────────

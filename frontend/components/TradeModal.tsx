@@ -41,6 +41,9 @@ const emptyForm = {
   close_time: "",
   notes: "",
   emotion: "",
+  missed_distance: "" as "" | "close" | "normal" | "far",
+  missed_entry_zone: "" as "" | "early" | "mid" | "end",
+  missed_outcome: "" as "" | "a" | "b" | "c" | "d" | "e" | "f",
 };
 
 function toFormValues(t: Trade) {
@@ -60,10 +63,51 @@ function toFormValues(t: Trade) {
     close_time: t.close_time ? t.close_time.slice(0, 16) : "",
     notes: t.notes || "",
     emotion: t.emotion || "",
+    missed_distance: (t.missed_distance ?? "") as "" | "close" | "normal" | "far",
+    missed_entry_zone: (t.missed_entry_zone ?? "") as "" | "early" | "mid" | "end",
+    missed_outcome: (t.missed_outcome ?? "") as "" | "a" | "b" | "c" | "d" | "e" | "f",
   };
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+// Visual representations of the six missed-entry scenarios. Three guide
+// lines (TP top y=8, Entry middle y=20, SL bottom y=32) plus a price path.
+// All paths represent BUY-limit setups: price approaches Entry from above
+// (y starts < 20). For single-move (a/b/c) price never crosses Entry on
+// the first wick. For two-move (d/e/f) the second wick crosses Entry,
+// which would have filled the limit had it not been removed.
+const MISSED_OUTCOMES: { id: "a" | "b" | "c" | "d" | "e" | "f"; group: "stalled" | "profit" | "sl"; path: string }[] = [
+  // "Цена ушла" — price approached entry but never returned.
+  { id: "a", group: "stalled", path: "M3,12 L22,18 L45,3" },                       // large pullback, big bounce past TP, never returns
+  // "Сделка бы прошла к TP" — second wick fills, price reaches TP (or beyond).
+  { id: "d", group: "profit", path: "M3,12 L9,15 L15,11 L24,25 L45,3" },           // small first bounce, second wick, big push past TP
+  { id: "e", group: "profit", path: "M3,12 L10,18 L17,8 L26,25 L45,3" },           // first bounce reaches TP, second wick, big push past TP
+  { id: "f", group: "profit", path: "M3,12 L8,15 L13,11 L19,25 L28,8 L45,32" },    // small first bounce, second wick, TP impulse only, reverses to SL
+  // "SL бы зацепило" — first bounce, then drift down past entry to SL level.
+  { id: "b", group: "sl",     path: "M3,12 L11,17 L21,8 L40,32" },                 // normal pullback, bounce to TP, then to SL
+  { id: "c", group: "sl",     path: "M3,12 L10,15 L16,11 L40,32" },                // small pullback, small bounce, to SL
+];
+
+function MissedOutcomeIcon({ d, selected, flipped }: { d: string; selected: boolean; flipped?: boolean }) {
+  // Paths are drawn for BUY layout (TP top, SL bottom). For SELL the whole
+  // setup is vertically mirrored, so flipping the SVG instead of duplicating
+  // paths keeps the source of truth in one place.
+  return (
+    <svg
+      viewBox="0 0 48 40"
+      preserveAspectRatio="none"
+      className={`w-full h-auto block aspect-[6/5] ${flipped ? "scale-y-[-1]" : ""}`}
+      aria-hidden
+    >
+      {/* TP / Entry / SL guides */}
+      <line x1="2" y1="8"  x2="46" y2="8"  stroke="currentColor" strokeWidth="0.3" strokeDasharray="2 2" opacity="0.4" vectorEffect="non-scaling-stroke" />
+      <line x1="2" y1="20" x2="46" y2="20" stroke="currentColor" strokeWidth="0.4" opacity="0.7" vectorEffect="non-scaling-stroke" />
+      <line x1="2" y1="32" x2="46" y2="32" stroke="currentColor" strokeWidth="0.3" strokeDasharray="2 2" opacity="0.4" vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke={selected ? "#fbbf24" : "currentColor"} strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
 
 function imgUrl(filePath: string) {
   return `${API_URL}/uploads/${filePath}`;
@@ -354,6 +398,12 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         emotion: form.emotion || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
         confluence_ids: selectedConfluences,
+        // Missed-detail fields are only meaningful for trades flagged via the
+        // table badge (is_missed=true). The form still sends them so the user
+        // can clear values; backend ignores them on non-missed trades.
+        missed_distance: form.missed_distance || null,
+        missed_entry_zone: form.missed_entry_zone || null,
+        missed_outcome: form.missed_outcome || null,
       };
 
       let tradeId: number;
@@ -696,6 +746,105 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
               </div>
 
             </div>
+
+            {/* ── Промах ─────────────────────────────────────────────────────
+                Shown only when the trade is flagged as missed via the table
+                badge. Lets the trader specify how far price was from entry
+                and which of six post-cancel scenarios played out. */}
+            {trade?.is_missed && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-x-4 gap-y-2 flex-wrap">
+                  {/* Left: section label + distance segmented control */}
+                  <div className="flex items-center gap-3">
+                    <Label className="text-xs text-amber-300 font-medium shrink-0">{t("trades.missedSection")}</Label>
+                    <div className="inline-flex rounded-md border border-border overflow-hidden">
+                      {(["close", "normal", "far"] as const).map((v) => {
+                        const selected = form.missed_distance === v;
+                        return (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => set("missed_distance", selected ? "" : v)}
+                            className={`px-2.5 py-1 text-xs transition-colors border-r border-border last:border-r-0 ${
+                              selected
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                            }`}
+                          >
+                            {t(`trades.missedDistance.${v}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {/* Right: entry-zone label + segmented control */}
+                  <div className="flex items-center gap-2">
+                    <Label className="text-xs text-muted-foreground shrink-0">{t("trades.missedEntryZone")}</Label>
+                    <div className="inline-flex rounded-md border border-border overflow-hidden">
+                      {(["early", "mid", "end"] as const).map((v) => {
+                        const selected = form.missed_entry_zone === v;
+                        return (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => set("missed_entry_zone", selected ? "" : v)}
+                            className={`px-2.5 py-1 text-xs transition-colors border-r border-border last:border-r-0 ${
+                              selected
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                            }`}
+                          >
+                            {t(`trades.missedEntryZone.${v}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                {/* Each group's flex-grow is proportional to its icon count
+                    so all six icons end up the same width and the row fills
+                    horizontally. */}
+                <div className="flex gap-x-3">
+                  {/* Order chosen so the icons read a → b → c → d → e → f. */}
+                  {(["stalled", "sl", "profit"] as const).map((group) => {
+                    const items = MISSED_OUTCOMES.filter((o) => o.group === group);
+                    return (
+                      <div key={group} className="min-w-0" style={{ flexGrow: items.length, flexBasis: 0 }}>
+                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
+                          {t(`trades.missedOutcome${group === "stalled" ? "Stalled" : group === "profit" ? "Profit" : "Sl"}Group`)}
+                        </div>
+                        <div className="flex gap-1.5">
+                          {items.map((o) => {
+                            const selected = form.missed_outcome === o.id;
+                            return (
+                              <Tooltip key={o.id}>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      onClick={() => set("missed_outcome", selected ? "" : o.id)}
+                                      className={`flex-1 min-w-0 p-1.5 rounded-md border transition-colors ${
+                                        selected
+                                          ? "border-amber-500 bg-amber-500/15 text-amber-300"
+                                          : "border-border bg-background text-muted-foreground hover:border-amber-500/50 hover:text-foreground"
+                                      }`}
+                                      aria-label={t(`trades.missedOutcome${o.id.toUpperCase()}`)}
+                                    >
+                                      <MissedOutcomeIcon d={o.path} selected={selected} flipped={form.direction === "sell"} />
+                                    </button>
+                                  }
+                                />
+                                <TooltipContent>{t(`trades.missedOutcome${o.id.toUpperCase()}`)}</TooltipContent>
+                              </Tooltip>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Заметки */}
             <div>

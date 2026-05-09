@@ -61,12 +61,15 @@ export function useAIAnalysis() {
 export function useGenerateAIAnalysis() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) => {
+    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
       const p = new URLSearchParams({ lang: params.lang });
       if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
       if (params.date_to) p.set("date_to", params.date_to);
       if (params.symbol) p.set("symbol", params.symbol);
+      // Always send the boolean explicitly so behavior doesn't drift if the
+      // backend default ever changes. Default mirrors the AIFilter hook.
+      p.set("include_missed", String(params.include_missed ?? true));
       return api.post<AIAnalysisResult>(`/ai-analysis/generate?${p}`).then((r) => r.data);
     },
     onSuccess: () => {
@@ -101,7 +104,11 @@ export function useAIDiary() {
 export function useGenerateAIDiary() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) => {
+    // include_missed is accepted but intentionally ignored: the diary endpoint
+    // only analyzes free-text notes/journal entries — missed-trade outcomes
+    // aren't part of that signal. Accepting the param keeps the call sites
+    // uniform with the shared AIFilter buildParams() shape.
+    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
       const p = new URLSearchParams({ lang: params.lang });
       if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
@@ -136,13 +143,15 @@ export function useAIMentorRemaining() {
 export function useAskMentor() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string }) =>
+    mutationFn: (params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) =>
       api.post<import("./types").MentorMessage>("/ai-mentor/ask", {
         question: params.question,
         ...(params.account_id ? { account_id: Number(params.account_id) } : {}),
         ...(params.date_from ? { date_from: params.date_from } : {}),
         ...(params.date_to ? { date_to: params.date_to } : {}),
         ...(params.symbol ? { symbol: params.symbol } : {}),
+        // Always send explicitly — see useGenerateAIAnalysis for rationale.
+        include_missed: params.include_missed ?? true,
       }).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEYS.aiMentor() });
@@ -195,6 +204,31 @@ export function useTrades(
     queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
     staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
+  });
+}
+
+/** All missed trades for the user (or current account/date filter), in one
+ *  shot — used by the combo-analysis section of the analytics Promahi tab,
+ *  which filters/breaks-down on the client.
+ *  page_size=5000 is intentional: missed trades are a small subset of cancelled
+ *  even for active traders. If a user ever crosses that, switch to server-side
+ *  filtering instead of bumping the page_size. */
+export function useMissedTrades(accountId?: string, fromDate?: string, toDate?: string) {
+  const params = new URLSearchParams();
+  if (accountId) params.set("account_id", accountId);
+  if (fromDate) params.set("from_date", fromDate);
+  if (toDate) params.set("to_date", toDate);
+  params.set("is_missed", "true");
+  params.set("include_cancelled", "true");
+  params.set("page", "1");
+  params.set("page_size", "5000");
+  params.set("sort_by", "open_time");
+  params.set("sort_dir", "desc");
+
+  return useQuery({
+    queryKey: ["missed-trades", _sid(), accountId, fromDate, toDate],
+    queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data.items),
+    staleTime: 1000 * 60,
   });
 }
 

@@ -5,6 +5,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/** Format an instrument price with at least 2 decimals; preserves higher
+ *  precision when the underlying number has it (forex 4–5 digits, crypto). */
+export function fmtPrice(n: number | null | undefined): string {
+  if (n == null) return "—";
+  const decimals = (n.toString().split(".")[1] || "").length;
+  return n.toFixed(Math.max(2, decimals));
+}
+
 export function chartDateFormatters(dates: string[]) {
   // Expects ISO YYYY-MM-DD strings, sorted chronologically.
   // Multi-year detection compares first vs last only — passing an unsorted

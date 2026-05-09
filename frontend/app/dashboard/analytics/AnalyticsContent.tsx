@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
+import MissedTab from "./MissedTab";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
@@ -32,7 +33,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { useLangStore } from "@/store/lang";
 import { useAuthStore } from "@/store/auth";
 
-type Tab = "overview" | "confluences" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
+type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 type SortDir = "asc" | "desc";
 
 function _pnl(t: Trade): number {
@@ -1172,6 +1173,7 @@ function AnalyticsPageContent() {
           <TabsList variant="line">
             <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
+            <TabsTrigger value="missed">{t("analytics.missed")}</TabsTrigger>
             <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
             <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
             {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
@@ -1630,6 +1632,17 @@ function AnalyticsPageContent() {
           </div>
         </TabsContent>
 
+        {/* ── MISSED TRADES ────────────────────────────────────────────────── */}
+        <TabsContent value="missed">
+          <MissedTab
+            analytics={analytics}
+            accountId={filter.params.accountId}
+            fromDate={filter.params.fromDate}
+            toDate={filter.params.toDate}
+            onTradeEdit={(t) => { setEditTrade(t); setShowTradeModal(true); }}
+          />
+        </TabsContent>
+
         {/* ── DISCIPLINE ────────────────────────────────────────────────────── */}
         <TabsContent value="discipline">
           {(() => {
@@ -2010,7 +2023,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
               <p className="text-sm text-muted-foreground text-center py-2">{t("analytics.aiLimitReached")}</p>
             ) : (
               <div className="space-y-4">
-                <AIFilterPanel filter={filter} symbols={symbols} />
+                <AIFilterPanel filter={filter} symbols={symbols} showIncludeMissed={false} />
 
                 <Button
                   onClick={handleGenerate}

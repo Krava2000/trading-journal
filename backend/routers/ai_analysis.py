@@ -21,6 +21,26 @@ MAX_PER_WEEK_STATS_PRO = 5    # Pro limit for trade analysis
 MAX_PER_WEEK_DIARY_PRO = 3    # Pro limit for diary analysis
 MAX_PER_WEEK_FREE = 1         # Free limit (stats analysis only — diary/mentor stay Pro-only)
 
+# Sample-size guardrail for missed-trade AI insights — mirror the Missed analytics
+# tab default (DEFAULT_MIN_TRADES = 5). A 100% would-win on 1 sample is hallucination
+# fuel; gating per-setup rows below this threshold keeps the LLM honest.
+#
+# TODO: this is a hardcoded floor. The Missed analytics tab lets the user raise
+# their threshold (localStorage `missed_verdict_min_trades`); a user who set
+# theirs to 10 will still see AI insights drawn from 5-sample setups. If anyone
+# complains, surface the threshold as either a server-side user setting or an
+# extra query param sourced from localStorage on generate.
+MISSED_MIN_SAMPLES = 5
+
+# Counterfactual outcome groupings — kept in sync with backend/routers/trades.py
+# missed_stats computation. Outcome semantics:
+#   a       → price ran past TP without filling → "stalled"
+#   b, c    → limit would have filled and hit SL → "would_lose"
+#   d, e, f → limit would have filled and hit TP → "would_win"
+_MISSED_WIN_OUTCOMES = {"d", "e", "f"}
+_MISSED_LOSS_OUTCOMES = {"b", "c"}
+_MISSED_STALLED_OUTCOMES = {"a"}
+
 
 def _week_start() -> datetime:
     """Return the most recent Saturday 00:00 UTC (week resets Friday evening)."""
@@ -47,7 +67,147 @@ def _get_cached(user_id: int, db: Session, analysis_type: str = "stats") -> AIAn
     ).order_by(AIAnalysis.created_at.desc()).first()
 
 
-def _collect_stats(user: User, db: Session, *, account_id: int | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
+def _collect_missed_block(
+    db: Session,
+    *,
+    account_ids: list[int],
+    date_from: str | None,
+    date_to: str | None,
+    symbol: str | None,
+) -> dict | None:
+    """Build a counterfactual `missed` block for the AI prompt.
+
+    Missed trades are cancelled limit orders the user tagged with an outcome — they
+    have no realized P&L, only "what would have happened if the limit stayed live".
+    Returned shape is intentionally flatter than the full `missed_stats` payload
+    used by the Missed analytics tab: the LLM needs interpretable rates, not raw
+    6-bucket counts.
+
+    Returns None when fewer than MISSED_MIN_SAMPLES trades match — gating noise.
+    """
+    from ..models import Trade, TradeConfluence
+    from sqlalchemy.orm import subqueryload
+
+    missed_filter = [Trade.account_id.in_(account_ids), Trade.is_missed.is_(True)]
+    if date_from:
+        missed_filter.append(Trade.open_time >= date_from)
+    if date_to:
+        missed_filter.append(Trade.open_time <= date_to + "T23:59:59")
+    if symbol:
+        sym_list = [s.strip() for s in symbol.split(",") if s.strip()]
+        if len(sym_list) == 1:
+            missed_filter.append(Trade.symbol == sym_list[0])
+        elif sym_list:
+            missed_filter.append(Trade.symbol.in_(sym_list))
+
+    rows = (
+        db.query(Trade)
+        .options(subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence))
+        .filter(*missed_filter)
+        .all()
+    )
+    total = len(rows)
+    if total < MISSED_MIN_SAMPLES:
+        return None
+
+    def _classify(oc: str | None) -> str | None:
+        if oc in _MISSED_WIN_OUTCOMES:
+            return "would_win"
+        if oc in _MISSED_LOSS_OUTCOMES:
+            return "would_lose"
+        if oc in _MISSED_STALLED_OUTCOMES:
+            return "stalled"
+        return None
+
+    overall = {"would_win": 0, "would_lose": 0, "stalled": 0}
+    setup_buckets: dict[str, dict[str, int]] = {}
+    distance_buckets: dict[str, dict[str, int]] = {}
+    zone_buckets: dict[str, dict[str, int]] = {}
+
+    for tr in rows:
+        cls = _classify(tr.missed_outcome)
+        if cls is None:
+            continue  # outcome unspecified — exclude from rates entirely
+
+        overall[cls] += 1
+
+        # Setup grouping — confluences (multi-select). One trade contributes to
+        # every confluence it touches, matching the Missed tab logic.
+        conf_names = [
+            tc.confluence.name for tc in tr.confluences if tc.confluence and tc.confluence.name
+        ]
+        for name in conf_names:
+            b = setup_buckets.setdefault(name, {"total": 0, "would_win": 0, "would_lose": 0, "stalled": 0})
+            b["total"] += 1
+            b[cls] += 1
+
+        if tr.missed_distance:
+            b = distance_buckets.setdefault(tr.missed_distance, {"total": 0, "would_win": 0, "would_lose": 0, "stalled": 0})
+            b["total"] += 1
+            b[cls] += 1
+
+        if tr.missed_entry_zone:
+            b = zone_buckets.setdefault(tr.missed_entry_zone, {"total": 0, "would_win": 0, "would_lose": 0, "stalled": 0})
+            b["total"] += 1
+            b[cls] += 1
+
+    classified_total = sum(overall.values())
+    if classified_total < MISSED_MIN_SAMPLES:
+        return None
+
+    def _rates(b: dict[str, int]) -> dict:
+        t = b["total"]
+        return {
+            "trades": t,
+            "would_win_rate": round(b["would_win"] / t * 100, 1),
+            "would_loss_rate": round(b["would_lose"] / t * 100, 1),
+            "stalled_rate": round(b["stalled"] / t * 100, 1),
+        }
+
+    block: dict = {
+        "total": classified_total,
+        "would_win_rate": round(overall["would_win"] / classified_total * 100, 1),
+        "would_loss_rate": round(overall["would_lose"] / classified_total * 100, 1),
+        "stalled_rate": round(overall["stalled"] / classified_total * 100, 1),
+    }
+
+    qualifying_setups = {
+        name: _rates(b) for name, b in setup_buckets.items() if b["total"] >= MISSED_MIN_SAMPLES
+    }
+    if qualifying_setups:
+        block["by_setup"] = dict(
+            sorted(qualifying_setups.items(), key=lambda kv: kv[1]["trades"], reverse=True)[:10]
+        )
+
+    # Same sample-size gate as `by_setup`. Distance/zone fields are tagged on
+    # only some trades, so a user with 47 missed trades may still have only 1
+    # tagged `distance="far"` — without this gate the AI would receive
+    # `{far: {trades: 1, would_win_rate: 100.0}}` and quote it as signal.
+    qualifying_distance = {
+        k: _rates(v) for k, v in distance_buckets.items() if v["total"] >= MISSED_MIN_SAMPLES
+    }
+    if qualifying_distance:
+        block["by_distance"] = qualifying_distance
+
+    qualifying_zones = {
+        k: _rates(v) for k, v in zone_buckets.items() if v["total"] >= MISSED_MIN_SAMPLES
+    }
+    if qualifying_zones:
+        block["by_entry_zone"] = qualifying_zones
+
+    return block
+
+
+def _collect_stats(
+    user: User,
+    db: Session,
+    *,
+    account_id: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    symbol: str | None = None,
+    include_missed: bool = True,
+) -> dict | None:
     """Collect aggregated analytics for the AI prompt. Returns None if no trades."""
     from ..models import Trade, Account, Rule, TradeRuleCheck, Confluence, TradeConfluence
     from ..analytics_helpers import NET_PNL
@@ -254,6 +414,20 @@ def _collect_stats(user: User, db: Session, *, account_id: int | None = None, da
             for r in conf_rows
         }
 
+    # Missed (counterfactual) — separate axis from filled trades. Kept out of any
+    # rate/PnL aggregate above; only attached when the user opts in *and* there
+    # is enough data to be meaningful.
+    if include_missed:
+        missed_block = _collect_missed_block(
+            db,
+            account_ids=account_ids,
+            date_from=date_from,
+            date_to=date_to,
+            symbol=symbol,
+        )
+        if missed_block:
+            stats["missed"] = missed_block
+
     return stats
 
 
@@ -269,6 +443,14 @@ def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
         else "Respond ONLY in English."
     )
 
+    # Inject the missed-block rules only when the payload actually contains one.
+    # On a typical call (no missed data) the prompt stays at its original length;
+    # users with missed trades get a tight 2-line addendum, not a full section.
+    missed_rules = (
+        "\nIf a `missed` block is present: those are cancelled limit orders the trader tagged as missed — every rate is COUNTERFACTUAL (\"would have happened had the limit stayed live\"). Use only to advise on limit-cancellation discipline. Never fold into realized winrate or P&L; never claim \"you missed $X\"."
+        if "missed" in stats else ""
+    )
+
     system = f"""You are an expert trading coach giving personal advice to a trader based on their data.
 Give exactly 3-5 specific, actionable insights. For each insight:
 - Start with what the data shows (use concrete numbers)
@@ -281,7 +463,7 @@ No introductions, no conclusions, no numbering — just the insights separated b
 
 The data may include: by_symbol (per-instrument stats), by_direction (long vs short), by_day_of_week,
 by_trades_per_day (overtrading patterns — does performance drop when taking many trades?),
-commission/swap totals, and optionally by_setup (per-setup/confluence performance), by_rule, by_emotion, by_session if the trader has labeled their trades.
+commission/swap totals, and optionally by_setup (per-setup/confluence performance), by_rule, by_emotion, by_session if the trader has labeled their trades.{missed_rules}
 {lang_instruction}"""
 
     user_msg = f"Here are the trader's aggregated statistics (currency: {currency}):\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
@@ -357,6 +539,7 @@ def generate_analysis(
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     symbol: str | None = Query(None),
+    include_missed: bool = Query(True),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -374,7 +557,12 @@ def generate_analysis(
         raise HTTPException(status_code=429, detail=f"Limit reached ({max_per_week} per week)")
 
     # Collect stats (with optional filters)
-    stats = _collect_stats(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
+    stats = _collect_stats(
+        user, db,
+        account_id=account_id,
+        date_from=date_from, date_to=date_to, symbol=symbol,
+        include_missed=include_missed,
+    )
     if not stats:
         raise HTTPException(status_code=400, detail="Not enough trades (minimum 5)")
 

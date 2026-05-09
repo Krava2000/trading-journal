@@ -42,6 +42,7 @@ class AskRequest(BaseModel):
     date_from: str | None = None
     date_to: str | None = None
     symbol: str | None = None
+    include_missed: bool = True
 
 
 class MentorMessageOut(BaseModel):
@@ -99,7 +100,12 @@ def ask_mentor(
 
     # Collect context
     from .ai_analysis import _collect_stats, _collect_diary_data
-    stats = _collect_stats(user, db, account_id=body.account_id, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
+    stats = _collect_stats(
+        user, db,
+        account_id=body.account_id,
+        date_from=body.date_from, date_to=body.date_to, symbol=body.symbol,
+        include_missed=body.include_missed,
+    )
     diary = _collect_diary_data(user, db, account_id=body.account_id, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
 
     if not stats and not diary:
@@ -122,7 +128,8 @@ def ask_mentor(
     except Exception:
         pass
 
-    answer = _call_haiku_mentor(context, body.question, lang, user.base_currency or "USD")
+    has_missed = bool(stats and "missed" in stats)
+    answer = _call_haiku_mentor(context, body.question, lang, user.base_currency or "USD", has_missed=has_missed)
 
     msg = AIMentorMessage(user_id=user.id, question=body.question, answer=answer)
     db.add(msg)
@@ -131,7 +138,7 @@ def ask_mentor(
     return msg
 
 
-def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD") -> str:
+def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD", *, has_missed: bool = False) -> str:
     import anthropic
 
     currency_symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
@@ -140,6 +147,13 @@ def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "
     lang_instruction = (
         "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
         else "Respond ONLY in English."
+    )
+
+    # Same conditional approach as the stats prompt: only spend tokens on missed
+    # rules when the context actually contains a `missed` block.
+    missed_rules = (
+        "\n- The `missed` block in the statistics is COUNTERFACTUAL (cancelled limits — what would have happened if kept live). Use only for limit-cancellation discipline; never fold into realized winrate or P&L; never claim \"you missed $X\"."
+        if has_missed else ""
     )
 
     system = f"""You are an expert trading coach (AI Mentor) answering a trader's question based on their actual data.
@@ -151,7 +165,7 @@ Rules:
 - Use {currency} ({cur_sym}) for amounts
 - No generic advice — only data-driven observations relevant to the question
 - Never recommend specific trades, positions, or price targets. Never tell the user to buy, sell, open, or close specific instruments. You analyze past behavior and patterns — you do not predict future prices.
-- If the data doesn't contain enough information to answer, say so honestly
+- If the data doesn't contain enough information to answer, say so honestly{missed_rules}
 {lang_instruction}"""
 
     user_msg = f"""TRADER'S DATA:
