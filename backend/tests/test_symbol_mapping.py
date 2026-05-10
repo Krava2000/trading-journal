@@ -39,6 +39,27 @@ from backend.symbol_mapping import is_supported, resolve_symbol
         ("XAU/USD",  "XAUUSD"),
         ("XAU.USD",  "XAUUSD"),
         ("XAU-USD",  "XAUUSD"),
+        # FX majors with broker suffixes
+        ("AUDUSD",     "AUDUSD"),
+        ("NZDUSD.r",   "NZDUSD"),
+        ("USDCADm",    "USDCAD"),
+        ("USDCHF.raw", "USDCHF"),
+        # FX crosses — common broker setups (raw / .raw / m suffixes)
+        ("AUDJPY",      "AUDJPY"),
+        ("AUDJPY.raw",  "AUDJPY"),
+        ("AUDJPY.r",    "AUDJPY"),
+        ("AUDJPYm",     "AUDJPY"),
+        ("EURJPY",      "EURJPY"),
+        ("CADJPY",      "CADJPY"),
+        ("CHFJPY",      "CHFJPY"),
+        ("NZDJPY",      "NZDJPY"),
+        ("EURGBP",      "EURGBP"),
+        ("EURAUD.cash", "EURAUD"),
+        ("EURCHF",      "EURCHF"),
+        ("GBPCHF",      "GBPCHF"),
+        # Silver
+        ("XAGUSD",     "XAGUSD"),
+        ("SILVER",     "XAGUSD"),
         # Crypto perpetuals — Bybit / Binance variants
         ("BTCUSDT",      "BTCUSD"),
         ("BTCUSDT.P",    "BTCUSD"),
@@ -54,6 +75,14 @@ from backend.symbol_mapping import is_supported, resolve_symbol
         ("US100.cash",  "NAS100"),
         ("USTECH100",   "NAS100"),
         ("DJ30",        "US30"),
+        # European indices
+        ("GER40",       "GER40"),
+        ("DAX",         "GER40"),
+        ("DAX40",       "GER40"),
+        ("DE40.cash",   "GER40"),
+        ("EU50",        "EU50"),
+        ("STOXX50",     "EU50"),
+        ("EUSTX50",     "EU50"),
     ],
 )
 def test_resolve_symbol_supported(raw: str, expected: str) -> None:

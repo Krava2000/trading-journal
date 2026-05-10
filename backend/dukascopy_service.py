@@ -24,14 +24,30 @@ from threading import Event, Lock
 import dukascopy_python
 import pandas as pd
 from dukascopy_python.instruments import (
+    INSTRUMENT_FX_CROSSES_AUD_JPY,
+    INSTRUMENT_FX_CROSSES_CAD_JPY,
+    INSTRUMENT_FX_CROSSES_CHF_JPY,
+    INSTRUMENT_FX_CROSSES_EUR_AUD,
+    INSTRUMENT_FX_CROSSES_EUR_CHF,
+    INSTRUMENT_FX_CROSSES_EUR_GBP,
+    INSTRUMENT_FX_CROSSES_EUR_JPY,
+    INSTRUMENT_FX_CROSSES_GBP_CHF,
     INSTRUMENT_FX_CROSSES_GBP_JPY,
+    INSTRUMENT_FX_CROSSES_NZD_JPY,
+    INSTRUMENT_FX_MAJORS_AUD_USD,
     INSTRUMENT_FX_MAJORS_EUR_USD,
     INSTRUMENT_FX_MAJORS_GBP_USD,
+    INSTRUMENT_FX_MAJORS_NZD_USD,
+    INSTRUMENT_FX_MAJORS_USD_CAD,
+    INSTRUMENT_FX_MAJORS_USD_CHF,
     INSTRUMENT_FX_MAJORS_USD_JPY,
+    INSTRUMENT_FX_METALS_XAG_USD,
     INSTRUMENT_FX_METALS_XAU_USD,
     INSTRUMENT_IDX_AMERICA_E_D_J_IND,
     INSTRUMENT_IDX_AMERICA_E_NQ_100,
     INSTRUMENT_IDX_AMERICA_E_SANDP_500,
+    INSTRUMENT_IDX_EUROPE_E_DAAX,
+    INSTRUMENT_IDX_EUROPE_E_DJE50XX,
     INSTRUMENT_VCCY_BTC_USD,
     INSTRUMENT_VCCY_ETH_USD,
 )
@@ -59,16 +75,37 @@ class Instrument:
 
 
 SUPPORTED_INSTRUMENTS: dict[str, Instrument] = {
+    # Metals
     "XAUUSD": Instrument("XAUUSD", INSTRUMENT_FX_METALS_XAU_USD, "Gold / USD", "metal"),
+    "XAGUSD": Instrument("XAGUSD", INSTRUMENT_FX_METALS_XAG_USD, "Silver / USD", "metal"),
+    # FX majors
     "EURUSD": Instrument("EURUSD", INSTRUMENT_FX_MAJORS_EUR_USD, "EUR / USD", "forex"),
     "GBPUSD": Instrument("GBPUSD", INSTRUMENT_FX_MAJORS_GBP_USD, "GBP / USD", "forex"),
     "USDJPY": Instrument("USDJPY", INSTRUMENT_FX_MAJORS_USD_JPY, "USD / JPY", "forex"),
+    "AUDUSD": Instrument("AUDUSD", INSTRUMENT_FX_MAJORS_AUD_USD, "AUD / USD", "forex"),
+    "NZDUSD": Instrument("NZDUSD", INSTRUMENT_FX_MAJORS_NZD_USD, "NZD / USD", "forex"),
+    "USDCAD": Instrument("USDCAD", INSTRUMENT_FX_MAJORS_USD_CAD, "USD / CAD", "forex"),
+    "USDCHF": Instrument("USDCHF", INSTRUMENT_FX_MAJORS_USD_CHF, "USD / CHF", "forex"),
+    # FX crosses
+    "EURJPY": Instrument("EURJPY", INSTRUMENT_FX_CROSSES_EUR_JPY, "EUR / JPY", "forex"),
     "GBPJPY": Instrument("GBPJPY", INSTRUMENT_FX_CROSSES_GBP_JPY, "GBP / JPY", "forex"),
+    "AUDJPY": Instrument("AUDJPY", INSTRUMENT_FX_CROSSES_AUD_JPY, "AUD / JPY", "forex"),
+    "NZDJPY": Instrument("NZDJPY", INSTRUMENT_FX_CROSSES_NZD_JPY, "NZD / JPY", "forex"),
+    "CADJPY": Instrument("CADJPY", INSTRUMENT_FX_CROSSES_CAD_JPY, "CAD / JPY", "forex"),
+    "CHFJPY": Instrument("CHFJPY", INSTRUMENT_FX_CROSSES_CHF_JPY, "CHF / JPY", "forex"),
+    "EURGBP": Instrument("EURGBP", INSTRUMENT_FX_CROSSES_EUR_GBP, "EUR / GBP", "forex"),
+    "EURAUD": Instrument("EURAUD", INSTRUMENT_FX_CROSSES_EUR_AUD, "EUR / AUD", "forex"),
+    "EURCHF": Instrument("EURCHF", INSTRUMENT_FX_CROSSES_EUR_CHF, "EUR / CHF", "forex"),
+    "GBPCHF": Instrument("GBPCHF", INSTRUMENT_FX_CROSSES_GBP_CHF, "GBP / CHF", "forex"),
+    # Crypto
     "BTCUSD": Instrument("BTCUSD", INSTRUMENT_VCCY_BTC_USD, "Bitcoin / USD", "crypto"),
     "ETHUSD": Instrument("ETHUSD", INSTRUMENT_VCCY_ETH_USD, "Ethereum / USD", "crypto"),
+    # Indices
     "US500":  Instrument("US500",  INSTRUMENT_IDX_AMERICA_E_SANDP_500, "S&P 500", "index"),
     "NAS100": Instrument("NAS100", INSTRUMENT_IDX_AMERICA_E_NQ_100, "Nasdaq 100", "index"),
     "US30":   Instrument("US30",   INSTRUMENT_IDX_AMERICA_E_D_J_IND, "Dow Jones 30", "index"),
+    "GER40":  Instrument("GER40",  INSTRUMENT_IDX_EUROPE_E_DAAX, "DAX 40", "index"),
+    "EU50":   Instrument("EU50",   INSTRUMENT_IDX_EUROPE_E_DJE50XX, "Euro Stoxx 50", "index"),
 }
 
 

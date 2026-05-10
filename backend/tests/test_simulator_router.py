@@ -50,15 +50,22 @@ def test_candles_requires_pro(client, registered_user):
 
 # ── /instruments ───────────────────────────────────────────────────────────────
 
-def test_list_instruments_returns_ten_canonical(client, auth_headers):
+def test_list_instruments_returns_canonical_set(client, auth_headers):
     resp = client.get("/api/simulator/instruments", headers=auth_headers)
     assert resp.status_code == 200
     items = resp.json()
     symbols = {i["symbol"] for i in items}
-    assert symbols == {
-        "XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "GBPJPY",
-        "BTCUSD", "ETHUSD", "US500", "NAS100", "US30",
+    # Spot-check core instruments rather than asserting the full set, so
+    # adding a new pair (next traders ask for AUDCAD, GBPNZD, …) doesn't
+    # require touching this test alongside the registry.
+    expected_subset = {
+        "XAUUSD", "XAGUSD",
+        "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF",
+        "EURJPY", "GBPJPY", "AUDJPY", "EURGBP",
+        "BTCUSD", "ETHUSD",
+        "US500", "NAS100", "US30",
     }
+    assert expected_subset.issubset(symbols), f"missing: {expected_subset - symbols}"
     # Each row should have a display_name + asset_class so the frontend
     # picker doesn't need a second lookup.
     for i in items:

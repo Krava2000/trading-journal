@@ -25,16 +25,38 @@ from .dukascopy_service import SUPPORTED_INSTRUMENTS
 # everything except A-Z and 0-9 — that handles ``XAU/USD``, ``XAU-USD``,
 # ``XAU.USD`` and similar separators in one shot.
 _ALIASES: dict[str, list[str]] = {
+    # Metals
     "XAUUSD": ["XAUUSD", "GOLD", "GOLDUSD"],
+    "XAGUSD": ["XAGUSD", "SILVER", "SILVERUSD"],
+    # FX majors
     "EURUSD": ["EURUSD"],
     "GBPUSD": ["GBPUSD"],
     "USDJPY": ["USDJPY"],
+    "AUDUSD": ["AUDUSD"],
+    "NZDUSD": ["NZDUSD"],
+    "USDCAD": ["USDCAD"],
+    "USDCHF": ["USDCHF"],
+    # FX crosses — base alias is the canonical, broker suffixes (.raw, m,
+    # .ecn, etc.) are peeled off by the suffix regex.
+    "EURJPY": ["EURJPY"],
     "GBPJPY": ["GBPJPY"],
+    "AUDJPY": ["AUDJPY"],
+    "NZDJPY": ["NZDJPY"],
+    "CADJPY": ["CADJPY"],
+    "CHFJPY": ["CHFJPY"],
+    "EURGBP": ["EURGBP"],
+    "EURAUD": ["EURAUD"],
+    "EURCHF": ["EURCHF"],
+    "GBPCHF": ["GBPCHF"],
+    # Crypto
     "BTCUSD": ["BTCUSD", "BTCUSDT", "BTCUSDC", "XBTUSD", "XBTUSDT"],
     "ETHUSD": ["ETHUSD", "ETHUSDT", "ETHUSDC"],
+    # Indices
     "US500":  ["US500", "USA500", "SPX500", "SP500", "SPX", "ES", "SANDP500"],
     "NAS100": ["NAS100", "NAS100USD", "NDX100", "NDX", "USTEC", "USATECH", "USTECH100", "NQ", "NASDAQ100", "US100"],
     "US30":   ["US30", "USA30", "DJ30", "WS30", "DJI", "YM", "DOW30"],
+    "GER40":  ["GER40", "DE40", "DAX", "DAX40", "GERMANY40", "DEU40"],
+    "EU50":   ["EU50", "EUSTX50", "STOXX50", "EUROSTOXX50", "ESX50", "STX50", "FESX"],
 }
 
 
