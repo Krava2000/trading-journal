@@ -49,6 +49,10 @@ from backend.symbol_mapping import is_supported, resolve_symbol
         ("USA500.cash", "US500"),
         ("SPX500",      "US500"),
         ("USTEC",       "NAS100"),
+        ("US100",       "NAS100"),
+        ("US100.CASH",  "NAS100"),
+        ("US100.cash",  "NAS100"),
+        ("USTECH100",   "NAS100"),
         ("DJ30",        "US30"),
     ],
 )

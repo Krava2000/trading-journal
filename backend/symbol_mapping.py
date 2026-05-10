@@ -33,7 +33,7 @@ _ALIASES: dict[str, list[str]] = {
     "BTCUSD": ["BTCUSD", "BTCUSDT", "BTCUSDC", "XBTUSD", "XBTUSDT"],
     "ETHUSD": ["ETHUSD", "ETHUSDT", "ETHUSDC"],
     "US500":  ["US500", "USA500", "SPX500", "SP500", "SPX", "ES", "SANDP500"],
-    "NAS100": ["NAS100", "NAS100USD", "NDX100", "NDX", "USTEC", "USATECH", "NQ", "NASDAQ100"],
+    "NAS100": ["NAS100", "NAS100USD", "NDX100", "NDX", "USTEC", "USATECH", "USTECH100", "NQ", "NASDAQ100", "US100"],
     "US30":   ["US30", "USA30", "DJ30", "WS30", "DJI", "YM", "DOW30"],
 }
 
