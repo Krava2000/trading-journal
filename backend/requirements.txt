@@ -27,4 +27,5 @@ google-api-python-client>=2.140.0   # Drive upload for offsite DB backups
 google-auth>=2.30.0                 # service-account credentials
 google-auth-oauthlib>=1.2.0         # installed-app OAuth flow for scripts/gdrive_auth.py
 sentry-sdk[fastapi]>=2.18.0         # error tracking, see backend/observability.py
+dukascopy-python>=4.0.1             # historical M1 OHLCV for trade simulator/replay
 
