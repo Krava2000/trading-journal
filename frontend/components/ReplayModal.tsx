@@ -256,6 +256,12 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                 />
               )}
 
+              {/* Trade confluences with their stored colors — same chips as
+                  the trades table so users instantly recognise the setup. */}
+              {trade.confluences.map((c) => (
+                <ConfluenceBadge key={c.id} name={c.name} color={c.color} />
+              ))}
+
               {/* Soft warning that the chart's time axis is in UTC and the
                   broker dropdown must match the broker's server timezone for
                   the entry/exit candles to land where the user expects. */}
@@ -394,6 +400,25 @@ function Badge({ label, tone }: { label: string; tone?: "green" | "red" | "neutr
                        "bg-muted text-muted-foreground border-border";
   return (
     <span className={`px-2 py-0.5 rounded border text-xs font-medium ${cls}`}>{label}</span>
+  );
+}
+
+/** Confluence chip in the trade's stored color. Matches the chip style used
+ *  in the trades table and TradeModal (same alpha steps, same dot prefix)
+ *  so the same setup looks identical wherever it surfaces. */
+function ConfluenceBadge({ name, color }: { name: string; color: string }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-xs font-medium"
+      style={{
+        backgroundColor: color + "33",
+        borderColor: color + "55",
+        color: color,
+      }}
+    >
+      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
+      {name}
+    </span>
   );
 }
 
