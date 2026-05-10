@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { findEventCandleIndex, useReplayResolve, useSimulatorCandles } from "@/lib/simulator";
+import { findEventCandleIndex, minTimeframe, tfIndex, useReplayResolve, useSimulatorCandles } from "@/lib/simulator";
 import { Trade, SimulatorTimeframe } from "@/lib/types";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
@@ -23,13 +23,14 @@ interface Props {
   onClose: () => void;
 }
 
-const TIMEFRAMES: SimulatorTimeframe[] = ["M1", "M5", "M15", "H1", "H4"];
+const TIMEFRAMES: SimulatorTimeframe[] = ["M1", "M5", "M15", "H1", "H4", "D1"];
 const TIMEFRAME_MS: Record<SimulatorTimeframe, number> = {
   M1: 60_000,
   M5: 5 * 60_000,
   M15: 15 * 60_000,
   H1: 60 * 60_000,
   H4: 4 * 60 * 60_000,
+  D1: 24 * 60 * 60_000,
 };
 
 const SPEEDS = [1, 2, 5, 10] as const;
@@ -88,18 +89,6 @@ const CONTEXT_PRELOADED = 200;
 const CONTEXT_BEFORE = 50;
 const CONTEXT_AFTER = 20;
 
-/** Pick a timeframe whose candle is small enough to show meaningful price
- *  action across the trade duration but large enough that the window stays
- *  bounded (we never want to ask for >5000 M1 candles). */
-function defaultTimeframe(durationMs: number): SimulatorTimeframe {
-  const minutes = durationMs / 60_000;
-  if (minutes < 30) return "M1";
-  if (minutes < 4 * 60) return "M5";
-  if (minutes < 24 * 60) return "M15";
-  if (minutes < 7 * 24 * 60) return "H1";
-  return "H4";
-}
-
 /** ISO 8601 in UTC for the candles API. ``toISOString`` always emits a
  *  trailing ``Z`` — keeping it makes the timezone unambiguous on the wire
  *  and matches what FastAPI parses cleanly. */
@@ -128,11 +117,28 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
     [trade.close_time, openMs, brokerTzMin],
   );
   const durationMs = Math.max(closeMs - openMs, 60_000);
+  const minTf = useMemo(() => minTimeframe(durationMs), [durationMs]);
+  const allowedTimeframes = useMemo(
+    () => TIMEFRAMES.filter((x) => tfIndex(x) >= tfIndex(minTf)),
+    [minTf],
+  );
 
-  const [tf, setTf] = useState<SimulatorTimeframe>(() => defaultTimeframe(durationMs));
+  const [tf, setTf] = useState<SimulatorTimeframe>(() => minTimeframe(durationMs));
   const [speed, setSpeed] = useState<Speed>(2);
   const [playing, setPlaying] = useState(false);
   const [revealed, setRevealed] = useState(0);
+
+  // Clamp ``tf`` up to the minimum allowed for the current trade. Needed
+  // because ReplayModal stays mounted across trade prop changes (parent
+  // doesn't key it), so a TF picked for a 3-hour scalp can outlive a switch
+  // to a 2-week swing where that TF is no longer in the dropdown. Done as
+  // derived-state during render — the lower-down "snapshot" effect catches
+  // the resulting tf change and resets playback accordingly.
+  const [prevDurationMs, setPrevDurationMs] = useState(durationMs);
+  if (prevDurationMs !== durationMs) {
+    setPrevDurationMs(durationMs);
+    if (tfIndex(tf) < tfIndex(minTf)) setTf(minTf);
+  }
 
   // Reset playback whenever the timeframe or modal-open changes. Done with a
   // "previous-prop" snapshot during render rather than an effect — keeps the
@@ -303,7 +309,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                 <Select value={tf} onValueChange={(v) => setTf(v as SimulatorTimeframe)}>
                   <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {TIMEFRAMES.map((x) => (
+                    {allowedTimeframes.map((x) => (
                       <SelectItem key={x} value={x} label={x}>{x}</SelectItem>
                     ))}
                   </SelectContent>

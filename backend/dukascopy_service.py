@@ -121,6 +121,7 @@ SUPPORTED_TIMEFRAMES: dict[str, str] = {
     "M15": "15min",
     "H1":  "1h",
     "H4":  "4h",
+    "D1":  "1D",
 }
 
 

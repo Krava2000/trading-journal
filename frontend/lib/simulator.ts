@@ -7,6 +7,34 @@ import {
   SimulatorTimeframe,
 } from "./types";
 
+/** Smallest timeframe that's still useful for a trade of the given duration.
+ *
+ * A 1-week trade rendered as M1 would mean ~10k bars of barely-visible
+ * candles — neither informative nor cheap to fetch. Thresholds tighten on
+ * the short end (M1 reserved for genuinely fast scalps) and gradually
+ * coarsen until multi-day swings are H4-only.
+ *
+ * Both ReplayModal (dropdown filter, default selection) and any future
+ * Phase 2 simulator picker should funnel through this so the rules stay
+ * in one place.
+ */
+export function minTimeframe(durationMs: number): SimulatorTimeframe {
+  const hours = durationMs / 3_600_000;
+  if (hours < 2)      return "M1";
+  if (hours < 5)      return "M5";
+  if (hours < 12)     return "M15";
+  if (hours < 24 * 7) return "H1";
+  return "H4";
+}
+
+/** TFs ordered finest → coarsest. Compare positions via ``indexOf``. */
+export const TF_ORDER: SimulatorTimeframe[] = ["M1", "M5", "M15", "H1", "H4", "D1"];
+
+export function tfIndex(tf: SimulatorTimeframe): number {
+  return TF_ORDER.indexOf(tf);
+}
+
+
 /** Index of the candle that *contains* an event timestamp.
  *
  * Used by both ReplayModal (to anchor the playback slider) and TradeChart

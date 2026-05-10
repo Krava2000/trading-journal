@@ -427,7 +427,7 @@ export interface AdminTicketDetail {
 }
 
 // ── Trade Replay / Simulator ────────────────────────────────────────────────
-export type SimulatorTimeframe = "M1" | "M5" | "M15" | "H1" | "H4";
+export type SimulatorTimeframe = "M1" | "M5" | "M15" | "H1" | "H4" | "D1";
 export type SimulatorAssetClass = "forex" | "metal" | "crypto" | "index";
 
 export interface SimulatorInstrument {

@@ -192,6 +192,66 @@ def test_candles_unsupported_timeframe(client, auth_headers):
     assert resp.status_code == 400
 
 
+@pytest.mark.parametrize("tf", ["M1", "M5", "M15", "H1", "H4", "D1"])
+def test_candles_accepts_every_supported_timeframe(client, auth_headers, tf):
+    """Spot-check that every entry in SUPPORTED_TIMEFRAMES is reachable
+    end-to-end. Mocking ``ds.get_candles`` skips the actual Dukascopy
+    fetch — we just want to know the router doesn't 400 on a known TF."""
+    with patch("backend.routers.simulator.ds.get_candles", return_value=_fake_candles_df()):
+        resp = client.get(
+            "/api/simulator/candles",
+            params={
+                "symbol": "XAUUSD",
+                "timeframe": tf,
+                "from": "2025-04-14T00:00:00",
+                "to": "2025-04-14T01:00:00",
+            },
+            headers=auth_headers,
+        )
+    assert resp.status_code == 200, f"{tf}: {resp.text}"
+    assert resp.json()["timeframe"] == tf
+
+
+def test_candles_d1_resamples_correctly():
+    """End-to-end resample check for D1 specifically — pandas '1D' rule
+    is sensitive to timezone alignment and was added late, so we want a
+    direct sanity test outside the router's mock path."""
+    from datetime import datetime, timezone
+    from unittest.mock import patch as _patch
+    import pandas as pd
+
+    from backend import dukascopy_service as ds
+
+    # Two trading days, 1440 M1 bars each, hour-pattern OHLC.
+    idx = pd.date_range("2025-04-14 00:00", periods=2 * 1440, freq="1min", tz="UTC")
+    m1 = pd.DataFrame(
+        {
+            "open":   [100.0 + i * 0.01 for i in range(2 * 1440)],
+            "high":   [101.0 + i * 0.01 for i in range(2 * 1440)],
+            "low":    [ 99.0 + i * 0.01 for i in range(2 * 1440)],
+            "close":  [100.5 + i * 0.01 for i in range(2 * 1440)],
+            "volume": [1.0] * (2 * 1440),
+        },
+        index=idx,
+    )
+
+    ds.clear_cache()
+    with _patch.object(ds, "fetch_m1", return_value=m1):
+        d1 = ds.get_candles(
+            "XAUUSD", "D1",
+            datetime(2025, 4, 14, tzinfo=timezone.utc),
+            datetime(2025, 4, 15, 23, 59, tzinfo=timezone.utc),
+        )
+    ds.clear_cache()
+
+    # Two daily candles, one per UTC midnight bucket.
+    assert len(d1) == 2
+    # First daily's open == first M1's open; high/low across the whole day.
+    assert d1.iloc[0]["open"] == 100.0
+    assert d1.iloc[0]["high"] == 101.0 + 1439 * 0.01
+    assert d1.iloc[0]["low"] == 99.0
+
+
 def test_candles_inverted_range(client, auth_headers):
     resp = client.get(
         "/api/simulator/candles",

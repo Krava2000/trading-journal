@@ -40,6 +40,7 @@ _MAX_WINDOW_DAYS_BY_TF: dict[str, int] = {
     "M15": 180,
     "H1":  365,
     "H4":  1825,  # 5 years
+    "D1":  3650,  # 10 years — daily bars stay well under the 5000-row cap
 }
 
 # Hard cap on rows in the response. H4 over years stays well under this; M1
