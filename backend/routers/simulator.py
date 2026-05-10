@@ -29,11 +29,18 @@ from ..symbol_mapping import resolve_symbol
 
 router = APIRouter(prefix="/simulator", tags=["simulator"])
 
-# Window upper bound (days). Dukascopy fetches scale linearly with range —
-# 60 days of M1 is ~86k candles; reading that just to drop 80k of them is
-# silly. The Replay UI never asks for more than a couple of days, but Phase 2
-# simulation could; this bound is intentionally generous.
-_MAX_WINDOW_DAYS = 60
+# Per-timeframe window cap. Dukascopy fetch cost scales with the number of
+# minute-bars it has to deliver — 60 days of M1 is ~86k candles, but H4 over
+# the same span is 360. So we let coarse timeframes pull a much wider window
+# (e.g. a multi-week H4 trade still fits inside the 5y limit) while keeping
+# M1 tight enough that a typo doesn't trigger an enormous fetch.
+_MAX_WINDOW_DAYS_BY_TF: dict[str, int] = {
+    "M1":  14,    # ~20k bars max — sliced to 5000 for the response
+    "M5":  60,
+    "M15": 180,
+    "H1":  365,
+    "H4":  1825,  # 5 years
+}
 
 # Hard cap on rows in the response. H4 over years stays well under this; M1
 # over months would chew through memory. 5000 covers any sensible replay.
@@ -160,8 +167,12 @@ def get_candles(
         raise HTTPException(status_code=400, detail="`from` must be earlier than `to`")
 
     span_days = max(1, int((to - from_).total_seconds() // 86400) + 1)
-    if span_days > _MAX_WINDOW_DAYS:
-        raise HTTPException(status_code=400, detail=f"Window too wide; limit is {_MAX_WINDOW_DAYS} days")
+    max_days = _MAX_WINDOW_DAYS_BY_TF[timeframe]
+    if span_days > max_days:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Window too wide for {timeframe}; limit is {max_days} days",
+        )
 
     df = ds.get_candles(canonical, timeframe, from_, to)
     if len(df) > _MAX_RESPONSE_ROWS:
