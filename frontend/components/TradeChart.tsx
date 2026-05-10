@@ -179,18 +179,28 @@ export default function TradeChart({
   // reveals candles into a fixed viewport rather than scrolling the chart
   // every tick. Re-pins whenever a new candle window arrives (e.g. when the
   // user switches timeframe).
+  //
+  // Bails when the series has no data yet — ``setVisibleRange`` throws
+  // "Value is null" if called before ``setData`` lands its first non-empty
+  // batch, which can happen on the initial render where ``revealed`` is 0.
+  // ``fitContent`` is a safe fallback if lightweight-charts decides the
+  // requested range is invalid for any other reason.
   const lastFittedKeyRef = useRef<string>("");
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || candles.length === 0) return;
+    if (!chart || candles.length === 0 || visible.length === 0) return;
     const key = `${candles[0].time}-${candles[candles.length - 1].time}`;
     if (key === lastFittedKeyRef.current) return;
-    lastFittedKeyRef.current = key;
-    chart.timeScale().setVisibleRange({
-      from: candles[0].time as UTCTimestamp,
-      to: candles[candles.length - 1].time as UTCTimestamp,
-    });
-  }, [candles]);
+    try {
+      chart.timeScale().setVisibleRange({
+        from: candles[0].time as UTCTimestamp,
+        to: candles[candles.length - 1].time as UTCTimestamp,
+      });
+      lastFittedKeyRef.current = key;
+    } catch {
+      chart.timeScale().fitContent();
+    }
+  }, [candles, visible.length]);
 
   // ── Price lines (entry / SL / TP / exit) ──────────────────────────────────
   useEffect(() => {
