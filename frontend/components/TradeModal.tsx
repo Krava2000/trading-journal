@@ -3,8 +3,10 @@ import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
-import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle } from "lucide-react";
+import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle, Play } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSetupChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
+import { useReplayResolve } from "@/lib/simulator";
+import ReplayModal from "@/components/ReplayModal";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { usePaywallStore } from "@/store/paywall";
@@ -200,6 +202,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const [showConfluenceDropdown, setShowConfluenceDropdown] = useState(false);
   const confDropdownRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
+  const [showReplay, setShowReplay] = useState(false);
+  // Replay button visibility: gated to Pro plan + saved trade + a symbol the
+  // simulator has data for. The resolve query is enabled only when those
+  // preconditions are met so we don't spam /resolve on every modal open.
+  const replayEligible = !!trade && (_sub?.plan || "free") !== "free" && !!trade.symbol;
+  const replayResolve = useReplayResolve(replayEligible ? trade!.symbol : null);
+  const replayAvailable = replayEligible && replayResolve.data?.supported === true;
   const [error, setError] = useState("");
 
   // Images state
@@ -469,7 +478,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
         />
       )}
 
-      <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog open={!showReplay} onOpenChange={(open) => { if (!open && !showReplay) onClose(); }}>
         <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true}>
           <DialogHeader>
             <DialogTitle>{trade ? t("modal.editTrade") : t("modal.newTrade")}</DialogTitle>
@@ -1073,6 +1082,12 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               ) : error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
+                {replayAvailable && (
+                  <Button type="button" variant="outline" onClick={() => setShowReplay(true)}>
+                    <Play size={14} className="mr-1.5" />
+                    {t("replay.button")}
+                  </Button>
+                )}
                 <Button type="button" variant="ghost" onClick={onClose}>
                   {readOnly ? t("modal.cancel") : t("modal.cancel")}
                 </Button>
@@ -1087,6 +1102,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
           </form>
         </DialogContent>
       </Dialog>
+      {trade && (
+        <ReplayModal
+          trade={trade}
+          open={showReplay}
+          onClose={() => setShowReplay(false)}
+        />
+      )}
     </>
   );
 }

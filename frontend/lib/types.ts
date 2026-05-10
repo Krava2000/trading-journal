@@ -425,3 +425,34 @@ export interface AdminTicketDetail {
   updated_at: string | null;
   messages: TicketMessage[];
 }
+
+// ── Trade Replay / Simulator ────────────────────────────────────────────────
+export type SimulatorTimeframe = "M1" | "M5" | "M15" | "H1" | "H4";
+export type SimulatorAssetClass = "forex" | "metal" | "crypto" | "index";
+
+export interface SimulatorInstrument {
+  symbol: string;
+  display_name: string;
+  asset_class: SimulatorAssetClass;
+}
+
+export interface Candle {
+  time: number;        // UNIX seconds (UTC)
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface CandlesResponse {
+  symbol: string;
+  timeframe: SimulatorTimeframe;
+  candles: Candle[];
+}
+
+export interface ReplayResolveResult {
+  raw: string;
+  canonical: string | null;
+  supported: boolean;
+}

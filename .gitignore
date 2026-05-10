@@ -69,3 +69,4 @@ dnevnik-db-backups-*.json
 
 # Per-process runtime state (daily demo-login counter)
 backend/demo_counters.json
+
