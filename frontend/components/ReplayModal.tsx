@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useReplayResolve, useSimulatorCandles } from "@/lib/simulator";
+import { findEventCandleIndex, useReplayResolve, useSimulatorCandles } from "@/lib/simulator";
 import { Trade, SimulatorTimeframe } from "@/lib/types";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
@@ -79,8 +79,14 @@ function loadBrokerTz(accountId: number): number {
 // stop-motion film.
 const BASE_TICK_MS = 700;
 
-const CONTEXT_BEFORE = 50; // candles to show before entry
-const CONTEXT_AFTER = 20;  // candles to show after exit (or open trade's "now")
+// Window split into three regions, all in candles of the active timeframe:
+//   [ ──── CONTEXT_PRELOADED ──── │ ── CONTEXT_BEFORE ── │ trade │ CONTEXT_AFTER ]
+//                visible at open               animated from Play
+// PRELOADED gives the user enough chart history to read the market context
+// without watching it tick by; BEFORE+trade+AFTER is the actual replay.
+const CONTEXT_PRELOADED = 200;
+const CONTEXT_BEFORE = 50;
+const CONTEXT_AFTER = 20;
 
 /** Pick a timeframe whose candle is small enough to show meaningful price
  *  action across the trade duration but large enough that the window stays
@@ -124,7 +130,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
   const durationMs = Math.max(closeMs - openMs, 60_000);
 
   const [tf, setTf] = useState<SimulatorTimeframe>(() => defaultTimeframe(durationMs));
-  const [speed, setSpeed] = useState<Speed>(1);
+  const [speed, setSpeed] = useState<Speed>(2);
   const [playing, setPlaying] = useState(false);
   const [revealed, setRevealed] = useState(0);
 
@@ -139,7 +145,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
   }
 
   const tfMs = TIMEFRAME_MS[tf];
-  const fromMs = openMs - CONTEXT_BEFORE * tfMs;
+  const fromMs = openMs - (CONTEXT_PRELOADED + CONTEXT_BEFORE) * tfMs;
   const toMs = closeMs + CONTEXT_AFTER * tfMs;
 
   const candlesQuery = useSimulatorCandles({
@@ -153,6 +159,18 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
   // Stable empty-array reference so dependent effects/renders don't re-run
   // on every render while data is loading.
   const candles = useMemo(() => candlesQuery.data?.candles ?? [], [candlesQuery.data]);
+
+  // Index where the animated zone begins. Computed off the actual entry
+  // candle so the "50 bars before entry" leadup stays correct even when
+  // Dukascopy returned fewer pre-trade candles than we asked for (weekend
+  // gaps, end-of-history). Uses the same containing-candle convention as
+  // TradeChart so the slider and entry arrow line up to the same bar.
+  const playbackStart = useMemo(() => {
+    if (candles.length === 0) return 0;
+    const entryIdx = findEventCandleIndex(candles, Math.floor(openMs / 1000));
+    if (entryIdx < 0) return Math.min(CONTEXT_PRELOADED, candles.length);
+    return Math.max(0, entryIdx - CONTEXT_BEFORE);
+  }, [candles, openMs]);
 
   // Auto-advance on play. Reveals one candle per tick; pauses automatically
   // when the end of the window is reached so the user doesn't have to hit
@@ -177,17 +195,15 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
     };
   }, [playing, speed, candles.length]);
 
-  // Once candles arrive, seed the playhead at the start of the window so
-  // the user can press Play and watch the lead-up to the trade unfold.
-  // Skip-to-Entry is one click away if they want to jump in mid-context.
+  // Seed the playhead at the start of the animated zone (50 candles before
+  // entry). Re-seeds whenever the loaded window changes — modal open, TF
+  // switch, broker-tz change all flip the candle data.
   const [seedKey, setSeedKey] = useState<{ open: boolean; first: number | null }>({ open, first: null });
   const firstCandleTime = candles[0]?.time ?? null;
   if (open && (seedKey.open !== open || seedKey.first !== firstCandleTime) && candles.length > 0) {
     setSeedKey({ open, first: firstCandleTime });
-    setRevealed(1); // show one candle so the chart isn't visually empty
+    setRevealed(playbackStart);
   } else if (!open && seedKey.open) {
-    // Reset the seed memory when the modal closes so re-open re-seeds
-    // against the (possibly different) trade's data.
     setSeedKey({ open: false, first: null });
   }
 
@@ -288,7 +304,12 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                 </Select>
 
                 <Select value={String(speed)} onValueChange={(v) => setSpeed(Number(v) as Speed)}>
-                  <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-20">
+                    {/* @base-ui Select.Value would print bare "2" without
+                        the render fn — show "2×" so the trigger matches the
+                        items. */}
+                    <SelectValue>{(v) => `${v}×`}</SelectValue>
+                  </SelectTrigger>
                   <SelectContent>
                     {SPEEDS.map((x) => (
                       <SelectItem key={x} value={String(x)} label={`${x}×`}>{x}×</SelectItem>
@@ -335,11 +356,17 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                 <SkipForward size={16} />
               </Button>
 
+              {/* Slider spans only the animated tail (CONTEXT_BEFORE + trade
+                  + CONTEXT_AFTER). The preloaded context is always visible
+                  and not part of playback progress. Range starts at the
+                  computed ``playbackStart`` so the slider lines up with
+                  the actual entry candle no matter how many bars Dukascopy
+                  returned for the lead-up. */}
               <input
                 type="range"
-                min={0}
+                min={playbackStart}
                 max={candles.length}
-                value={revealed}
+                value={Math.max(revealed, playbackStart)}
                 onChange={(e) => {
                   setPlaying(false);
                   setRevealed(Number(e.target.value));
@@ -348,7 +375,9 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
               />
 
               <span className="text-xs text-muted-foreground w-20 text-right tabular-nums">
-                {revealed} / {candles.length}
+                {Math.max(0, revealed - playbackStart)}
+                {" / "}
+                {Math.max(0, candles.length - playbackStart)}
               </span>
             </div>
           </>
