@@ -203,12 +203,19 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
   const confDropdownRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [showReplay, setShowReplay] = useState(false);
-  // Replay button visibility: gated to Pro plan + saved trade + a symbol the
-  // simulator has data for. The resolve query is enabled only when those
-  // preconditions are met so we don't spam /resolve on every modal open.
-  const replayEligible = !!trade && (_sub?.plan || "free") !== "free" && !!trade.symbol;
-  const replayResolve = useReplayResolve(replayEligible ? trade!.symbol : null);
-  const replayAvailable = replayEligible && replayResolve.data?.supported === true;
+  // Replay availability:
+  //   - Active (paid plan, saved trade, resolvable symbol)
+  //   - Locked (free plan, saved trade) → click opens the paywall
+  //   - Hidden (no trade, or paid user with unsupported symbol, or
+  //     subscription still loading — avoids a "locked → unlocked" flash
+  //     for paid users on first paint).
+  // The resolve query only fires for paid users with a symbol — free
+  // users would just get a 403 anyway.
+  const subscriptionLoaded = _sub !== undefined;
+  const isPaid = (_sub?.plan || "free") !== "free";
+  const replayResolve = useReplayResolve(isPaid && trade?.symbol ? trade.symbol : null);
+  const replayActive = subscriptionLoaded && !!trade && isPaid && replayResolve.data?.supported === true;
+  const replayLocked = subscriptionLoaded && !!trade && !isPaid;
   const [error, setError] = useState("");
 
   // Images state
@@ -1082,11 +1089,30 @@ export default function TradeModal({ trade, accounts, onClose, onSaved }: Props)
                 </div>
               ) : error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
               <div className="flex gap-3">
-                {replayAvailable && (
+                {replayActive && (
                   <Button type="button" variant="outline" onClick={() => setShowReplay(true)}>
                     <Play size={14} className="mr-1.5" />
                     {t("replay.button")}
                   </Button>
+                )}
+                {replayLocked && (
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => usePaywallStore.getState().show("replay")}
+                          >
+                            <Lock size={14} className="mr-1.5" />
+                            {t("replay.button")}
+                          </Button>
+                        }
+                      />
+                      <TooltipContent>{t("plan.required", { plan: "PRO" })}</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 )}
                 <Button type="button" variant="ghost" onClick={onClose}>
                   {readOnly ? t("modal.cancel") : t("modal.cancel")}

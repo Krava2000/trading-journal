@@ -1,17 +1,18 @@
 """Dukascopy historical-data fetcher for Trade Replay + Simulator.
 
-On-demand only: every request hits Dukascopy via ``dukascopy-python``,
-resamples M1 to the requested timeframe in memory, and returns. No
-disk persistence — the ``_BAR_CACHE`` below dedupes overlapping
-requests, and the frontend's TanStack Query cache holds results for
-the lifetime of the Replay session.
+Fetches at the requested interval directly (no M1 → resample funnel) and
+caches whole windows in memory by ``(symbol, timeframe, start, end)``.
+This keeps D1 over a year fast (one Dukascopy call returning ~250 daily
+bars) and M1 over an hour fast for the same reason — both paths look
+identical to the caller.
 
 Trade-offs:
-- Pro: no disk usage, no daily sync daemon, no stale data, no cold-start
-  bootstrap.
-- Con: every Replay open pays a few seconds of Dukascopy latency the
-  first time. The per-bar cache makes follow-up opens (TF switches,
-  overlapping windows, second user replaying the same trade) instant.
+- Pro: no disk usage, no daemon, no pagination death on wide D1 windows,
+  one ~simple cache layer.
+- Con: overlapping requests don't share data (only exact-window matches
+  hit). Acceptable for Phase 1 Replay where each trade has its own
+  window; if Phase 2 simulator needs sliding-window reuse, we'll bring
+  back per-bar caching at that point.
 """
 from __future__ import annotations
 
@@ -56,12 +57,10 @@ logger = logging.getLogger(__name__)
 
 
 # ── Tunables ───────────────────────────────────────────────────────────────────
-# Cache holds individual M1 bars. ~150 bytes/bar × 60_000 ≈ 9 MB max — covers
-# ~1000 hours of one symbol or a healthy mix of a dozen instruments. Tune via
+# Cache holds whole-window OHLCV frames keyed by (symbol, tf, start, end).
+# 200 entries × ~30 KB DataFrame ≈ 6 MB max — negligible. Tune via
 # ``set_cache_capacity``.
-_BAR_CACHE_MAXSIZE = 60_000
-
-_MINUTE = 60  # seconds in a minute
+_CACHE_MAXSIZE = 200
 
 
 # ── Instrument registry ────────────────────────────────────────────────────────
@@ -111,38 +110,44 @@ SUPPORTED_INSTRUMENTS: dict[str, Instrument] = {
 
 # ── Timeframes ────────────────────────────────────────────────────────────────
 
-# Names exposed externally → pandas resample rule. We always pull M1 from
-# Dukascopy and resample locally — Dukascopy can serve other intervals
-# directly but its native resampling is server-side and slower for the
-# small windows we care about here.
-SUPPORTED_TIMEFRAMES: dict[str, str] = {
-    "M1":  "1min",
-    "M5":  "5min",
-    "M15": "15min",
-    "H1":  "1h",
-    "H4":  "4h",
-    "D1":  "1D",
+# Canonical TF names → Dukascopy interval constants. Fetches go through the
+# native interval so we never pull M1 just to aggregate it — D1 over a year
+# is 250 native bars vs. 360k M1 bars.
+_DUKA_INTERVAL_BY_TF: dict[str, str] = {
+    "M1":  dukascopy_python.INTERVAL_MIN_1,
+    "M5":  dukascopy_python.INTERVAL_MIN_5,
+    "M15": dukascopy_python.INTERVAL_MIN_15,
+    "H1":  dukascopy_python.INTERVAL_HOUR_1,
+    "H4":  dukascopy_python.INTERVAL_HOUR_4,
+    "D1":  dukascopy_python.INTERVAL_DAY_1,
 }
+
+# Public set of supported timeframe names. Used as ``in`` membership checks
+# from the router; the values aren't read anywhere.
+SUPPORTED_TIMEFRAMES: tuple[str, ...] = tuple(_DUKA_INTERVAL_BY_TF.keys())
 
 
 # ── Dukascopy fetch ────────────────────────────────────────────────────────────
 
-def fetch_m1(symbol: str, start: datetime, end: datetime) -> pd.DataFrame:
-    """Download M1 BID candles for ``symbol`` between ``start`` and ``end``.
+def fetch_native(symbol: str, timeframe: str, start: datetime, end: datetime) -> pd.DataFrame:
+    """Fetch ``timeframe`` bars directly from Dukascopy.
 
     Returns a DataFrame indexed by UTC timestamp with columns
-    ``[open, high, low, close, volume]``. Empty DataFrame if nothing is
-    available (e.g. weekends for FX). ``start``/``end`` must be tz-aware UTC.
+    ``[open, high, low, close, volume]``. Empty DataFrame for periods
+    Dukascopy has no data for (e.g. weekend gaps for FX). ``start`` and
+    ``end`` must be tz-aware UTC datetimes.
     """
     if symbol not in SUPPORTED_INSTRUMENTS:
         raise ValueError(f"Unsupported symbol: {symbol}")
+    if timeframe not in _DUKA_INTERVAL_BY_TF:
+        raise ValueError(f"Unsupported timeframe: {timeframe}")
     if start.tzinfo is None or end.tzinfo is None:
         raise ValueError("start/end must be tz-aware UTC datetimes")
 
     inst = SUPPORTED_INSTRUMENTS[symbol]
     df = dukascopy_python.fetch(
         inst.duka_id,
-        dukascopy_python.INTERVAL_MIN_1,
+        _DUKA_INTERVAL_BY_TF[timeframe],
         dukascopy_python.OFFER_SIDE_BID,
         start.astimezone(timezone.utc),
         end.astimezone(timezone.utc),
@@ -152,141 +157,76 @@ def fetch_m1(symbol: str, start: datetime, end: datetime) -> pd.DataFrame:
     return df[["open", "high", "low", "close", "volume"]]
 
 
-# ── Resampling ─────────────────────────────────────────────────────────────────
-
-_OHLCV_AGG = {
-    "open": "first",
-    "high": "max",
-    "low": "min",
-    "close": "last",
-    "volume": "sum",
-}
-
-
-def resample(df: pd.DataFrame, timeframe: str) -> pd.DataFrame:
-    """Resample an M1 OHLCV DataFrame into one of ``SUPPORTED_TIMEFRAMES``.
-
-    Pass-through for ``M1`` so callers can use one code path. Empty groups
-    (gaps in M1 — weekends, holidays) are dropped so the output stays a
-    contiguous candle stream.
-    """
-    if timeframe not in SUPPORTED_TIMEFRAMES:
-        raise ValueError(f"Unsupported timeframe: {timeframe}")
-    if timeframe == "M1" or df.empty:
-        return df
-
-    rule = SUPPORTED_TIMEFRAMES[timeframe]
-    out = (
-        df.resample(rule, label="left", closed="left")
-        .agg(_OHLCV_AGG)
-        .dropna(subset=["open"])
-    )
-    return out
-
-
-# ── Per-bar in-memory cache ────────────────────────────────────────────────────
-# Cache key is ``(symbol, minute_epoch)`` so overlapping requests share data:
-# user A pulled minutes 10–20, user B asks for 15–25 → only 20–25 hit the
-# network. Same gain when one user changes timeframe (the wider H1 window is
-# a superset of the M1 window).
+# ── Window-level cache + concurrent-fetch dedup ────────────────────────────────
+# Historical Dukascopy data is immutable, so a process-local cache is safe.
+# Cache key is ``(symbol, timeframe, start_minute, end_minute)`` — epochs
+# floored to the minute so requests with millisecond drift hit the same entry.
 #
-# Eviction: simple LRU via ``OrderedDict.move_to_end``. Concurrent identical
-# fetches dedupe through ``_INFLIGHT`` — only one thread actually fetches,
-# the rest wait on the same Event.
+# ``_INFLIGHT`` covers the brief window between cache miss and cache write:
+# without it, two parallel fetches for the same window would each call
+# Dukascopy. With it, the second caller blocks on an Event until the first
+# finishes, then reads the populated cache.
 
-_BAR_CACHE: "OrderedDict[tuple[str, int], dict[str, float]]" = OrderedDict()
-_BAR_CACHE_LOCK = Lock()
-
-# (symbol, range_start, range_end) → Event signalled when the fetch finishes.
-# Ranges are deduped per-call, not per-bar — collisions are rare enough that
-# storing 86k events for a wide window isn't worth it.
-_INFLIGHT: dict[tuple[str, int, int], Event] = {}
-_INFLIGHT_LOCK = Lock()
-
+_CACHE: "OrderedDict[tuple[str, str, int, int], pd.DataFrame]" = OrderedDict()
+_CACHE_LOCK = Lock()
 _CACHE_HITS = 0
 _CACHE_MISSES = 0
+
+_INFLIGHT: dict[tuple[str, str, int, int], Event] = {}
+_INFLIGHT_LOCK = Lock()
+
+_MINUTE = 60  # seconds
 
 
 def _floor_to_minute(ts: int) -> int:
     return ts - (ts % _MINUTE)
 
 
-def _scan_cache(
-    symbol: str, start_min: int, end_min: int
-) -> tuple[list[tuple[int, int]], list[dict[str, float] | None]]:
-    """Single pass over the requested minute range, holding the cache lock
-    once. Returns ``(missing_ranges, bars)`` where ``bars`` mirrors the
-    requested grid (``None`` for missing minutes) and ``missing_ranges`` is
-    a list of inclusive ``(rs, re)`` gaps.
-
-    Keeping reads + LRU bumps + miss/hit counting in one walk avoids
-    re-walking the grid for ``_read_window`` and stops minute-granular
-    lock thrash on wide windows.
-    """
+def _cache_get(key: tuple[str, str, int, int]) -> pd.DataFrame | None:
     global _CACHE_HITS, _CACHE_MISSES
-
-    bars: list[dict[str, float] | None] = []
-    ranges: list[tuple[int, int]] = []
-    run_start: int | None = None
-    run_end: int | None = None
-    hits = 0
-    misses = 0
-
-    with _BAR_CACHE_LOCK:
-        t = start_min
-        while t <= end_min:
-            bar = _BAR_CACHE.get((symbol, t))
-            if bar is None:
-                misses += 1
-                bars.append(None)
-                if run_start is None:
-                    run_start = t
-                run_end = t
-            else:
-                hits += 1
-                _BAR_CACHE.move_to_end((symbol, t))
-                bars.append(bar)
-                if run_start is not None:
-                    ranges.append((run_start, run_end))  # type: ignore[arg-type]
-                    run_start = None
-                    run_end = None
-            t += _MINUTE
-        if run_start is not None:
-            ranges.append((run_start, run_end))  # type: ignore[arg-type]
-
-    _CACHE_HITS += hits
-    _CACHE_MISSES += misses
-    return ranges, bars
+    with _CACHE_LOCK:
+        df = _CACHE.get(key)
+        if df is None:
+            _CACHE_MISSES += 1
+            return None
+        _CACHE.move_to_end(key)
+        _CACHE_HITS += 1
+        return df
 
 
-def _store_bars(symbol: str, df: pd.DataFrame) -> None:
-    """Insert every bar from ``df`` into the cache and evict the oldest
-    entries until we're back under the cap. Single lock for the whole
-    batch."""
-    if df.empty:
-        return
-    with _BAR_CACHE_LOCK:
-        for ts, row in df.iterrows():
-            minute_ts = int(ts.timestamp())
-            key = (symbol, minute_ts)
-            _BAR_CACHE[key] = {
-                "open":   float(row["open"]),
-                "high":   float(row["high"]),
-                "low":    float(row["low"]),
-                "close":  float(row["close"]),
-                "volume": float(row["volume"]),
-            }
-            _BAR_CACHE.move_to_end(key)
-        while len(_BAR_CACHE) > _BAR_CACHE_MAXSIZE:
-            _BAR_CACHE.popitem(last=False)
+def _cache_put(key: tuple[str, str, int, int], df: pd.DataFrame) -> None:
+    with _CACHE_LOCK:
+        _CACHE[key] = df
+        _CACHE.move_to_end(key)
+        while len(_CACHE) > _CACHE_MAXSIZE:
+            _CACHE.popitem(last=False)
 
 
-def _fetch_with_dedup(symbol: str, rs: int, re: int) -> None:
-    """Fetch a contiguous minute range from Dukascopy, ensuring concurrent
-    callers asking for the *same* range only trigger one network call.
-    Late callers wait on an ``Event`` then read straight out of the cache.
+def get_candles(symbol: str, timeframe: str, start: datetime, end: datetime) -> pd.DataFrame:
+    """Pull bars covering [start, end] at ``timeframe``.
+
+    Cached by exact window (floored to minute). Identical re-requests are
+    served from memory; different windows go through to Dukascopy. Two
+    parallel fetches for the same window dedupe through ``_INFLIGHT``
+    rather than each hitting the network.
+
+    All input validation happens in ``fetch_native``; we don't redo it
+    here.
     """
-    key = (symbol, rs, re)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise ValueError("start/end must be tz-aware UTC datetimes")
+
+    start_epoch = _floor_to_minute(int(start.astimezone(timezone.utc).timestamp()))
+    end_epoch = _floor_to_minute(int(end.astimezone(timezone.utc).timestamp()))
+    if start_epoch >= end_epoch:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+
+    key = (symbol, timeframe, start_epoch, end_epoch)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
+    # Either claim the in-flight slot ourselves or wait on an existing one.
     waiter: Event | None = None
     with _INFLIGHT_LOCK:
         if key in _INFLIGHT:
@@ -295,19 +235,19 @@ def _fetch_with_dedup(symbol: str, rs: int, re: int) -> None:
             _INFLIGHT[key] = Event()
 
     if waiter is not None:
-        # Another thread is already fetching this range — block until it
-        # finishes, then return. The cache will have the bars by the time
-        # ``_read_assembled`` runs.
+        # Another thread is already fetching this window — block briefly,
+        # then re-read the cache the leader populated. 30s timeout is well
+        # above any sane Dukascopy fetch.
         waiter.wait(timeout=30)
-        return
+        cached = _cache_get(key)
+        if cached is not None:
+            return cached
+        # Timeout / leader failed — fall through to a fresh fetch.
 
     try:
-        start = datetime.fromtimestamp(rs, tz=timezone.utc)
-        # Dukascopy treats the upper bound as exclusive; bump by a minute so
-        # bar at ``re`` is included.
-        end = datetime.fromtimestamp(re + _MINUTE, tz=timezone.utc)
-        df = fetch_m1(symbol, start, end)
-        _store_bars(symbol, df)
+        df = fetch_native(symbol, timeframe, start, end)
+        _cache_put(key, df)
+        return df
     finally:
         with _INFLIGHT_LOCK:
             ev = _INFLIGHT.pop(key, None)
@@ -315,92 +255,32 @@ def _fetch_with_dedup(symbol: str, rs: int, re: int) -> None:
             ev.set()
 
 
-def _bars_to_frame(times: list[int], bars: list[dict[str, float] | None]) -> pd.DataFrame:
-    """Stitch a list of (possibly missing) bars into a DataFrame, skipping
-    minutes that are still ``None`` after the fetch (genuine Dukascopy gaps
-    like weekends)."""
-    rows: list[dict[str, float]] = []
-    kept_times: list[int] = []
-    for t, bar in zip(times, bars):
-        if bar is not None:
-            rows.append(bar)
-            kept_times.append(t)
-    if not rows:
-        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
-    df = pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"])
-    df.index = pd.DatetimeIndex(pd.to_datetime(kept_times, unit="s", utc=True), name="timestamp")
-    return df
-
-
-def get_candles(symbol: str, timeframe: str, start: datetime, end: datetime) -> pd.DataFrame:
-    """Pull M1 covering [start, end], resample to ``timeframe``.
-
-    Per-bar cache: only minutes not already in memory are fetched from
-    Dukascopy. Two replays with overlapping windows share data; switching
-    timeframe on the same trade reuses the M1 bars across the (now wider)
-    window.
-    """
-    if start.tzinfo is None or end.tzinfo is None:
-        raise ValueError("start/end must be tz-aware UTC datetimes")
-
-    start_min = _floor_to_minute(int(start.astimezone(timezone.utc).timestamp()))
-    end_min = _floor_to_minute(int(end.astimezone(timezone.utc).timestamp()))
-    if start_min > end_min:
-        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
-
-    # Pass 1: locate gaps and read whatever's already cached.
-    missing, bars = _scan_cache(symbol, start_min, end_min)
-
-    # Backfill each gap in one Dukascopy round-trip per gap.
-    for rs, re in missing:
-        try:
-            _fetch_with_dedup(symbol, rs, re)
-        except Exception:
-            logger.exception("Dukascopy fetch failed for %s %d..%d", symbol, rs, re)
-            # Keep going — partial data is better than 500ing the request.
-
-    # Pass 2: re-read just the previously-missing minutes (the rest is
-    # already in ``bars`` from pass 1). Cheap because the lock is held once.
-    if missing:
-        with _BAR_CACHE_LOCK:
-            for i, t in enumerate(range(start_min, end_min + _MINUTE, _MINUTE)):
-                if bars[i] is None:
-                    bar = _BAR_CACHE.get((symbol, t))
-                    if bar is not None:
-                        bars[i] = bar
-                        _BAR_CACHE.move_to_end((symbol, t))
-
-    times = list(range(start_min, end_min + _MINUTE, _MINUTE))
-    m1 = _bars_to_frame(times, bars)
-    return resample(m1, timeframe)
-
-
 # ── Cache introspection / admin ────────────────────────────────────────────────
 
 @dataclass
 class CacheInfo:
-    bars: int
+    entries: int    # cached windows currently in memory
     maxsize: int
     hits: int
     misses: int
 
 
 def cache_info() -> CacheInfo:
-    """Snapshot of the bar cache state. Exposed for debugging and a
-    potential future ``/_cache`` admin endpoint."""
+    """Snapshot of the cache state. Exposed for debugging and a potential
+    future ``/_cache`` admin endpoint."""
     return CacheInfo(
-        bars=len(_BAR_CACHE),
-        maxsize=_BAR_CACHE_MAXSIZE,
+        entries=len(_CACHE),
+        maxsize=_CACHE_MAXSIZE,
         hits=_CACHE_HITS,
         misses=_CACHE_MISSES,
     )
 
 
 def clear_cache() -> None:
-    """Drop all cached bars. Used by tests."""
+    """Drop all cached windows. Used by tests."""
     global _CACHE_HITS, _CACHE_MISSES
-    with _BAR_CACHE_LOCK:
-        _BAR_CACHE.clear()
+    with _CACHE_LOCK:
+        _CACHE.clear()
     with _INFLIGHT_LOCK:
         _INFLIGHT.clear()
     _CACHE_HITS = 0
@@ -410,8 +290,8 @@ def clear_cache() -> None:
 def set_cache_capacity(n: int) -> None:
     """Resize the cache. Tests use this to force eviction without filling
     the production-sized cache; production never calls it."""
-    global _BAR_CACHE_MAXSIZE
-    with _BAR_CACHE_LOCK:
-        _BAR_CACHE_MAXSIZE = n
-        while len(_BAR_CACHE) > _BAR_CACHE_MAXSIZE:
-            _BAR_CACHE.popitem(last=False)
+    global _CACHE_MAXSIZE
+    with _CACHE_LOCK:
+        _CACHE_MAXSIZE = n
+        while len(_CACHE) > _CACHE_MAXSIZE:
+            _CACHE.popitem(last=False)

@@ -212,44 +212,121 @@ def test_candles_accepts_every_supported_timeframe(client, auth_headers, tf):
     assert resp.json()["timeframe"] == tf
 
 
-def test_candles_d1_resamples_correctly():
-    """End-to-end resample check for D1 specifically — pandas '1D' rule
-    is sensitive to timezone alignment and was added late, so we want a
-    direct sanity test outside the router's mock path."""
+def test_candles_d1_uses_native_fetch():
+    """D1 hits Dukascopy at the native daily interval — one call returns
+    the daily bars instead of pulling hundreds of thousands of M1 bars
+    and aggregating them locally."""
     from datetime import datetime, timezone
     from unittest.mock import patch as _patch
     import pandas as pd
 
     from backend import dukascopy_service as ds
 
-    # Two trading days, 1440 M1 bars each, hour-pattern OHLC.
-    idx = pd.date_range("2025-04-14 00:00", periods=2 * 1440, freq="1min", tz="UTC")
-    m1 = pd.DataFrame(
+    # Three native daily bars — what Dukascopy itself would return.
+    idx = pd.date_range("2025-04-14", periods=3, freq="1D", tz="UTC")
+    daily = pd.DataFrame(
         {
-            "open":   [100.0 + i * 0.01 for i in range(2 * 1440)],
-            "high":   [101.0 + i * 0.01 for i in range(2 * 1440)],
-            "low":    [ 99.0 + i * 0.01 for i in range(2 * 1440)],
-            "close":  [100.5 + i * 0.01 for i in range(2 * 1440)],
-            "volume": [1.0] * (2 * 1440),
+            "open":   [100.0, 105.0, 110.0],
+            "high":   [108.0, 112.0, 118.0],
+            "low":    [ 98.0, 103.0, 107.0],
+            "close":  [105.0, 110.0, 115.0],
+            "volume": [  1.0,   2.0,   3.0],
         },
         index=idx,
     )
 
     ds.clear_cache()
-    with _patch.object(ds, "fetch_m1", return_value=m1):
+    with _patch.object(ds, "fetch_native", return_value=daily) as native_mock:
         d1 = ds.get_candles(
             "XAUUSD", "D1",
             datetime(2025, 4, 14, tzinfo=timezone.utc),
-            datetime(2025, 4, 15, 23, 59, tzinfo=timezone.utc),
+            datetime(2025, 4, 17, tzinfo=timezone.utc),
         )
     ds.clear_cache()
 
-    # Two daily candles, one per UTC midnight bucket.
-    assert len(d1) == 2
-    # First daily's open == first M1's open; high/low across the whole day.
+    assert len(d1) == 3
+    assert native_mock.call_count == 1
+    # OHLC pass through unchanged from Dukascopy.
     assert d1.iloc[0]["open"] == 100.0
-    assert d1.iloc[0]["high"] == 101.0 + 1439 * 0.01
-    assert d1.iloc[0]["low"] == 99.0
+    assert d1.iloc[1]["close"] == 110.0
+
+
+def test_candles_h1_h4_use_native_fetch():
+    """H1 and H4 also fetch natively (same path as everything else now)."""
+    from datetime import datetime, timezone
+    from unittest.mock import patch as _patch
+    import pandas as pd
+
+    from backend import dukascopy_service as ds
+
+    bars = pd.DataFrame(
+        {"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1.0]},
+        index=pd.DatetimeIndex(["2025-04-14 00:00"], tz="UTC"),
+    )
+
+    for tf in ("H1", "H4"):
+        ds.clear_cache()
+        with _patch.object(ds, "fetch_native", return_value=bars) as native_mock:
+            ds.get_candles(
+                "XAUUSD", tf,
+                datetime(2025, 4, 14, tzinfo=timezone.utc),
+                datetime(2025, 4, 14, 23, 59, tzinfo=timezone.utc),
+            )
+        assert native_mock.call_count == 1, tf
+    ds.clear_cache()
+
+
+def test_candles_m_series_use_native_fetch():
+    """All TFs (including M1/M5/M15) now fetch directly at the native
+    interval — no more M1 → resample funnel for any timeframe."""
+    from datetime import datetime, timezone
+    from unittest.mock import patch as _patch
+    import pandas as pd
+
+    from backend import dukascopy_service as ds
+
+    bars = pd.DataFrame(
+        {"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1.0]},
+        index=pd.DatetimeIndex(["2025-04-14 00:00"], tz="UTC"),
+    )
+
+    for tf in ("M1", "M5", "M15"):
+        ds.clear_cache()
+        with _patch.object(ds, "fetch_native", return_value=bars) as native_mock:
+            ds.get_candles(
+                "XAUUSD", tf,
+                datetime(2025, 4, 14, 0, 0, tzinfo=timezone.utc),
+                datetime(2025, 4, 14, 0, 59, tzinfo=timezone.utc),
+            )
+        assert native_mock.call_count == 1, tf
+        # call passes the requested TF through to Dukascopy directly
+        assert native_mock.call_args.args[1] == tf, tf
+    ds.clear_cache()
+
+
+def test_candles_native_cache_dedups_repeat_request():
+    """Same coarse-TF window twice → one Dukascopy call, second hits cache."""
+    from datetime import datetime, timezone
+    from unittest.mock import patch as _patch
+    import pandas as pd
+
+    from backend import dukascopy_service as ds
+
+    bars = pd.DataFrame(
+        {"open": [1.0], "high": [1.0], "low": [1.0], "close": [1.0], "volume": [1.0]},
+        index=pd.DatetimeIndex(["2025-04-14"], tz="UTC"),
+    )
+
+    ds.clear_cache()
+    with _patch.object(ds, "fetch_native", return_value=bars) as native_mock:
+        for _ in range(3):
+            ds.get_candles(
+                "XAUUSD", "D1",
+                datetime(2025, 4, 14, tzinfo=timezone.utc),
+                datetime(2025, 4, 17, tzinfo=timezone.utc),
+            )
+    ds.clear_cache()
+    assert native_mock.call_count == 1
 
 
 def test_candles_inverted_range(client, auth_headers):
