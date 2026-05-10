@@ -3075,8 +3075,10 @@ async def import_mapped(
         v = v.strip()
         for fmt in [
             "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y.%m.%d %H:%M:%S",
+            "%Y/%m/%d %H:%M:%S",
             "%d.%m.%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%m/%d/%Y %H:%M:%S",
-            "%Y-%m-%d %H:%M", "%d.%m.%Y %H:%M", "%Y-%m-%d", "%d.%m.%Y",
+            "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M",
+            "%d.%m.%Y %H:%M", "%Y-%m-%d", "%Y/%m/%d", "%d.%m.%Y",
             "%y-%m-%d %H:%M:%S",
         ]:
             try:
