@@ -1468,6 +1468,14 @@ _BINANCE_HEADERS = {"uid", "time", "symbol", "side", "price", "quantity",
 _BYBIT_HEADERS = {"currency", "contract", "type", "direction", "quantity",
                   "filled price", "fee paid", "cash flow", "action", "orderid", "time"}
 
+# TradingView-style "analytics" CSV export. Common headers seen in the wild
+# include the typo `initalSL` and the rPnL/uPnL pair — fingerprint enough that
+# accidental matches are unlikely. Pair values look like "OANDA:XAUUSD" with
+# an exchange prefix.
+_TV_ANALYTICS_HEADERS = {"id", "datestart", "dateend", "pair", "side",
+                         "entryprice", "avgcloseprice", "rpnl", "amount",
+                         "idealtp"}
+
 
 def _is_binance_csv(header_row: list[str]) -> bool:
     """Check if CSV header matches Binance Futures Trade History format."""
@@ -1479,6 +1487,12 @@ def _is_bybit_csv(header_row: list[str]) -> bool:
     """Check if CSV header matches Bybit UM Transaction Log format."""
     lower = {h.strip().lower() for h in header_row}
     return _BYBIT_HEADERS.issubset(lower)
+
+
+def _is_tv_analytics_csv(header_row: list[str]) -> bool:
+    """Check if CSV header matches TradingView-style analytics export."""
+    lower = {h.strip().lower() for h in header_row}
+    return _TV_ANALYTICS_HEADERS.issubset(lower)
 
 
 def _is_ctrader_statement_csv(preview: str) -> bool:
@@ -2234,6 +2248,8 @@ async def import_csv(
             return _import_binance_csv(db, content, account_id, import_currency, offset)
         if _is_bybit_csv(header_cols):
             return _import_bybit_csv(db, content, account_id, import_currency)
+        if _is_tv_analytics_csv(header_cols):
+            return _import_tv_analytics_csv(db, content, account_id, import_currency)
         if _is_ctrader_statement_csv(preview):
             return _import_ctrader_csv(db, content, account_id, import_currency)
         # QUIK: try semicolon and tab headers, or Lua format
@@ -2613,6 +2629,161 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
     for t in without_key:
         db.add(TradeModel(**t))
         inserted += 1
+
+    db.commit()
+    return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
+
+
+# ─── TradingView-style analytics CSV ─────────────────────────────────────────
+
+def _parse_tv_analytics_csv(content: bytes, account_id: int) -> list[dict]:
+    """Parse a TV-style analytics CSV: one row per trade with rPnL / entryPrice
+    / avgClosePrice / dateStart / dateEnd / pair / side / amount and similar
+    columns. Symbols come prefixed (e.g. ``OANDA:XAUUSD``) — the prefix is
+    stripped so the trade stores the bare instrument symbol.
+    """
+    from ..models import TradeDirection, TradeStatus
+
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("utf-8", errors="replace")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return []
+    field_map = {f.strip().lower(): f for f in reader.fieldnames}
+
+    def g(row, key):
+        return (row.get(field_map.get(key, ""), "") or "").strip()
+
+    def _flt(v):
+        if not v:
+            return None
+        v = v.replace(",", ".").replace(" ", "")
+        try:
+            return float(v)
+        except ValueError:
+            return None
+
+    def _dt(v):
+        v = v.strip()
+        if not v:
+            return None
+        for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S",
+                    "%Y/%m/%d %H:%M",    "%Y-%m-%d %H:%M",
+                    "%Y/%m/%d",          "%Y-%m-%d"):
+            try:
+                return datetime.strptime(v, fmt).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+        return None
+
+    # buy/sell + long/short synonyms. The source ships side as "buy"/"sell" in
+    # practice, but TV-flavored exports occasionally surface long/short — accept
+    # both so we don't silently drop rows the user expected to import.
+    _DIRECTION_MAP = {"buy": "buy", "long": "buy", "sell": "sell", "short": "sell"}
+
+    trades = []
+    for row in reader:
+        symbol_raw = g(row, "pair")
+        if not symbol_raw:
+            continue
+        # OANDA:XAUUSD → XAUUSD. rsplit defends against future formats with
+        # nested namespaces (EXCHANGE:GROUP:SYMBOL → SYMBOL).
+        symbol = symbol_raw.rsplit(":", 1)[-1] if ":" in symbol_raw else symbol_raw
+
+        direction = _DIRECTION_MAP.get(g(row, "side").lower())
+        if direction is None:
+            continue
+
+        entry = _flt(g(row, "entryprice"))
+        exit_p = _flt(g(row, "avgcloseprice"))
+        lots = _flt(g(row, "amount"))
+        pnl = _flt(g(row, "rpnl"))
+        # `initalSL` is the source's own typo — kept verbatim. If a future
+        # export ever fixes it to `initialSL`, fall through to that.
+        sl = _flt(g(row, "initalsl") or g(row, "initialsl"))
+        tp = _flt(g(row, "idealtp"))
+        open_time = _dt(g(row, "datestart"))
+        close_time = _dt(g(row, "dateend"))
+        deal_id = g(row, "id") or None
+
+        if not entry or not lots or not open_time:
+            continue
+
+        # Source has no explicit status column — infer from completion fields.
+        # A row with exit price, P&L, or close time is treated as closed; this
+        # may misclassify rare rows where dateEnd is set on a still-open trade,
+        # but the source never produces such rows in practice.
+        status = "closed" if (exit_p is not None or pnl is not None or close_time) else "open"
+
+        trades.append({
+            "account_id": account_id,
+            "symbol": symbol,
+            "direction": TradeDirection(direction),
+            "status": TradeStatus(status),
+            "entry_price": entry,
+            "exit_price": exit_p,
+            "stop_loss": sl,
+            "take_profit": tp,
+            "lots": lots,
+            "profit_loss": pnl,
+            "commission": 0.0,
+            "swap": 0.0,
+            "open_time": open_time,
+            "close_time": close_time,
+            "external_id": deal_id,
+            "source": "import",
+        })
+    return trades
+
+
+def _import_tv_analytics_csv(db, content: bytes, account_id: int, import_currency: str) -> dict:
+    """Handle TV-style analytics CSV import. Dedup by (user_id, external_id)
+    when the row carries an id; fall back to fuzzy match otherwise."""
+    from ..db_utils import upsert, get_account_user_id
+    from ..models import Trade as TradeModel
+    from sqlalchemy import and_
+
+    trades = _parse_tv_analytics_csv(content, account_id)
+    if not trades:
+        raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
+
+    user_id = get_account_user_id(db, account_id)
+    for t in trades:
+        t["currency"] = import_currency
+        t["user_id"] = user_id
+        t["session"] = _calc_session(t.get("open_time"))
+
+    with_ext = [t for t in trades if t.get("external_id")]
+    without_ext = [t for t in trades if not t.get("external_id")]
+
+    inserted = 0
+    skipped = 0
+
+    if with_ext:
+        ext_ids = [t["external_id"] for t in with_ext]
+        existing = (
+            db.query(TradeModel)
+            .filter(and_(TradeModel.user_id == user_id,
+                         TradeModel.external_id.in_(ext_ids)))
+            .count()
+        )
+        upsert(db, TradeModel, with_ext, ["user_id", "external_id"],
+               ["exit_price", "close_time", "profit_loss", "commission", "swap",
+                "stop_loss", "take_profit", "lots", "entry_price", "session", "status"])
+        inserted += len(with_ext) - existing
+        skipped += existing
+
+    if without_ext:
+        match = _build_fuzzy_matcher(db, user_id, [t for t in without_ext if t.get("close_time")])
+        for t in without_ext:
+            if t.get("close_time") and match(t):
+                skipped += 1
+                continue
+            db.add(TradeModel(**t))
+            inserted += 1
 
     db.commit()
     return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
