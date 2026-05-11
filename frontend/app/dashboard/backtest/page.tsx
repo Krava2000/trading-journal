@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 
 import BacktestChart from "./_chart";
@@ -460,12 +460,31 @@ function BacktestWorkspace({ account }: { account: Account }) {
     }
   };
 
+  // Guard against re-entrant advances. ``advance`` is async and awaits
+  // ``persistClose`` (a POST). With autoplay running and the user clicking
+  // "Вперёд" mid-tick, two advances could overlap — both would see the
+  // same ``openPositions`` snapshot, and an SL/TP exit could be persisted
+  // twice (duplicate POST /trades/). The ref short-circuits a second call
+  // while a previous one is still in flight.
+  const advancingRef = useRef(false);
+
   // Advance: complete the candle that currently contains the playhead (if a
   // partial exists), else reveal the next candle. Either way, currentTime
   // snaps to the close of that bar. Pending limits fill against this bar's
   // OHLC; open positions get SL/TP exit checks.
   const advance = async () => {
+    if (advancingRef.current) return;
     if (effectiveCurrentTime == null || candles.length === 0) return;
+    advancingRef.current = true;
+    try {
+      await advanceImpl();
+    } finally {
+      advancingRef.current = false;
+    }
+  };
+
+  const advanceImpl = async () => {
+    if (effectiveCurrentTime == null) return;
     // Find the bar that contains (or starts at) the playhead. Use the next
     // bar's open as the close — handles variable-length bars (MN1).
     let completingIdx = -1;

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Plus, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Loader2, Pause, Play, Plus, Search, X } from "lucide-react";
 
 import api from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
@@ -13,6 +13,18 @@ import { useT } from "@/lib/useT";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxPortal,
+  ComboboxPositioner,
+  ComboboxTrigger,
+  ComboboxValue,
+} from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -152,6 +164,63 @@ export function CreateAccountDialog({
   );
 }
 
+// ── Searchable instrument picker ─────────────────────────────────────────────
+// Uses our Combobox wrapper because the list is long (26+ symbols) and a
+// plain Select with no search forces the user to scroll past forex pairs to
+// find indices. Filtering is built into ComboboxList — the render-prop only
+// emits items matching the typed query. We control ``inputValue`` so we can
+// clear the search string whenever the popup closes; base-ui's default would
+// otherwise leave the previous query in the input on the next open.
+
+function InstrumentPicker({
+  value,
+  onChange,
+  items,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  items: string[];
+}) {
+  const t = useT();
+  const [inputValue, setInputValue] = useState("");
+  return (
+    <Combobox
+      items={items}
+      value={value}
+      onValueChange={(v) => v && onChange(v)}
+      inputValue={inputValue}
+      onInputValueChange={setInputValue}
+      onOpenChange={(open) => { if (!open) setInputValue(""); }}
+      autoHighlight
+    >
+      <ComboboxTrigger className="w-40">
+        <ComboboxValue />
+      </ComboboxTrigger>
+      <ComboboxPortal>
+        <ComboboxPositioner>
+          <ComboboxPopup>
+            <div className="relative border-b border-border">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <ComboboxInput
+                placeholder={t("backtest.searchInstrument")}
+                className="pl-8"
+              />
+            </div>
+            <ComboboxEmpty>{t("backtest.noMatches")}</ComboboxEmpty>
+            <ComboboxList className="max-h-52 overflow-y-auto p-1">
+              {(item: string) => (
+                <ComboboxItem key={item} value={item}>
+                  {item}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxPopup>
+        </ComboboxPositioner>
+      </ComboboxPortal>
+    </Combobox>
+  );
+}
+
 // ── Pre-Start setup row: instrument + period dates + Start/Reset ─────────────
 
 export function SetupRow({
@@ -186,14 +255,11 @@ export function SetupRow({
     <Card className="p-3 flex-row flex-wrap items-end gap-3">
       <div className="space-y-1">
         <Label className="text-xs">{t("backtest.instrument")}</Label>
-        <Select value={symbol} onValueChange={(v) => v && onChangeSymbol(v)}>
-          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {instruments.map((s) => (
-              <SelectItem key={s} value={s} label={s}>{s}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <InstrumentPicker
+          value={symbol}
+          onChange={onChangeSymbol}
+          items={instruments}
+        />
       </div>
       <div className="space-y-1">
         <Label className="text-xs">{t("backtest.periodStart")}</Label>
@@ -228,6 +294,9 @@ export function SetupRow({
 
 // ── In-backtest controls: TF, Prev/Next, current candle info ─────────────────
 
+const PLAY_SPEEDS = [1, 2, 5, 10] as const;
+type PlaySpeed = typeof PLAY_SPEEDS[number];
+
 export function ControlsCard({
   visibleCount,
   total,
@@ -247,16 +316,80 @@ export function ControlsCard({
   currentTime: number | null;
   currentClose: number | null;
   onPrev: () => void;
-  onNext: () => void;
+  // ``onNext`` is async in practice (advance() awaits trade saves). We type
+  // it permissively so autoplay can ``await`` the promise and pace ticks
+  // after the previous advance has fully committed.
+  onNext: () => void | Promise<void>;
   canPrev: boolean;
   canNext: boolean;
   timeframe: SimulatorTimeframe;
   onChangeTimeframe: (v: SimulatorTimeframe) => void;
 }) {
   const t = useT();
+  const [playing, setPlaying] = useState(false);
+  // Persist the user's chosen speed so a page reload doesn't reset it.
+  // Stored as a number string; validated against the allowed set on read so
+  // garbage in localStorage falls back to the default.
+  const [speed, setSpeed] = useState<PlaySpeed>(() => {
+    if (typeof window === "undefined") return 2;
+    const raw = window.localStorage.getItem("backtest:playSpeed");
+    const n = raw ? Number(raw) : NaN;
+    return (PLAY_SPEEDS as readonly number[]).includes(n) ? (n as PlaySpeed) : 2;
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("backtest:playSpeed", String(speed));
+  }, [speed]);
+
+  // ``advance`` (passed in as ``onNext``) and ``canNext`` are re-created on
+  // every parent render because they close over fast-changing state
+  // (playhead, open positions). If the autoplay effect depended on them
+  // directly, each render would tear the loop down and re-schedule it —
+  // with the parent re-rendering after every advance, the loop would never
+  // settle. Stash the latest values in refs and read them inside the loop
+  // so the effect only re-runs when the user toggles play/pause or changes
+  // speed.
+  const onNextRef = useRef(onNext);
+  const canNextRef = useRef(canNext);
+  useEffect(() => { onNextRef.current = onNext; }, [onNext]);
+  useEffect(() => { canNextRef.current = canNext; }, [canNext]);
+
+  // Autoplay loop. Self-pacing via setTimeout (not setInterval) so we can
+  // await the previous advance before scheduling the next tick — otherwise
+  // a slow trade-save could let ticks pile up. The cancelled flag in the
+  // returned state lets the cleanup short-circuit a tick that's mid-await.
+  // When we hit the end of the data, the loop calls setPlaying(false) and
+  // exits — flipping the play/pause button back to "play" without leaving
+  // a stale timer behind.
+  useEffect(() => {
+    if (!playing) return;
+    const state = { timer: null as number | null, cancelled: false };
+    const delayMs = Math.max(50, Math.floor(1000 / speed));
+    const loop = async () => {
+      if (state.cancelled) return;
+      if (!canNextRef.current) {
+        setPlaying(false);
+        return;
+      }
+      await onNextRef.current();
+      if (state.cancelled) return;
+      // We deliberately do NOT re-check ``canNextRef`` here: after the
+      // await, the parent has called setState but React hasn't committed
+      // yet, so the ref-sync effect hasn't fired and the ref still holds
+      // the pre-advance value. Catching the end-of-data on the next tick's
+      // opening check (cost: one harmless no-op tick) is reliable.
+      state.timer = window.setTimeout(loop, delayMs);
+    };
+    loop();
+    return () => {
+      state.cancelled = true;
+      if (state.timer != null) window.clearTimeout(state.timer);
+    };
+  }, [playing, speed]);
+
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
         <Select value={timeframe} onValueChange={(v) => v && onChangeTimeframe(v as SimulatorTimeframe)}>
           <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -265,14 +398,34 @@ export function ControlsCard({
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" onClick={onPrev} disabled={!canPrev}>
+        <Button variant="outline" size="sm" onClick={() => { setPlaying(false); onPrev(); }} disabled={!canPrev}>
           <ChevronLeft size={14} className="mr-1" />
           {t("backtest.prevCandle")}
         </Button>
-        <Button size="sm" onClick={onNext} disabled={!canNext}>
+        <Button size="sm" onClick={() => { setPlaying(false); onNext(); }} disabled={!canNext}>
           {t("backtest.nextCandle")}
           <ChevronRight size={14} className="ml-1" />
         </Button>
+        <Button
+          variant={playing ? "default" : "outline"}
+          size="sm"
+          onClick={() => setPlaying((p) => !p)}
+          disabled={!canNext && !playing}
+          aria-label={playing ? t("backtest.pause") : t("backtest.play")}
+          title={playing ? t("backtest.pause") : t("backtest.play")}
+        >
+          {playing ? <Pause size={14} /> : <Play size={14} />}
+        </Button>
+        <Select value={String(speed)} onValueChange={(v) => v && setSpeed(Number(v) as PlaySpeed)}>
+          <SelectTrigger className="w-16" title={t("backtest.speed")}>
+            <SelectValue>{(v) => `${v}×`}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {PLAY_SPEEDS.map((s) => (
+              <SelectItem key={s} value={String(s)} label={`${s}×`}>{s}×</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="text-xs text-muted-foreground">
         {t("backtest.revealed", {
