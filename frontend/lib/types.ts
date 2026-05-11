@@ -24,6 +24,7 @@ export interface Account {
   ctrader_account_id: number | null;
   ctrader_broker_name: string | null;
   ctrader_needs_reauth: boolean;
+  is_backtest: boolean;
   created_at: string;
   trade_count: number;
 }
@@ -427,7 +428,7 @@ export interface AdminTicketDetail {
 }
 
 // ── Trade Replay / Simulator ────────────────────────────────────────────────
-export type SimulatorTimeframe = "M1" | "M5" | "M15" | "H1" | "H4" | "D1";
+export type SimulatorTimeframe = "M1" | "M5" | "M15" | "H1" | "H4" | "D1" | "W1" | "MN1";
 export type SimulatorAssetClass = "forex" | "metal" | "crypto" | "index";
 
 export interface SimulatorInstrument {

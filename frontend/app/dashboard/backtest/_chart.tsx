@@ -1,0 +1,772 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Eraser,
+  Loader2,
+  Minus,
+  MousePointer2,
+  Ruler,
+  Square,
+  Trash2,
+  TrendingUp,
+  Type,
+} from "lucide-react";
+import {
+  createChart,
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  IChartApi,
+  IPriceLine,
+  ISeriesApi,
+  LineStyle,
+  UTCTimestamp,
+} from "lightweight-charts";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Drawing,
+  DrawingPoint,
+  OpenPosition,
+  PendingOrder,
+} from "@/lib/backtest";
+import type { Candle } from "@/lib/types";
+import { useT } from "@/lib/useT";
+import { useThemeStore } from "@/store/theme";
+
+type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text";
+
+const DRAWING_COLOR = "#3b82f6";
+const DRAWING_SELECTED_COLOR = "#fbbf24";
+
+// Fibonacci retracement levels rendered top-to-bottom. Extends 1.272/1.618
+// (golden expansions) intentionally omitted for MVP — easy to add later.
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0] as const;
+
+function uid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+// Off-screen extrapolation helpers live in a separate module so unit tests
+// can import them without pulling in the lightweight-charts runtime.
+import { extrapolateXForTime, extrapolateTimeForX } from "@/lib/backtest-chart-helpers";
+
+// ── Main chart component ─────────────────────────────────────────────────────
+
+export interface BacktestChartProps {
+  candles: Candle[];
+  visibleCount: number;
+  // Optional partial bar appended after the fully-revealed slice. Its OHLC
+  // is computed by the parent from finer-TF cached data and reflects the
+  // intra-bar action the user has stepped through.
+  partialBar: Candle | null;
+  loading: boolean;
+  openPositions: OpenPosition[];
+  pendingOrders: PendingOrder[];
+  // User drawings live in the workspace's session — chart just renders
+  // and emits add/delete intents through these callbacks.
+  drawings: Drawing[];
+  onAddDrawing: (d: Drawing) => void;
+  onDeleteDrawing: (id: string) => void;
+  onClearDrawings: () => void;
+  // Called continuously while the user drags an anchor handle on a
+  // selected drawing — workspace updates the drawing's ``points[idx]``.
+  onUpdateDrawingPoint: (id: string, pointIndex: number, point: DrawingPoint) => void;
+}
+
+export default function BacktestChart({
+  candles,
+  visibleCount,
+  partialBar,
+  loading,
+  openPositions,
+  pendingOrders,
+  drawings,
+  onAddDrawing,
+  onDeleteDrawing,
+  onClearDrawings,
+  onUpdateDrawingPoint,
+}: BacktestChartProps) {
+  const t = useT();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  // Parent of both the chart container AND the SVG overlay. We attach the
+  // drawing click listener here so it catches clicks on either child —
+  // attaching it directly to the chart container misses clicks that land on
+  // SVG drawing elements (the SVG is a *sibling* of the chart container, not
+  // a child, so events on the SVG don't propagate through the chart container).
+  const chartAreaRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const linesRef = useRef<IPriceLine[]>([]);
+  const theme = useThemeStore((s) => s.theme);
+
+  // Drawing state. ``tool`` is the active drawing mode; ``draftPoint`` is
+  // the first click of a two-point shape (trendline/rectangle/fib) — when
+  // set, the next click commits the second point. ``hoverPoint`` drives
+  // the ghost preview line that follows the cursor between clicks.
+  // ``selectedId`` is the drawing the user has clicked while in cursor
+  // mode — used for the Delete key and toolbar trash button.
+  // ``paintTick`` is bumped on chart zoom/pan to force overlay re-render.
+  const [tool, setTool] = useState<DrawingTool>("cursor");
+  const [draftPoint, setDraftPoint] = useState<DrawingPoint | null>(null);
+  const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [paintTick, setPaintTick] = useState(0);
+
+  // While the user drags an anchor handle, ``dragRef`` holds which drawing
+  // and which point are being moved. The mousemove handler reads it on
+  // every move event and calls ``onUpdateDrawingPoint``. Document-level
+  // mouseup clears it. Using a ref (not state) avoids re-binding the
+  // listener on every drag frame.
+  const dragRef = useRef<{ drawingId: string; pointIndex: number } | null>(null);
+
+  // Chart height is user-resizable via a drag handle at the bottom edge.
+  // Persisted in localStorage so the next page load remembers it.
+  // lightweight-charts ``autoSize: true`` makes the chart fill the container,
+  // so we only need to change the wrapper's height and the chart follows.
+  const [chartHeight, setChartHeight] = useState<number>(() => {
+    if (typeof window === "undefined") return 480;
+    const stored = window.localStorage.getItem("backtest:chartHeight");
+    const n = stored ? Number(stored) : NaN;
+    return Number.isFinite(n) ? Math.max(240, Math.min(1400, n)) : 480;
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("backtest:chartHeight", String(chartHeight));
+  }, [chartHeight]);
+
+  // Drag-to-resize. Refs hold the gesture's starting point so the move
+  // handler doesn't need to re-bind on every height tick.
+  const resizeDragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!resizeDragRef.current) return;
+      const delta = e.clientY - resizeDragRef.current.startY;
+      setChartHeight(Math.max(240, Math.min(1400, resizeDragRef.current.startHeight + delta)));
+    };
+    const onUp = () => {
+      if (!resizeDragRef.current) return;
+      resizeDragRef.current = null;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    return () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+  const onResizeStart = (e: React.MouseEvent) => {
+    resizeDragRef.current = { startY: e.clientY, startHeight: chartHeight };
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "ns-resize";
+  };
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const chart = createChart(containerRef.current, {
+      autoSize: true,
+      crosshair: { mode: CrosshairMode.Normal },
+      timeScale: { timeVisible: true, secondsVisible: false, borderVisible: false },
+      rightPriceScale: { borderVisible: false },
+      grid: {
+        vertLines: { color: "rgba(127,127,127,0.10)" },
+        horzLines: { color: "rgba(127,127,127,0.10)" },
+      },
+    });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: "#16a34a",
+      downColor: "#dc2626",
+      borderUpColor: "#16a34a",
+      borderDownColor: "#dc2626",
+      wickUpColor: "#16a34a",
+      wickDownColor: "#dc2626",
+    });
+    chartRef.current = chart;
+    seriesRef.current = series;
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      linesRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const isDark = theme === "dark";
+    chart.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: isDark ? "#0a0a0a" : "#ffffff" },
+        textColor: isDark ? "#d4d4d8" : "#27272a",
+      },
+    });
+  }, [theme]);
+
+  // Re-render the SVG overlay whenever the time-axis range or the container
+  // resizes. ``paintTick`` is just a bump-counter — any change forces the
+  // overlay below to recompute pixel positions.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const bump = () => setPaintTick((p) => p + 1);
+    const ts = chart.timeScale();
+    ts.subscribeVisibleTimeRangeChange(bump);
+    ts.subscribeVisibleLogicalRangeChange(bump);
+    const ro = containerRef.current ? new ResizeObserver(bump) : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+    return () => {
+      ts.unsubscribeVisibleTimeRangeChange(bump);
+      ts.unsubscribeVisibleLogicalRangeChange(bump);
+      ro?.disconnect();
+    };
+  }, []);
+
+  // Native DOM listeners on the chart container in the *capture* phase.
+  // We've tried:
+  //  - ``chart.subscribeClick`` — skips empty-chart-area clicks (bars-only).
+  //  - React ``onClick`` — fires inconsistently because lightweight-charts'
+  //    canvas captures pointer events for its own pan/zoom and the React
+  //    synthetic event sometimes doesn't bubble through.
+  // Capture-phase native listeners run BEFORE any child element's handlers,
+  // so the canvas can't suppress them. The listener attaches to the parent
+  // of both the chart canvas AND the SVG overlay so clicks on either reach us.
+  useEffect(() => {
+    const area = chartAreaRef.current;
+    if (!area) return;
+
+    const computePoint = (clientX: number, clientY: number): DrawingPoint | null => {
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      if (!chart || !series) return null;
+      const rect = area.getBoundingClientRect();
+      const time = extrapolateTimeForX(chart, clientX - rect.left);
+      const price = series.coordinateToPrice(clientY - rect.top);
+      if (time == null || price == null) return null;
+      return { time, price };
+    };
+
+    const onClick = (e: MouseEvent) => {
+      if (tool === "cursor") {
+        // Clicks on drawing elements (or their drag handles) bubble through
+        // the SVG, which has its own selection handlers. Clicks on the
+        // chart canvas or empty area land on non-SVG targets — that's a
+        // "click off" gesture, so we clear the current selection.
+        const target = e.target as Element | null;
+        const insideSvg = target?.closest("svg") != null;
+        if (!insideSvg) setSelectedId(null);
+        return;
+      }
+      const point = computePoint(e.clientX, e.clientY);
+      if (!point) return;
+      if (tool === "horizontal") {
+        onAddDrawing({ id: uid(), type: "horizontal", points: [point] });
+        setTool("cursor");
+        return;
+      }
+      if (tool === "text") {
+        const text = window.prompt(t("backtest.draw.textPrompt") || "Text");
+        if (text) onAddDrawing({ id: uid(), type: "text", points: [point], text });
+        setTool("cursor");
+        return;
+      }
+      // Two-point tools (trendline, rectangle, fib).
+      if (draftPoint == null) {
+        setDraftPoint(point);
+      } else {
+        onAddDrawing({ id: uid(), type: tool, points: [draftPoint, point] });
+        setDraftPoint(null);
+        setHoverPoint(null);
+        setTool("cursor");
+      }
+    };
+
+    const onMove = (e: MouseEvent) => {
+      // If a drag is in progress, that takes priority — update the dragged
+      // point continuously. ``computePoint`` extrapolates off-chart so the
+      // user can drag a handle beyond the visible area and the line follows.
+      if (dragRef.current) {
+        const point = computePoint(e.clientX, e.clientY);
+        if (point) {
+          onUpdateDrawingPoint(dragRef.current.drawingId, dragRef.current.pointIndex, point);
+        }
+        return;
+      }
+      if (draftPoint == null) return;
+      const point = computePoint(e.clientX, e.clientY);
+      setHoverPoint(point);
+    };
+
+    area.addEventListener("click", onClick, true);
+    area.addEventListener("mousemove", onMove, true);
+    return () => {
+      area.removeEventListener("click", onClick, true);
+      area.removeEventListener("mousemove", onMove, true);
+    };
+  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint, t]);
+
+  // Document-level mouseup ends any in-progress drag. Pinned to document
+  // (not the chart area) so mouseup outside the chart still clears state —
+  // otherwise the user could "lose" a drag if they release outside.
+  useEffect(() => {
+    const onUp = () => {
+      dragRef.current = null;
+    };
+    document.addEventListener("mouseup", onUp);
+    return () => document.removeEventListener("mouseup", onUp);
+  }, []);
+
+  // Delete key removes the selected drawing. Escape cancels an in-progress
+  // two-point placement.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        onDeleteDrawing(selectedId);
+        setSelectedId(null);
+      }
+      if (e.key === "Escape") {
+        setDraftPoint(null);
+        setHoverPoint(null);
+        if (tool !== "cursor") setTool("cursor");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, tool, onDeleteDrawing]);
+
+  const visible = useMemo(() => {
+    const full = candles.slice(0, Math.max(0, Math.min(visibleCount, candles.length)));
+    if (partialBar) full.push(partialBar);
+    return full;
+  }, [candles, visibleCount, partialBar]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    series.setData(
+      visible.map((c) => ({
+        time: c.time as UTCTimestamp,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      })),
+    );
+  }, [visible]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series || candles.length === 0) return;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const c of candles) {
+      if (c.low < lo) lo = c.low;
+      if (c.high > hi) hi = c.high;
+    }
+    const pad = (hi - lo) * 0.04 || 1;
+    series.applyOptions({
+      autoscaleInfoProvider: () => ({
+        priceRange: { minValue: lo - pad, maxValue: hi + pad },
+      }),
+    });
+  }, [candles]);
+
+  // Re-create SL/TP/entry/trigger price lines for every active order whenever
+  // the set or its prices change. Cheaper than diffing — handful of lines max.
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    for (const line of linesRef.current) series.removePriceLine(line);
+    linesRef.current = [];
+    for (const pos of openPositions) {
+      linesRef.current.push(
+        series.createPriceLine({
+          price: pos.entry_price,
+          color: "#3b82f6",
+          lineWidth: 1,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `${pos.direction === "buy" ? "B" : "S"} ${pos.lots}`,
+        }),
+      );
+      if (pos.sl != null) {
+        linesRef.current.push(series.createPriceLine({
+          price: pos.sl, color: "#dc2626", lineWidth: 1,
+          lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL",
+        }));
+      }
+      if (pos.tp != null) {
+        linesRef.current.push(series.createPriceLine({
+          price: pos.tp, color: "#16a34a", lineWidth: 1,
+          lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP",
+        }));
+      }
+    }
+    for (const ord of pendingOrders) {
+      linesRef.current.push(
+        series.createPriceLine({
+          price: ord.trigger_price,
+          color: ord.direction === "buy" ? "#16a34a" : "#dc2626",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: `${ord.direction === "buy" ? "Buy" : "Sell"} Lim ${ord.lots}`,
+        }),
+      );
+      if (ord.sl != null) {
+        linesRef.current.push(series.createPriceLine({
+          price: ord.sl, color: "#dc2626", lineWidth: 1,
+          lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "SL (lim)",
+        }));
+      }
+      if (ord.tp != null) {
+        linesRef.current.push(series.createPriceLine({
+          price: ord.tp, color: "#16a34a", lineWidth: 1,
+          lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "TP (lim)",
+        }));
+      }
+    }
+  }, [openPositions, pendingOrders]);
+
+  // ``paintTick`` participates so the overlay rebuilds on chart zoom/resize.
+  // Refs are read here intentionally — overlay pixel positions depend on the
+  // live chart instances and ``paintTick`` already gates re-renders.
+  // TODO(charting-library): when we migrate to TradingView Charting Library,
+  // this whole overlay + drawing logic gets replaced by their native tools.
+  /* eslint-disable react-hooks/refs */
+  const overlay = renderDrawingOverlay({
+    drawings,
+    draftPoint,
+    hoverPoint,
+    tool,
+    selectedId,
+    chart: chartRef.current,
+    series: seriesRef.current,
+    container: containerRef.current,
+    onSelect: setSelectedId,
+    onStartDrag: (drawingId, pointIndex) => {
+      dragRef.current = { drawingId, pointIndex };
+    },
+    paintTick,
+  });
+  /* eslint-enable react-hooks/refs */
+
+  return (
+    <Card className="p-2 relative" style={{ height: chartHeight }}>
+      <div className="flex h-full gap-1">
+        <DrawingToolbar
+          tool={tool}
+          onToolChange={(next) => {
+            setTool(next);
+            setDraftPoint(null);
+            setHoverPoint(null);
+          }}
+          onDeleteSelected={() => {
+            if (selectedId) {
+              onDeleteDrawing(selectedId);
+              setSelectedId(null);
+            }
+          }}
+          onClearAll={onClearDrawings}
+          canDeleteSelected={selectedId != null}
+          canClearAll={drawings.length > 0}
+        />
+        <div ref={chartAreaRef} className="relative flex-1 min-w-0">
+          {loading && (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/70 z-10">
+              <Loader2 className="animate-spin text-muted-foreground" />
+            </div>
+          )}
+          {!loading && candles.length === 0 ? (
+            <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+              {t("backtest.noCandles")}
+            </div>
+          ) : null}
+          <div
+            ref={containerRef}
+            className="w-full h-full"
+            style={{ cursor: tool === "cursor" ? "default" : "crosshair" }}
+          />
+          {overlay}
+        </div>
+      </div>
+      <div
+        onMouseDown={onResizeStart}
+        className="absolute left-0 right-0 bottom-0 h-2 cursor-ns-resize group flex items-center justify-center"
+        title={t("backtest.resizeHandle")}
+      >
+        <div className="h-1 w-12 rounded-full bg-muted-foreground/30 group-hover:bg-muted-foreground/70 transition-colors" />
+      </div>
+    </Card>
+  );
+}
+
+// ── Drawing toolbar (vertical strip on the left of the chart) ────────────────
+
+function DrawingToolbar({
+  tool,
+  onToolChange,
+  onDeleteSelected,
+  onClearAll,
+  canDeleteSelected,
+  canClearAll,
+}: {
+  tool: DrawingTool;
+  onToolChange: (t: DrawingTool) => void;
+  onDeleteSelected: () => void;
+  onClearAll: () => void;
+  canDeleteSelected: boolean;
+  canClearAll: boolean;
+}) {
+  const t = useT();
+  const tools: Array<{ id: DrawingTool; icon: React.ComponentType<{ size?: number }>; label: string }> = [
+    { id: "cursor", icon: MousePointer2, label: t("backtest.draw.cursor") },
+    { id: "trendline", icon: TrendingUp, label: t("backtest.draw.trendline") },
+    { id: "horizontal", icon: Minus, label: t("backtest.draw.horizontal") },
+    { id: "rectangle", icon: Square, label: t("backtest.draw.rectangle") },
+    { id: "fib", icon: Ruler, label: t("backtest.draw.fib") },
+    { id: "text", icon: Type, label: t("backtest.draw.text") },
+  ];
+  return (
+    <div className="flex flex-col gap-1 py-1 px-1 border-r border-border bg-card/50 rounded-md">
+      {tools.map(({ id, icon: Icon, label }) => (
+        <Button
+          key={id}
+          type="button"
+          title={label}
+          aria-label={label}
+          size="icon"
+          variant={tool === id ? "default" : "ghost"}
+          onClick={() => onToolChange(id)}
+        >
+          <Icon size={16} />
+        </Button>
+      ))}
+      <div className="h-px bg-border my-1" />
+      <Button
+        type="button"
+        title={t("backtest.draw.deleteSelected")}
+        aria-label={t("backtest.draw.deleteSelected")}
+        size="icon"
+        variant="ghost"
+        onClick={onDeleteSelected}
+        disabled={!canDeleteSelected}
+      >
+        <Trash2 size={16} />
+      </Button>
+      <Button
+        type="button"
+        title={t("backtest.draw.clearAll")}
+        aria-label={t("backtest.draw.clearAll")}
+        size="icon"
+        variant="ghost"
+        onClick={onClearAll}
+        disabled={!canClearAll}
+      >
+        <Eraser size={16} />
+      </Button>
+    </div>
+  );
+}
+
+// ── Drawing overlay ──────────────────────────────────────────────────────────
+
+function renderDrawingOverlay({
+  drawings,
+  draftPoint,
+  hoverPoint,
+  tool,
+  selectedId,
+  chart,
+  series,
+  container,
+  onSelect,
+  onStartDrag,
+  paintTick,
+}: {
+  drawings: Drawing[];
+  draftPoint: DrawingPoint | null;
+  hoverPoint: DrawingPoint | null;
+  tool: DrawingTool;
+  selectedId: string | null;
+  chart: IChartApi | null;
+  series: ISeriesApi<"Candlestick"> | null;
+  container: HTMLDivElement | null;
+  onSelect: (id: string) => void;
+  onStartDrag: (drawingId: string, pointIndex: number) => void;
+  paintTick: number;
+}) {
+  void paintTick;
+  if (!chart || !series || !container) return null;
+  const width = container.clientWidth;
+  const height = container.clientHeight;
+  if (width <= 0 || height <= 0) return null;
+
+  const xOf = (time: number): number | null => extrapolateXForTime(chart, time);
+  const yOf = (price: number): number | null => series.priceToCoordinate(price);
+
+  const drawingNode = (d: Drawing) => {
+    const selected = d.id === selectedId;
+    const stroke = selected ? DRAWING_SELECTED_COLOR : (d.color ?? DRAWING_COLOR);
+    const sw = selected ? 2 : 1.5;
+    const select = (e: React.MouseEvent) => {
+      if (tool !== "cursor") return;
+      e.stopPropagation();
+      onSelect(d.id);
+    };
+    if (d.type === "horizontal") {
+      const y = yOf(d.points[0].price);
+      if (y == null) return null;
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+          <line x1={0} y1={y} x2={width} y2={y} stroke="transparent" strokeWidth={10} />
+          <line x1={0} y1={y} x2={width} y2={y} stroke={stroke} strokeWidth={sw} />
+          <text x={width - 4} y={y - 4} textAnchor="end" fontSize={10} fill={stroke}>
+            {d.points[0].price.toFixed(5)}
+          </text>
+        </g>
+      );
+    }
+    if (d.type === "trendline") {
+      const x1 = xOf(d.points[0].time);
+      const y1 = yOf(d.points[0].price);
+      const x2 = xOf(d.points[1].time);
+      const y2 = yOf(d.points[1].price);
+      if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={10} />
+          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} strokeWidth={sw} />
+        </g>
+      );
+    }
+    if (d.type === "rectangle") {
+      const x1 = xOf(d.points[0].time);
+      const y1 = yOf(d.points[0].price);
+      const x2 = xOf(d.points[1].time);
+      const y2 = yOf(d.points[1].price);
+      if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
+      const left = Math.min(x1, x2);
+      const top = Math.min(y1, y2);
+      const w = Math.abs(x2 - x1);
+      const h = Math.abs(y2 - y1);
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+          <rect x={left} y={top} width={w} height={h} fill={stroke} fillOpacity={0.1} stroke={stroke} strokeWidth={sw} />
+        </g>
+      );
+    }
+    if (d.type === "fib") {
+      const x1 = xOf(d.points[0].time);
+      const y1 = yOf(d.points[0].price);
+      const x2 = xOf(d.points[1].time);
+      if (x1 == null || y1 == null || x2 == null) return null;
+      const left = Math.min(x1, x2);
+      const right = Math.max(x1, x2);
+      const p1 = d.points[0].price;
+      const p2 = d.points[1].price;
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+          <rect x={left} y={Math.min(y1, yOf(p2) ?? y1)} width={right - left}
+                height={Math.abs((yOf(p2) ?? y1) - y1)} fill="transparent" />
+          {FIB_LEVELS.map((lvl) => {
+            const price = p1 + (p2 - p1) * lvl;
+            const y = yOf(price);
+            if (y == null) return null;
+            const isExtreme = lvl === 0 || lvl === 1;
+            return (
+              <g key={lvl}>
+                <line x1={left} y1={y} x2={right} y2={y} stroke={stroke}
+                      strokeWidth={sw} strokeOpacity={isExtreme ? 1 : 0.6} />
+                <text x={right + 4} y={y + 4} fontSize={10} fill={stroke}>
+                  {`${(lvl * 100).toFixed(1)}% ${price.toFixed(5)}`}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      );
+    }
+    if (d.type === "text") {
+      const x = xOf(d.points[0].time);
+      const y = yOf(d.points[0].price);
+      if (x == null || y == null) return null;
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+          <text x={x} y={y} fontSize={12} fill={stroke}>{d.text ?? ""}</text>
+        </g>
+      );
+    }
+    return null;
+  };
+
+  const ghost = (() => {
+    if (!draftPoint || !hoverPoint) return null;
+    if (tool !== "trendline" && tool !== "rectangle" && tool !== "fib") return null;
+    return drawingNode({
+      id: "__ghost__",
+      type: tool,
+      points: [draftPoint, hoverPoint],
+      color: DRAWING_COLOR,
+    });
+  })();
+
+  const handles: React.ReactNode[] = [];
+  if (selectedId && tool === "cursor") {
+    const selectedDrawing = drawings.find((d) => d.id === selectedId);
+    if (selectedDrawing) {
+      const positions: Array<{ x: number; y: number; pointIndex: number }> = [];
+      if (selectedDrawing.type === "horizontal") {
+        const y = yOf(selectedDrawing.points[0].price);
+        if (y != null) positions.push({ x: width - 16, y, pointIndex: 0 });
+      } else {
+        selectedDrawing.points.forEach((p, idx) => {
+          const x = xOf(p.time);
+          const y = yOf(p.price);
+          if (x != null && y != null) positions.push({ x, y, pointIndex: idx });
+        });
+      }
+      for (const pos of positions) {
+        handles.push(
+          <circle
+            key={`${selectedDrawing.id}-h${pos.pointIndex}`}
+            cx={pos.x}
+            cy={pos.y}
+            r={6}
+            fill={DRAWING_SELECTED_COLOR}
+            stroke="white"
+            strokeWidth={1.5}
+            className="pointer-events-auto"
+            style={{ cursor: "grab" }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onStartDrag(selectedDrawing.id, pos.pointIndex);
+            }}
+          />,
+        );
+      }
+    }
+  }
+
+  return (
+    <svg
+      // CSS sizes the SVG to the chart container; we do NOT set width/height
+      // attributes because if they ever fall out of sync with the CSS
+      // dimensions (e.g. on first paint before clientWidth is known) the SVG
+      // collapses its internal coord system and our pixel coords map into
+      // an invisible region. With CSS-only sizing the coord system equals
+      // the displayed pixel dimensions 1:1.
+      className="absolute inset-0 w-full h-full"
+      style={{ pointerEvents: "none", overflow: "visible", zIndex: 10 }}
+    >
+      {drawings.map(drawingNode)}
+      {ghost && <g opacity={0.55}>{ghost}</g>}
+      {handles}
+    </svg>
+  );
+}

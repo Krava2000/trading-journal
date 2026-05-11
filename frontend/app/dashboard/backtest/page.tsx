@@ -1,0 +1,783 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Loader2, Plus } from "lucide-react";
+
+import BacktestChart from "./_chart";
+import {
+  ControlsCard,
+  CreateAccountDialog,
+  EmptyState,
+  HistoryCard,
+  OpenPositionsCard,
+  OrderForm,
+  PendingOrdersCard,
+  SetupRow,
+} from "./_panels";
+
+import PlanGate from "@/components/PlanGate";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+
+import api from "@/lib/api";
+import { queryClient } from "@/lib/queryClient";
+import { useAccounts, useTrades } from "@/lib/queries";
+import { useExchangeRates } from "@/lib/useCurrency";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  SIM_KEYS,
+  TF_ORDER,
+  useBacktestCandles,
+  useSimulatorInstruments,
+} from "@/lib/simulator";
+import {
+  BacktestSession,
+  Drawing,
+  OpenPosition,
+  PendingOrder,
+  TF_INTERVAL_SEC,
+  aggregatePartialBar,
+  checkExit,
+  checkLimitFill,
+  clearSession,
+  computePnL,
+  loadSession,
+  saveSession,
+} from "@/lib/backtest";
+import type { Candle, CandlesResponse } from "@/lib/types";
+import { useT } from "@/lib/useT";
+import { Account, SimulatorTimeframe, Trade } from "@/lib/types";
+
+const DEFAULT_TF: SimulatorTimeframe = "H1";
+
+function todayIso(offsetDays = 0): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+function toIsoZ(date: string): string {
+  // Treat the bare date as midnight UTC — backend tolerates naive datetimes.
+  return `${date}T00:00:00Z`;
+}
+
+/** Build the partial bar from a finer cached TF, if any has data covering the
+ * partial range. Lives outside the component because it touches the React
+ * Query cache directly — keeping it module-scoped makes the function pure
+ * (modulo the qc snapshot at call time). */
+function computePartialBar(
+  candles: ReadonlyArray<Candle>,
+  visibleCount: number,
+  playhead: number | null,
+  timeframe: SimulatorTimeframe,
+  symbol: string,
+  dataStart: string,
+  periodEnd: string,
+  qc: ReturnType<typeof useQueryClient>,
+): Candle | null {
+  if (playhead == null || candles.length === 0) return null;
+  const next = candles[visibleCount];
+  if (!next) return null;
+  if (next.time >= playhead) return null;
+  const tfIdx = TF_ORDER.indexOf(timeframe);
+  for (let i = 0; i < tfIdx; i++) {
+    const finerTf = TF_ORDER[i];
+    const cached = qc.getQueryData<CandlesResponse>(
+      // Cache key must match what useBacktestCandles uses — fetch window
+      // starts at ``dataStart`` (period_start - context_days), not at the
+      // raw period_start the user picked.
+      SIM_KEYS.backtestCandles(symbol, finerTf, toIsoZ(dataStart), toIsoZ(periodEnd)),
+    );
+    if (!cached?.candles?.length) continue;
+    const ohlc = aggregatePartialBar(cached.candles, next.time, playhead);
+    if (ohlc) {
+      return {
+        time: next.time,
+        open: ohlc.open,
+        high: ohlc.high,
+        low: ohlc.low,
+        close: ohlc.close,
+        volume: 0,
+      };
+    }
+  }
+  return null;
+}
+
+function uid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+export default function BacktestPage() {
+  return (
+    <PlanGate requiredPlan="pro">
+      <BacktestInner />
+    </PlanGate>
+  );
+}
+
+function BacktestInner() {
+  const t = useT();
+  const { data: allAccounts = [], isLoading: accountsLoading } = useAccounts();
+  const backtestAccounts = useMemo(
+    () => allAccounts.filter((a) => a.is_backtest),
+    [allAccounts],
+  );
+
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  // Derive active account: explicit selection wins, else first backtest account.
+  // Done at render time so we don't need an effect to initialize state.
+  const activeAccountId = accountId ?? backtestAccounts[0]?.id ?? null;
+
+  if (accountsLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (backtestAccounts.length === 0) {
+    return (
+      <>
+        <EmptyState onCreate={() => setCreateOpen(true)} />
+        <CreateAccountDialog
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(id) => {
+            setAccountId(id);
+            setCreateOpen(false);
+          }}
+        />
+      </>
+    );
+  }
+
+  const activeAccount = backtestAccounts.find((a) => a.id === activeAccountId) ?? backtestAccounts[0];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <Label className="text-sm text-muted-foreground">
+            {t("backtest.account")}
+          </Label>
+          <Select
+            value={String(activeAccount.id)}
+            onValueChange={(v) => setAccountId(Number(v))}
+          >
+            <SelectTrigger className="w-56">
+              <SelectValue>
+                {(v) => backtestAccounts.find((a) => String(a.id) === v)?.name ?? ""}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {backtestAccounts.map((a) => (
+                <SelectItem key={a.id} value={String(a.id)} label={a.name}>
+                  {a.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus size={14} className="mr-1" />
+          {t("backtest.newAccount")}
+        </Button>
+        <div className="ml-auto text-sm">
+          <span className="text-muted-foreground">{t("backtest.balance")}: </span>
+          <span className="font-semibold tabular-nums">
+            {(activeAccount.current_balance ?? activeAccount.initial_balance).toFixed(2)}{" "}
+            {activeAccount.currency}
+          </span>
+        </div>
+      </div>
+
+      {/* Remount the workspace when switching accounts so internal state
+          re-initializes from the new account's localStorage session. */}
+      <BacktestWorkspace key={activeAccount.id} account={activeAccount} />
+
+      <CreateAccountDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(id) => {
+          setAccountId(id);
+          setCreateOpen(false);
+        }}
+      />
+    </div>
+  );
+}
+
+
+// How much pre-period history we fetch and reveal as context. The backtest
+// period is what the user *trades through*; the context is what they see
+// leading up to it (trend, levels, structure). 180 days matches a typical
+// "6 months of context" mental model that traders use for swing replay.
+const CONTEXT_DAYS_BEFORE_START = 180;
+
+function shiftDateBack(dateIso: string, days: number): string {
+  // Input/output are bare ISO dates (YYYY-MM-DD). UTC-anchored shift.
+  const d = new Date(`${dateIso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+function BacktestWorkspace({ account }: { account: Account }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const { data: instruments = [] } = useSimulatorInstruments();
+  const stored = useMemo(() => loadSession(account.id), [account.id]);
+
+  const [symbol, setSymbol] = useState<string>(stored?.symbol ?? "XAUUSD");
+  const [timeframe, setTimeframe] = useState<SimulatorTimeframe>(stored?.timeframe ?? DEFAULT_TF);
+  const [periodStart, setPeriodStart] = useState<string>(
+    stored ? stored.periodStart.slice(0, 10) : todayIso(-180),
+  );
+  const [periodEnd, setPeriodEnd] = useState<string>(
+    stored ? stored.periodEnd.slice(0, 10) : todayIso(0),
+  );
+  const [started, setStarted] = useState<boolean>(stored != null);
+  // Playhead = right edge of the revealed timeline in UNIX seconds. A candle
+  // c is "fully revealed" iff c.time + interval ≤ currentTime, and "partial"
+  // iff c.time < currentTime < c.time + interval. ``null`` = "haven't moved
+  // yet, snap to INITIAL_CONTEXT_CANDLES on first paint". Storing the right
+  // edge (not an index) makes TF switches preserve the time anchor across
+  // different candle granularities.
+  const [currentTime, setCurrentTime] = useState<number | null>(stored?.currentTime ?? null);
+  const [openPositions, setOpenPositions] = useState<OpenPosition[]>(stored?.openPositions ?? []);
+  const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>(stored?.pendingOrders ?? []);
+  const [drawings, setDrawings] = useState<Drawing[]>(stored?.drawings ?? []);
+
+  // Stable callbacks for the chart. The chart's capture-phase listener
+  // ``useEffect`` lists these in its deps — without ``useCallback`` they'd
+  // re-bind on every workspace render (drag, type, hover), churning a few
+  // hundred ``addEventListener``/``removeEventListener`` per second.
+  const handleAddDrawing = useCallback(
+    (d: Drawing) => setDrawings((prev) => [...prev, d]),
+    [],
+  );
+  const handleDeleteDrawing = useCallback(
+    (id: string) => setDrawings((prev) => prev.filter((x) => x.id !== id)),
+    [],
+  );
+  const handleClearDrawings = useCallback(() => setDrawings([]), []);
+  const handleUpdateDrawingPoint = useCallback(
+    (id: string, pointIndex: number, point: { time: number; price: number }) =>
+      setDrawings((prev) =>
+        prev.map((d) =>
+          d.id === id
+            ? { ...d, points: d.points.map((p, i) => (i === pointIndex ? point : p)) }
+            : d,
+        ),
+      ),
+    [],
+  );
+  // Live FX rates for quote-currency P&L conversion. Falls back to a static
+  // table inside ``computePnL`` when this is still loading.
+  const { data: fxRates } = useExchangeRates();
+
+  // Fetch window extends ``CONTEXT_DAYS_BEFORE_START`` past the period start
+  // so the chart has real history to read leading up to the backtest. The
+  // playhead lands at the period boundary, so everything left of that is
+  // pre-revealed and the user's first Next click reveals their first bar.
+  const dataStart = shiftDateBack(periodStart, CONTEXT_DAYS_BEFORE_START);
+  const candlesQuery = useBacktestCandles({
+    symbol: started ? symbol : null,
+    timeframe,
+    from: started ? toIsoZ(dataStart) : null,
+    to: started ? toIsoZ(periodEnd) : null,
+    enabled: started,
+  });
+
+  // Memoize so the empty-fallback array isn't a new reference each render —
+  // visibleCount useMemo below would otherwise re-run on every render.
+  const candles = useMemo(() => candlesQuery.data?.candles ?? [], [candlesQuery.data]);
+  const interval = TF_INTERVAL_SEC[timeframe];
+
+  // Initial playhead = the period's start timestamp. Everything before is
+  // pre-fetched context (see ``CONTEXT_DAYS_BEFORE_START``), so it's fully
+  // revealed; the first Next click reveals the first bar of the user's
+  // backtest window. Once the user navigates ``currentTime`` becomes
+  // non-null and this fallback is bypassed.
+  const effectiveCurrentTime = useMemo<number | null>(() => {
+    if (currentTime != null) return currentTime;
+    if (candles.length === 0) return null;
+    return Math.floor(new Date(toIsoZ(periodStart)).getTime() / 1000);
+  }, [candles, currentTime, periodStart]);
+
+  // Number of fully-revealed candles on the current TF. We use the next
+  // candle's open time as this candle's close — that's exact, including
+  // for variable-length bars like MN1 (Feb has 28 days, Jul has 31). The
+  // fixed ``interval`` constant is only used for the trailing edge where
+  // there's no "next candle" to anchor against.
+  const visibleCount = useMemo(() => {
+    if (effectiveCurrentTime == null || candles.length === 0) return 0;
+    let count = 0;
+    for (let i = 0; i < candles.length; i++) {
+      const closeTime = i + 1 < candles.length
+        ? candles[i + 1].time
+        : candles[i].time + interval;
+      if (closeTime <= effectiveCurrentTime) count++;
+      else break;
+    }
+    return count;
+  }, [candles, effectiveCurrentTime, interval]);
+
+  // The partial bar (if any) is the candle that contains the playhead. Its
+  // body is rendered from a *finer* cached TF — that's the whole point of
+  // tracking time, not an index: the H1 13:00 bar shows only the M15 13:00
+  // worth of action when the user has stepped through M15 to 13:15.
+  //
+  // Not memoized: `qc.getQueryData` is a runtime cache lookup that React
+  // Compiler can't model as a pure dependency. Recomputing every render is
+  // cheap (one array find + a handful of cache pulls).
+  const partialBar = computePartialBar(
+    candles, visibleCount, effectiveCurrentTime, timeframe, symbol, dataStart, periodEnd, qc,
+  );
+
+  // Persist session whenever anything material changes.
+  useEffect(() => {
+    if (!started) return;
+    const session: BacktestSession = {
+      accountId: account.id,
+      symbol,
+      timeframe,
+      periodStart: toIsoZ(periodStart),
+      periodEnd: toIsoZ(periodEnd),
+      currentTime,
+      openPositions,
+      pendingOrders,
+      drawings,
+    };
+    saveSession(session);
+  }, [account.id, started, symbol, timeframe, periodStart, periodEnd, currentTime, openPositions, pendingOrders, drawings]);
+
+  // Pull closed-trade history for this account so it survives reloads.
+  // ``page_size=2000`` — a long backtest session can produce many sessions'
+  // worth of trades; we want them all in the table without pagination UI.
+  // Scoped to a single account so this never grows beyond what one backtest
+  // account holds.
+  const { data: historyData } = useTrades(
+    String(account.id), undefined, 1, 2000, "open_time", "desc",
+  );
+  const history: Trade[] = useMemo(
+    () => historyData?.items ?? [],
+    [historyData],
+  );
+
+  const [periodError, setPeriodError] = useState<string | null>(null);
+
+  const start = () => {
+    if (new Date(periodStart) >= new Date(periodEnd)) {
+      setPeriodError(t("backtest.periodInvalid"));
+      return;
+    }
+    setPeriodError(null);
+    setCurrentTime(null);
+    setOpenPositions([]);
+    setPendingOrders([]);
+    setDrawings([]);
+    setStarted(true);
+  };
+
+  const reset = async () => {
+    const ok = await confirm({
+      title: t("backtest.reset"),
+      description: t("backtest.resetConfirm"),
+      variant: "destructive",
+      confirmLabel: t("backtest.reset"),
+    });
+    if (!ok) return;
+    // Single bulk-delete endpoint (one DB transaction on the backend) instead
+    // of one DELETE per trade — a long backtest session may have hundreds.
+    api.delete(`/accounts/${account.id}/trades`).then(() => {
+      queryClient.invalidateQueries({ queryKey: ["trades"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    });
+    clearSession(account.id);
+    setStarted(false);
+    setCurrentTime(null);
+    setOpenPositions([]);
+    setPendingOrders([]);
+    setDrawings([]);
+  };
+
+  // Close a position via POST /trades/ with source="backtest".
+  const persistClose = async (
+    pos: OpenPosition,
+    exitPrice: number,
+    closeTime: number,
+    exitReason: "hit_tp" | "hit_sl" | "manual_other",
+  ): Promise<boolean> => {
+    // Return value: true = trade was saved to the DB, callers should drop
+    // the position from local state; false = save failed, callers must
+    // keep the position open so the user doesn't silently lose data.
+    const pnl = computePnL(symbol, pos.direction, pos.entry_price, exitPrice, pos.lots, fxRates);
+    try {
+      await api.post("/trades/", {
+        account_id: account.id,
+        symbol,
+        direction: pos.direction,
+        status: "closed",
+        entry_price: pos.entry_price,
+        exit_price: exitPrice,
+        stop_loss: pos.sl ?? null,
+        take_profit: pos.tp ?? null,
+        lots: pos.lots,
+        profit_loss: Number(pnl.toFixed(2)),
+        commission: 0,
+        swap: 0,
+        open_time: new Date(pos.entry_time * 1000).toISOString(),
+        close_time: new Date(closeTime * 1000).toISOString(),
+        timeframe,
+        source: "backtest",
+        exit_reason: exitReason,
+      });
+      queryClient.invalidateQueries({ queryKey: ["trades"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      return true;
+    } catch (e) {
+      console.error("[backtest] persistClose failed; keeping position open", e);
+      if (typeof window !== "undefined") {
+        // Surface the failure so the user notices and can retry manually.
+        // ``alert`` is intentionally simple — a toast lib isn't worth bringing
+        // in just for this; the parent app doesn't use one either.
+        window.alert(t("backtest.saveTradeFailed"));
+      }
+      return false;
+    }
+  };
+
+  // Advance: complete the candle that currently contains the playhead (if a
+  // partial exists), else reveal the next candle. Either way, currentTime
+  // snaps to the close of that bar. Pending limits fill against this bar's
+  // OHLC; open positions get SL/TP exit checks.
+  const advance = async () => {
+    if (effectiveCurrentTime == null || candles.length === 0) return;
+    // Find the bar that contains (or starts at) the playhead. Use the next
+    // bar's open as the close — handles variable-length bars (MN1).
+    let completingIdx = -1;
+    for (let i = 0; i < candles.length; i++) {
+      const closeTime = i + 1 < candles.length
+        ? candles[i + 1].time
+        : candles[i].time + interval;
+      if (closeTime > effectiveCurrentTime) { completingIdx = i; break; }
+    }
+    if (completingIdx < 0) return;
+    const completingCandle = candles[completingIdx];
+    const newPlayhead = completingIdx + 1 < candles.length
+      ? candles[completingIdx + 1].time
+      : completingCandle.time + interval;
+    setCurrentTime(newPlayhead);
+
+    // 1. Fill pending limit orders against the bar being completed.
+    const stillPending: PendingOrder[] = [];
+    const freshlyOpened: OpenPosition[] = [];
+    for (const ord of pendingOrders) {
+      // Don't fill an order on the very bar it was placed on — fills start
+      // on the next bar so the order can't reach back in time.
+      if (ord.placed_at_time >= completingCandle.time + interval) {
+        stillPending.push(ord);
+        continue;
+      }
+      const fillPrice = checkLimitFill(ord.direction, completingCandle, ord.trigger_price);
+      if (fillPrice != null) {
+        freshlyOpened.push({
+          id: ord.id,
+          direction: ord.direction,
+          entry_time: completingCandle.time,
+          entry_price: fillPrice,
+          lots: ord.lots,
+          sl: ord.sl,
+          tp: ord.tp,
+          placed_at_time: ord.placed_at_time,
+        });
+      } else {
+        stillPending.push(ord);
+      }
+    }
+    if (stillPending.length !== pendingOrders.length) setPendingOrders(stillPending);
+
+    // 2. Check SL/TP exits for all positions (existing + freshly filled).
+    const allPositions = [...openPositions, ...freshlyOpened];
+    if (allPositions.length === 0) return;
+    const survivors: OpenPosition[] = [];
+    for (const pos of allPositions) {
+      // (a) Retry a pending close left behind by a previous failed save.
+      // The original exit price/time are preserved — we don't re-check
+      // SL/TP against the new bar, because the bar that actually breached
+      // them has already passed.
+      if (pos.pending_close) {
+        const saved = await persistClose(
+          pos,
+          pos.pending_close.exit_price,
+          pos.pending_close.close_time,
+          pos.pending_close.reason,
+        );
+        if (!saved) survivors.push(pos);
+        continue;
+      }
+      // Skip the bar that just filled the position — exit checks start on
+      // the next bar so a market/limit fill never instantly closes itself.
+      if (pos.entry_time === completingCandle.time) {
+        survivors.push(pos);
+        continue;
+      }
+      if (completingCandle.time < pos.entry_time) {
+        survivors.push(pos);
+        continue;
+      }
+      const exit = checkExit(pos.direction, completingCandle, pos.sl, pos.tp);
+      if (exit.hit) {
+        const reason: "hit_tp" | "hit_sl" = exit.hit === "tp" ? "hit_tp" : "hit_sl";
+        const saved = await persistClose(pos, exit.price, newPlayhead, reason);
+        if (!saved) {
+          // Stash the exit info so the next ``advance`` retries the SAME
+          // save, not a fresh check against a different bar.
+          survivors.push({
+            ...pos,
+            pending_close: { exit_price: exit.price, close_time: newPlayhead, reason },
+          });
+        }
+      } else {
+        survivors.push(pos);
+      }
+    }
+    setOpenPositions(survivors);
+  };
+
+  // Rewind: snap the playhead back to the open of the last fully-revealed bar
+  // (or the partial's open, whichever sits earlier). One Prev click undoes
+  // one Next click on the current TF.
+  const rewind = () => {
+    if (effectiveCurrentTime == null || candles.length === 0) return;
+    // Find the latest candle whose open is < currentTime — that's either the
+    // partial bar (snap to its open) or the last full bar (snap to its open).
+    let lastIdx = -1;
+    for (let i = candles.length - 1; i >= 0; i--) {
+      if (candles[i].time < effectiveCurrentTime) { lastIdx = i; break; }
+    }
+    if (lastIdx <= 0) return;
+    const newPlayhead = candles[lastIdx].time;
+    setCurrentTime(newPlayhead);
+    setOpenPositions((prev) => prev.filter((p) => p.placed_at_time <= newPlayhead));
+    setPendingOrders((prev) => prev.filter((p) => p.placed_at_time <= newPlayhead));
+  };
+
+  // Best estimate of "current price" — the close of the most recently
+  // revealed candle segment. Falls back through partial → last full bar.
+  const currentPrice = partialBar
+    ? partialBar.close
+    : visibleCount > 0
+      ? candles[visibleCount - 1].close
+      : null;
+
+  // Market order = fill instantly at current price. (Real brokers fill on
+  // the next tick; without sub-bar data, "close of the current segment" is
+  // the closest analog.) Entry time pins to the playhead's bar.
+  const placeMarket = (direction: "buy" | "sell", lots: number, sl?: number, tp?: number) => {
+    if (effectiveCurrentTime == null || currentPrice == null) return;
+    // entry_time: bar the playhead is currently inside (partial's open or
+    // next-to-reveal bar's open). We use it for SL/TP "skip the entry bar"
+    // logic so the order can't trigger its own SL/TP on this bar.
+    const entryBarTime = partialBar
+      ? partialBar.time
+      : (candles[visibleCount]?.time ?? null);
+    if (entryBarTime == null) return;
+    setOpenPositions((prev) => [
+      ...prev,
+      {
+        id: uid(),
+        direction,
+        entry_time: entryBarTime,
+        entry_price: currentPrice,
+        lots,
+        sl,
+        tp,
+        placed_at_time: effectiveCurrentTime,
+      },
+    ]);
+  };
+
+  const placeLimit = (
+    direction: "buy" | "sell",
+    trigger: number,
+    lots: number,
+    sl?: number,
+    tp?: number,
+  ) => {
+    if (effectiveCurrentTime == null) return;
+    setPendingOrders((prev) => [
+      ...prev,
+      {
+        id: uid(),
+        direction,
+        type: "limit",
+        trigger_price: trigger,
+        lots,
+        sl,
+        tp,
+        placed_at_time: effectiveCurrentTime,
+      },
+    ]);
+  };
+
+  const cancelPending = (id: string) => {
+    setPendingOrders((prev) => prev.filter((o) => o.id !== id));
+  };
+
+  const closeManually = async (pos: OpenPosition) => {
+    if (effectiveCurrentTime == null || currentPrice == null) return;
+    // Gate manual close on rates having loaded — otherwise P&L gets saved
+    // using the static fallback table and never reconciled. For automatic
+    // SL/TP exits during ``advance`` we accept the fallback (the user has
+    // chosen to step through bars; pausing playback on a rates round-trip
+    // would be worse UX).
+    if (!fxRates) {
+      window.alert(t("backtest.ratesLoading"));
+      return;
+    }
+    const saved = await persistClose(pos, currentPrice, effectiveCurrentTime, "manual_other");
+    if (saved) {
+      setOpenPositions((prev) => prev.filter((p) => p.id !== pos.id));
+    } else {
+      // Stash the manual-close intent so the next ``advance`` retries
+      // (using these exact prices, not whatever bar is current then).
+      setOpenPositions((prev) =>
+        prev.map((p) =>
+          p.id === pos.id
+            ? {
+                ...p,
+                pending_close: {
+                  exit_price: currentPrice,
+                  close_time: effectiveCurrentTime,
+                  reason: "manual_other" as const,
+                },
+              }
+            : p,
+        ),
+      );
+    }
+  };
+
+  // Can advance if any bar's close time is still ahead of the playhead.
+  // Uses next-bar.open as exact close (matches visibleCount / advance logic).
+  const canAdvance = effectiveCurrentTime != null && (() => {
+    for (let i = 0; i < candles.length; i++) {
+      const closeTime = i + 1 < candles.length
+        ? candles[i + 1].time
+        : candles[i].time + interval;
+      if (closeTime > effectiveCurrentTime) return true;
+    }
+    return false;
+  })();
+  // Linear scan from index 1: rewind is possible iff any non-first candle
+  // sits before the playhead. The earlier ``.some`` + ``indexOf`` was
+  // O(n²) per render — M1 over a long backtest re-ran tens of thousands
+  // of ``indexOf`` calls on every state change.
+  const canRewind = (() => {
+    if (effectiveCurrentTime == null) return false;
+    for (let i = 1; i < candles.length; i++) {
+      if (candles[i].time < effectiveCurrentTime) return true;
+    }
+    return false;
+  })();
+
+  return (
+    <div className="space-y-3">
+      <SetupRow
+        symbol={symbol}
+        periodStart={periodStart}
+        periodEnd={periodEnd}
+        instruments={instruments.map((i) => i.symbol)}
+        started={started}
+        error={periodError}
+        onChangeSymbol={setSymbol}
+        onChangePeriodStart={(v) => { setPeriodError(null); setPeriodStart(v); }}
+        onChangePeriodEnd={(v) => { setPeriodError(null); setPeriodEnd(v); }}
+        onStart={start}
+        onReset={reset}
+      />
+
+      {started && (
+        <BacktestChart
+          candles={candles}
+          visibleCount={visibleCount}
+          partialBar={partialBar}
+          loading={candlesQuery.isLoading}
+          openPositions={openPositions}
+          pendingOrders={pendingOrders}
+          drawings={drawings}
+          onAddDrawing={handleAddDrawing}
+          onDeleteDrawing={handleDeleteDrawing}
+          onClearDrawings={handleClearDrawings}
+          onUpdateDrawingPoint={handleUpdateDrawingPoint}
+        />
+      )}
+
+      {started && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Card className="p-3 space-y-2 md:col-span-1">
+            <ControlsCard
+              visibleCount={visibleCount}
+              total={candles.length}
+              hasPartial={partialBar != null}
+              currentTime={effectiveCurrentTime}
+              currentClose={currentPrice}
+              onPrev={rewind}
+              onNext={advance}
+              canPrev={canRewind}
+              canNext={canAdvance}
+              timeframe={timeframe}
+              onChangeTimeframe={setTimeframe}
+            />
+          </Card>
+          <Card className="p-3 md:col-span-2">
+            <OrderForm
+              onMarket={placeMarket}
+              onLimit={placeLimit}
+              referenceClose={currentPrice}
+              canPlaceMarket={currentPrice != null}
+              canPlaceLimit={effectiveCurrentTime != null}
+            />
+          </Card>
+        </div>
+      )}
+
+      {started && (
+        <PendingOrdersCard
+          orders={pendingOrders}
+          onCancel={cancelPending}
+        />
+      )}
+
+      {started && (
+        <OpenPositionsCard
+          positions={openPositions}
+          symbol={symbol}
+          currentClose={currentPrice}
+          fxRates={fxRates ?? null}
+          onClose={closeManually}
+          onUpdate={(id, patch) =>
+            setOpenPositions((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+          }
+        />
+      )}
+
+      <HistoryCard history={history} account={account} />
+    </div>
+  );
+}
+

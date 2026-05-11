@@ -109,6 +109,11 @@ class Account(Base):
     ctrader_needs_reauth = Column(Boolean, default=False)
     ctrader_is_live = Column(Boolean, default=False)
 
+    # Backtest accounts are isolated from real analytics. Created Pro-only;
+    # excluded from global trade aggregates by default (see `include_backtest`
+    # query param on /trades/* endpoints) and from the account-count limit.
+    is_backtest = Column(Boolean, nullable=False, default=False, server_default="false")
+
     owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 

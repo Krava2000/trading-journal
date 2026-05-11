@@ -11,6 +11,7 @@ backend/logs/
 
 # Database files
 *.db
+*.db-journal
 *.sqlite
 *.sqlite3
 
@@ -69,4 +70,8 @@ dnevnik-db-backups-*.json
 
 # Per-process runtime state (daily demo-login counter)
 backend/demo_counters.json
+
+# Backtest historical-candle store (parquet, populated by historical_backfill
+# script — too large for the repo, lives only on the host).
+backend/historical_data/
 

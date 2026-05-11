@@ -31,6 +31,11 @@ const TIMEFRAME_MS: Record<SimulatorTimeframe, number> = {
   H1: 60 * 60_000,
   H4: 4 * 60 * 60_000,
   D1: 24 * 60 * 60_000,
+  // Weekly/Monthly are visible in the picker but not realistically useful
+  // for trade replay (the bar usually contains the whole trade); included
+  // here purely to satisfy the exhaustive Record<SimulatorTimeframe>.
+  W1: 7 * 24 * 60 * 60_000,
+  MN1: 30 * 24 * 60 * 60_000,
 };
 
 const SPEEDS = [1, 2, 5, 10] as const;

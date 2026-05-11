@@ -216,7 +216,10 @@ def _collect_stats(
     if account_id:
         account_ids = [account_id]
     else:
-        account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
+        # AI insights skip backtest accounts — they'd dilute real-trading signal.
+        account_ids = [a.id for a in db.query(Account.id).filter(
+            Account.user_id == user.id, Account.is_backtest.is_(False)
+        )]
     if not account_ids:
         return None
 
@@ -617,7 +620,9 @@ def _collect_diary_data(user: User, db: Session, *, account_id: int | None = Non
     if account_id:
         account_ids = [account_id]
     else:
-        account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user.id)]
+        account_ids = [a.id for a in db.query(Account.id).filter(
+            Account.user_id == user.id, Account.is_backtest.is_(False)
+        )]
     if not account_ids:
         return None
 

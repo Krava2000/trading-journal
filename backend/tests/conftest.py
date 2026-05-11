@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from backend.main import app
@@ -10,6 +10,16 @@ from backend.database import Base, get_db
 SQLITE_URL = "sqlite:///./test_trading.db"
 engine = create_engine(SQLITE_URL, connect_args={"check_same_thread": False})
 TestSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+# SQLite has foreign-key enforcement OFF by default. Production (Postgres)
+# is always-on. Tests would silently leak orphans on bulk deletes — and the
+# test would still pass. Force-on so the test environment behaves like prod.
+@event.listens_for(engine, "connect")
+def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
 
 
 def override_get_db():
@@ -36,7 +46,15 @@ def _no_sentry(monkeypatch):
 def reset_db():
     Base.metadata.create_all(bind=engine)
     yield
-    Base.metadata.drop_all(bind=engine)
+    # SQLite refuses to drop tables that still have FK references from
+    # other tables when ``foreign_keys=ON``. We toggle the PRAGMA off
+    # around the drop, then back on — the connection is pooled, so the
+    # connect listener won't fire again to turn it back on automatically.
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        Base.metadata.drop_all(bind=conn)
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+        conn.commit()
 
 
 @pytest.fixture(autouse=True)

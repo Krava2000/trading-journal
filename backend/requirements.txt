@@ -28,4 +28,5 @@ google-auth>=2.30.0                 # service-account credentials
 google-auth-oauthlib>=1.2.0         # installed-app OAuth flow for scripts/gdrive_auth.py
 sentry-sdk[fastapi]>=2.18.0         # error tracking, see backend/observability.py
 dukascopy-python>=4.0.1             # historical M1 OHLCV for trade simulator/replay
+pyarrow>=15.0.0                     # parquet read/write for the backtest historical-data store
 

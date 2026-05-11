@@ -7,7 +7,7 @@ import { useAuthStore } from "@/store/auth";
 import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake, History } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -104,6 +104,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Group 2: Tools (spacing gap, no label)
   const toolItems = [
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
+    { href: "/dashboard/backtest", label: t("nav.backtest"), icon: History, infoKey: "navInfo.backtest", requiredPlan: "pro" as const, sparkle: true },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
   ];

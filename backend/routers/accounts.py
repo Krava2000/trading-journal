@@ -5,7 +5,7 @@ from ..database import get_db
 from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
 from ..auth import get_current_user, get_effective_user, check_not_demo
-from ..plan_utils import get_user_plan, account_limit
+from ..plan_utils import get_user_plan, account_limit, require_pro
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -84,11 +84,18 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
 @router.post("/", response_model=AccountOut, status_code=201)
 def create_account(data: AccountCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
-    # Check account limit by plan
+    if data.is_backtest:
+        require_pro(db, user.id, feature="Backtest")
+    # Check account limit by plan. Backtest accounts don't count toward the
+    # cap — they're a Pro feature and tracked separately.
     plan = get_user_plan(db, user.id)
     limit = account_limit(plan)
-    current_count = db.query(Account).filter(Account.user_id == user.id).count()
-    if current_count >= limit:
+    current_count = (
+        db.query(Account)
+        .filter(Account.user_id == user.id, Account.is_backtest.is_(False))
+        .count()
+    )
+    if not data.is_backtest and current_count >= limit:
         raise HTTPException(status_code=403, detail=f"Account limit reached for {plan} plan ({limit} max)")
 
     # Sensitive fields (mt5_password, *_api_key, *_api_secret) are encrypted
@@ -149,6 +156,39 @@ async def update_account(account_id: int, data: AccountUpdate, db: Session = Dep
     await manager.notify_user(user.id, {"type": "update", "resource": "all"})
     _mask_for_response(account)
     return account
+
+
+@router.delete("/{account_id}/trades", status_code=204)
+def delete_all_trades(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Bulk-delete all trades for an account in one transaction.
+
+    Used by the Backtest "Reset" button — previously the frontend looped
+    ``DELETE /trades/{id}`` per trade, which fan-outs hundreds of concurrent
+    requests on a long backtest session. One DB round-trip here keeps the
+    server quiet.
+
+    Returns 204 on success (idempotent — deleting an empty account is fine).
+    """
+    check_not_demo(user)
+    from ..models import Trade
+    account = db.query(Account).filter(
+        Account.id == account_id, Account.user_id == user.id,
+    ).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    # WARNING: ``query(...).delete(synchronize_session=False)`` bypasses
+    # SQLAlchemy's ORM cascade. We rely on DB-level ``ON DELETE CASCADE``
+    # declared on every Trade child FK (trade_tags, trade_confluences,
+    # trade_images, trade_rule_checks, trade_setup_checks — see models.py).
+    # If you add a new child relationship to Trade, declare ondelete="CASCADE"
+    # on its ForeignKey or this endpoint will leave orphans. Tests enforce
+    # FK behaviour via PRAGMA foreign_keys=ON in conftest.py.
+    db.query(Trade).filter(Trade.account_id == account_id).delete(synchronize_session=False)
+    db.commit()
 
 
 @router.delete("/{account_id}", status_code=204)

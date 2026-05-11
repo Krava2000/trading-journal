@@ -43,8 +43,34 @@ def _downsample(series: list, max_points: int) -> list:
     return out
 
 
-def get_user_account_ids(user: User = Depends(get_effective_user), db: Session = Depends(get_db)) -> list[int]:
+def get_all_user_account_ids(
+    user: User = Depends(get_effective_user),
+    db: Session = Depends(get_db),
+) -> list[int]:
+    """Every account ID owned by the user, including backtest. Used by
+    single-trade endpoints (GET/PATCH/DELETE /trades/{id}) where the trade
+    row itself names the account, so the global include_backtest filter
+    doesn't apply."""
     return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
+
+
+def get_user_account_ids(
+    user: User = Depends(get_effective_user),
+    db: Session = Depends(get_db),
+    account_id: Optional[int] = Query(None),
+    include_backtest: bool = Query(False),
+) -> list[int]:
+    """Account IDs owned by the user. By default backtest accounts are
+    excluded so global aggregates (Trades table, analytics, calendar) only
+    reflect real trading. Two opt-ins reverse the filter:
+      - ``include_backtest=true`` — explicitly include them in a global query.
+      - ``account_id=<id>`` — explicit single-account scope returns all
+        accounts so the endpoint's own ``account_id`` filter can land on a
+        backtest account."""
+    q = db.query(Account.id).filter(Account.user_id == user.id)
+    if account_id is None and not include_backtest:
+        q = q.filter(Account.is_backtest.is_(False))
+    return [a.id for a in q.all()]
 
 def _check_account(account_id: int, user: User, db: Session) -> Account:
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
@@ -990,7 +1016,7 @@ def delete_import_template(
 
 
 @router.get("/{trade_id}", response_model=TradeOut)
-def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
+def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
     trade = db.query(Trade).options(
         joinedload(Trade.tags).joinedload(TradeTag.tag),
         joinedload(Trade.confluences).joinedload(TradeConfluence.confluence),
@@ -1001,7 +1027,7 @@ def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends
     return trade
 
 @router.patch("/{trade_id}", response_model=TradeOut)
-def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
+def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
     check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
@@ -1039,7 +1065,7 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     return trade
 
 @router.delete("/{trade_id}", status_code=204)
-def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_user_account_ids)):
+def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
     check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:

@@ -528,6 +528,11 @@ export function useDeleteTrade() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["trades"] });
       qc.invalidateQueries({ queryKey: ["analytics"] });
+      // Account balance on manual/backtest accounts is derived from the sum
+      // of trades' P&L + commission + swap (see _recompute_manual_balance).
+      // Invalidating ``accounts`` makes the balance shown in headers/cards
+      // reflect the deletion immediately.
+      qc.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }

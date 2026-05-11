@@ -1,0 +1,354 @@
+/**
+ * Backtest session state + per-instrument P&L math.
+ *
+ * Sessions live in `localStorage` keyed by the backtest account ID. Closed
+ * trades are persisted via `POST /trades/` so the broker-style history table
+ * survives reloads; open positions are pure client state until they hit
+ * SL/TP or get manually closed.
+ *
+ * P&L is computed entirely on the client. The server stores whatever the
+ * client sends — there's no truth-check, just dedup. Keeping a small lookup
+ * table here (instead of asking the backend) means a fully offline replay
+ * still produces correct numbers for the bar that just ticked over.
+ */
+import type { SimulatorTimeframe } from "./types";
+
+/**
+ * Native interval (seconds) per Dukascopy timeframe. Used to derive whether a
+ * candle is "fully closed" relative to the playhead (close = time + interval),
+ * and to step the playhead when the user clicks Next.
+ */
+export const TF_INTERVAL_SEC: Record<SimulatorTimeframe, number> = {
+  M1: 60,
+  M5: 5 * 60,
+  M15: 15 * 60,
+  H1: 60 * 60,
+  H4: 4 * 60 * 60,
+  D1: 24 * 60 * 60,
+  W1: 7 * 24 * 60 * 60,
+  // Calendar months are 28-31 days. We use a rounded ~30.44-day value so
+  // playhead arithmetic doesn't drift across long backtests; the partial-bar
+  // logic snaps to bar boundaries from the actual candle.time so this only
+  // affects "is current bar fully closed?" comparisons — tolerable.
+  MN1: 30 * 24 * 60 * 60 + 10 * 60 * 60,  // ≈ 30.44 days
+};
+
+interface OHLC { open: number; high: number; low: number; close: number }
+
+/**
+ * Build a partial-bar OHLC from a finer timeframe's already-revealed candles.
+ *
+ * Used when the user steps through fine candles and then switches to a coarser
+ * TF — the candle that contains the playhead is only half-formed, and the
+ * coarse TF's native OHLC would show data the user hasn't "lived through" yet.
+ * Aggregating from the finer TF reflects the actual revealed price action.
+ *
+ * Returns null if the finer array has no candle inside the partial's range.
+ */
+export function aggregatePartialBar(
+  finer: ReadonlyArray<{ time: number; open: number; high: number; low: number; close: number }>,
+  partialStart: number,  // unix seconds — coarse candle's open time
+  playhead: number,      // unix seconds — right edge of revealed timeline
+): OHLC | null {
+  let open: number | null = null;
+  let close = 0;
+  let high = -Infinity;
+  let low = Infinity;
+  for (const c of finer) {
+    if (c.time < partialStart) continue;
+    if (c.time >= playhead) break;
+    if (open == null) open = c.open;
+    close = c.close;
+    if (c.high > high) high = c.high;
+    if (c.low < low) low = c.low;
+  }
+  if (open == null) return null;
+  return { open, high, low, close };
+}
+
+export interface OpenPosition {
+  id: string;
+  direction: "buy" | "sell";
+  entry_time: number;        // unix seconds — open time of the candle the fill happened on
+  entry_price: number;
+  lots: number;
+  sl?: number;
+  tp?: number;
+  placed_at_time: number;     // open time of the candle the user clicked Place on — used for Prev-candle rewind
+  // Set when an exit was triggered (SL/TP hit, or manual close) but the
+  // ``POST /trades/`` save failed. The exit price + time + reason are
+  // stashed here so the next ``advance`` retries the same save before
+  // re-running checkExit against new bars — otherwise the bar that
+  // actually breached SL/TP is forgotten and the position drifts.
+  pending_close?: {
+    exit_price: number;
+    close_time: number;       // unix seconds
+    reason: "hit_tp" | "hit_sl" | "manual_other";
+  };
+}
+
+export type OrderType = "market" | "limit";
+
+export interface PendingOrder {
+  id: string;
+  direction: "buy" | "sell";
+  type: OrderType;            // "limit" only for now — market orders fill immediately and skip the pending list
+  trigger_price: number;
+  lots: number;
+  sl?: number;
+  tp?: number;
+  placed_at_time: number;
+}
+
+/**
+ * User-drawn chart annotation. Anchored to ``time`` (unix sec) + ``price``
+ * so the drawing follows the same bar through TF switches — switching from
+ * H1 to M15 doesn't move a trendline relative to the price action.
+ *
+ * ``points.length`` depends on type:
+ *  - 1: horizontal, text
+ *  - 2: trendline, rectangle, fib
+ */
+export interface DrawingPoint {
+  time: number;
+  price: number;
+}
+
+export type DrawingType =
+  | "trendline"
+  | "horizontal"
+  | "rectangle"
+  | "fib"
+  | "text";
+
+export interface Drawing {
+  id: string;
+  type: DrawingType;
+  points: DrawingPoint[];
+  color?: string;
+  text?: string;
+}
+
+export interface BacktestSession {
+  accountId: number;
+  symbol: string;
+  timeframe: SimulatorTimeframe;
+  periodStart: string;        // ISO 8601
+  periodEnd: string;
+  // Time-anchored playhead. Storing the timestamp (not the candle index) keeps
+  // the playhead correct when the user switches timeframes mid-backtest — a
+  // March-15 04:00 anchor on H1 maps to the right D1/M1 candle without
+  // manual recalculation.
+  currentTime: number | null;
+  openPositions: OpenPosition[];
+  pendingOrders: PendingOrder[];
+  // User drawings (trendlines, fib, etc.). Optional in the storage payload
+  // for backward compatibility — old sessions saved without this field
+  // load as ``undefined`` and ``loadSession`` defaults it to ``[]``.
+  drawings?: Drawing[];
+}
+
+/**
+ * Contract size (in quote units per 1.0 lot) and pip size per instrument.
+ *
+ * P&L formula: `(exit - entry) * direction * contractSize * lots` for
+ * USD-quote instruments. For JPY-quote pairs, the formula gives JPY P&L —
+ * we divide by an approximate USDJPY rate (150) to express in USD.
+ * This is an MVP simplification; a future revision can read live rates
+ * from `/exchange-rates` for an exact figure.
+ */
+export const INSTRUMENT_SPECS: Record<
+  string,
+  { contractSize: number; pipSize: number; quote: "USD" | "JPY" | "EUR" | "GBP" | "CHF" | "AUD" | "CAD" }
+> = {
+  // Metals — 100 oz / 1.0 lot, pip = 0.01
+  XAUUSD: { contractSize: 100, pipSize: 0.01, quote: "USD" },
+  XAGUSD: { contractSize: 5000, pipSize: 0.001, quote: "USD" },
+  // FX majors — 100k base units / 1.0 lot
+  EURUSD: { contractSize: 100_000, pipSize: 0.0001, quote: "USD" },
+  GBPUSD: { contractSize: 100_000, pipSize: 0.0001, quote: "USD" },
+  USDJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  AUDUSD: { contractSize: 100_000, pipSize: 0.0001, quote: "USD" },
+  NZDUSD: { contractSize: 100_000, pipSize: 0.0001, quote: "USD" },
+  USDCAD: { contractSize: 100_000, pipSize: 0.0001, quote: "CAD" },
+  USDCHF: { contractSize: 100_000, pipSize: 0.0001, quote: "CHF" },
+  // FX crosses — JPY quote uses pipSize 0.01
+  EURJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  GBPJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  AUDJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  NZDJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  CADJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  CHFJPY: { contractSize: 100_000, pipSize: 0.01, quote: "JPY" },
+  EURGBP: { contractSize: 100_000, pipSize: 0.0001, quote: "GBP" },
+  EURAUD: { contractSize: 100_000, pipSize: 0.0001, quote: "AUD" },
+  EURCHF: { contractSize: 100_000, pipSize: 0.0001, quote: "CHF" },
+  GBPCHF: { contractSize: 100_000, pipSize: 0.0001, quote: "CHF" },
+  // Crypto — 1 coin / 1.0 lot
+  BTCUSD: { contractSize: 1, pipSize: 1, quote: "USD" },
+  ETHUSD: { contractSize: 1, pipSize: 0.1, quote: "USD" },
+  // Indices — 1 index point per lot
+  US500:  { contractSize: 1, pipSize: 0.1, quote: "USD" },
+  NAS100: { contractSize: 1, pipSize: 0.1, quote: "USD" },
+  US30:   { contractSize: 1, pipSize: 1, quote: "USD" },
+  GER40:  { contractSize: 1, pipSize: 0.1, quote: "EUR" },
+  EU50:   { contractSize: 1, pipSize: 0.1, quote: "EUR" },
+};
+
+// Static fallback used when live rates aren't available (loading, SSR, or
+// /exchange-rates failed). Numbers reflect approximate ~2025 levels — good
+// enough for ballpark P&L on a freshly-loaded page; real rates from the
+// ``rates`` parameter take precedence and produce broker-correct numbers.
+const QUOTE_TO_USD_FALLBACK: Record<string, number> = {
+  USD: 1,
+  JPY: 1 / 150,
+  EUR: 1.08,
+  GBP: 1.27,
+  CHF: 1.12,
+  AUD: 0.66,
+  CAD: 0.73,
+};
+
+// Warn-once cache so unknown-instrument logs don't flood the console.
+const _warnedUnknown = new Set<string>();
+
+/**
+ * Compute realised P&L in USD for a closed position.
+ *
+ * ``rates``: optional ``/exchange-rates`` response (``{EUR: 0.92, JPY: 150, …}`` —
+ * each value is "currency per 1 USD"). When supplied, conversions use these
+ * live rates; otherwise we fall back to the static table above. The static
+ * fallback keeps the function pure for unit tests (no React Query dependency)
+ * and lets the chart show *something* during the first paint before rates
+ * resolve.
+ */
+export function computePnL(
+  symbol: string,
+  direction: "buy" | "sell",
+  entry: number,
+  exit: number,
+  lots: number,
+  rates?: Record<string, number> | null,
+): number {
+  const spec = INSTRUMENT_SPECS[symbol];
+  if (!spec) {
+    if (typeof console !== "undefined" && !_warnedUnknown.has(symbol)) {
+      _warnedUnknown.add(symbol);
+      console.warn(`[backtest] computePnL: unknown instrument ${symbol}, returning 0`);
+    }
+    return 0;
+  }
+  const sign = direction === "buy" ? 1 : -1;
+  const grossInQuote = (exit - entry) * sign * spec.contractSize * lots;
+  // ``rates[X]`` is X-per-USD; we want USD-per-X (reciprocal).
+  const liveRate = rates && rates[spec.quote] && rates[spec.quote] > 0
+    ? 1 / rates[spec.quote]
+    : null;
+  const quoteToUsd = liveRate ?? QUOTE_TO_USD_FALLBACK[spec.quote] ?? 1;
+  return grossInQuote * quoteToUsd;
+}
+
+/**
+ * Was the position closed during a candle?
+ *
+ * Buy positions hit SL when low ≤ SL and hit TP when high ≥ TP.
+ * Sell positions are mirrored: SL when high ≥ SL, TP when low ≤ TP.
+ *
+ * Both touched in the same bar — conservative tie-break, SL wins. Real
+ * brokers don't tell you the intra-bar order; assuming the loss happened
+ * first matches real-world worst-case fills.
+ *
+ * Gap fills are honoured: if a buy's SL sits at 1.20 and the candle opens
+ * at 1.15 (below SL), we fill at the open price, not at SL.
+ */
+export function checkExit(
+  direction: "buy" | "sell",
+  candle: { open: number; high: number; low: number },
+  sl: number | undefined,
+  tp: number | undefined,
+): { hit: "sl" | "tp" | null; price: number } {
+  if (direction === "buy") {
+    const slHit = sl !== undefined && candle.low <= sl;
+    const tpHit = tp !== undefined && candle.high >= tp;
+    if (slHit && tpHit) {
+      // SL takes priority on ambiguity.
+      const fill = candle.open <= sl! ? candle.open : sl!;
+      return { hit: "sl", price: fill };
+    }
+    if (slHit) return { hit: "sl", price: candle.open <= sl! ? candle.open : sl! };
+    if (tpHit) return { hit: "tp", price: candle.open >= tp! ? candle.open : tp! };
+    return { hit: null, price: 0 };
+  } else {
+    const slHit = sl !== undefined && candle.high >= sl;
+    const tpHit = tp !== undefined && candle.low <= tp;
+    if (slHit && tpHit) {
+      const fill = candle.open >= sl! ? candle.open : sl!;
+      return { hit: "sl", price: fill };
+    }
+    if (slHit) return { hit: "sl", price: candle.open >= sl! ? candle.open : sl! };
+    if (tpHit) return { hit: "tp", price: candle.open <= tp! ? candle.open : tp! };
+    return { hit: null, price: 0 };
+  }
+}
+
+/**
+ * Did a limit order get filled during this candle?
+ *
+ * Buy limit at P: fills when price drops to P (price <= P). If the candle
+ * gapped open below P, fill at the open (better than P). Else fill at P.
+ * Sell limit at P: mirrored — fills on price rising to P.
+ *
+ * Returns the fill price, or null if the trigger wasn't touched.
+ */
+export function checkLimitFill(
+  direction: "buy" | "sell",
+  candle: { open: number; high: number; low: number },
+  triggerPrice: number,
+): number | null {
+  if (direction === "buy") {
+    if (candle.open <= triggerPrice) return candle.open; // gap below trigger
+    if (candle.low <= triggerPrice) return triggerPrice;
+    return null;
+  } else {
+    if (candle.open >= triggerPrice) return candle.open; // gap above trigger
+    if (candle.high >= triggerPrice) return triggerPrice;
+    return null;
+  }
+}
+
+const STORAGE_PREFIX = "backtest:";
+
+function storageKey(accountId: number): string {
+  return `${STORAGE_PREFIX}${accountId}:state`;
+}
+
+export function loadSession(accountId: number): BacktestSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(storageKey(accountId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BacktestSession;
+    // Older sessions don't have a ``drawings`` field — give them an empty
+    // array so consumers don't need to null-check everywhere.
+    return { ...parsed, drawings: parsed.drawings ?? [] };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(session: BacktestSession): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey(session.accountId), JSON.stringify(session));
+  } catch {
+    // Quota exceeded — best-effort, no fallback.
+  }
+}
+
+export function clearSession(accountId: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(storageKey(accountId));
+  } catch {
+    /* noop */
+  }
+}

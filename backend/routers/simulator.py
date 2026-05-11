@@ -13,18 +13,23 @@ leaving the gating to the frontend.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import List, Optional
 
+import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import dukascopy_service as ds
+from .. import historical_data as hd
+
+logger = logging.getLogger(__name__)
 from ..auth import get_effective_user
 from ..database import get_db
 from ..models import User
-from ..plan_utils import get_user_plan, is_pro
+from ..plan_utils import require_pro
 from ..symbol_mapping import resolve_symbol
 
 router = APIRouter(prefix="/simulator", tags=["simulator"])
@@ -41,6 +46,8 @@ _MAX_WINDOW_DAYS_BY_TF: dict[str, int] = {
     "H1":  365,
     "H4":  1825,  # 5 years
     "D1":  3650,  # 10 years — daily bars stay well under the 5000-row cap
+    "W1":  365 * 50,   # 50 years of weekly = ~2600 bars
+    "MN1": 365 * 100,  # 100 years of monthly = ~1200 bars
 }
 
 # Hard cap on rows in the response. H4 over years stays well under this; M1
@@ -87,8 +94,7 @@ class ReplayResolveResponse(BaseModel):
 def _require_pro(user: User, db: Session) -> None:
     """Reject users without an active paid plan. All simulator endpoints
     are Pro-only, so this runs at the top of every handler."""
-    if not is_pro(get_user_plan(db, user.id)):
-        raise HTTPException(status_code=403, detail="Simulator requires a Pro plan")
+    require_pro(db, user.id, feature="Simulator")
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -189,5 +195,80 @@ def get_candles(
             volume=float(row["volume"]),
         )
         for ts, row in df.iterrows()
+    ]
+    return CandlesResponse(symbol=canonical, timeframe=timeframe, candles=candles)
+
+
+@router.get("/backtest-candles", response_model=CandlesResponse)
+def get_backtest_candles(
+    symbol: str = Query(..., description="Broker-side or canonical symbol"),
+    timeframe: str = Query(..., description="One of M1, M5, M15, H1, H4, D1"),
+    from_: datetime = Query(..., alias="from", description="UTC start (ISO 8601)"),
+    to: datetime = Query(..., description="UTC end (ISO 8601)"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_effective_user),
+) -> CandlesResponse:
+    """Disk-first candle source for the Backtest page.
+
+    Unlike ``/candles`` (Replay), there are **no per-TF window caps** here —
+    a Pro user can ask for 5 years of M1. First read pulls from local
+    parquet (filled either by the backfill CLI or by previous lazy fetches).
+    Any gap between what's on disk and what was requested triggers a
+    Dukascopy fetch + persist, after which subsequent calls hit disk
+    instantly.
+
+    Trade-offs vs. ``/candles``:
+    - Pro: unbounded windows, fast repeat queries, no per-request Dukascopy hit.
+    - Con: needs a one-time backfill (``python -m backend.historical_backfill``)
+      to be useful from day one. Without it, every fresh window pays the
+      Dukascopy round-trip on first call.
+    """
+    _require_pro(user, db)
+
+    canonical = resolve_symbol(symbol)
+    if canonical is None:
+        raise HTTPException(status_code=400, detail=f"Symbol {symbol!r} is not supported")
+    if timeframe not in ds.SUPPORTED_TIMEFRAMES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported timeframe {timeframe!r}. Use one of: {sorted(ds.SUPPORTED_TIMEFRAMES)}",
+        )
+
+    if from_.tzinfo is None:
+        from_ = from_.replace(tzinfo=timezone.utc)
+    if to.tzinfo is None:
+        to = to.replace(tzinfo=timezone.utc)
+    if from_ >= to:
+        raise HTTPException(status_code=400, detail="`from` must be earlier than `to`")
+
+    df = hd.get_candles(canonical, timeframe, from_, to)
+
+    # Gap detection: if disk doesn't cover the full requested window, fetch
+    # the missing chunk(s) and merge in. Conservative — if either end is
+    # missing we re-fetch the whole window; Dukascopy's own cache absorbs
+    # the duplicate work and parquet dedups on time.
+    needs_fetch = (
+        df.empty
+        or df["time"].min() > from_ + pd.Timedelta(hours=1)  # type: ignore[operator]
+        or df["time"].max() < to - pd.Timedelta(hours=1)     # type: ignore[operator]
+    )
+    if needs_fetch:
+        try:
+            df = hd.fetch_and_persist(canonical, timeframe, from_, to)
+        except Exception as e:
+            logger.warning("Backtest fallback fetch failed for %s/%s: %s", canonical, timeframe, e)
+            # Serve what we have on disk rather than 500ing.
+            df = hd.get_candles(canonical, timeframe, from_, to)
+
+    candles = [
+        CandleOut(
+            time=int(row["time"].timestamp()),
+            open=float(row["open"]),
+            high=float(row["high"]),
+            low=float(row["low"]),
+            close=float(row["close"]),
+            volume=float(row.get("volume", 0)),
+        )
+        for _, row in df.iterrows()
     ]
     return CandlesResponse(symbol=canonical, timeframe=timeframe, candles=candles)

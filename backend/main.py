@@ -76,6 +76,7 @@ _account_cols = [
     ("ctrader_broker_name", "VARCHAR"),
     ("ctrader_needs_reauth", "BOOLEAN DEFAULT FALSE"),
     ("ctrader_is_live", "BOOLEAN DEFAULT FALSE"),
+    ("is_backtest", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 _trade_cols = [
     ("bybit_order_id", "VARCHAR"),
@@ -482,7 +483,7 @@ with engine.connect() as conn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh
     from .ws_manager import set_main_loop
     loop = asyncio.get_running_loop()
     set_main_loop(loop)
@@ -494,6 +495,7 @@ async def lifespan(app: FastAPI):
     subscription_expiry.start_expiry_thread()
     demo_reseed.start_demo_reseed_thread()
     partner_promotion.start_promotion_thread()
+    historical_refresh.start_refresh_thread()
     yield
 
 
