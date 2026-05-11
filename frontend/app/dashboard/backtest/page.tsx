@@ -166,7 +166,7 @@ function BacktestInner() {
   const activeAccount = backtestAccounts.find((a) => a.id === activeAccountId) ?? backtestAccounts[0];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pt-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <Label className="text-sm text-muted-foreground">

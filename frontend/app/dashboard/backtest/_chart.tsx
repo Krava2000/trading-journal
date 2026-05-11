@@ -4,12 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Eraser,
   Loader2,
-  Minus,
   MousePointer2,
-  Ruler,
-  Square,
   Trash2,
-  TrendingUp,
   Type,
 } from "lucide-react";
 import {
@@ -26,6 +22,20 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  FibIcon,
+  HorizontalLineIcon,
+  RectangleIcon,
+  TrendlineIcon,
+} from "./_icons";
 import {
   Drawing,
   DrawingPoint,
@@ -114,6 +124,11 @@ export default function BacktestChart({
   const [hoverPoint, setHoverPoint] = useState<DrawingPoint | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [paintTick, setPaintTick] = useState(0);
+  // Where the user clicked to place a text label; non-null means the modal
+  // is open. Holds the chart-space point we'll attach the label to once the
+  // user commits.
+  const [pendingTextPoint, setPendingTextPoint] = useState<DrawingPoint | null>(null);
+  const [textDraft, setTextDraft] = useState("");
 
   // While the user drags an anchor handle, ``dragRef`` holds which drawing
   // and which point are being moved. The mousemove handler reads it on
@@ -269,9 +284,8 @@ export default function BacktestChart({
         return;
       }
       if (tool === "text") {
-        const text = window.prompt(t("backtest.draw.textPrompt") || "Text");
-        if (text) onAddDrawing({ id: uid(), type: "text", points: [point], text });
-        setTool("cursor");
+        setPendingTextPoint(point);
+        setTextDraft("");
         return;
       }
       // Two-point tools (trendline, rectangle, fib).
@@ -307,7 +321,7 @@ export default function BacktestChart({
       area.removeEventListener("click", onClick, true);
       area.removeEventListener("mousemove", onMove, true);
     };
-  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint, t]);
+  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint]);
 
   // Document-level mouseup ends any in-progress drag. Pinned to document
   // (not the chart area) so mouseup outside the chart still clears state —
@@ -501,7 +515,79 @@ export default function BacktestChart({
       >
         <div className="h-1 w-12 rounded-full bg-muted-foreground/30 group-hover:bg-muted-foreground/70 transition-colors" />
       </div>
+      <TextLabelDialog
+        open={pendingTextPoint != null}
+        value={textDraft}
+        onChange={setTextDraft}
+        onClose={() => {
+          setPendingTextPoint(null);
+          setTextDraft("");
+          setTool("cursor");
+        }}
+        onSubmit={() => {
+          const point = pendingTextPoint;
+          const text = textDraft.trim();
+          if (point && text) {
+            onAddDrawing({ id: uid(), type: "text", points: [point], text });
+          }
+          setPendingTextPoint(null);
+          setTextDraft("");
+          setTool("cursor");
+        }}
+      />
     </Card>
+  );
+}
+
+function TextLabelDialog({
+  open,
+  value,
+  onChange,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  value: string;
+  onChange: (v: string) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+}) {
+  const t = useT();
+  // base-ui's Dialog runs its own focus trap on open and, without an
+  // explicit target, may park focus on the close button instead of the
+  // input. Passing a ref to ``initialFocus`` pins focus on the text field
+  // so the user can start typing immediately.
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm" initialFocus={inputRef}>
+        <DialogHeader>
+          <DialogTitle>{t("backtest.draw.textPrompt")}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmit();
+          }}
+          className="space-y-3"
+        >
+          <Input
+            ref={inputRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={t("backtest.draw.textPlaceholder")}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={value.trim().length === 0}>
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -525,10 +611,10 @@ function DrawingToolbar({
   const t = useT();
   const tools: Array<{ id: DrawingTool; icon: React.ComponentType<{ size?: number }>; label: string }> = [
     { id: "cursor", icon: MousePointer2, label: t("backtest.draw.cursor") },
-    { id: "trendline", icon: TrendingUp, label: t("backtest.draw.trendline") },
-    { id: "horizontal", icon: Minus, label: t("backtest.draw.horizontal") },
-    { id: "rectangle", icon: Square, label: t("backtest.draw.rectangle") },
-    { id: "fib", icon: Ruler, label: t("backtest.draw.fib") },
+    { id: "trendline", icon: TrendlineIcon, label: t("backtest.draw.trendline") },
+    { id: "horizontal", icon: HorizontalLineIcon, label: t("backtest.draw.horizontal") },
+    { id: "rectangle", icon: RectangleIcon, label: t("backtest.draw.rectangle") },
+    { id: "fib", icon: FibIcon, label: t("backtest.draw.fib") },
     { id: "text", icon: Type, label: t("backtest.draw.text") },
   ];
   return (
