@@ -9,21 +9,23 @@
 import type { IChartApi } from "lightweight-charts";
 
 /**
- * Convert a UNIX timestamp to a pixel x-coordinate on the chart, falling
- * back to linear interpolation from the visible range when ``time`` is
- * outside the data window.
+ * Convert a UNIX timestamp to a pixel x-coordinate on the chart.
  *
- * lightweight-charts' native ``timeToCoordinate`` returns null off-screen.
- * That's correct for "is this bar visible?" but wrong for drawings, which
- * need a usable pixel even for anchors that have scrolled out of view —
- * otherwise the user's trendline disappears the moment they pan.
+ * We deliberately use linear interpolation against the visible range
+ * rather than ``ts.timeToCoordinate(time)`` directly. ``timeToCoordinate``
+ * snaps to whole bars: a drawing whose stored time falls between two bars
+ * (perfectly valid during a smooth drag) returns null, and rendering
+ * silently drops the anchor. Linear interp also gives sub-bar precision so
+ * a continuously-dragged shape moves continuously instead of stepping by
+ * one bar at a time.
+ *
+ * Falls back to the native call only when the visible range is missing
+ * (initial paint before chart is sized).
  */
 export function extrapolateXForTime(chart: IChartApi, time: number): number | null {
   const ts = chart.timeScale();
-  const direct = ts.timeToCoordinate(time as never);
-  if (direct != null) return direct;
   const vRange = ts.getVisibleRange();
-  if (!vRange) return null;
+  if (!vRange) return ts.timeToCoordinate(time as never);
   const t0 = Number(vRange.from);
   const t1 = Number(vRange.to);
   if (t1 === t0) return null;
@@ -35,16 +37,22 @@ export function extrapolateXForTime(chart: IChartApi, time: number): number | nu
 }
 
 /**
- * Inverse of {@link extrapolateXForTime}: pixel x → UNIX timestamp, with
- * extrapolation outside the visible range. Used by the click handler so
- * clicking in the whitespace past the last bar still anchors a drawing.
+ * Inverse of {@link extrapolateXForTime}: pixel x → UNIX timestamp.
+ *
+ * Always linear-interpolates rather than calling ``coordinateToTime``.
+ * The native function snaps to the bar nearest the pixel, which makes
+ * fine-grained horizontal drag visibly jerky (the cursor moves smoothly
+ * but the "time" stays fixed until it crosses a bar boundary, then jumps
+ * one full bar). Linear interp produces a continuous time and the
+ * drawing tracks the cursor pixel-by-pixel.
  */
 export function extrapolateTimeForX(chart: IChartApi, x: number): number | null {
   const ts = chart.timeScale();
-  const direct = ts.coordinateToTime(x);
-  if (direct != null) return Number(direct);
   const vRange = ts.getVisibleRange();
-  if (!vRange) return null;
+  if (!vRange) {
+    const direct = ts.coordinateToTime(x);
+    return direct == null ? null : Number(direct);
+  }
   const t0 = Number(vRange.from);
   const t1 = Number(vRange.to);
   const x0 = ts.timeToCoordinate(vRange.from);

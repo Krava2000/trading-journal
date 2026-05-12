@@ -14,8 +14,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { useT } from "@/lib/useT";
 import {
+  DEFAULT_DRAWING_THICKNESS,
+  DEFAULT_TEXT_FONT_SIZE,
+  DRAWING_THICKNESS_OPTIONS,
   FIB_LEVEL_DEFAULTS,
   FibLevelConfig,
+  TEXT_FONT_SIZE_OPTIONS,
 } from "@/lib/backtest";
 
 // ── Generic floating toolbar shown above a selected drawing ──────────────────
@@ -128,10 +132,12 @@ const DRAWING_PALETTE = [
   "#795548", // brown
 ] as const;
 
-// Default for a brand-new drawing — kept in sync with ``DRAWING_COLOR`` in
-// ``_chart.tsx`` and explicitly named (not ``DRAWING_DEFAULT_COLOR``) so a
-// future palette reorder can't silently shift the default.
+// Default for a brand-new drawing — the SVG renderer in _chart.tsx imports
+// this directly so there's a single source of truth (previously the chart
+// kept its own ``DRAWING_COLOR`` constant that drifted out of sync).
 export const DRAWING_DEFAULT_COLOR = "#2962ff";
+// The highlight tint applied to a selected drawing's lines/text.
+export const DRAWING_SELECTED_COLOR = "#fbbf24";
 
 // A swatch button + dropdown palette. Stateless aside from the open/close
 // of the dropdown — the chosen color is fully controlled by the caller via
@@ -211,12 +217,14 @@ function ColorSwatchPicker({
 export function FibSettingsDialog({
   open,
   initialLevels,
+  initialThickness,
   onSave,
   onClose,
 }: {
   open: boolean;
   initialLevels: FibLevelConfig[] | undefined;
-  onSave: (levels: FibLevelConfig[]) => void;
+  initialThickness: number | undefined;
+  onSave: (patch: { levels: FibLevelConfig[]; thickness: number }) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -226,6 +234,7 @@ export function FibSettingsDialog({
   const [draft, setDraft] = useState<FibLevelConfig[]>(
     () => (initialLevels ?? FIB_LEVEL_DEFAULTS).map((l) => ({ ...l })),
   );
+  const [thickness, setThickness] = useState<number>(initialThickness ?? DEFAULT_DRAWING_THICKNESS);
   // ``key`` derived from open+initialLevels would be nice, but re-seeding via
   // an effect on open is simpler and matches the existing dialog patterns.
   // Done inline via a separate effect-less guard: reset only when open
@@ -233,6 +242,7 @@ export function FibSettingsDialog({
   const [wasOpen, setWasOpen] = useState(false);
   if (open && !wasOpen) {
     setDraft((initialLevels ?? FIB_LEVEL_DEFAULTS).map((l) => ({ ...l })));
+    setThickness(initialThickness ?? DEFAULT_DRAWING_THICKNESS);
     setWasOpen(true);
   } else if (!open && wasOpen) {
     setWasOpen(false);
@@ -253,15 +263,26 @@ export function FibSettingsDialog({
         <DialogHeader>
           <DialogTitle>{t("backtest.draw.fibSettings")}</DialogTitle>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-h-[60vh] overflow-y-auto pr-1">
-          {draft.map((level, idx) => (
-            <FibLevelRow
-              key={level.value}
-              level={level}
-              onToggle={() => toggle(idx)}
-              onColorChange={(c) => setColor(idx, c)}
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-24">{t("backtest.draw.thickness")}</span>
+            <NumberButtonRow
+              options={DRAWING_THICKNESS_OPTIONS}
+              value={thickness as typeof DRAWING_THICKNESS_OPTIONS[number]}
+              onChange={(v) => setThickness(v)}
+              unit="px"
             />
-          ))}
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 max-h-[55vh] overflow-y-auto pr-1">
+            {draft.map((level, idx) => (
+              <FibLevelRow
+                key={level.value}
+                level={level}
+                onToggle={() => toggle(idx)}
+                onColorChange={(c) => setColor(idx, c)}
+              />
+            ))}
+          </div>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
@@ -270,7 +291,7 @@ export function FibSettingsDialog({
           <Button
             type="button"
             onClick={() => {
-              onSave(draft);
+              onSave({ levels: draft, thickness });
               onClose();
             }}
           >
@@ -311,31 +332,69 @@ function FibLevelRow({
   );
 }
 
-// ── Color-only settings dialog for trendline / horizontal / rectangle ────────
-// Lives next to the fib dialog so the same toolbar gear button can route to
-// the right dialog based on drawing type. We keep a working copy of the
-// color so Cancel discards. Save commits via ``onSave(color)``.
+// Generic number-choice control rendered as a horizontal button row.
+// Used for both thickness (1/1.5/2/3/4 px) and text size (10/12/14/...).
+// Compact and consistent across dialogs.
+function NumberButtonRow<T extends number>({
+  options,
+  value,
+  onChange,
+  unit = "",
+}: {
+  options: ReadonlyArray<T>;
+  value: T;
+  onChange: (next: T) => void;
+  unit?: string;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {options.map((opt) => {
+        const active = opt === value;
+        return (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onChange(opt)}
+            className={`h-8 min-w-[2.5rem] rounded-md border px-2 text-sm transition-colors ${
+              active
+                ? "border-foreground bg-foreground/10 text-foreground"
+                : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+            }`}
+          >
+            {opt}{unit}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
-export function DrawingColorDialog({
+// ── Line / shape settings: color + thickness ─────────────────────────────────
+// Used for trendline, horizontal, rectangle — anything that's a single line
+// or stroked shape. Working copy in local state; Save/Cancel semantics.
+
+export function DrawingLineSettingsDialog({
   open,
   title,
   initialColor,
+  initialThickness,
   onSave,
   onClose,
 }: {
   open: boolean;
   title: string;
   initialColor: string | undefined;
-  onSave: (color: string) => void;
+  initialThickness: number | undefined;
+  onSave: (patch: { color: string; thickness: number }) => void;
   onClose: () => void;
 }) {
   const t = useT();
-  const [draft, setDraft] = useState<string>(initialColor ?? DRAWING_DEFAULT_COLOR);
-  // Re-seed the draft each time the dialog opens so previous unsaved edits
-  // don't leak between opens.
+  const [color, setColor] = useState<string>(initialColor ?? DRAWING_DEFAULT_COLOR);
+  const [thickness, setThickness] = useState<number>(initialThickness ?? DEFAULT_DRAWING_THICKNESS);
   const [wasOpen, setWasOpen] = useState(false);
   if (open && !wasOpen) {
-    setDraft(initialColor ?? DRAWING_DEFAULT_COLOR);
+    setColor(initialColor ?? DRAWING_DEFAULT_COLOR);
+    setThickness(initialThickness ?? DEFAULT_DRAWING_THICKNESS);
     setWasOpen(true);
   } else if (!open && wasOpen) {
     setWasOpen(false);
@@ -347,9 +406,20 @@ export function DrawingColorDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="flex items-center gap-3 py-2">
-          <span className="text-sm text-muted-foreground">{t("backtest.draw.color")}</span>
-          <ColorSwatchPicker value={draft} onChange={setDraft} />
+        <div className="space-y-3 py-1">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.color")}</span>
+            <ColorSwatchPicker value={color} onChange={setColor} />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.thickness")}</span>
+            <NumberButtonRow
+              options={DRAWING_THICKNESS_OPTIONS}
+              value={thickness as typeof DRAWING_THICKNESS_OPTIONS[number]}
+              onChange={(v) => setThickness(v)}
+              unit="px"
+            />
+          </div>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
@@ -358,7 +428,73 @@ export function DrawingColorDialog({
           <Button
             type="button"
             onClick={() => {
-              onSave(draft);
+              onSave({ color, thickness });
+              onClose();
+            }}
+          >
+            {t("common.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Text settings: color + font size ─────────────────────────────────────────
+
+export function TextSettingsDialog({
+  open,
+  initialColor,
+  initialFontSize,
+  onSave,
+  onClose,
+}: {
+  open: boolean;
+  initialColor: string | undefined;
+  initialFontSize: number | undefined;
+  onSave: (patch: { color: string; fontSize: number }) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [color, setColor] = useState<string>(initialColor ?? DRAWING_DEFAULT_COLOR);
+  const [fontSize, setFontSize] = useState<number>(initialFontSize ?? DEFAULT_TEXT_FONT_SIZE);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open && !wasOpen) {
+    setColor(initialColor ?? DRAWING_DEFAULT_COLOR);
+    setFontSize(initialFontSize ?? DEFAULT_TEXT_FONT_SIZE);
+    setWasOpen(true);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("backtest.draw.textSettings")}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 py-1">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.color")}</span>
+            <ColorSwatchPicker value={color} onChange={setColor} />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.fontSize")}</span>
+            <NumberButtonRow
+              options={TEXT_FONT_SIZE_OPTIONS}
+              value={fontSize as typeof TEXT_FONT_SIZE_OPTIONS[number]}
+              onChange={(v) => setFontSize(v)}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              onSave({ color, fontSize });
               onClose();
             }}
           >

@@ -37,12 +37,17 @@ import {
   TrendlineIcon,
 } from "./_icons";
 import {
-  DrawingColorDialog,
+  DRAWING_DEFAULT_COLOR,
+  DRAWING_SELECTED_COLOR,
   DrawingFloatingToolbar,
+  DrawingLineSettingsDialog,
   FibSettingsDialog,
+  TextSettingsDialog,
   buildDefaultDrawingActions,
 } from "./_drawing_ui";
 import {
+  DEFAULT_DRAWING_THICKNESS,
+  DEFAULT_TEXT_FONT_SIZE,
   Drawing,
   DrawingPoint,
   FIB_LEVEL_DEFAULTS,
@@ -55,11 +60,9 @@ import { useThemeStore } from "@/store/theme";
 
 type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text";
 
-// Must match ``DRAWING_DEFAULT_COLOR`` exported from ``_drawing_ui.tsx`` —
-// the value also lives in DRAWING_PALETTE so the settings dialog's swatch
-// matches the live drawing color when the user hasn't customized it yet.
-const DRAWING_COLOR = "#2962ff";
-const DRAWING_SELECTED_COLOR = "#fbbf24";
+// Renderer aliases — single source of truth lives in ``_drawing_ui.tsx``,
+// keeping the dialog's swatch always identical to the rendered drawing.
+const DRAWING_COLOR = DRAWING_DEFAULT_COLOR;
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -144,12 +147,27 @@ export default function BacktestChart({
   // string rather than per-type flags so opening one closes the others.
   const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
 
-  // While the user drags an anchor handle, ``dragRef`` holds which drawing
-  // and which point are being moved. The mousemove handler reads it on
-  // every move event and calls ``onUpdateDrawingPoint``. Document-level
-  // mouseup clears it. Using a ref (not state) avoids re-binding the
-  // listener on every drag frame.
-  const dragRef = useRef<{ drawingId: string; pointIndex: number } | null>(null);
+  // Active drag, if any. Two flavors:
+  //  - ``point``: an anchor handle is being dragged → one point updates.
+  //  - ``move``:  the body of a drawing is being dragged → all points
+  //               translate together. ``offsets`` is each point's position
+  //               relative to the cursor at mousedown; the move handler
+  //               applies ``cursor + offset`` per point.
+  // Using a ref (not state) avoids re-binding the listener on every frame.
+  type DragState =
+    | { kind: "point"; drawingId: string; pointIndex: number }
+    | { kind: "move"; drawingId: string; offsets: DrawingPoint[] };
+  const dragRef = useRef<DragState | null>(null);
+
+  // Last cursor position in chart-space, updated on every mousemove over
+  // the chart area. Used as the paste target for Ctrl+V — we drop the
+  // duplicated drawing so the anchor of the original lands at the cursor.
+  const mousePointRef = useRef<DrawingPoint | null>(null);
+  // Clipboard for in-app copy/paste. Holds a frozen snapshot of the
+  // selected drawing's payload; Ctrl+V creates a new drawing with a
+  // fresh id and shifted points. Lives in a ref (not state) because no
+  // UI needs to react to its contents.
+  const clipboardRef = useRef<Drawing | null>(null);
 
   // Chart height is user-resizable via a drag handle at the bottom edge.
   // Persisted in localStorage so the next page load remembers it.
@@ -341,29 +359,56 @@ export default function BacktestChart({
       }
     };
 
+    // Mousemove must live on ``document``, not ``area``: while a drag is
+    // active the cursor can briefly leave the chart area (over the
+    // toolbar, scrollbar, or off-window). A chart-area listener stops
+    // firing then, the drawing freezes, and when the cursor re-enters the
+    // shape snaps to the new position — exactly the "jumpy" behavior we
+    // were seeing. Document-level coverage means the drag tracks the
+    // cursor continuously regardless of where it goes.
     const onMove = (e: MouseEvent) => {
-      // If a drag is in progress, that takes priority — update the dragged
-      // point continuously. ``computePoint`` extrapolates off-chart so the
-      // user can drag a handle beyond the visible area and the line follows.
-      if (dragRef.current) {
-        const point = computePoint(e.clientX, e.clientY);
-        if (point) {
-          onUpdateDrawingPoint(dragRef.current.drawingId, dragRef.current.pointIndex, point);
+      const cursorChart = computePoint(e.clientX, e.clientY);
+      // Track the latest cursor position in chart-space — but only when
+      // the cursor is actually OVER the chart area. Linear interpolation
+      // extrapolates past the visible range, so a cursor parked on the
+      // toolbar or off-window would otherwise stash a "time" that's
+      // before the first bar (paste lands at a non-rendered position).
+      const rect = area.getBoundingClientRect();
+      const insideArea = e.clientX >= rect.left && e.clientX <= rect.right
+                       && e.clientY >= rect.top && e.clientY <= rect.bottom;
+      if (cursorChart && insideArea) mousePointRef.current = cursorChart;
+
+      const drag = dragRef.current;
+      if (drag) {
+        if (!cursorChart) return;
+        if (drag.kind === "point") {
+          onUpdateDrawingPoint(drag.drawingId, drag.pointIndex, cursorChart);
+        } else {
+          // Translate every anchor by cursor + per-point offset captured
+          // at mousedown. One batched update so React doesn't re-render
+          // N times for N anchors.
+          const newPoints = drag.offsets.map((off) => ({
+            time: cursorChart.time + off.time,
+            price: cursorChart.price + off.price,
+          }));
+          onUpdateDrawing(drag.drawingId, { points: newPoints });
         }
         return;
       }
       if (draftPoint == null) return;
-      const point = computePoint(e.clientX, e.clientY);
-      setHoverPoint(point);
+      // Same bounds check for the ghost preview during two-point
+      // placement — outside the chart, hide the preview rather than
+      // extrapolating it to nonsensical pixels.
+      setHoverPoint(insideArea ? cursorChart : null);
     };
 
     area.addEventListener("click", onClick, true);
-    area.addEventListener("mousemove", onMove, true);
+    document.addEventListener("mousemove", onMove);
     return () => {
       area.removeEventListener("click", onClick, true);
-      area.removeEventListener("mousemove", onMove, true);
+      document.removeEventListener("mousemove", onMove);
     };
-  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint]);
+  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint, onUpdateDrawing]);
 
   // Document-level mouseup ends any in-progress drag. Pinned to document
   // (not the chart area) so mouseup outside the chart still clears state —
@@ -376,23 +421,94 @@ export default function BacktestChart({
     return () => document.removeEventListener("mouseup", onUp);
   }, []);
 
-  // Delete key removes the selected drawing. Escape cancels an in-progress
-  // two-point placement.
+  // Keyboard shortcuts:
+  //  - Delete / Backspace: remove the selected drawing
+  //  - Escape: cancel in-progress two-point placement
+  //  - Ctrl/Cmd + C: copy the selected drawing's payload into the in-app
+  //    clipboard ref (separate from the system clipboard so we don't
+  //    interfere with native copy when focus is in a text field)
+  //  - Ctrl/Cmd + V: paste a duplicated drawing centered on the mouse —
+  //    geometry preserved, just translated so the original first-anchor
+  //    lands under the cursor
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Don't hijack keys when the user is typing in an input/textarea/
+      // contenteditable — native copy/paste/select must still work.
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
+      }
+
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
         onDeleteDrawing(selectedId);
         setSelectedId(null);
+        return;
       }
       if (e.key === "Escape") {
         setDraftPoint(null);
         setHoverPoint(null);
         if (tool !== "cursor") setTool("cursor");
+        return;
+      }
+      // Use ``e.code`` (physical key) instead of ``e.key`` (character) so
+      // a Cyrillic/non-Latin keyboard layout still triggers copy/paste —
+      // on RU layout the C key reports e.key === "с" and never matches a
+      // Latin "c" check.
+      const mod = e.ctrlKey || e.metaKey;
+      // If the user has highlighted text somewhere on the page (e.g.
+      // selecting a label or info from the controls), Ctrl+C should let
+      // the browser put that text on the system clipboard. We only
+      // hijack the shortcut when there is no active selection.
+      const hasTextSelection = (window.getSelection()?.toString().length ?? 0) > 0;
+      if (mod && e.code === "KeyC" && !hasTextSelection) {
+        const selected = drawings.find((d) => d.id === selectedId);
+        if (selected) {
+          // Snapshot now so later mutations to the source drawing don't
+          // affect the clipboard payload. Spread + map covers all current
+          // fields (points, fibLevels arrays included).
+          clipboardRef.current = {
+            ...selected,
+            points: selected.points.map((p) => ({ ...p })),
+            fibLevels: selected.fibLevels?.map((l) => ({ ...l })),
+          };
+          e.preventDefault();
+        }
+        return;
+      }
+      if (mod && e.code === "KeyV" && !hasTextSelection) {
+        const src = clipboardRef.current;
+        const mouse = mousePointRef.current;
+        if (!src) return;
+        e.preventDefault();
+        // For horizontal lines time is meaningless — anchor on the mouse's
+        // price. For text the first point IS the rendering anchor. For
+        // two-point shapes (trendline / rect / fib) translate so the first
+        // anchor lands at the cursor and the second preserves its relative
+        // offset. If we have no recorded mouse position yet (cursor never
+        // entered the chart area) we just clone in place — better than
+        // silently dropping the paste.
+        let newPoints: DrawingPoint[];
+        if (mouse) {
+          if (src.type === "horizontal") {
+            newPoints = [{ time: mouse.time, price: mouse.price }];
+          } else if (src.type === "text") {
+            newPoints = [{ time: mouse.time, price: mouse.price }];
+          } else {
+            const dt = mouse.time - src.points[0].time;
+            const dp = mouse.price - src.points[0].price;
+            newPoints = src.points.map((p) => ({ time: p.time + dt, price: p.price + dp }));
+          }
+        } else {
+          newPoints = src.points.map((p) => ({ ...p }));
+        }
+        onAddDrawing({ ...src, id: uid(), points: newPoints });
+        return;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, tool, onDeleteDrawing]);
+  }, [selectedId, tool, drawings, onDeleteDrawing, onAddDrawing]);
 
   const visible = useMemo(() => {
     const full = candles.slice(0, Math.max(0, Math.min(visibleCount, candles.length)));
@@ -505,7 +621,19 @@ export default function BacktestChart({
     container: containerRef.current,
     onSelect: setSelectedId,
     onStartDrag: (drawingId, pointIndex) => {
-      dragRef.current = { drawingId, pointIndex };
+      dragRef.current = { kind: "point", drawingId, pointIndex };
+    },
+    onStartMoveDrag: (drawingId, cursorPoint) => {
+      const d = drawings.find((x) => x.id === drawingId);
+      if (!d) return;
+      // Capture per-point offsets relative to the cursor at mousedown.
+      // Move handler later applies ``cursor + offset`` for each point —
+      // so the drawing translates rigidly without any anchor "jumping".
+      const offsets = d.points.map((p) => ({
+        time: p.time - cursorPoint.time,
+        price: p.price - cursorPoint.price,
+      }));
+      dragRef.current = { kind: "move", drawingId, offsets };
     },
     paintTick,
   });
@@ -562,6 +690,7 @@ export default function BacktestChart({
       || selectedDrawing.type === "trendline"
       || selectedDrawing.type === "horizontal"
       || selectedDrawing.type === "rectangle"
+      || selectedDrawing.type === "text"
     : false;
   const toolbarActions = selectedDrawing
     ? buildDefaultDrawingActions({
@@ -648,12 +777,18 @@ export default function BacktestChart({
       <FibSettingsDialog
         open={settingsDrawing != null && settingsDrawing.type === "fib"}
         initialLevels={settingsDrawing?.fibLevels}
-        onSave={(levels) => {
-          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, { fibLevels: levels });
+        initialThickness={settingsDrawing?.thickness}
+        onSave={(patch) => {
+          if (settingsDrawing) {
+            onUpdateDrawing(settingsDrawing.id, {
+              fibLevels: patch.levels,
+              thickness: patch.thickness,
+            });
+          }
         }}
         onClose={() => setSettingsDrawingId(null)}
       />
-      <DrawingColorDialog
+      <DrawingLineSettingsDialog
         open={
           settingsDrawing != null
           && (settingsDrawing.type === "trendline"
@@ -667,8 +802,18 @@ export default function BacktestChart({
           : ""
         }
         initialColor={settingsDrawing?.color}
-        onSave={(color) => {
-          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, { color });
+        initialThickness={settingsDrawing?.thickness}
+        onSave={(patch) => {
+          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, patch);
+        }}
+        onClose={() => setSettingsDrawingId(null)}
+      />
+      <TextSettingsDialog
+        open={settingsDrawing != null && settingsDrawing.type === "text"}
+        initialColor={settingsDrawing?.color}
+        initialFontSize={settingsDrawing?.fontSize}
+        onSave={(patch) => {
+          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, patch);
         }}
         onClose={() => setSettingsDrawingId(null)}
       />
@@ -809,6 +954,7 @@ function renderDrawingOverlay({
   container,
   onSelect,
   onStartDrag,
+  onStartMoveDrag,
   paintTick,
 }: {
   drawings: Drawing[];
@@ -821,6 +967,10 @@ function renderDrawingOverlay({
   container: HTMLDivElement | null;
   onSelect: (id: string) => void;
   onStartDrag: (drawingId: string, pointIndex: number) => void;
+  // Begin translating the entire drawing. The cursor point at mousedown is
+  // captured here so the chart can compute per-anchor offsets for the move
+  // handler. Only wired up for body-draggable types (trendline/rectangle).
+  onStartMoveDrag: (drawingId: string, cursorPoint: DrawingPoint) => void;
   paintTick: number;
 }) {
   void paintTick;
@@ -832,10 +982,25 @@ function renderDrawingOverlay({
   const xOf = (time: number): number | null => extrapolateXForTime(chart, time);
   const yOf = (price: number): number | null => series.priceToCoordinate(price);
 
+  // Helper: convert a DOM mousedown's clientXY into chart-space (time, price)
+  // so the move-drag callback can capture the cursor anchor. Returns null if
+  // the chart hasn't sized yet — the caller silently skips in that case.
+  const cursorPointFromEvent = (e: React.MouseEvent): DrawingPoint | null => {
+    const rect = container.getBoundingClientRect();
+    const time = extrapolateTimeForX(chart, e.clientX - rect.left);
+    const price = series.coordinateToPrice(e.clientY - rect.top);
+    if (time == null || price == null) return null;
+    return { time, price };
+  };
+
   const drawingNode = (d: Drawing) => {
     const selected = d.id === selectedId;
     const stroke = selected ? DRAWING_SELECTED_COLOR : (d.color ?? DRAWING_COLOR);
-    const sw = selected ? 2 : 1.5;
+    // Base thickness from the drawing's setting, plus a small bump while
+    // selected so the highlight is visible without changing the user's
+    // configured weight permanently.
+    const baseThickness = d.thickness ?? DEFAULT_DRAWING_THICKNESS;
+    const sw = selected ? baseThickness + 0.5 : baseThickness;
     const select = (e: React.MouseEvent) => {
       if (tool !== "cursor") return;
       e.stopPropagation();
@@ -854,6 +1019,34 @@ function renderDrawingOverlay({
         </g>
       );
     }
+    // Body-mousedown handler shared by trendline + rectangle. We promote
+    // selection here rather than waiting for the synthetic ``click``
+    // because browsers suppress the click event if mouseup lands even a
+    // few pixels away from mousedown — so a slightly imprecise click
+    // would never select the drawing. Selecting on mousedown is
+    // robust to any drift.
+    //
+    // Two-step interaction (matching TradingView): the first mousedown on
+    // an unselected drawing just selects it, no drag. A second mousedown
+    // (now the drawing is selected) starts the move drag. We discriminate
+    // on the pre-mousedown selection state — a snapshot captured before
+    // we update it.
+    const beginMove = (e: React.MouseEvent) => {
+      if (tool !== "cursor") return;
+      e.stopPropagation();
+      const wasSelected = d.id === selectedId;
+      if (!wasSelected) {
+        // First mousedown: just promote selection. The browser may or may
+        // not fire a subsequent ``click`` (depends on drift) — we no longer
+        // need it for selection because we've already done that here.
+        onSelect(d.id);
+        return;
+      }
+      // Already selected → start the move drag.
+      e.preventDefault();
+      const cursor = cursorPointFromEvent(e);
+      if (cursor) onStartMoveDrag(d.id, cursor);
+    };
     if (d.type === "trendline") {
       const x1 = xOf(d.points[0].time);
       const y1 = yOf(d.points[0].price);
@@ -861,7 +1054,7 @@ function renderDrawingOverlay({
       const y2 = yOf(d.points[1].price);
       if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
       return (
-        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: selected ? "move" : "pointer" }} onMouseDown={beginMove}>
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={10} />
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} strokeWidth={sw} />
         </g>
@@ -878,7 +1071,7 @@ function renderDrawingOverlay({
       const w = Math.abs(x2 - x1);
       const h = Math.abs(y2 - y1);
       return (
-        <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: selected ? "move" : "pointer" }} onMouseDown={beginMove}>
           <rect x={left} y={top} width={w} height={h} fill={stroke} fillOpacity={0.1} stroke={stroke} strokeWidth={sw} />
         </g>
       );
@@ -929,7 +1122,7 @@ function renderDrawingOverlay({
       if (x == null || y == null) return null;
       return (
         <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
-          <text x={x} y={y} fontSize={12} fill={stroke}>{d.text ?? ""}</text>
+          <text x={x} y={y} fontSize={d.fontSize ?? DEFAULT_TEXT_FONT_SIZE} fill={stroke}>{d.text ?? ""}</text>
         </g>
       );
     }

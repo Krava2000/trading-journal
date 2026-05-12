@@ -161,7 +161,21 @@ export interface Drawing {
   /** Per-drawing fib levels override. Only meaningful for ``type: "fib"``.
    * When undefined, the renderer falls back to ``FIB_LEVEL_DEFAULTS``. */
   fibLevels?: FibLevelConfig[];
+  /** Stroke width in CSS pixels for line / rectangle / horizontal / fib
+   * (applied to every fib level). Undefined → renderer default (1.5). */
+  thickness?: number;
+  /** Font size in CSS pixels for ``type: "text"``. Undefined → 12. */
+  fontSize?: number;
 }
+
+/** Discrete thickness options the settings dialog exposes. Stored as
+ * floats so the renderer can use them directly without a lookup table. */
+export const DRAWING_THICKNESS_OPTIONS = [1, 1.5, 2, 3, 4] as const;
+export const DEFAULT_DRAWING_THICKNESS = 1.5;
+
+/** Discrete font-size options for the text label dialog. */
+export const TEXT_FONT_SIZE_OPTIONS = [10, 12, 14, 16, 20, 24, 32] as const;
+export const DEFAULT_TEXT_FONT_SIZE = 12;
 
 export interface BacktestSession {
   accountId: number;
