@@ -135,11 +135,19 @@ def get_stats(admin: User = Depends(require_admin), db: Session = Depends(get_db
     }
 
 
+_SORTABLE_USER_COLUMNS = {
+    "created_at": User.created_at,
+    "last_activity_at": User.last_activity_at,
+}
+
+
 @router.get("/users")
 def list_users(
     page: int = 1,
     page_size: int = 20,
     search: str = "",
+    sort: str = "created_at",
+    sort_dir: str = "desc",
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -150,7 +158,12 @@ def list_users(
             (User.email.ilike(f"%{search}%"))
         )
     total = query.count()
-    users = query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    # Sort column is whitelisted; unknown values fall back to created_at so a
+    # bad query string can't 500 the admin page. NULLs go last regardless of
+    # direction — a user who never logged in shouldn't outrank one who did.
+    sort_col = _SORTABLE_USER_COLUMNS.get(sort, User.created_at)
+    order = sort_col.desc() if sort_dir != "asc" else sort_col.asc()
+    users = query.order_by(order.nullslast()).offset((page - 1) * page_size).limit(page_size).all()
 
     if not users:
         return {"items": [], "total": total, "page": page, "pages": 0}

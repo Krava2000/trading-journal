@@ -1,14 +1,14 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useAdminUsers, useDemoLoginsToday } from "@/lib/queries";
+import { useAdminUsers, useDemoLoginsToday, type AdminUsersSort, type SortDir } from "@/lib/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Search, ChevronLeft, ChevronRight, Check, Handshake } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight, Check, Handshake, ArrowUp, ArrowDown, ChevronsUpDown } from "lucide-react";
 import { format } from "date-fns";
 
 const PLAN_STYLES: Record<string, string> = {
@@ -130,13 +130,35 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useAdminUsers(page, search);
+  const [sort, setSort] = useState<AdminUsersSort>("created_at");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const { data, isLoading } = useAdminUsers(page, search, 20, sort, sortDir);
   const { data: demoCount } = useDemoLoginsToday();
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     setSearch(searchInput);
     setPage(1);
+  }
+
+  function toggleSort(col: AdminUsersSort) {
+    if (sort === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSort(col);
+      setSortDir("desc");
+    }
+    setPage(1);
+  }
+
+  function SortIcon({ col }: { col: AdminUsersSort }) {
+    if (sort !== col) {
+      // Faded double-arrow tells users the column is sortable before they hover —
+      // without this, "Registered" looks like plain text whenever another column
+      // is the active sort.
+      return <ChevronsUpDown size={11} className="inline ml-1 opacity-40" />;
+    }
+    return sortDir === "desc" ? <ArrowDown size={11} className="inline ml-1" /> : <ArrowUp size={11} className="inline ml-1" />;
   }
 
   return (
@@ -172,8 +194,16 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Source</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
-                <th className="text-left p-3">Registered</th>
-                <th className="text-left p-3">Last activity</th>
+                <th className="text-left p-3">
+                  <button onClick={() => toggleSort("created_at")} className="hover:text-foreground transition-colors">
+                    Registered<SortIcon col="created_at" />
+                  </button>
+                </th>
+                <th className="text-left p-3">
+                  <button onClick={() => toggleSort("last_activity_at")} className="hover:text-foreground transition-colors">
+                    Last activity<SortIcon col="last_activity_at" />
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>

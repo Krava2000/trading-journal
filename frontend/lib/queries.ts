@@ -577,14 +577,25 @@ export function useAdminStorage() {
   });
 }
 
-export function useAdminUsers(page = 1, search = "", pageSize = 20) {
+export type AdminUsersSort = "created_at" | "last_activity_at";
+export type SortDir = "asc" | "desc";
+
+export function useAdminUsers(
+  page = 1,
+  search = "",
+  pageSize = 20,
+  sort: AdminUsersSort = "created_at",
+  sortDir: SortDir = "desc",
+) {
   return useQuery({
-    queryKey: ["admin", "users", page, search, pageSize],
+    queryKey: ["admin", "users", page, search, pageSize, sort, sortDir],
     queryFn: () => {
       const params = new URLSearchParams();
       params.set("page", String(page));
       params.set("page_size", String(pageSize));
       if (search) params.set("search", search);
+      params.set("sort", sort);
+      params.set("sort_dir", sortDir);
       return api.get<PaginatedAdminUsers>(`/admin/users?${params}`).then((r) => r.data);
     },
     staleTime: 1000 * 30,
