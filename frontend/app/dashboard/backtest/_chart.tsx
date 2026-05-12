@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   Eraser,
   Loader2,
   MousePointer2,
@@ -42,6 +43,8 @@ import {
   DrawingFloatingToolbar,
   DrawingLineSettingsDialog,
   FibSettingsDialog,
+  IndicatorEditDialog,
+  IndicatorsDialog,
   TextSettingsDialog,
   buildDefaultDrawingActions,
 } from "./_drawing_ui";
@@ -51,8 +54,11 @@ import {
   Drawing,
   DrawingPoint,
   FIB_LEVEL_DEFAULTS,
+  Indicator,
   OpenPosition,
   PendingOrder,
+  computeEMA,
+  computeSMA,
 } from "@/lib/backtest";
 import type { Candle } from "@/lib/types";
 import { useT } from "@/lib/useT";
@@ -96,6 +102,12 @@ export interface BacktestChartProps {
   // Generic field update (e.g. fib levels, color) for the drawing's settings
   // dialog. The patch is shallow-merged into the drawing.
   onUpdateDrawing: (id: string, patch: Partial<Drawing>) => void;
+  // EMA/SMA overlays. The chart recomputes them on every render against the
+  // current candle slice (TF-switch → recompute against new bars).
+  indicators: Indicator[];
+  onAddIndicator: (ind: Indicator) => void;
+  onUpdateIndicator: (id: string, patch: Partial<Indicator>) => void;
+  onDeleteIndicator: (id: string) => void;
 }
 
 export default function BacktestChart({
@@ -111,6 +123,10 @@ export default function BacktestChart({
   onClearDrawings,
   onUpdateDrawingPoint,
   onUpdateDrawing,
+  indicators,
+  onAddIndicator,
+  onUpdateIndicator,
+  onDeleteIndicator,
 }: BacktestChartProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -146,6 +162,15 @@ export default function BacktestChart({
   // dialogs read this to gate their ``open`` prop; we keep it as a single
   // string rather than per-type flags so opening one closes the others.
   const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
+  // Indicators panel — main dialog (list + add) and the per-indicator
+  // editor. ``editIndicatorId`` is independent so a click on a chart line
+  // can pop the editor without first opening the list.
+  // ``editReturnsToList`` tracks whether the editor was launched from the
+  // list (so closing it should hand the user back to the list) vs from a
+  // chart-line click (where the natural return is the chart itself).
+  const [indicatorsDialogOpen, setIndicatorsDialogOpen] = useState(false);
+  const [editIndicatorId, setEditIndicatorId] = useState<string | null>(null);
+  const [editReturnsToList, setEditReturnsToList] = useState(false);
 
   // Active drag, if any. Two flavors:
   //  - ``point``: an anchor handle is being dragged → one point updates.
@@ -604,6 +629,41 @@ export default function BacktestChart({
     }
   }, [openPositions, pendingOrders]);
 
+  // Indicator series: compute over fully-closed bars only — the partial
+  // bar (the in-progress candle at the playhead) is intentionally NOT
+  // included. Its OHLC is aggregated from a finer-TF cache and represents
+  // a snapshot of mid-bar action; feeding it into EMA/SMA introduces a
+  // "phantom" data point whose close is rebuilt on every paint, shifting
+  // recent indicator values around and visibly distorting the line.
+  // TradingView behaves the same way: SMA/EMA recompute strictly on
+  // closed bars; the live bar's contribution shows up only after it
+  // closes.
+  //
+  // Memoized on ``candles`` + ``visibleCount`` (not ``visible``) because
+  // ``visible`` re-allocates on every render (partial bar is a fresh
+  // object) — depending on it would re-run the math each frame.
+  const indicatorSeries = useMemo(() => {
+    const closedCount = Math.max(0, Math.min(visibleCount, candles.length));
+    if (closedCount === 0) {
+      return [] as Array<{ id: string; values: Array<number | null>; times: number[] }>;
+    }
+    const closes = new Array<number>(closedCount);
+    const times = new Array<number>(closedCount);
+    for (let i = 0; i < closedCount; i++) {
+      closes[i] = candles[i].close;
+      times[i] = candles[i].time;
+    }
+    return indicators
+      .filter((ind) => ind.enabled)
+      .map((ind) => ({
+        id: ind.id,
+        values: ind.type === "ema"
+          ? computeEMA(closes, ind.period)
+          : computeSMA(closes, ind.period),
+        times,
+      }));
+  }, [candles, visibleCount, indicators]);
+
   // ``paintTick`` participates so the overlay rebuilds on chart zoom/resize.
   // Refs are read here intentionally — overlay pixel positions depend on the
   // live chart instances and ``paintTick`` already gates re-renders.
@@ -724,8 +784,9 @@ export default function BacktestChart({
           onClearAll={onClearDrawings}
           canDeleteSelected={selectedId != null}
           canClearAll={drawings.length > 0}
+          onOpenIndicators={() => setIndicatorsDialogOpen(true)}
         />
-        <div ref={chartAreaRef} className="relative flex-1 min-w-0">
+        <div ref={chartAreaRef} className="relative flex-1 min-w-0 overflow-hidden">
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/70 z-10">
               <Loader2 className="animate-spin text-muted-foreground" />
@@ -741,6 +802,23 @@ export default function BacktestChart({
             className="w-full h-full"
             style={{ cursor: tool === "cursor" ? "default" : "crosshair" }}
           />
+          {/* Indicators overlay — z-9 so it sits below drawings (z-10) and
+              the floating toolbar (z-20). Each polyline has a wide
+              transparent hit-line under it so clicks within ~10 px of the
+              line open the per-indicator edit dialog. Refs are read here
+              directly because pixel positions depend on the live chart
+              instance; paintTick already gates re-renders. */}
+          {/* eslint-disable react-hooks/refs */}
+          {renderIndicatorOverlay({
+            indicators,
+            series: indicatorSeries,
+            chart: chartRef.current,
+            seriesApi: seriesRef.current,
+            container: containerRef.current,
+            paintTick,
+            onIndicatorClick: setEditIndicatorId,
+          })}
+          {/* eslint-enable react-hooks/refs */}
           {overlay}
           {selectedDrawing && toolbarAnchor && (
             <DrawingFloatingToolbar position={toolbarAnchor} actions={toolbarActions} />
@@ -810,12 +888,45 @@ export default function BacktestChart({
       />
       <TextSettingsDialog
         open={settingsDrawing != null && settingsDrawing.type === "text"}
+        initialText={settingsDrawing?.text}
         initialColor={settingsDrawing?.color}
         initialFontSize={settingsDrawing?.fontSize}
         onSave={(patch) => {
           if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, patch);
         }}
         onClose={() => setSettingsDrawingId(null)}
+      />
+      <IndicatorsDialog
+        open={indicatorsDialogOpen}
+        indicators={indicators}
+        onAdd={onAddIndicator}
+        onUpdate={onUpdateIndicator}
+        onDelete={onDeleteIndicator}
+        onEdit={(id) => {
+          setIndicatorsDialogOpen(false);
+          setEditIndicatorId(id);
+          setEditReturnsToList(true);
+        }}
+        onClose={() => setIndicatorsDialogOpen(false)}
+      />
+      <IndicatorEditDialog
+        open={editIndicatorId != null}
+        indicator={
+          editIndicatorId ? indicators.find((i) => i.id === editIndicatorId) ?? null : null
+        }
+        onSave={(patch) => {
+          if (editIndicatorId) onUpdateIndicator(editIndicatorId, patch);
+        }}
+        onClose={() => {
+          setEditIndicatorId(null);
+          // If the editor was launched from the list (Edit button), drop
+          // the user back into the list so they can keep tweaking other
+          // indicators. A chart-line click leaves them on the chart.
+          if (editReturnsToList) {
+            setEditReturnsToList(false);
+            setIndicatorsDialogOpen(true);
+          }
+        }}
       />
     </Card>
   );
@@ -882,6 +993,7 @@ function DrawingToolbar({
   onClearAll,
   canDeleteSelected,
   canClearAll,
+  onOpenIndicators,
 }: {
   tool: DrawingTool;
   onToolChange: (t: DrawingTool) => void;
@@ -889,6 +1001,7 @@ function DrawingToolbar({
   onClearAll: () => void;
   canDeleteSelected: boolean;
   canClearAll: boolean;
+  onOpenIndicators: () => void;
 }) {
   const t = useT();
   const tools: Array<{ id: DrawingTool; icon: React.ComponentType<{ size?: number }>; label: string }> = [
@@ -937,11 +1050,114 @@ function DrawingToolbar({
       >
         <Eraser size={16} />
       </Button>
+      <div className="h-px bg-border my-1" />
+      <Button
+        type="button"
+        title={t("backtest.indicators.title")}
+        aria-label={t("backtest.indicators.title")}
+        size="icon"
+        variant="ghost"
+        onClick={onOpenIndicators}
+      >
+        <Activity size={16} />
+      </Button>
     </div>
   );
 }
 
 // ── Drawing overlay ──────────────────────────────────────────────────────────
+
+// Renders SVG polylines for all enabled indicators. Lives next to the
+// drawing overlay (z=9, below z=10 drawings) so drawings stay clickable
+// above. Each line gets a wide-transparent hit-line for tolerant clicks
+// (~10 px). Click on a line opens the per-indicator edit dialog.
+//
+// We deliberately clip the polyline to the visible time range (with a one-
+// bar margin so edges don't truncate visibly). The 6-month pre-context
+// pushes the indicator series into the tens of thousands of points on
+// M1/M5; rendering all of them produces an SVG so heavy that React's diff
+// + browser layout falls behind the user's pan gesture, and the indicator
+// visually "lags" the chart. EMA/SMA math runs on the full series for
+// correctness — the trimming is purely a render-side optimization.
+function renderIndicatorOverlay({
+  indicators,
+  series,
+  chart,
+  seriesApi,
+  container,
+  paintTick,
+  onIndicatorClick,
+}: {
+  indicators: Indicator[];
+  series: Array<{ id: string; values: Array<number | null>; times: number[] }>;
+  chart: IChartApi | null;
+  seriesApi: ISeriesApi<"Candlestick"> | null;
+  container: HTMLDivElement | null;
+  paintTick: number;
+  onIndicatorClick: (id: string) => void;
+}) {
+  void paintTick;
+  if (!chart || !seriesApi || !container || series.length === 0) return null;
+  // Visible time window. Fall back to "render everything" if the chart
+  // hasn't sized yet — better a slow first paint than a missing line.
+  const vRange = chart.timeScale().getVisibleRange();
+  const tLo = vRange ? Number(vRange.from) : -Infinity;
+  const tHi = vRange ? Number(vRange.to) : +Infinity;
+  return (
+    <svg
+      className="absolute inset-0 w-full h-full"
+      style={{ pointerEvents: "none", overflow: "visible", zIndex: 9 }}
+    >
+      {series.map((s) => {
+        const ind = indicators.find((i) => i.id === s.id);
+        if (!ind) return null;
+        // Find the visible slice via two passes from each end. ``times`` is
+        // monotonic so a linear scan is fine; for the per-render cost this
+        // beats a binary search hand-rolled inline.
+        let startIdx = 0;
+        while (startIdx < s.times.length && s.times[startIdx] < tLo) startIdx++;
+        // Step back one so the polyline enters the viewport from a real
+        // anchor instead of clipping mid-segment at the left edge.
+        if (startIdx > 0) startIdx--;
+        let endIdx = s.times.length - 1;
+        while (endIdx > startIdx && s.times[endIdx] > tHi) endIdx--;
+        if (endIdx < s.times.length - 1) endIdx++;
+        const pts: string[] = [];
+        const ts = chart.timeScale();
+        for (let i = startIdx; i <= endIdx; i++) {
+          const v = s.values[i];
+          if (v == null) continue;
+          // Indicator times are exact candle timestamps, so the chart's own
+          // ``timeToCoordinate`` returns the precise pixel — same x as the
+          // candle directly below. The linear-interp fallback we use for
+          // drawings would drift across weekend gaps (lightweight-charts
+          // compresses those visually but linear-time interp doesn't),
+          // making the indicator visibly desync from the candles.
+          let x: number | null = ts.timeToCoordinate(s.times[i] as never) as number | null;
+          if (x == null) x = extrapolateXForTime(chart, s.times[i]);
+          const y = seriesApi.priceToCoordinate(v);
+          if (x == null || y == null) continue;
+          pts.push(`${x},${y}`);
+        }
+        if (pts.length < 2) return null;
+        const sw = ind.thickness ?? DEFAULT_DRAWING_THICKNESS;
+        return (
+          <g
+            key={s.id}
+            style={{ pointerEvents: "auto", cursor: "pointer" }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onIndicatorClick(s.id);
+            }}
+          >
+            <polyline points={pts.join(" ")} stroke="transparent" strokeWidth={10} fill="none" />
+            <polyline points={pts.join(" ")} stroke={ind.color} strokeWidth={sw} fill="none" />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 function renderDrawingOverlay({
   drawings,

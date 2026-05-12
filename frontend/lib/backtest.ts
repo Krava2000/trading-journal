@@ -177,6 +177,80 @@ export const DEFAULT_DRAWING_THICKNESS = 1.5;
 export const TEXT_FONT_SIZE_OPTIONS = [10, 12, 14, 16, 20, 24, 32] as const;
 export const DEFAULT_TEXT_FONT_SIZE = 12;
 
+// ── Indicators ───────────────────────────────────────────────────────────────
+
+export type IndicatorType = "ema" | "sma";
+
+export interface Indicator {
+  id: string;
+  type: IndicatorType;
+  /** Length in bars on the current timeframe — matches TradingView semantics.
+   * Switching TFs recomputes against the new candles (the indicator does not
+   * track a time-equivalent length). */
+  period: number;
+  color: string;
+  /** Whether the indicator renders on the chart. Toggled by the dialog
+   * checkbox; kept as a field (not separate state) so the on/off flip
+   * persists with the rest of the indicator's config. */
+  enabled: boolean;
+  thickness?: number;
+}
+
+export const DEFAULT_INDICATOR_PERIOD = 14;
+export const INDICATOR_PERIOD_MIN = 1;
+export const INDICATOR_PERIOD_MAX = 500;
+
+// A palette of contrasting colors so newly-added indicators don't all
+// start the same color. The chart's drawing palette is reused — same
+// look, fewer distinct constants to keep in sync.
+export const INDICATOR_DEFAULT_COLORS = [
+  "#2962ff", // blue
+  "#ff9800", // orange
+  "#089981", // teal
+  "#e91e63", // pink
+  "#9c27b0", // purple
+  "#00bcd4", // cyan
+  "#ffc107", // amber
+] as const;
+
+/** Simple moving average over candle closes.
+ *
+ * For each index i ≥ period-1, returns the mean of closes[i-period+1..i].
+ * Indices before period-1 are null (no full window yet). Returns ``[]`` for
+ * an empty input. ``period`` is clamped to ≥ 1 by the caller via the
+ * dialog's input validation. */
+export function computeSMA(closes: ReadonlyArray<number>, period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(closes.length).fill(null);
+  if (closes.length === 0 || period < 1) return out;
+  let sum = 0;
+  for (let i = 0; i < closes.length; i++) {
+    sum += closes[i];
+    if (i >= period) sum -= closes[i - period];
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+/** Exponential moving average. Seeded with the SMA of the first ``period``
+ * closes so the line matches what TradingView shows. Indices before
+ * period-1 are null. */
+export function computeEMA(closes: ReadonlyArray<number>, period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(closes.length).fill(null);
+  if (closes.length === 0 || period < 1) return out;
+  if (closes.length < period) return out;
+  // Seed with SMA of the first ``period`` closes.
+  let prev = 0;
+  for (let i = 0; i < period; i++) prev += closes[i];
+  prev /= period;
+  out[period - 1] = prev;
+  const k = 2 / (period + 1);
+  for (let i = period; i < closes.length; i++) {
+    prev = closes[i] * k + prev * (1 - k);
+    out[i] = prev;
+  }
+  return out;
+}
+
 export interface BacktestSession {
   accountId: number;
   symbol: string;
@@ -194,6 +268,9 @@ export interface BacktestSession {
   // for backward compatibility — old sessions saved without this field
   // load as ``undefined`` and ``loadSession`` defaults it to ``[]``.
   drawings?: Drawing[];
+  // EMA/SMA overlays. Recomputed from the current TF's candles on the fly,
+  // so we only persist their config (type/period/color/enabled/thickness).
+  indicators?: Indicator[];
 }
 
 /**
@@ -375,9 +452,13 @@ export function loadSession(accountId: number): BacktestSession | null {
     const raw = window.localStorage.getItem(storageKey(accountId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as BacktestSession;
-    // Older sessions don't have a ``drawings`` field — give them an empty
-    // array so consumers don't need to null-check everywhere.
-    return { ...parsed, drawings: parsed.drawings ?? [] };
+    // Older sessions don't have ``drawings`` / ``indicators`` fields — give
+    // them empty arrays so consumers don't need to null-check everywhere.
+    return {
+      ...parsed,
+      drawings: parsed.drawings ?? [],
+      indicators: parsed.indicators ?? [],
+    };
   } catch {
     return null;
   }

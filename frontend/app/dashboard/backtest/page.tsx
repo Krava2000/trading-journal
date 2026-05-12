@@ -42,6 +42,7 @@ import {
 import {
   BacktestSession,
   Drawing,
+  Indicator,
   OpenPosition,
   PendingOrder,
   TF_INTERVAL_SEC,
@@ -259,6 +260,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
   const [openPositions, setOpenPositions] = useState<OpenPosition[]>(stored?.openPositions ?? []);
   const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>(stored?.pendingOrders ?? []);
   const [drawings, setDrawings] = useState<Drawing[]>(stored?.drawings ?? []);
+  const [indicators, setIndicators] = useState<Indicator[]>(stored?.indicators ?? []);
 
   // Stable callbacks for the chart. The chart's capture-phase listener
   // ``useEffect`` lists these in its deps — without ``useCallback`` they'd
@@ -291,6 +293,23 @@ function BacktestWorkspace({ account }: { account: Account }) {
       setDrawings((prev) =>
         prev.map((d) => (d.id === id ? { ...d, ...patch } : d)),
       ),
+    [],
+  );
+  // Indicator CRUD (EMA/SMA overlays). Same useCallback pattern as drawings
+  // so the chart's effects don't re-bind every render.
+  const handleAddIndicator = useCallback(
+    (ind: Indicator) => setIndicators((prev) => [...prev, ind]),
+    [],
+  );
+  const handleUpdateIndicator = useCallback(
+    (id: string, patch: Partial<Indicator>) =>
+      setIndicators((prev) =>
+        prev.map((ind) => (ind.id === id ? { ...ind, ...patch } : ind)),
+      ),
+    [],
+  );
+  const handleDeleteIndicator = useCallback(
+    (id: string) => setIndicators((prev) => prev.filter((x) => x.id !== id)),
     [],
   );
   // Live FX rates for quote-currency P&L conversion. Falls back to a static
@@ -369,9 +388,10 @@ function BacktestWorkspace({ account }: { account: Account }) {
       openPositions,
       pendingOrders,
       drawings,
+      indicators,
     };
     saveSession(session);
-  }, [account.id, started, symbol, timeframe, periodStart, periodEnd, currentTime, openPositions, pendingOrders, drawings]);
+  }, [account.id, started, symbol, timeframe, periodStart, periodEnd, currentTime, openPositions, pendingOrders, drawings, indicators]);
 
   // Pull closed-trade history for this account so it survives reloads.
   // ``page_size=2000`` — a long backtest session can produce many sessions'
@@ -398,6 +418,11 @@ function BacktestWorkspace({ account }: { account: Account }) {
     setOpenPositions([]);
     setPendingOrders([]);
     setDrawings([]);
+    // Indicators are intentionally preserved on Start. They're a workspace
+    // setup choice (like the TF or symbol pick), not annotations attached
+    // to the previous period — a user re-running a backtest typically
+    // wants the same EMA/SMA overlays on the new candles. ``Reset`` (the
+    // explicit "burn it all down" button) clears them.
     setStarted(true);
   };
 
@@ -421,6 +446,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
     setOpenPositions([]);
     setPendingOrders([]);
     setDrawings([]);
+    setIndicators([]);
   };
 
   // Close a position via POST /trades/ with source="backtest".
@@ -753,6 +779,10 @@ function BacktestWorkspace({ account }: { account: Account }) {
           onClearDrawings={handleClearDrawings}
           onUpdateDrawingPoint={handleUpdateDrawingPoint}
           onUpdateDrawing={handleUpdateDrawing}
+          indicators={indicators}
+          onAddIndicator={handleAddIndicator}
+          onUpdateIndicator={handleUpdateIndicator}
+          onDeleteIndicator={handleDeleteIndicator}
         />
       )}
 

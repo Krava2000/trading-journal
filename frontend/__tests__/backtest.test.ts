@@ -3,6 +3,8 @@ import {
   checkExit,
   checkLimitFill,
   aggregatePartialBar,
+  computeEMA,
+  computeSMA,
   loadSession,
   saveSession,
   clearSession,
@@ -192,6 +194,7 @@ describe("session storage", () => {
       ],
       pendingOrders: [],
       drawings: [],
+      indicators: [],
     };
     saveSession(s);
     expect(loadSession(99)).toEqual(s);
@@ -238,14 +241,26 @@ describe("session storage", () => {
           color: "#3b82f6",
         },
       ],
+      indicators: [
+        {
+          id: "ind1",
+          type: "ema",
+          period: 21,
+          color: "#2962ff",
+          enabled: true,
+          thickness: 1.5,
+        },
+      ],
     };
     saveSession(s);
     const back = loadSession(42);
     expect(back).toEqual(s);
   });
 
-  it("loadSession defaults drawings to [] for legacy sessions", () => {
-    // Simulate an old payload saved before the drawings field existed.
+  it("loadSession defaults drawings and indicators to [] for legacy sessions", () => {
+    // Simulate an old payload saved before the drawings/indicators fields
+    // existed — both must default to an empty array so consumers don't
+    // have to null-check every access.
     const legacy = {
       accountId: 7,
       symbol: "EURUSD",
@@ -259,6 +274,7 @@ describe("session storage", () => {
     window.localStorage.setItem(`backtest:7:state`, JSON.stringify(legacy));
     const back = loadSession(7);
     expect(back?.drawings).toEqual([]);
+    expect(back?.indicators).toEqual([]);
   });
 
   it("returns null when nothing saved for that account", () => {
@@ -279,5 +295,34 @@ describe("session storage", () => {
     clearSession(1);
     expect(loadSession(1)).toBe(null);
     expect(loadSession(2)).not.toBe(null);
+  });
+});
+
+describe("computeSMA", () => {
+  it("returns nulls before the window is full, then rolling averages", () => {
+    const closes = [1, 2, 3, 4, 5];
+    expect(computeSMA(closes, 3)).toEqual([null, null, 2, 3, 4]);
+  });
+
+  it("handles empty input", () => {
+    expect(computeSMA([], 5)).toEqual([]);
+  });
+
+  it("all-null if period > length", () => {
+    expect(computeSMA([1, 2], 5)).toEqual([null, null]);
+  });
+});
+
+describe("computeEMA", () => {
+  it("seeds with SMA of first `period` closes, then exponentially smooths", () => {
+    // EMA(3) over [1,2,3,4,5]: seed = (1+2+3)/3 = 2; k = 2/(3+1) = 0.5
+    // bar 3: 4*0.5 + 2*0.5 = 3
+    // bar 4: 5*0.5 + 3*0.5 = 4
+    const out = computeEMA([1, 2, 3, 4, 5], 3);
+    expect(out).toEqual([null, null, 2, 3, 4]);
+  });
+
+  it("returns all-null when fewer closes than period", () => {
+    expect(computeEMA([1, 2], 5)).toEqual([null, null]);
   });
 });

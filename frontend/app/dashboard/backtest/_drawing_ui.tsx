@@ -15,10 +15,16 @@ import { Input } from "@/components/ui/input";
 import { useT } from "@/lib/useT";
 import {
   DEFAULT_DRAWING_THICKNESS,
+  DEFAULT_INDICATOR_PERIOD,
   DEFAULT_TEXT_FONT_SIZE,
   DRAWING_THICKNESS_OPTIONS,
   FIB_LEVEL_DEFAULTS,
   FibLevelConfig,
+  INDICATOR_DEFAULT_COLORS,
+  INDICATOR_PERIOD_MAX,
+  INDICATOR_PERIOD_MIN,
+  Indicator,
+  IndicatorType,
   TEXT_FONT_SIZE_OPTIONS,
 } from "@/lib/backtest";
 
@@ -444,22 +450,26 @@ export function DrawingLineSettingsDialog({
 
 export function TextSettingsDialog({
   open,
+  initialText,
   initialColor,
   initialFontSize,
   onSave,
   onClose,
 }: {
   open: boolean;
+  initialText: string | undefined;
   initialColor: string | undefined;
   initialFontSize: number | undefined;
-  onSave: (patch: { color: string; fontSize: number }) => void;
+  onSave: (patch: { text: string; color: string; fontSize: number }) => void;
   onClose: () => void;
 }) {
   const t = useT();
+  const [text, setText] = useState<string>(initialText ?? "");
   const [color, setColor] = useState<string>(initialColor ?? DRAWING_DEFAULT_COLOR);
   const [fontSize, setFontSize] = useState<number>(initialFontSize ?? DEFAULT_TEXT_FONT_SIZE);
   const [wasOpen, setWasOpen] = useState(false);
   if (open && !wasOpen) {
+    setText(initialText ?? "");
     setColor(initialColor ?? DRAWING_DEFAULT_COLOR);
     setFontSize(initialFontSize ?? DEFAULT_TEXT_FONT_SIZE);
     setWasOpen(true);
@@ -474,6 +484,15 @@ export function TextSettingsDialog({
           <DialogTitle>{t("backtest.draw.textSettings")}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-1">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.textContent")}</span>
+            <Input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={t("backtest.draw.textPlaceholder")}
+              className="flex-1"
+            />
+          </div>
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground w-20">{t("backtest.draw.color")}</span>
             <ColorSwatchPicker value={color} onChange={setColor} />
@@ -493,8 +512,257 @@ export function TextSettingsDialog({
           </Button>
           <Button
             type="button"
+            disabled={text.trim().length === 0}
             onClick={() => {
-              onSave({ color, fontSize });
+              onSave({ text: text.trim(), color, fontSize });
+              onClose();
+            }}
+          >
+            {t("common.save")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Indicators dialog ────────────────────────────────────────────────────────
+// Lists existing indicators (toggle/edit/delete) and lets the user add new
+// ones inline. The list re-renders from props each open — no internal copy,
+// so a parallel edit (e.g. clicking an indicator line on the chart) stays
+// in sync. Per-indicator editing happens in IndicatorEditDialog (a separate
+// component, opened either from this list or from a chart-line click).
+
+function indicatorLabel(ind: { type: IndicatorType; period: number }): string {
+  return `${ind.type.toUpperCase()} ${ind.period}`;
+}
+
+function indicatorUid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function clampIndicatorPeriod(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_INDICATOR_PERIOD;
+  return Math.min(INDICATOR_PERIOD_MAX, Math.max(INDICATOR_PERIOD_MIN, Math.round(n)));
+}
+
+export function IndicatorsDialog({
+  open,
+  indicators,
+  onAdd,
+  onUpdate,
+  onDelete,
+  onEdit,
+  onClose,
+}: {
+  open: boolean;
+  indicators: Indicator[];
+  onAdd: (ind: Indicator) => void;
+  onUpdate: (id: string, patch: Partial<Indicator>) => void;
+  onDelete: (id: string) => void;
+  onEdit: (id: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [addType, setAddType] = useState<IndicatorType>("ema");
+  const [addPeriodInput, setAddPeriodInput] = useState<string>(String(DEFAULT_INDICATOR_PERIOD));
+  const [addColor, setAddColor] = useState<string>(
+    INDICATOR_DEFAULT_COLORS[indicators.length % INDICATOR_DEFAULT_COLORS.length],
+  );
+  const submitAdd = () => {
+    const period = clampIndicatorPeriod(Number(addPeriodInput));
+    onAdd({
+      id: indicatorUid(),
+      type: addType,
+      period,
+      color: addColor,
+      enabled: true,
+      thickness: DEFAULT_DRAWING_THICKNESS,
+    });
+    setAddPeriodInput(String(DEFAULT_INDICATOR_PERIOD));
+    setAddColor(
+      INDICATOR_DEFAULT_COLORS[
+        (indicators.length + 1) % INDICATOR_DEFAULT_COLORS.length
+      ],
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("backtest.indicators.title")}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => { e.preventDefault(); submitAdd(); }}
+            className="rounded-md border border-border p-3 space-y-2"
+          >
+            <div className="text-sm font-medium">{t("backtest.indicators.add")}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={addType}
+                onChange={(e) => setAddType(e.target.value as IndicatorType)}
+                className="h-8 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+              >
+                <option value="ema">EMA</option>
+                <option value="sma">SMA</option>
+              </select>
+              <Input
+                type="number"
+                min={INDICATOR_PERIOD_MIN}
+                max={INDICATOR_PERIOD_MAX}
+                value={addPeriodInput}
+                onChange={(e) => setAddPeriodInput(e.target.value)}
+                className="w-24"
+                placeholder={t("backtest.indicators.period")}
+              />
+              <ColorSwatchPicker value={addColor} onChange={setAddColor} />
+              <Button type="submit" size="sm">
+                {t("backtest.indicators.add")}
+              </Button>
+            </div>
+          </form>
+          <div className="space-y-1">
+            <div className="text-sm font-medium">{t("backtest.indicators.active")}</div>
+            {indicators.length === 0 ? (
+              <div className="text-sm text-muted-foreground py-4 text-center">
+                {t("backtest.indicators.empty")}
+              </div>
+            ) : (
+              <div className="divide-y divide-border rounded-md border border-border">
+                {indicators.map((ind) => (
+                  <div key={ind.id} className="flex items-center gap-3 p-2">
+                    <input
+                      type="checkbox"
+                      checked={ind.enabled}
+                      onChange={() => onUpdate(ind.id, { enabled: !ind.enabled })}
+                      className="h-4 w-4 cursor-pointer accent-primary"
+                    />
+                    <div
+                      className="h-3 w-6 rounded-sm shrink-0"
+                      style={{ backgroundColor: ind.color }}
+                    />
+                    <span className="flex-1 text-sm">{indicatorLabel(ind)}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onEdit(ind.id)}
+                    >
+                      {t("common.edit")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="hover:bg-destructive/15 hover:text-destructive"
+                      onClick={() => onDelete(ind.id)}
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Per-indicator settings: type / period / color / thickness. Used both
+// from the indicators-list "Edit" button AND from clicking an indicator's
+// line on the chart.
+export function IndicatorEditDialog({
+  open,
+  indicator,
+  onSave,
+  onClose,
+}: {
+  open: boolean;
+  indicator: Indicator | null;
+  onSave: (patch: Partial<Indicator>) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [type, setType] = useState<IndicatorType>(indicator?.type ?? "ema");
+  const [periodInput, setPeriodInput] = useState<string>(String(indicator?.period ?? DEFAULT_INDICATOR_PERIOD));
+  const [color, setColor] = useState<string>(indicator?.color ?? INDICATOR_DEFAULT_COLORS[0]);
+  const [thickness, setThickness] = useState<number>(indicator?.thickness ?? DEFAULT_DRAWING_THICKNESS);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open && !wasOpen && indicator) {
+    setType(indicator.type);
+    setPeriodInput(String(indicator.period));
+    setColor(indicator.color);
+    setThickness(indicator.thickness ?? DEFAULT_DRAWING_THICKNESS);
+    setWasOpen(true);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
+
+  return (
+    <Dialog open={open && indicator != null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("backtest.indicators.editTitle")}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 py-1">
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-24">{t("backtest.indicators.type")}</span>
+            <select
+              value={type}
+              onChange={(e) => setType(e.target.value as IndicatorType)}
+              className="h-8 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30"
+            >
+              <option value="ema">EMA</option>
+              <option value="sma">SMA</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-24">{t("backtest.indicators.period")}</span>
+            <Input
+              type="number"
+              min={INDICATOR_PERIOD_MIN}
+              max={INDICATOR_PERIOD_MAX}
+              value={periodInput}
+              onChange={(e) => setPeriodInput(e.target.value)}
+              className="w-32"
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-24">{t("backtest.draw.color")}</span>
+            <ColorSwatchPicker value={color} onChange={setColor} />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground w-24">{t("backtest.draw.thickness")}</span>
+            <NumberButtonRow
+              options={DRAWING_THICKNESS_OPTIONS}
+              value={thickness as typeof DRAWING_THICKNESS_OPTIONS[number]}
+              onChange={(v) => setThickness(v)}
+              unit="px"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              onSave({
+                type,
+                period: clampIndicatorPeriod(Number(periodInput)),
+                color,
+                thickness,
+              });
               onClose();
             }}
           >
