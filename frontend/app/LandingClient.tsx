@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, Sparkles } from "lucide-react";
+import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, Sparkles, Play } from "lucide-react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -31,6 +31,7 @@ export default function LandingPage() {
     { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
     { icon: BarChart3, title: t("landing.featDiscipline"), desc: t("landing.featDisciplineDesc") },
     { icon: Sparkles, title: t("landing.featAI"), desc: t("landing.featAIDesc") },
+    { icon: Play, title: t("landing.featBacktest"), desc: t("landing.featBacktestDesc") },
     { icon: BookOpen, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
   ];
 
@@ -137,12 +138,14 @@ export default function LandingPage() {
       <style>{`
         @keyframes dt-float-a { 0%,100%{transform:translateY(0) rotate(-2deg);} 50%{transform:translateY(-6px) rotate(-2deg);} }
         @keyframes dt-float-b { 0%,100%{transform:translateY(0) rotate(3deg);} 50%{transform:translateY(-8px) rotate(3deg);} }
-        @keyframes dt-float-c { 0%,100%{transform:translateY(0) rotate(-1deg);} 50%{transform:translateY(-5px) rotate(-1deg);} }
+        @keyframes dt-float-c { 0%,100%{transform:translate(-50%,-50%);} 50%{transform:translate(-50%,calc(-50% - 4px));} }
         @keyframes dt-float-d { 0%,100%{transform:translateY(0) rotate(2deg);} 50%{transform:translateY(-7px) rotate(2deg);} }
+        @keyframes dt-float-e { 0%,100%{transform:translateY(0) rotate(-1.5deg);} 50%{transform:translateY(-6px) rotate(-1.5deg);} }
         .dt-float-a { animation: dt-float-a 6s ease-in-out infinite; }
         .dt-float-b { animation: dt-float-b 7s ease-in-out infinite; }
         .dt-float-c { animation: dt-float-c 5.5s ease-in-out infinite; }
         .dt-float-d { animation: dt-float-d 6.5s ease-in-out infinite; }
+        .dt-float-e { animation: dt-float-e 6.2s ease-in-out infinite; }
       `}</style>
 
       <section className="pt-32 md:pt-36 pb-16 px-6 relative overflow-hidden">
@@ -210,11 +213,19 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Right: floating product cards */}
-          <div className="hidden md:block relative h-[480px]">
-            {/* Discipline card (main, top-left) */}
+          {/* Right: floating product cards.
+              Layout is a 2-1-2 grid with Overview as the centered anchor:
+                row 1 (top): Discipline left, Setup Rating right
+                row 2 (mid): Overview (wider, centered)
+                row 3 (bot): Backtest left, AI Insight right
+              Side cards keep their slight rotations for the floating feel;
+              Overview stays level so the eye lands on it. */}
+          <div className="hidden md:block relative h-[560px]">
+            {/* Discipline card (top-left). z-10 so its bottom rules
+                ("Без revenge-trading") render over Overview's top edge where
+                they overlap — otherwise the centered Overview obscures it. */}
             <div
-              className={`dt-float-a absolute top-4 left-0 w-[280px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              className={`dt-float-a absolute top-0 left-0 z-10 w-[240px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
               style={{ boxShadow: dark ? "0 20px 60px -15px rgba(139,92,246,0.3)" : "0 20px 60px -15px rgba(139,92,246,0.2)" }}
             >
               <div className="flex items-center justify-between mb-3">
@@ -250,7 +261,7 @@ export default function LandingPage() {
 
             {/* Setup ratings card (top right) */}
             <div
-              className={`dt-float-b absolute top-0 right-0 w-[220px] rounded-2xl border backdrop-blur-xl p-3 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              className={`dt-float-b absolute top-0 right-0 w-[240px] rounded-2xl border backdrop-blur-xl p-3 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
               style={{ boxShadow: dark ? "0 20px 50px -15px rgba(34,197,94,0.3)" : "0 15px 40px -10px rgba(34,197,94,0.2)" }}
             >
               <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">{lang === "ru" ? "Рейтинг сетапов" : "Setup Rating"}</p>
@@ -271,14 +282,18 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Mini dashboard preview card (right middle) */}
+            {/* Mini dashboard preview card — centered anchor of the 2-1-2
+                layout. Wider than the corner cards so it visually weighs
+                more, sits between the top row (corner cards) and bottom row
+                (Backtest + AI Insight). */}
             <div
-              className={`dt-float-c absolute top-[210px] right-0 w-[340px] rounded-2xl border backdrop-blur-xl p-3.5 shadow-2xl ${dark ? "bg-[#0f0f17]/95 border-white/10" : "bg-white/95 border-gray-200"}`}
+              className={`dt-float-c absolute top-1/2 left-1/2 w-[340px] rounded-2xl border backdrop-blur-xl p-3.5 shadow-2xl ${dark ? "bg-[#0f0f17]/95 border-white/10" : "bg-white/95 border-gray-200"}`}
               style={{ boxShadow: dark ? "0 25px 60px -15px rgba(59,130,246,0.3)" : "0 15px 40px -10px rgba(59,130,246,0.15)" }}
             >
-              {/* Dashboard header (mimics real /dashboard page) */}
-              <div className="flex items-center justify-between mb-3">
-                <div>
+              {/* Dashboard header — title sits on the right so it doesn't
+                  compete with the stat tiles on the left side of the layout. */}
+              <div className="flex items-start justify-end mb-3">
+                <div className="text-right">
                   <p className={`text-sm font-bold leading-tight ${dark ? "text-white" : "text-gray-900"}`}>
                     {lang === "ru" ? "Обзор" : "Overview"}
                   </p>
@@ -286,7 +301,6 @@ export default function LandingPage() {
                     {lang === "ru" ? "Общая статистика" : "Overall statistics"}
                   </p>
                 </div>
-                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${dark ? "bg-white/5 text-gray-400" : "bg-gray-100 text-gray-600"}`}>demo</span>
               </div>
 
               {/* 4 stat tiles row — like real /dashboard */}
@@ -366,9 +380,9 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* AI insight card (bottom left of right column) */}
+            {/* AI insight card (bottom left corner) */}
             <div
-              className={`dt-float-d absolute bottom-0 left-8 w-[280px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-gradient-to-br from-violet-500/[0.12] to-violet-500/[0.04] border-violet-400/25" : "bg-gradient-to-br from-violet-50 to-white border-violet-200"}`}
+              className={`dt-float-d absolute bottom-0 left-0 w-[240px] rounded-2xl border backdrop-blur-xl p-4 shadow-2xl ${dark ? "bg-gradient-to-br from-violet-500/[0.12] to-violet-500/[0.04] border-violet-400/25" : "bg-gradient-to-br from-violet-50 to-white border-violet-200"}`}
               style={{ boxShadow: dark ? "0 20px 50px -15px rgba(139,92,246,0.35)" : "0 15px 40px -10px rgba(139,92,246,0.2)" }}
             >
               <div className="flex items-center gap-2 mb-2">
@@ -384,6 +398,70 @@ export default function LandingPage() {
                   <>After two losses in a row on the same day, your 3rd trade closes in the red <span className="font-semibold text-red-400">80% of the time</span>. Skip it — and you save <span className="font-semibold text-green-400">+$3,700</span> a month.</>
                 )}
               </p>
+            </div>
+
+            {/* Backtest preview card (bottom right corner) */}
+            <div
+              className={`dt-float-e absolute bottom-0 right-0 w-[240px] rounded-2xl border backdrop-blur-xl p-3.5 shadow-2xl ${dark ? "bg-[#0f0f17]/90 border-white/10" : "bg-white/95 border-gray-200"}`}
+              style={{ boxShadow: dark ? "0 20px 50px -15px rgba(59,130,246,0.35)" : "0 15px 40px -10px rgba(59,130,246,0.18)" }}
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5">
+                  <Play size={11} fill="currentColor" className="text-blue-400" />
+                  <span className={`text-[10px] uppercase tracking-wider font-semibold ${dimText}`}>
+                    {lang === "ru" ? "Бэктест" : "Backtest"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="relative flex h-1 w-1">
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75 animate-ping" />
+                    <span className="relative inline-flex rounded-full h-1 w-1 bg-green-500" />
+                  </span>
+                  <span className={`text-[9px] font-mono ${dimText}`}>XAUUSD · H1</span>
+                </div>
+              </div>
+
+              {/* Mini chart — 9 ascending candles with TP/Entry/SL dashed lines.
+                  Aspect 240×60 keeps it compact enough to read at this size. */}
+              <svg viewBox="0 0 240 60" className="w-full h-14 mb-2" preserveAspectRatio="none">
+                <line x1="0" y1="8" x2="240" y2="8" stroke={dark ? "rgb(74 222 128)" : "rgb(34 197 94)"} strokeWidth="0.6" strokeDasharray="3 2" strokeOpacity="0.6" />
+                <line x1="0" y1="42" x2="240" y2="42" stroke={dark ? "rgb(96 165 250)" : "rgb(59 130 246)"} strokeWidth="0.6" strokeDasharray="3 2" strokeOpacity="0.55" />
+                <line x1="0" y1="54" x2="240" y2="54" stroke={dark ? "rgb(248 113 113)" : "rgb(239 68 68)"} strokeWidth="0.6" strokeDasharray="3 2" strokeOpacity="0.6" />
+                {[
+                  { x: 15,  openY: 46, closeY: 43, highY: 41, lowY: 49 },
+                  { x: 40,  openY: 43, closeY: 45, highY: 41, lowY: 48 },
+                  { x: 65,  openY: 45, closeY: 38, highY: 36, lowY: 47 },
+                  { x: 90,  openY: 38, closeY: 40, highY: 36, lowY: 42 },
+                  { x: 115, openY: 40, closeY: 32, highY: 30, lowY: 42 },
+                  { x: 140, openY: 32, closeY: 27, highY: 25, lowY: 34 },
+                  { x: 165, openY: 27, closeY: 22, highY: 20, lowY: 29 },
+                  { x: 190, openY: 22, closeY: 16, highY: 14, lowY: 24 },
+                  { x: 215, openY: 16, closeY: 10, highY: 8,  lowY: 18 },
+                ].map((c) => {
+                  const up = c.closeY < c.openY;
+                  const fill = up ? (dark ? "rgb(74 222 128)" : "rgb(34 197 94)") : (dark ? "rgb(248 113 113)" : "rgb(239 68 68)");
+                  const bodyTop = Math.min(c.openY, c.closeY);
+                  const bodyH = Math.abs(c.openY - c.closeY) || 0.8;
+                  return (
+                    <g key={c.x}>
+                      <line x1={c.x} y1={c.highY} x2={c.x} y2={c.lowY} stroke={fill} strokeWidth="0.7" />
+                      <rect x={c.x - 3} y={bodyTop} width="6" height={bodyH} fill={fill} rx="0.3" />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* Trade summary */}
+              <div className={`flex items-center justify-between text-[11px] rounded-lg px-2.5 py-1.5 ${dark ? "bg-green-500/10" : "bg-green-50"}`}>
+                <div className="flex items-center gap-1.5">
+                  <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${dark ? "bg-green-500/20 text-green-300" : "bg-green-100 text-green-700"}`}>
+                    Long
+                  </span>
+                  <span className={`font-mono ${dark ? "text-gray-300" : "text-gray-700"}`}>2.0</span>
+                </div>
+                <span className="font-mono font-bold text-green-400">+$6,800</span>
+              </div>
             </div>
           </div>
         </div>
@@ -519,42 +597,158 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── Story 3: Journal + emotions ──────────────────────────────────── */}
+      {/* ── Backtest Feature Section ────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
           <div>
-            <h2 className="text-3xl font-bold mb-4">{t("landing.story3Title")}</h2>
-            <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story3Text")}</p>
-            <p className={`text-xs ${dimText} italic`}>{t("landing.story3Lesson")}</p>
-          </div>
-          <div className={`rounded-2xl border p-6 ${storyCard}`}>
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">&#128578;</span>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-green-400">{t("landing.story3Calm")}</p>
-                  <div className={`h-2 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                    <div className="h-2 rounded-full bg-green-500" style={{ width: "72%" }} />
-                  </div>
+            <h2 className="text-3xl font-bold mb-4">{t("landing.backtestTitle")}</h2>
+            <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.backtestSub")}</p>
+            <div className="space-y-4 mb-6">
+              {[t("landing.backtestBenefit1"), t("landing.backtestBenefit2"), t("landing.backtestBenefit3")].map((b, i) => (
+                <div key={i} className="flex gap-3">
+                  <Play size={16} className="text-blue-400 shrink-0 mt-1" fill="currentColor" />
+                  <p className={`text-sm ${featureText} leading-relaxed`}>{b}</p>
                 </div>
+              ))}
+            </div>
+            <p className={`text-xs ${dimText}`}>{t("landing.backtestNote")}</p>
+          </div>
+          {/* Chart mock — candlesticks + SL/TP lines + replay control. Designed
+              to read at a glance: an uptrend pattern, an entry on the breakout
+              candle, an exit near the TP. Area gradient under the close line
+              gives it the "real chart" feel without busy axes. */}
+          <div className={`rounded-2xl border p-4 ${storyCard}`}>
+            {/* Header */}
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono font-semibold">XAUUSD</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded ${dark ? "bg-white/[0.06] text-gray-400" : "bg-gray-100 text-gray-600"}`}>H1</span>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">&#128544;</span>
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-red-400">{t("landing.story3Frustrated")}</p>
-                  <div className={`h-2 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                    <div className="h-2 rounded-full bg-red-500" style={{ width: "35%" }} />
-                  </div>
+              <div className="flex items-center gap-2">
+                {/* Pulsing dot — visual cue that this is a live replay player,
+                    not a static screenshot. */}
+                <div className="flex items-center gap-1.5">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75 animate-ping" />
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-green-500" />
+                  </span>
+                  <span className={`text-[10px] ${dimText}`}>Replay</span>
+                </div>
+                <div className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium ${dark ? "bg-blue-500/15 text-blue-300" : "bg-blue-50 text-blue-700"}`}>
+                  <Play size={9} fill="currentColor" />
+                  <span>{t("landing.backtestNext")}</span>
                 </div>
               </div>
             </div>
-            <div className={`mt-5 pt-4 border-t ${dark ? "border-white/5" : "border-gray-200"}`}>
-              <div className="flex gap-1 justify-center">
-                {["&#128578;","&#128578;","&#128528;","&#128578;","&#128544;","&#128578;","&#128578;","&#128528;","&#128578;","&#128578;","&#128544;","&#128578;","&#128578;","&#128578;"].map((e, i) => (
-                  <span key={i} className="text-xs" dangerouslySetInnerHTML={{ __html: e }} />
-                ))}
+
+            {/* SVG chart — viewBox 360×180. Reserved ~50px on the right for the
+                price axis labels; chart area lives in x=10..305. */}
+            <svg viewBox="0 0 360 180" className="w-full h-44 mb-3" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="bt-area" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={dark ? "rgb(74 222 128)" : "rgb(34 197 94)"} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={dark ? "rgb(74 222 128)" : "rgb(34 197 94)"} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
+              {/* Grid */}
+              {[30, 60, 90, 120, 150].map((y) => (
+                <line key={y} x1="0" y1={y} x2="305" y2={y} stroke={dark ? "rgb(255 255 255)" : "rgb(0 0 0)"} strokeOpacity="0.05" strokeWidth="0.6" />
+              ))}
+
+              {/* TP, entry, and SL — drawn behind the candles so wicks read
+                  over them. Entry line is parallel to TP/SL so the trader
+                  immediately sees the risk:reward geometry of the trade. */}
+              <line x1="0" y1="30" x2="305" y2="30" stroke={dark ? "rgb(74 222 128)" : "rgb(34 197 94)"} strokeWidth="0.9" strokeDasharray="5 3" strokeOpacity="0.75" />
+              <line x1="0" y1="122" x2="305" y2="122" stroke={dark ? "rgb(96 165 250)" : "rgb(59 130 246)"} strokeWidth="0.9" strokeDasharray="5 3" strokeOpacity="0.7" />
+              <line x1="0" y1="150" x2="305" y2="150" stroke={dark ? "rgb(248 113 113)" : "rgb(239 68 68)"} strokeWidth="0.9" strokeDasharray="5 3" strokeOpacity="0.75" />
+
+              {/* Filled area under the closing-price path — gives the chart
+                  weight without competing with the candles. */}
+              <path
+                d="M 20,128 L 45,132 L 70,118 L 95,122 L 120,105 L 145,110 L 170,92 L 195,86 L 220,80 L 245,72 L 270,60 L 295,48 L 295,180 L 20,180 Z"
+                fill="url(#bt-area)"
+              />
+
+              {/* Candles — 12 bars ascending into the TP. The breakout candle
+                  at x=120 is where the trade was opened; the rightmost candle
+                  at x=295 is the exit. */}
+              {[
+                { x: 20,  openY: 135, closeY: 128, highY: 120, lowY: 140 },
+                { x: 45,  openY: 128, closeY: 132, highY: 124, lowY: 138 },
+                { x: 70,  openY: 132, closeY: 118, highY: 114, lowY: 137 },
+                { x: 95,  openY: 118, closeY: 122, highY: 115, lowY: 128 },
+                { x: 120, openY: 122, closeY: 105, highY: 100, lowY: 126 },
+                { x: 145, openY: 105, closeY: 110, highY: 102, lowY: 115 },
+                { x: 170, openY: 110, closeY: 92,  highY: 88,  lowY: 113 },
+                { x: 195, openY: 92,  closeY: 86,  highY: 82,  lowY: 96 },
+                { x: 220, openY: 86,  closeY: 80,  highY: 76,  lowY: 92 },
+                { x: 245, openY: 80,  closeY: 72,  highY: 68,  lowY: 84 },
+                { x: 270, openY: 72,  closeY: 60,  highY: 55,  lowY: 76 },
+                { x: 295, openY: 60,  closeY: 48,  highY: 42,  lowY: 64 },
+              ].map((c) => {
+                const up = c.closeY < c.openY;
+                const fill = up ? (dark ? "rgb(74 222 128)" : "rgb(34 197 94)") : (dark ? "rgb(248 113 113)" : "rgb(239 68 68)");
+                const bodyTop = Math.min(c.openY, c.closeY);
+                const bodyH = Math.abs(c.openY - c.closeY) || 1;
+                return (
+                  <g key={c.x}>
+                    <line x1={c.x} y1={c.highY} x2={c.x} y2={c.lowY} stroke={fill} strokeWidth="1" />
+                    <rect x={c.x - 5} y={bodyTop} width="10" height={bodyH} fill={fill} rx="0.5" />
+                  </g>
+                );
+              })}
+
+              {/* Entry marker — small arrow pointing up at the breakout candle.
+                  Tip lands on the dashed entry line at y=122 so the two visual
+                  cues reinforce each other. ENTRY label is on the horizontal
+                  line at the left edge, not under the arrow (avoids duplication). */}
+              <g>
+                <line x1="120" y1="170" x2="120" y2="130" stroke={dark ? "rgb(96 165 250)" : "rgb(59 130 246)"} strokeWidth="0.9" />
+                <polygon points="115,130 125,130 120,122" fill={dark ? "rgb(96 165 250)" : "rgb(59 130 246)"} />
+              </g>
+
+              {/* Exit marker — arrow at the final close, near TP */}
+              <g>
+                <polygon points="290,42 300,42 295,34" fill={dark ? "rgb(74 222 128)" : "rgb(34 197 94)"} />
+                <text x="295" y="22" textAnchor="middle" fontSize="7" fill={dark ? "rgb(74 222 128)" : "rgb(22 163 74)"} fontFamily="ui-monospace" fontWeight="600">EXIT</text>
+              </g>
+
+              {/* Price axis on the right edge */}
+              <text x="358" y="33" textAnchor="end" fontSize="8" fill={dark ? "rgb(156 163 175)" : "rgb(107 114 128)"} fontFamily="ui-monospace">2,640</text>
+              <text x="358" y="63" textAnchor="end" fontSize="8" fill={dark ? "rgb(156 163 175)" : "rgb(107 114 128)"} fontFamily="ui-monospace">2,630</text>
+              <text x="358" y="93" textAnchor="end" fontSize="8" fill={dark ? "rgb(156 163 175)" : "rgb(107 114 128)"} fontFamily="ui-monospace">2,620</text>
+              <text x="358" y="123" textAnchor="end" fontSize="8" fill={dark ? "rgb(156 163 175)" : "rgb(107 114 128)"} fontFamily="ui-monospace">2,610</text>
+              <text x="358" y="153" textAnchor="end" fontSize="8" fill={dark ? "rgb(156 163 175)" : "rgb(107 114 128)"} fontFamily="ui-monospace">2,600</text>
+
+              {/* TP/Entry/SL inline labels — placed at the start of each
+                  dashed line for stronger context than just colored lines */}
+              <text x="4" y="27" fontSize="7" fill={dark ? "rgb(74 222 128)" : "rgb(22 163 74)"} fontFamily="ui-monospace" fontWeight="600">TP</text>
+              <text x="4" y="119" fontSize="7" fill={dark ? "rgb(96 165 250)" : "rgb(59 130 246)"} fontFamily="ui-monospace" fontWeight="600">ENTRY</text>
+              <text x="4" y="160" fontSize="7" fill={dark ? "rgb(248 113 113)" : "rgb(220 38 38)"} fontFamily="ui-monospace" fontWeight="600">SL</text>
+            </svg>
+
+            {/* Trade summary — richer than a chip; shows side, entry→exit,
+                duration, and the resulting P&L in two formats (pips + USD). */}
+            <div className={`rounded-xl border p-3 ${dark ? "bg-green-500/5 border-green-500/15" : "bg-green-50/60 border-green-200"}`}>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <span className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${dark ? "bg-green-500/20 text-green-300" : "bg-green-100 text-green-700"}`}>{t("landing.backtestSideLabel")}</span>
+                  <span className="text-xs font-mono">XAUUSD · 2.0</span>
+                </div>
+                <span className={`text-[10px] ${dimText}`}>{t("landing.backtestDuration")}</span>
               </div>
-              <p className={`text-[10px] ${dimText} text-center mt-1`}>14 {lang === "ru" ? "дней" : "days"}</p>
+              <div className="flex items-end justify-between">
+                <div className="text-[11px] font-mono space-x-1">
+                  <span className={dimText}>2,612.40</span>
+                  <span className={dimText}>→</span>
+                  <span className={dark ? "text-gray-200" : "text-gray-900"}>2,646.40</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`text-[10px] font-mono ${dark ? "text-green-400/70" : "text-green-600/80"}`}>+340 pips</span>
+                  <span className="text-sm font-mono font-bold text-green-400">+$6,800</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -615,7 +809,7 @@ export default function LandingPage() {
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
             <p className={`${mutedText} max-w-xl mx-auto`}>{t("landing.featuresSub")}</p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-6 mb-8">
             {PRIMARY_FEATURES.map((f) => (
               <div key={f.title} className={`p-6 rounded-2xl border ${cardBg} transition-colors`}>
                 <div className={`w-10 h-10 rounded-xl ${cardIcon} flex items-center justify-center mb-4`}>
@@ -699,7 +893,7 @@ export default function LandingPage() {
                 {t("landing.ctaSubscribe")}
               </Link>
               <ul className="space-y-3">
-                {[1,2,3,4,5,6,7].map((i) => (
+                {[1,2,3,4,5,6,7,8].map((i) => (
                   <li key={i} className="flex items-start gap-3 text-sm">
                     <Check size={16} className="text-blue-400 mt-0.5 shrink-0" />
                     <span className={featureText}>{t(`landing.pricingFeatPro${i}`)}</span>
