@@ -54,18 +54,28 @@ import TradeModal from "@/components/TradeModal";
 
 // ── Empty state shown when no backtest accounts exist yet ────────────────────
 
-export function EmptyState({ onCreate }: { onCreate: () => void }) {
+export function EmptyState({
+  onCreate,
+  canCreate = true,
+}: {
+  onCreate: () => void;
+  // Demo accounts can't create — we show only the explainer text without the
+  // CTA so they don't click and get a 403.
+  canCreate?: boolean;
+}) {
   const t = useT();
   return (
     <div className="flex flex-col items-center justify-center text-center py-16 gap-3">
       <h2 className="text-xl font-semibold">{t("backtest.empty.title")}</h2>
       <p className="text-sm text-muted-foreground max-w-md">
-        {t("backtest.empty.desc")}
+        {canCreate ? t("backtest.empty.desc") : t("backtest.demoReadOnly")}
       </p>
-      <Button onClick={onCreate}>
-        <Plus size={16} className="mr-2" />
-        {t("backtest.newAccount")}
-      </Button>
+      {canCreate && (
+        <Button onClick={onCreate}>
+          <Plus size={16} className="mr-2" />
+          {t("backtest.newAccount")}
+        </Button>
+      )}
     </div>
   );
 }
@@ -176,10 +186,12 @@ function InstrumentPicker({
   value,
   onChange,
   items,
+  disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   items: string[];
+  disabled?: boolean;
 }) {
   const t = useT();
   const [inputValue, setInputValue] = useState("");
@@ -192,8 +204,9 @@ function InstrumentPicker({
       onInputValueChange={setInputValue}
       onOpenChange={(open) => { if (!open) setInputValue(""); }}
       autoHighlight
+      disabled={disabled}
     >
-      <ComboboxTrigger className="w-40">
+      <ComboboxTrigger className="w-40" disabled={disabled}>
         <ComboboxValue />
       </ComboboxTrigger>
       <ComboboxPortal>
@@ -235,6 +248,7 @@ export function SetupRow({
   onChangePeriodEnd,
   onStart,
   onReset,
+  readOnly,
 }: {
   symbol: string;
   periodStart: string;
@@ -244,6 +258,10 @@ export function SetupRow({
   // Inline validation message (e.g. "end date must be after start") shown
   // under the period inputs. Replaces the old ``window.alert`` flow.
   error: string | null;
+  // Demo users see only the read-only viewer — Start still works (it just
+  // flips client-side state), but Reset goes away (it deletes trades from
+  // the DB, which 403s for demo anyway).
+  readOnly?: boolean;
   onChangeSymbol: (v: string) => void;
   onChangePeriodStart: (v: string) => void;
   onChangePeriodEnd: (v: string) => void;
@@ -259,6 +277,7 @@ export function SetupRow({
           value={symbol}
           onChange={onChangeSymbol}
           items={instruments}
+          disabled={readOnly}
         />
       </div>
       <div className="space-y-1">
@@ -268,6 +287,7 @@ export function SetupRow({
           value={periodStart}
           onChange={(e) => onChangePeriodStart(e.target.value)}
           className="w-44"
+          disabled={readOnly}
         />
       </div>
       <div className="space-y-1">
@@ -277,10 +297,11 @@ export function SetupRow({
           value={periodEnd}
           onChange={(e) => onChangePeriodEnd(e.target.value)}
           className="w-44"
+          disabled={readOnly}
         />
       </div>
-      <Button onClick={onStart}>{t("backtest.start")}</Button>
-      {started && (
+      {!readOnly && <Button onClick={onStart}>{t("backtest.start")}</Button>}
+      {started && !readOnly && (
         <Button variant="outline" onClick={onReset}>
           {t("backtest.reset")}
         </Button>
@@ -309,6 +330,7 @@ export function ControlsCard({
   canNext,
   timeframe,
   onChangeTimeframe,
+  readOnly,
 }: {
   visibleCount: number;
   total: number;
@@ -324,6 +346,11 @@ export function ControlsCard({
   canNext: boolean;
   timeframe: SimulatorTimeframe;
   onChangeTimeframe: (v: SimulatorTimeframe) => void;
+  // Demo: hide Prev/Next/Play/Speed (the chart is rendered with playhead
+  // already at periodEnd, so navigation would just bump the user out of
+  // the seeded scene). TF picker stays — switching aggregations is a
+  // useful "look at the same data differently" affordance even for demo.
+  readOnly?: boolean;
 }) {
   const t = useT();
   const [playing, setPlaying] = useState(false);
@@ -398,34 +425,38 @@ export function ControlsCard({
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" onClick={() => { setPlaying(false); onPrev(); }} disabled={!canPrev}>
-          <ChevronLeft size={14} className="mr-1" />
-          {t("backtest.prevCandle")}
-        </Button>
-        <Button size="sm" onClick={() => { setPlaying(false); onNext(); }} disabled={!canNext}>
-          {t("backtest.nextCandle")}
-          <ChevronRight size={14} className="ml-1" />
-        </Button>
-        <Button
-          variant={playing ? "default" : "outline"}
-          size="sm"
-          onClick={() => setPlaying((p) => !p)}
-          disabled={!canNext && !playing}
-          aria-label={playing ? t("backtest.pause") : t("backtest.play")}
-          title={playing ? t("backtest.pause") : t("backtest.play")}
-        >
-          {playing ? <Pause size={14} /> : <Play size={14} />}
-        </Button>
-        <Select value={String(speed)} onValueChange={(v) => v && setSpeed(Number(v) as PlaySpeed)}>
-          <SelectTrigger className="w-16" title={t("backtest.speed")}>
-            <SelectValue>{(v) => `${v}×`}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {PLAY_SPEEDS.map((s) => (
-              <SelectItem key={s} value={String(s)} label={`${s}×`}>{s}×</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {!readOnly && (
+          <>
+            <Button variant="outline" size="sm" onClick={() => { setPlaying(false); onPrev(); }} disabled={!canPrev}>
+              <ChevronLeft size={14} className="mr-1" />
+              {t("backtest.prevCandle")}
+            </Button>
+            <Button size="sm" onClick={() => { setPlaying(false); onNext(); }} disabled={!canNext}>
+              {t("backtest.nextCandle")}
+              <ChevronRight size={14} className="ml-1" />
+            </Button>
+            <Button
+              variant={playing ? "default" : "outline"}
+              size="sm"
+              onClick={() => setPlaying((p) => !p)}
+              disabled={!canNext && !playing}
+              aria-label={playing ? t("backtest.pause") : t("backtest.play")}
+              title={playing ? t("backtest.pause") : t("backtest.play")}
+            >
+              {playing ? <Pause size={14} /> : <Play size={14} />}
+            </Button>
+            <Select value={String(speed)} onValueChange={(v) => v && setSpeed(Number(v) as PlaySpeed)}>
+              <SelectTrigger className="w-16" title={t("backtest.speed")}>
+                <SelectValue>{(v) => `${v}×`}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {PLAY_SPEEDS.map((s) => (
+                  <SelectItem key={s} value={String(s)} label={`${s}×`}>{s}×</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        )}
       </div>
       <div className="text-xs text-muted-foreground">
         {t("backtest.revealed", {
@@ -577,9 +608,14 @@ export function OrderForm({
 export function PendingOrdersCard({
   orders,
   onCancel,
+  readOnly,
 }: {
   orders: PendingOrder[];
   onCancel: (id: string) => void;
+  // Demo: list rows still render (defense-in-depth against a stale
+  // localStorage session), but the X (cancel) action is hidden — the
+  // backend would 403 anyway via check_not_demo on related mutations.
+  readOnly?: boolean;
 }) {
   const t = useT();
   if (orders.length === 0) return null;
@@ -595,7 +631,7 @@ export function PendingOrdersCard({
             <TableHead>{t("backtest.triggerPrice")}</TableHead>
             <TableHead>{t("modal.sl")}</TableHead>
             <TableHead>{t("modal.tp")}</TableHead>
-            <TableHead></TableHead>
+            {!readOnly && <TableHead></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -609,11 +645,13 @@ export function PendingOrdersCard({
               <TableCell className="tabular-nums">{o.trigger_price.toFixed(5)}</TableCell>
               <TableCell className="tabular-nums">{o.sl != null ? o.sl.toFixed(5) : "—"}</TableCell>
               <TableCell className="tabular-nums">{o.tp != null ? o.tp.toFixed(5) : "—"}</TableCell>
-              <TableCell className="text-right">
-                <Button size="sm" variant="ghost" onClick={() => onCancel(o.id)}>
-                  <X size={14} />
-                </Button>
-              </TableCell>
+              {!readOnly && (
+                <TableCell className="text-right">
+                  <Button size="sm" variant="ghost" onClick={() => onCancel(o.id)}>
+                    <X size={14} />
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -686,6 +724,7 @@ export function OpenPositionsCard({
   fxRates,
   onClose,
   onUpdate,
+  readOnly,
 }: {
   positions: OpenPosition[];
   symbol: string;
@@ -696,6 +735,10 @@ export function OpenPositionsCard({
   fxRates: Record<string, number> | null;
   onClose: (pos: OpenPosition) => void;
   onUpdate: (id: string, patch: Partial<Pick<OpenPosition, "sl" | "tp">>) => void;
+  // Demo: SL/TP cells render as plain values (no edit-on-click), X is
+  // hidden. Defense-in-depth against a stale localStorage session — the
+  // backend's check_not_demo blocks the underlying mutations anyway.
+  readOnly?: boolean;
 }) {
   const t = useT();
   if (positions.length === 0) {
@@ -718,7 +761,7 @@ export function OpenPositionsCard({
             <TableHead>{t("modal.sl")}</TableHead>
             <TableHead>{t("modal.tp")}</TableHead>
             <TableHead className="text-right">{t("backtest.unrealizedPnl")}</TableHead>
-            <TableHead></TableHead>
+            {!readOnly && <TableHead></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -733,16 +776,26 @@ export function OpenPositionsCard({
                 </TableCell>
                 <TableCell className="tabular-nums">{p.lots.toFixed(2)}</TableCell>
                 <TableCell className="tabular-nums">{p.entry_price.toFixed(5)}</TableCell>
-                <EditablePriceCell value={p.sl} onCommit={(v) => onUpdate(p.id, { sl: v })} />
-                <EditablePriceCell value={p.tp} onCommit={(v) => onUpdate(p.id, { tp: v })} />
+                {readOnly ? (
+                  <TableCell className="tabular-nums">{p.sl != null ? p.sl.toFixed(5) : "—"}</TableCell>
+                ) : (
+                  <EditablePriceCell value={p.sl} onCommit={(v) => onUpdate(p.id, { sl: v })} />
+                )}
+                {readOnly ? (
+                  <TableCell className="tabular-nums">{p.tp != null ? p.tp.toFixed(5) : "—"}</TableCell>
+                ) : (
+                  <EditablePriceCell value={p.tp} onCommit={(v) => onUpdate(p.id, { tp: v })} />
+                )}
                 <TableCell className={`text-right tabular-nums ${pnl >= 0 ? "text-green-600" : "text-red-600"}`}>
                   {pnl >= 0 ? "+" : ""}{pnl.toFixed(2)}
                 </TableCell>
-                <TableCell className="text-right">
-                  <Button size="sm" variant="ghost" onClick={() => onClose(p)}>
-                    <X size={14} />
-                  </Button>
-                </TableCell>
+                {!readOnly && (
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="ghost" onClick={() => onClose(p)}>
+                      <X size={14} />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             );
           })}
@@ -757,9 +810,14 @@ export function OpenPositionsCard({
 export function HistoryCard({
   history,
   account,
+  readOnly,
 }: {
   history: Trade[];
   account: Account;
+  // Demo viewers see the rows but can't open the edit modal or delete
+  // trades. Hiding the cursor + X column keeps them out of the 403 path
+  // (DELETE /trades/N and the modal Save both hit check_not_demo).
+  readOnly?: boolean;
 }) {
   const t = useT();
   const confirm = useConfirm();
@@ -793,15 +851,15 @@ export function HistoryCard({
               <TableHead>{t("modal.entryPrice")}</TableHead>
               <TableHead>{t("modal.exitPrice")}</TableHead>
               <TableHead className="text-right">{t("modal.pnl")}</TableHead>
-              <TableHead></TableHead>
+              {!readOnly && <TableHead></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {history.map((h) => (
               <TableRow
                 key={h.id}
-                className="cursor-pointer hover:bg-muted/50"
-                onClick={() => setSelected(h)}
+                className={readOnly ? "" : "cursor-pointer hover:bg-muted/50"}
+                onClick={readOnly ? undefined : () => setSelected(h)}
               >
                 <TableCell className="tabular-nums text-xs">
                   {h.open_time.slice(0, 16).replace("T", " ")}
@@ -823,17 +881,19 @@ export function HistoryCard({
                   {(h.profit_loss ?? 0) >= 0 ? "+" : ""}
                   {(h.profit_loss ?? 0).toFixed(2)} {account.currency}
                 </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={(e) => handleDelete(e, h)}
-                    disabled={deleteMut.isPending}
-                    title={t("backtest.deleteTrade")}
-                  >
-                    <X size={14} />
-                  </Button>
-                </TableCell>
+                {!readOnly && (
+                  <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={(e) => handleDelete(e, h)}
+                      disabled={deleteMut.isPending}
+                      title={t("backtest.deleteTrade")}
+                    >
+                      <X size={14} />
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>

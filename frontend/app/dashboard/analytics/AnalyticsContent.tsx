@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 type SortDir = "asc" | "desc";
@@ -1970,7 +1970,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const { data: diary, isLoading } = useAIDiary();
   const generate = useGenerateAIDiary();
   const { user } = useAuthStore();
-  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
   const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
 
@@ -2065,7 +2065,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const { data: ai, isLoading } = useAIAnalysis();
   const generate = useGenerateAIAnalysis();
   const { user } = useAuthStore();
-  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
   const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
 
@@ -2150,7 +2150,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
 // ── AI MENTOR TAB ─────────────────────────────────────────────────────────────
 function AIMentorTab({ accountId }: { accountId?: string }) {
   const t = useT();
-  const isDemo = useAuthStore((s) => s.user?.username === "demo" || s.user?.username === "demo_en");
+  const isDemo = useAuthStore((s) => isDemoUser(s.user));
   const { data: history = [] } = useAIMentorHistory();
   const { data: remaining } = useAIMentorRemaining();
   const { data: symbols = [] } = useSymbols();

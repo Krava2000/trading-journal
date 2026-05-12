@@ -31,6 +31,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import api from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { useAccounts, useTrades } from "@/lib/queries";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 import { useExchangeRates } from "@/lib/useCurrency";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -128,6 +129,11 @@ export default function BacktestPage() {
 
 function BacktestInner() {
   const t = useT();
+  // Demo accounts are server-side read-only (check_not_demo on every
+  // mutation). We disable the UI affordances upfront so the user doesn't
+  // hit 403s mid-action — they can still view chart + history, just no
+  // placing/dragging/editing/cancelling trades.
+  const isDemo = useAuthStore((s) => isDemoUser(s.user));
   const { data: allAccounts = [], isLoading: accountsLoading } = useAccounts();
   const backtestAccounts = useMemo(
     () => allAccounts.filter((a) => a.is_backtest),
@@ -151,7 +157,7 @@ function BacktestInner() {
   if (backtestAccounts.length === 0) {
     return (
       <>
-        <EmptyState onCreate={() => setCreateOpen(true)} />
+        <EmptyState onCreate={() => setCreateOpen(true)} canCreate={!isDemo} />
         <CreateAccountDialog
           open={createOpen}
           onClose={() => setCreateOpen(false)}
@@ -191,10 +197,12 @@ function BacktestInner() {
             </SelectContent>
           </Select>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus size={14} className="mr-1" />
-          {t("backtest.newAccount")}
-        </Button>
+        {!isDemo && (
+          <Button variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus size={14} className="mr-1" />
+            {t("backtest.newAccount")}
+          </Button>
+        )}
         <div className="ml-auto text-sm">
           <span className="text-muted-foreground">{t("backtest.balance")}: </span>
           <span className="font-semibold tabular-nums">
@@ -206,7 +214,7 @@ function BacktestInner() {
 
       {/* Remount the workspace when switching accounts so internal state
           re-initializes from the new account's localStorage session. */}
-      <BacktestWorkspace key={activeAccount.id} account={activeAccount} />
+      <BacktestWorkspace key={activeAccount.id} account={activeAccount} readOnly={isDemo} />
 
       <CreateAccountDialog
         open={createOpen}
@@ -234,7 +242,14 @@ function shiftDateBack(dateIso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function BacktestWorkspace({ account }: { account: Account }) {
+function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: boolean }) {
+  // Demo defaults — auto-start with a 30-day window ending today (covers
+  // the seeded ~2-week trade range with margin), playhead at periodEnd so
+  // every candle is revealed. Effectively "look at the finished backtest"
+  // rather than "step through it".
+  // Computed once per workspace mount; if the user (impossibly, for demo)
+  // changed periodEnd later, the playhead would still be in the right
+  // place because demo periodEnd state never changes (inputs are disabled).
   const t = useT();
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -243,20 +258,33 @@ function BacktestWorkspace({ account }: { account: Account }) {
 
   const [symbol, setSymbol] = useState<string>(stored?.symbol ?? "XAUUSD");
   const [timeframe, setTimeframe] = useState<SimulatorTimeframe>(stored?.timeframe ?? DEFAULT_TF);
+  // Demo default of -60 days comfortably covers the seeded backtest trades
+  // (window: 6–17 days before "now", established by demo_seed.py's ``_SHIFT``)
+  // even if the daily reseed daemon is briefly delayed. Regular users get
+  // 180 days of leeway as before.
   const [periodStart, setPeriodStart] = useState<string>(
-    stored ? stored.periodStart.slice(0, 10) : todayIso(-180),
+    stored ? stored.periodStart.slice(0, 10) : readOnly ? todayIso(-60) : todayIso(-180),
   );
   const [periodEnd, setPeriodEnd] = useState<string>(
     stored ? stored.periodEnd.slice(0, 10) : todayIso(0),
   );
-  const [started, setStarted] = useState<boolean>(stored != null);
+  const [started, setStarted] = useState<boolean>(stored != null || readOnly);
   // Playhead = right edge of the revealed timeline in UNIX seconds. A candle
   // c is "fully revealed" iff c.time + interval ≤ currentTime, and "partial"
   // iff c.time < currentTime < c.time + interval. ``null`` = "haven't moved
   // yet, snap to INITIAL_CONTEXT_CANDLES on first paint". Storing the right
   // edge (not an index) makes TF switches preserve the time anchor across
   // different candle granularities.
-  const [currentTime, setCurrentTime] = useState<number | null>(stored?.currentTime ?? null);
+  const [currentTime, setCurrentTime] = useState<number | null>(() => {
+    if (stored?.currentTime != null) return stored.currentTime;
+    if (readOnly) {
+      // Demo: snap playhead to the period's end so all candles render in
+      // one go. No useEffect needed — this only runs on mount.
+      const endIso = stored ? stored.periodEnd : toIsoZ(todayIso(0));
+      return Math.floor(new Date(endIso).getTime() / 1000);
+    }
+    return null;
+  });
   const [openPositions, setOpenPositions] = useState<OpenPosition[]>(stored?.openPositions ?? []);
   const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>(stored?.pendingOrders ?? []);
   const [drawings, setDrawings] = useState<Drawing[]>(stored?.drawings ?? []);
@@ -781,6 +809,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
         instruments={instruments.map((i) => i.symbol)}
         started={started}
         error={periodError}
+        readOnly={readOnly}
         onChangeSymbol={setSymbol}
         onChangePeriodStart={(v) => { setPeriodError(null); setPeriodStart(v); }}
         onChangePeriodEnd={(v) => { setPeriodError(null); setPeriodEnd(v); }}
@@ -797,6 +826,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
           openPositions={openPositions}
           pendingOrders={pendingOrders}
           drawings={drawings}
+          readOnly={readOnly}
           onAddDrawing={handleAddDrawing}
           onDeleteDrawing={handleDeleteDrawing}
           onClearDrawings={handleClearDrawings}
@@ -833,17 +863,25 @@ function BacktestWorkspace({ account }: { account: Account }) {
               canNext={canAdvance}
               timeframe={timeframe}
               onChangeTimeframe={setTimeframe}
+              readOnly={readOnly}
             />
           </Card>
-          <Card className="p-3 md:col-span-2">
-            <OrderForm
-              onMarket={placeMarket}
-              onLimit={placeLimit}
-              referenceClose={currentPrice}
-              canPlaceMarket={currentPrice != null}
-              canPlaceLimit={effectiveCurrentTime != null}
-            />
-          </Card>
+          {!readOnly && (
+            <Card className="p-3 md:col-span-2">
+              <OrderForm
+                onMarket={placeMarket}
+                onLimit={placeLimit}
+                referenceClose={currentPrice}
+                canPlaceMarket={currentPrice != null}
+                canPlaceLimit={effectiveCurrentTime != null}
+              />
+            </Card>
+          )}
+          {readOnly && (
+            <Card className="p-3 md:col-span-2 flex items-center justify-center text-sm text-muted-foreground">
+              {t("backtest.demoReadOnly")}
+            </Card>
+          )}
         </div>
       )}
 
@@ -851,6 +889,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
         <PendingOrdersCard
           orders={pendingOrders}
           onCancel={cancelPending}
+          readOnly={readOnly}
         />
       )}
 
@@ -864,10 +903,11 @@ function BacktestWorkspace({ account }: { account: Account }) {
           onUpdate={(id, patch) =>
             setOpenPositions((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
           }
+          readOnly={readOnly}
         />
       )}
 
-      <HistoryCard history={history} account={account} />
+      <HistoryCard history={history} account={account} readOnly={readOnly} />
     </div>
   );
 }

@@ -142,6 +142,12 @@ export interface BacktestChartProps {
   // close button so behavior is consistent (FX-rate guard, persistClose,
   // pending-close retry on save failure).
   onCloseOpenPosition: (pos: OpenPosition) => void;
+  // Demo accounts: hide all order-mutation affordances. Chart + drawings
+  // + indicators still work (purely client-side), but Long/Short toolbar,
+  // order-line strips/handles, and edit dialogs go away. The backend would
+  // 403 these anyway via check_not_demo; this just keeps users out of dead
+  // ends.
+  readOnly?: boolean;
 }
 
 export default function BacktestChart({
@@ -166,6 +172,7 @@ export default function BacktestChart({
   onUpdateOpenPosition,
   onCancelPending,
   onCloseOpenPosition,
+  readOnly = false,
 }: BacktestChartProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -998,7 +1005,11 @@ export default function BacktestChart({
   return (
     <Card className="p-2 relative" style={{ height: chartHeight }}>
       <div className="flex h-full gap-1">
-        <DrawingToolbar
+        {/* Entire drawing toolbar is hidden for demo viewers — no need for
+            granular per-section flags since the whole component disappears.
+            If we ever want a partial-permission middle state, reintroduce
+            ``showPlacementButtons``/``showIndicators`` then. */}
+        {!readOnly && <DrawingToolbar
           tool={tool}
           placementMode={placementMode}
           onToolChange={(next) => {
@@ -1029,7 +1040,7 @@ export default function BacktestChart({
           canDeleteSelected={selectedId != null}
           canClearAll={drawings.length > 0}
           onOpenIndicators={() => setIndicatorsDialogOpen(true)}
-        />
+        />}
         <div ref={chartAreaRef} className="relative flex-1 min-w-0 overflow-hidden">
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center bg-background/70 z-10">
@@ -1064,7 +1075,7 @@ export default function BacktestChart({
             series: seriesRef.current,
             container: containerRef.current,
           })}
-          {renderOrderLineHandles({
+          {!readOnly && renderOrderLineHandles({
             pendingOrders,
             openPositions,
             selectedOrderId,
@@ -1098,7 +1109,7 @@ export default function BacktestChart({
           {selectedDrawing && toolbarAnchor && (
             <DrawingFloatingToolbar position={toolbarAnchor} actions={toolbarActions} />
           )}
-          {orderToolbar && (
+          {!readOnly && orderToolbar && (
             <DrawingFloatingToolbar
               position={orderToolbar.position}
               actions={orderToolbar.actions}
@@ -1191,7 +1202,7 @@ export default function BacktestChart({
         onClose={() => setIndicatorsDialogOpen(false)}
       />
       <EntryOrderDialog
-        open={entryDialog != null}
+        open={!readOnly && entryDialog != null}
         mode="place"
         direction={entryDialog?.direction ?? "buy"}
         initialPrice={entryDialog?.price ?? 0}
@@ -1211,7 +1222,7 @@ export default function BacktestChart({
           — if it's gone (auto-closed by SL/TP, or manually closed from the
           table), the edits are silently dropped. */}
       <EntryOrderDialog
-        open={editOpenPosition != null}
+        open={!readOnly && editOpenPosition != null}
         mode="edit-position"
         direction={editOpenPosition?.direction ?? "buy"}
         initialPrice={editOpenPosition?.entry_price ?? 0}
@@ -1235,7 +1246,7 @@ export default function BacktestChart({
           fields; already filled → write just SL/TP to the new open position
           (entry + lots are now locked by the fill). Gone → drop. */}
       <EntryOrderDialog
-        open={editPendingOrder != null}
+        open={!readOnly && editPendingOrder != null}
         mode="edit"
         direction={editPendingOrder?.direction ?? "buy"}
         initialPrice={editPendingOrder?.trigger_price ?? 0}
