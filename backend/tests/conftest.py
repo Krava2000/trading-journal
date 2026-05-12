@@ -48,13 +48,17 @@ def reset_db():
     yield
     # SQLite refuses to drop tables that still have FK references from
     # other tables when ``foreign_keys=ON``. We toggle the PRAGMA off
-    # around the drop, then back on — the connection is pooled, so the
-    # connect listener won't fire again to turn it back on automatically.
-    with engine.connect() as conn:
+    # around the drop, then back on. AUTOCOMMIT mode is critical here —
+    # ``PRAGMA foreign_keys`` is a no-op inside a transaction (SQLite
+    # docs), so without isolation_level="AUTOCOMMIT" the re-enable would
+    # silently fail and the next test would pick up a pooled connection
+    # with FK still OFF. That manifests as cascade-delete tests randomly
+    # failing depending on pytest's test order — exactly the bug this
+    # comment is now warding off.
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
         Base.metadata.drop_all(bind=conn)
         conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-        conn.commit()
 
 
 @pytest.fixture(autouse=True)

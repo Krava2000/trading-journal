@@ -487,10 +487,17 @@ class TestFuzzyDedup:
     def test_fuzzy_match_unit(self):
         """Unit test for _fuzzy_match_exists."""
         from backend.routers.trades import _fuzzy_match_exists
-        from backend.models import Trade, TradeDirection, TradeStatus
+        from backend.models import Trade, TradeDirection, TradeStatus, User, Account
 
         db = TestSession()
-        # user_id=999 — the fuzzy-match arg is now a user_id (was account_id).
+        # Conftest enables SQLite foreign_keys=ON so production-like FK
+        # enforcement runs in tests. The inserted trade needs valid
+        # account_id + user_id rows; create stub parents first.
+        db.add(User(id=999, email="fuzzy@test", username="fuzzy",
+                    hashed_password="x", is_verified=True))
+        db.add(Account(id=999, user_id=999, name="fuzzy-acc",
+                       currency="USD", initial_balance=1000.0))
+        db.flush()
         db.add(Trade(
             account_id=999, user_id=999, symbol="BTCUSDT", direction=TradeDirection.sell,
             status=TradeStatus.closed, entry_price=74000, exit_price=73500,

@@ -347,11 +347,19 @@ def test_upload_trades_upsert_preserves_sl_tp(client, auth_headers):
     db.close()
 
 
-def test_upload_trades_no_sl_tp():
+def test_upload_trades_no_sl_tp(client, auth_headers):
     """Trades without SL/TP should have None values."""
     from backend.binance_sync import _upload_trades
     from backend.tests.conftest import TestSession
     from backend.models import Trade
+
+    # FK enforcement (PRAGMA foreign_keys=ON in conftest) requires a real
+    # account; can't hand a literal ``1`` to _upload_trades any more.
+    resp = client.post("/api/accounts/", json={
+        "name": "No SL/TP Test",
+        "initial_balance": 10000.0,
+    }, headers=auth_headers)
+    acc_id = resp.json()["id"]
 
     db = TestSession()
     trades = [{
@@ -368,7 +376,7 @@ def test_upload_trades_no_sl_tp():
         "close_time": datetime(2026, 2, 1, tzinfo=timezone.utc),
         "binance_trade_id": "f_inc_no_sl_tp_1",
     }]
-    _upload_trades(db, 1, trades)
+    _upload_trades(db, acc_id, trades)
 
     trade = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_no_sl_tp_1").first()
     assert trade is not None
