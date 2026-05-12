@@ -28,7 +28,7 @@ export function minTimeframe(durationMs: number): SimulatorTimeframe {
 }
 
 /** TFs ordered finest → coarsest. Compare positions via ``indexOf``. */
-export const TF_ORDER: SimulatorTimeframe[] = ["M1", "M5", "M15", "H1", "H4", "D1"];
+export const TF_ORDER: SimulatorTimeframe[] = ["M1", "M5", "M15", "H1", "H4", "D1", "W1", "MN1"];
 
 export function tfIndex(tf: SimulatorTimeframe): number {
   return TF_ORDER.indexOf(tf);
@@ -70,6 +70,17 @@ export const SIM_KEYS = {
   candles: (symbol: string, tf: SimulatorTimeframe, from: string, to: string) => [
     "simulator",
     "candles",
+    symbol,
+    tf,
+    from,
+    to,
+  ],
+  // Backtest candles come from a different endpoint (disk-backed) so they
+  // need their own cache namespace — otherwise a Replay fetch and a Backtest
+  // fetch for the same window would collide and overwrite each other.
+  backtestCandles: (symbol: string, tf: SimulatorTimeframe, from: string, to: string) => [
+    "simulator",
+    "backtest-candles",
     symbol,
     tf,
     from,
@@ -123,5 +134,31 @@ export function useSimulatorCandles(params: {
         .then((r) => r.data),
     enabled: enabled && !!symbol && !!from && !!to,
     staleTime: 1000 * 60 * 5,
+  });
+}
+
+/** Disk-backed candle fetch for the Backtest page. Unlike
+ * ``useSimulatorCandles`` (which hits the capped Replay endpoint), this
+ * goes against the parquet store, so M1 over a 5-year window is fair
+ * game. Long ``staleTime`` because historical bars never change once
+ * they're written. */
+export function useBacktestCandles(params: {
+  symbol: string | null;
+  timeframe: SimulatorTimeframe;
+  from: string | null;
+  to: string | null;
+  enabled?: boolean;
+}) {
+  const { symbol, timeframe, from, to, enabled = true } = params;
+  return useQuery({
+    queryKey: SIM_KEYS.backtestCandles(symbol ?? "", timeframe, from ?? "", to ?? ""),
+    queryFn: () =>
+      api
+        .get<CandlesResponse>("/simulator/backtest-candles", {
+          params: { symbol, timeframe, from, to },
+        })
+        .then((r) => r.data),
+    enabled: enabled && !!symbol && !!from && !!to,
+    staleTime: 1000 * 60 * 60 * 24, // 24h — historical bars are immutable
   });
 }

@@ -12,6 +12,19 @@ interface User {
   has_viewed_tutorial: boolean;
 }
 
+// Demo accounts are seeded server-side and known by exact username. ``demo``
+// is the Russian-language demo, ``demo_en`` is the English one. A previous
+// ``username.startsWith("demo")`` check leaked the read-only treatment onto
+// any user whose handle began with those letters (e.g. ``demon``, ``demoss``).
+// Centralised here so the matching rule stays in lockstep with the backend's
+// ``DEMO_USERNAMES`` set.
+export const DEMO_USERNAMES: ReadonlySet<string> = new Set(["demo", "demo_en"]);
+
+export function isDemoUser(user: { username?: string } | null | undefined): boolean {
+  if (!user?.username) return false;
+  return DEMO_USERNAMES.has(user.username);
+}
+
 interface AuthState {
   user: User | null;
   loading: boolean;

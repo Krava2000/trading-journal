@@ -120,6 +120,8 @@ _DUKA_INTERVAL_BY_TF: dict[str, str] = {
     "H1":  dukascopy_python.INTERVAL_HOUR_1,
     "H4":  dukascopy_python.INTERVAL_HOUR_4,
     "D1":  dukascopy_python.INTERVAL_DAY_1,
+    "W1":  dukascopy_python.INTERVAL_WEEK_1,
+    "MN1": dukascopy_python.INTERVAL_MONTH_1,
 }
 
 # Public set of supported timeframe names. Used as ``in`` membership checks

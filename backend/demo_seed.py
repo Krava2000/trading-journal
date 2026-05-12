@@ -658,6 +658,28 @@ _JOURNALS = [
 ]
 
 
+# ── Backtest demo: XAUUSD H1 strategy replay ──────────────────────────────
+# A second account flagged ``is_backtest=True`` so the trades stay out of the
+# main analytics/calendar but show up in the Backtest workspace. Ten trades
+# over ~2 weeks: 7 wins / 3 losses, net positive, mixed exit reasons. Anchor
+# dates feed through ``_dt`` so the shift slides them alongside the regular
+# demo's last trade.
+#
+# Tuple shape: (open_time, close_time, direction, lots, entry, exit, sl, tp, exit_reason)
+_BACKTEST_TRADES = [
+    (_dt(2026, 3, 23,  9, 0), _dt(2026, 3, 23, 14, 0), "buy",  0.10, 2378.5, 2392.0, 2370.0, 2392.0, "hit_tp"),
+    (_dt(2026, 3, 24, 10, 0), _dt(2026, 3, 24, 15, 0), "sell", 0.10, 2401.0, 2393.0, 2408.0, 2388.0, "manual_other"),
+    (_dt(2026, 3, 25, 11, 0), _dt(2026, 3, 25, 13, 0), "buy",  0.15, 2389.0, 2378.0, 2378.0, 2410.0, "hit_sl"),
+    (_dt(2026, 3, 26,  9, 0), _dt(2026, 3, 26, 17, 0), "buy",  0.10, 2382.0, 2395.5, 2372.0, 2400.0, "manual_other"),
+    (_dt(2026, 3, 27, 10, 0), _dt(2026, 3, 27, 16, 0), "buy",  0.12, 2391.0, 2407.0, 2381.0, 2407.0, "hit_tp"),
+    (_dt(2026, 3, 30, 12, 0), _dt(2026, 3, 30, 15, 0), "sell", 0.10, 2412.0, 2399.0, 2421.0, 2398.0, "manual_other"),
+    (_dt(2026, 3, 31,  9, 0), _dt(2026, 3, 31, 11, 0), "buy",  0.10, 2403.0, 2393.0, 2393.0, 2420.0, "hit_sl"),
+    (_dt(2026, 4,  1, 10, 0), _dt(2026, 4,  1, 14, 0), "sell", 0.15, 2414.0, 2395.0, 2424.0, 2395.0, "hit_tp"),
+    (_dt(2026, 4,  2,  9, 0), _dt(2026, 4,  2, 13, 0), "buy",  0.10, 2397.0, 2410.0, 2387.0, 2410.0, "hit_tp"),
+    (_dt(2026, 4,  3, 11, 0), _dt(2026, 4,  3, 15, 0), "buy",  0.12, 2407.0, 2399.0, 2399.0, 2425.0, "hit_sl"),
+]
+
+
 def _wipe_demo_user(db: Session, user_id: int):
     """Remove all data belonging to the demo user so it can be re-seeded."""
     from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage
@@ -842,6 +864,53 @@ def _create_demo_user(db: Session, lang: str = "ru"):
                     rule_id=rules[rule_idx].id,
                     followed=followed,
                 ))
+
+    # ── Backtest account + replay trades ──────────────────────────
+    # Separate account flagged is_backtest=True so its trades don't leak
+    # into the main analytics. XAUUSD H1, 2-week strategy replay, mix of
+    # TP/SL/manual exits. P&L computed from contract spec (100×) so the
+    # math stays consistent with the live computePnL.
+    bt_account = Account(
+        user_id=user.id,
+        name="XAUUSD Backtest" if is_en else "Бэк-тест XAUUSD",
+        account_type=AccountType.real,
+        currency="USD",
+        initial_balance=10000.0,
+        current_balance=None,
+        is_active=True,
+        is_backtest=True,
+    )
+    db.add(bt_account)
+    db.flush()
+    for open_t, close_t, direction, lots, entry, exit_p, sl, tp, exit_reason in _BACKTEST_TRADES:
+        # XAUUSD contract size = 100 units of gold (oz), quote in USD —
+        # no FX conversion needed. Sign flips for sells.
+        sign = 1 if direction == "buy" else -1
+        pnl = round((exit_p - entry) * 100 * lots * sign, 2)
+        # Gold pip = 0.01 by the project's instrument spec.
+        pips = round((exit_p - entry) / 0.01 * sign, 1)
+        db.add(Trade(
+            account_id=bt_account.id,
+            user_id=user.id,
+            symbol="XAUUSD",
+            direction=TradeDirection(direction),
+            status=TradeStatus("closed"),
+            entry_price=entry,
+            exit_price=exit_p,
+            stop_loss=sl,
+            take_profit=tp,
+            lots=lots,
+            profit_loss=pnl,
+            profit_loss_pips=pips,
+            commission=0.0,
+            swap=0.0,
+            open_time=open_t,
+            close_time=close_t,
+            session=_calc_session(open_t),
+            timeframe="H1",
+            source="backtest",
+            exit_reason=exit_reason,
+        ))
 
     # ── Journal entries ──────────────────────────────────────────
     for date, mood, content in journals:

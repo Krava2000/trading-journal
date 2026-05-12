@@ -3,11 +3,11 @@ import { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake, History } from "lucide-react";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -104,6 +104,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // Group 2: Tools (spacing gap, no label)
   const toolItems = [
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
+    { href: "/dashboard/backtest", label: t("nav.backtest"), icon: History, infoKey: "navInfo.backtest", requiredPlan: "pro" as const, sparkle: true },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
   ];
@@ -132,7 +133,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const { feature: paywallFeature, show: showPaywall, hide: hidePaywall } = usePaywallStore();
 
   // Demo welcome modal — show every time demo user enters
-  const isDemo = !!user?.username?.startsWith("demo");
+  const isDemo = isDemoUser(user);
   const [showDemoWelcome, setShowDemoWelcome] = useState(false);
   useEffect(() => {
     if (isDemo) setShowDemoWelcome(true);
@@ -165,7 +166,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex h-screen overflow-hidden">
         {/* Demo banner — compact single line on mobile (descriptive text is
              hidden) so it doesn't wrap into 3 lines and bury the hamburger. */}
-        {user?.username?.startsWith("demo") && (
+        {isDemoUser(user) && (
           <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-1.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 sm:gap-4 px-2 whitespace-nowrap">
             <span className="hidden sm:inline">{t("demo.banner")}</span>
             <span className="sm:hidden">DEMO</span>
@@ -182,7 +183,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Sidebar — hidden on mobile, slide-out drawer when mobileOpen */}
         <aside className={`
           ${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen transition-all duration-200
-          ${user?.username?.startsWith("demo") ? "pt-10" : ""}
+          ${isDemoUser(user) ? "pt-10" : ""}
           fixed md:static inset-y-0 left-0 z-[70] ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
         `}>
           <div className={`border-b border-sidebar-border ${collapsed ? "p-2 flex justify-center" : "p-5"}`}>
@@ -353,7 +354,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </aside>
 
         {/* Main content */}
-        <main className={`flex-1 overflow-auto px-4 sm:px-6 lg:px-10 ${user?.username?.startsWith("demo") ? "pt-10" : ""}`}>
+        <main className={`flex-1 overflow-auto px-4 sm:px-6 lg:px-10 ${isDemoUser(user) ? "pt-10" : ""}`}>
           {/* Mobile top bar */}
           <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
             <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
@@ -398,7 +399,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
 
       {/* Email verification blocking modal */}
-      {user && !user.is_verified && !user.username?.startsWith("demo") && (
+      {user && !user.is_verified && !isDemoUser(user) && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/60">
           <div className="w-[calc(100%-2rem)] max-w-sm rounded-xl border border-border bg-popover p-6 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3">

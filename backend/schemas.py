@@ -57,6 +57,7 @@ class AccountCreate(BaseModel):
     binance_api_key: Optional[str] = None
     binance_api_secret: Optional[str] = None
     binance_testnet: bool = False
+    is_backtest: bool = False
 
 class AccountUpdate(BaseModel):
     name: Optional[str] = None
@@ -104,6 +105,7 @@ class AccountOut(BaseModel):
     ctrader_account_id: Optional[int] = None
     ctrader_broker_name: Optional[str] = None
     ctrader_needs_reauth: bool = False
+    is_backtest: bool = False
     created_at: datetime
     trade_count: int = 0
 

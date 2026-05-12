@@ -36,7 +36,13 @@ class GoalOut(BaseModel):
 
 
 def _compute_progress(goal: Goal, db: Session, user: User) -> tuple[float, float]:
-    account_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).all()]
+    # When a goal is scoped to a single account, honour that account
+    # regardless of is_backtest. Otherwise exclude backtest accounts so
+    # simulated trades never contribute to real progress.
+    acct_q = db.query(Account).filter(Account.user_id == user.id)
+    if not goal.account_id:
+        acct_q = acct_q.filter(Account.is_backtest.is_(False))
+    account_ids = [a.id for a in acct_q.all()]
 
     q = db.query(Trade).filter(
         Trade.account_id.in_(account_ids),
