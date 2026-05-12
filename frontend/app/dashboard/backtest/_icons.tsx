@@ -58,6 +58,48 @@ export function RectangleIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+// Long / Short toolbar icons. Filled directional arrow with a base line —
+// reads as "buy at price" / "sell at price" the moment a trader sees it.
+// Buttons tint via ``text-green-600`` / ``text-red-600``, so we use
+// ``currentColor`` for stroke + fill.
+export function LongIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <line x1="4" y1="20" x2="20" y2="20" />
+      <path d="M12 20 L12 6" />
+      <path d="M6 12 L12 6 L18 12 Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ShortIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <line x1="4" y1="4" x2="20" y2="4" />
+      <path d="M12 4 L12 18" />
+      <path d="M6 12 L12 18 L18 12 Z" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function FibIcon({ size = 16 }: { size?: number }) {
   return (
     <svg

@@ -583,17 +583,40 @@ function BacktestWorkspace({ account }: { account: Account }) {
         if (!saved) survivors.push(pos);
         continue;
       }
-      // Skip the bar that just filled the position — exit checks start on
-      // the next bar so a market/limit fill never instantly closes itself.
-      if (pos.entry_time === completingCandle.time) {
-        survivors.push(pos);
-        continue;
-      }
+      // Skip positions whose entry bar is in the future of the bar we're
+      // completing — that's only reachable via rewind paths, but the guard
+      // is cheap and avoids weird negative-time checks downstream.
       if (completingCandle.time < pos.entry_time) {
         survivors.push(pos);
         continue;
       }
-      const exit = checkExit(pos.direction, completingCandle, pos.sl, pos.tp);
+      // Same-bar exit handling: when a position was filled on this bar
+      // (market fill at the partial's close, or limit fill against this
+      // bar's OHLC), the rest of the bar's action still plays out. If the
+      // bar's range sweeps SL or TP, the exit fires. Without intra-bar
+      // precision we can't tell whether the sweep happened before or
+      // after entry — backtest convention is to count SL (worst case for
+      // the trader, matches TradingView replay + backtesting.py + most
+      // tools).
+      //
+      // TP on the entry bar is gated by the candle's close direction: a
+      // buy TP only counts if close ≥ entry (the bar's net move was up,
+      // making a TP-side sweep plausible after fill), a sell TP only if
+      // close ≤ entry. Without this gate, a bar that spiked up BEFORE the
+      // entry would credit the trader for a TP that price physically
+      // couldn't reach from the fill. SL stays unconditional — penalising
+      // the trader is the conservative choice on ambiguity.
+      let exit = checkExit(pos.direction, completingCandle, pos.sl, pos.tp);
+      if (pos.entry_time === completingCandle.time && exit.hit === "tp") {
+        const closeSupportsTp = pos.direction === "buy"
+          ? completingCandle.close >= pos.entry_price
+          : completingCandle.close <= pos.entry_price;
+        if (!closeSupportsTp) {
+          // Suppress the TP. SL was checked first inside checkExit; if it
+          // had also hit, we'd be on the SL branch already. Safe to clear.
+          exit = { hit: null, price: 0 };
+        }
+      }
       if (exit.hit) {
         const reason: "hit_tp" | "hit_sl" = exit.hit === "tp" ? "hit_tp" : "hit_sl";
         const saved = await persistClose(pos, exit.price, newPlayhead, reason);
@@ -783,6 +806,15 @@ function BacktestWorkspace({ account }: { account: Account }) {
           onAddIndicator={handleAddIndicator}
           onUpdateIndicator={handleUpdateIndicator}
           onDeleteIndicator={handleDeleteIndicator}
+          onPlaceLimit={placeLimit}
+          onUpdatePendingOrder={(id, patch) =>
+            setPendingOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)))
+          }
+          onUpdateOpenPosition={(id, patch) =>
+            setOpenPositions((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+          }
+          onCancelPending={cancelPending}
+          onCloseOpenPosition={closeManually}
         />
       )}
 

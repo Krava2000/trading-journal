@@ -34,7 +34,9 @@ import { Input } from "@/components/ui/input";
 import {
   FibIcon,
   HorizontalLineIcon,
+  LongIcon,
   RectangleIcon,
+  ShortIcon,
   TrendlineIcon,
 } from "./_icons";
 import {
@@ -108,6 +110,38 @@ export interface BacktestChartProps {
   onAddIndicator: (ind: Indicator) => void;
   onUpdateIndicator: (id: string, patch: Partial<Indicator>) => void;
   onDeleteIndicator: (id: string) => void;
+  // Place a pending limit order at a chosen price. Wired up to the Long/Short
+  // toolbar buttons — user clicks a button, then clicks the chart at the
+  // intended entry, then confirms volume/SL/TP in a dialog. We reuse the
+  // existing limit-order primitive so the simulator's fill logic (gap fills,
+  // skip the placement bar) is shared with the OrderForm's limit flow.
+  onPlaceLimit: (
+    direction: "buy" | "sell",
+    trigger: number,
+    lots: number,
+    sl?: number,
+    tp?: number,
+  ) => void;
+  // Drag-to-update for order price lines. Pending orders expose entry/SL/TP;
+  // open positions expose SL/TP only (entry is locked once filled — the
+  // simulator has already committed to that price). Both callbacks accept
+  // a partial patch so the same drag handler can write back any single field.
+  onUpdatePendingOrder: (
+    id: string,
+    patch: Partial<Pick<PendingOrder, "trigger_price" | "sl" | "tp" | "lots">>,
+  ) => void;
+  onUpdateOpenPosition: (
+    id: string,
+    patch: Partial<Pick<OpenPosition, "sl" | "tp">>,
+  ) => void;
+  // Cancel a pending limit order (delete from the queue, no fill). Wired
+  // to the floating toolbar's trash button.
+  onCancelPending: (id: string) => void;
+  // Close an open position at the current market price. Wired to the open
+  // position's trash button — same path as the Open Positions table's
+  // close button so behavior is consistent (FX-rate guard, persistClose,
+  // pending-close retry on save failure).
+  onCloseOpenPosition: (pos: OpenPosition) => void;
 }
 
 export default function BacktestChart({
@@ -127,6 +161,11 @@ export default function BacktestChart({
   onAddIndicator,
   onUpdateIndicator,
   onDeleteIndicator,
+  onPlaceLimit,
+  onUpdatePendingOrder,
+  onUpdateOpenPosition,
+  onCancelPending,
+  onCloseOpenPosition,
 }: BacktestChartProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -172,6 +211,67 @@ export default function BacktestChart({
   const [editIndicatorId, setEditIndicatorId] = useState<string | null>(null);
   const [editReturnsToList, setEditReturnsToList] = useState(false);
 
+  // Quick-entry placement mode. When non-null, the chart is in a "click to
+  // place an entry" state: the cursor shows a horizontal preview at the price
+  // it would commit to, and the first click opens the order dialog
+  // pre-filled with that price. Lives as a sibling state to ``tool`` (drawings)
+  // because placement-mode is a separate kind of pointer interaction — we
+  // don't want to overload the drawing-tool enum with non-drawing modes.
+  const [placementMode, setPlacementMode] = useState<"long" | "short" | null>(null);
+  // Live price under the cursor while placement mode is active — drives the
+  // SVG horizontal preview line. Cleared when the cursor leaves the chart
+  // area so the line doesn't ghost off-screen.
+  const [placementHoverPrice, setPlacementHoverPrice] = useState<number | null>(null);
+  // Order-entry dialog state. ``price`` is captured at click time; the dialog
+  // pre-fills with it but the user can change it before submit.
+  const [entryDialog, setEntryDialog] = useState<
+    { direction: "buy" | "sell"; price: number } | null
+  >(null);
+
+  // Selected order line — drives the floating toolbar (Edit/Delete) and
+  // gates the second-mousedown drag. The TradingView-style flow is:
+  //  1. Click an order line → it becomes selected (toolbar appears).
+  //  2. Click + hold → drag the entry/SL/TP across the chart.
+  //  3. Click empty chart → deselect.
+  // ``kind`` distinguishes pending limits from open positions because their
+  // edit/delete actions take different code paths (cancel vs close).
+  const [selectedOrderId, setSelectedOrderId] = useState<
+    { kind: "pending" | "open"; id: string } | null
+  >(null);
+  // Pending limit being edited via the floating-toolbar Edit button. Stored
+  // as a snapshot (not just an id) so the dialog stays usable even if the
+  // underlying order disappears mid-edit — e.g. autoplay advances a bar and
+  // the limit fills, moving the order from pendingOrders to openPositions.
+  // Without the snapshot, a live-lookup-by-id ``find`` would return null,
+  // the dialog would unmount with the user's typed changes silently lost.
+  const [editPendingOrder, setEditPendingOrder] = useState<PendingOrder | null>(null);
+  // Same idea for an open position — opens a similar dialog with entry/lots
+  // locked (the simulator has committed to those) and SL/TP editable.
+  const [editOpenPosition, setEditOpenPosition] = useState<OpenPosition | null>(null);
+
+  // When a pending limit fills, the simulator promotes it to an open
+  // position carrying the SAME id (see page.tsx advance()). The user's
+  // selection would otherwise silently vanish — the floating toolbar
+  // would disappear precisely when they were focused on that trade.
+  // Auto-migrate the selection to ``kind: "open"`` so the toolbar tracks
+  // the trade through fill, and prune stale ids when the order disappears
+  // entirely (cancel from elsewhere / close from the table).
+  useEffect(() => {
+    if (!selectedOrderId) return;
+    const { kind, id } = selectedOrderId;
+    if (kind === "pending") {
+      if (pendingOrders.some((o) => o.id === id)) return;
+      if (openPositions.some((p) => p.id === id)) {
+        setSelectedOrderId({ kind: "open", id });
+      } else {
+        setSelectedOrderId(null);
+      }
+    } else {
+      if (openPositions.some((p) => p.id === id)) return;
+      setSelectedOrderId(null);
+    }
+  }, [pendingOrders, openPositions, selectedOrderId]);
+
   // Active drag, if any. Two flavors:
   //  - ``point``: an anchor handle is being dragged → one point updates.
   //  - ``move``:  the body of a drawing is being dragged → all points
@@ -181,7 +281,17 @@ export default function BacktestChart({
   // Using a ref (not state) avoids re-binding the listener on every frame.
   type DragState =
     | { kind: "point"; drawingId: string; pointIndex: number }
-    | { kind: "move"; drawingId: string; offsets: DrawingPoint[] };
+    | { kind: "move"; drawingId: string; offsets: DrawingPoint[] }
+    // Dragging an order price line (entry / SL / TP). ``orderKind``
+    // discriminates between a pending limit and an open position — the
+    // chart calls a different update callback for each. ``field`` picks
+    // which numeric value gets rewritten on every mousemove.
+    | {
+        kind: "orderLine";
+        orderKind: "pending" | "open";
+        orderId: string;
+        field: "entry" | "sl" | "tp";
+      };
   const dragRef = useRef<DragState | null>(null);
 
   // Last cursor position in chart-space, updated on every mousemove over
@@ -352,13 +462,31 @@ export default function BacktestChart({
       // dialog opens. Short-circuit on the data-attribute and let the
       // button's onClick run undisturbed.
       if (target?.closest("[data-drawing-toolbar]")) return;
+      // Placement mode (Long/Short toolbar entry) takes precedence over the
+      // drawing tool, so a user with the cursor tool active can still place
+      // an order. Compute the chart-space price and open the order dialog.
+      if (placementMode) {
+        const point = computePoint(e.clientX, e.clientY);
+        if (!point) return;
+        setEntryDialog({
+          direction: placementMode === "long" ? "buy" : "sell",
+          price: point.price,
+        });
+        setPlacementMode(null);
+        setPlacementHoverPrice(null);
+        return;
+      }
       if (tool === "cursor") {
-        // Clicks on drawing elements (or their drag handles) bubble through
-        // the SVG, which has its own selection handlers. Clicks on the
-        // chart canvas or empty area land on non-SVG targets — that's a
-        // "click off" gesture, so we clear the current selection.
+        // Clicks on drawing elements / order line strips / their handles
+        // bubble through SVG, which has its own selection handlers. Clicks
+        // on the chart canvas or empty area land on non-SVG targets —
+        // that's a "click off" gesture, so we clear both the drawing
+        // selection and the order-line selection.
         const insideSvg = target?.closest("svg") != null;
-        if (!insideSvg) setSelectedId(null);
+        if (!insideSvg) {
+          setSelectedId(null);
+          setSelectedOrderId(null);
+        }
         return;
       }
       const point = computePoint(e.clientX, e.clientY);
@@ -403,12 +531,19 @@ export default function BacktestChart({
                        && e.clientY >= rect.top && e.clientY <= rect.bottom;
       if (cursorChart && insideArea) mousePointRef.current = cursorChart;
 
+      // Placement-mode preview: render a horizontal line at the cursor's
+      // price. Clear when the cursor leaves the chart area so it doesn't
+      // freeze on the last in-area value.
+      if (placementMode) {
+        setPlacementHoverPrice(insideArea && cursorChart ? cursorChart.price : null);
+      }
+
       const drag = dragRef.current;
       if (drag) {
         if (!cursorChart) return;
         if (drag.kind === "point") {
           onUpdateDrawingPoint(drag.drawingId, drag.pointIndex, cursorChart);
-        } else {
+        } else if (drag.kind === "move") {
           // Translate every anchor by cursor + per-point offset captured
           // at mousedown. One batched update so React doesn't re-render
           // N times for N anchors.
@@ -417,6 +552,33 @@ export default function BacktestChart({
             price: cursorChart.price + off.price,
           }));
           onUpdateDrawing(drag.drawingId, { points: newPoints });
+        } else {
+          // Order-line drag: write the cursor's price into the chosen
+          // field. We deliberately do NOT validate SL/TP side (e.g. "SL
+          // must be below entry for buy") — the user may want to flip
+          // sides intentionally; the simulator's own exit logic will
+          // resolve the next bar's behavior. Validation lives in the
+          // dialogs where the user types prices manually.
+          //
+          // Explicit switch on (orderKind, field) rather than a computed
+          // object key — a computed key widens to ``{[k: string]: number}``
+          // which slips past the typed patch and lets a typo in ``field``
+          // through silently. Exhaustive switch makes typos a compile error.
+          const price = cursorChart.price;
+          if (drag.orderKind === "pending") {
+            switch (drag.field) {
+              case "entry": onUpdatePendingOrder(drag.orderId, { trigger_price: price }); break;
+              case "sl":    onUpdatePendingOrder(drag.orderId, { sl: price }); break;
+              case "tp":    onUpdatePendingOrder(drag.orderId, { tp: price }); break;
+            }
+          } else {
+            // Open positions never drag entry (chart strips skip it).
+            switch (drag.field) {
+              case "sl": onUpdateOpenPosition(drag.orderId, { sl: price }); break;
+              case "tp": onUpdateOpenPosition(drag.orderId, { tp: price }); break;
+              case "entry": break; // unreachable; strips are non-draggable
+            }
+          }
         }
         return;
       }
@@ -433,7 +595,7 @@ export default function BacktestChart({
       area.removeEventListener("click", onClick, true);
       document.removeEventListener("mousemove", onMove);
     };
-  }, [tool, draftPoint, onAddDrawing, onUpdateDrawingPoint, onUpdateDrawing]);
+  }, [tool, draftPoint, placementMode, onAddDrawing, onUpdateDrawingPoint, onUpdateDrawing, onUpdatePendingOrder, onUpdateOpenPosition]);
 
   // Document-level mouseup ends any in-progress drag. Pinned to document
   // (not the chart area) so mouseup outside the chart still clears state —
@@ -474,6 +636,11 @@ export default function BacktestChart({
         setDraftPoint(null);
         setHoverPoint(null);
         if (tool !== "cursor") setTool("cursor");
+        if (placementMode) {
+          setPlacementMode(null);
+          setPlacementHoverPrice(null);
+        }
+        setSelectedOrderId(null);
         return;
       }
       // Use ``e.code`` (physical key) instead of ``e.key`` (character) so
@@ -533,7 +700,7 @@ export default function BacktestChart({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId, tool, drawings, onDeleteDrawing, onAddDrawing]);
+  }, [selectedId, tool, placementMode, drawings, onDeleteDrawing, onAddDrawing]);
 
   const visible = useMemo(() => {
     const full = candles.slice(0, Math.max(0, Math.min(visibleCount, candles.length)));
@@ -573,18 +740,32 @@ export default function BacktestChart({
   }, [candles]);
 
   // Re-create SL/TP/entry/trigger price lines for every active order whenever
-  // the set or its prices change. Cheaper than diffing — handful of lines max.
+  // the set, its prices, or the selected order change. Cheaper than diffing —
+  // handful of lines max. Selected orders get a brighter palette + double
+  // width so the user can see at a glance which trade they're editing.
   useEffect(() => {
     const series = seriesRef.current;
     if (!series) return;
     for (const line of linesRef.current) series.removePriceLine(line);
     linesRef.current = [];
+    // Brighten palette for the selected order. Unselected lines use the
+    // muted Tailwind 600 shades (good signal/noise on the chart); selected
+    // jump to the 400/500 brights and double their stroke width.
+    const sel = (kind: "pending" | "open", id: string) =>
+      selectedOrderId?.kind === kind && selectedOrderId.id === id;
+    const palette = (selected: boolean) => ({
+      entryBuy: selected ? "#60a5fa" : "#3b82f6",
+      sl: selected ? "#ef4444" : "#dc2626",
+      tp: selected ? "#22c55e" : "#16a34a",
+      lineWidth: (selected ? 2 : 1) as 1 | 2,
+    });
     for (const pos of openPositions) {
+      const p = palette(sel("open", pos.id));
       linesRef.current.push(
         series.createPriceLine({
           price: pos.entry_price,
-          color: "#3b82f6",
-          lineWidth: 1,
+          color: p.entryBuy,
+          lineWidth: p.lineWidth,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
           title: `${pos.direction === "buy" ? "B" : "S"} ${pos.lots}`,
@@ -592,23 +773,24 @@ export default function BacktestChart({
       );
       if (pos.sl != null) {
         linesRef.current.push(series.createPriceLine({
-          price: pos.sl, color: "#dc2626", lineWidth: 1,
+          price: pos.sl, color: p.sl, lineWidth: p.lineWidth,
           lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL",
         }));
       }
       if (pos.tp != null) {
         linesRef.current.push(series.createPriceLine({
-          price: pos.tp, color: "#16a34a", lineWidth: 1,
+          price: pos.tp, color: p.tp, lineWidth: p.lineWidth,
           lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP",
         }));
       }
     }
     for (const ord of pendingOrders) {
+      const p = palette(sel("pending", ord.id));
       linesRef.current.push(
         series.createPriceLine({
           price: ord.trigger_price,
-          color: ord.direction === "buy" ? "#16a34a" : "#dc2626",
-          lineWidth: 1,
+          color: ord.direction === "buy" ? p.tp : p.sl,
+          lineWidth: p.lineWidth,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: true,
           title: `${ord.direction === "buy" ? "Buy" : "Sell"} Lim ${ord.lots}`,
@@ -616,18 +798,18 @@ export default function BacktestChart({
       );
       if (ord.sl != null) {
         linesRef.current.push(series.createPriceLine({
-          price: ord.sl, color: "#dc2626", lineWidth: 1,
+          price: ord.sl, color: p.sl, lineWidth: p.lineWidth,
           lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "SL (lim)",
         }));
       }
       if (ord.tp != null) {
         linesRef.current.push(series.createPriceLine({
-          price: ord.tp, color: "#16a34a", lineWidth: 1,
+          price: ord.tp, color: p.tp, lineWidth: p.lineWidth,
           lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "TP (lim)",
         }));
       }
     }
-  }, [openPositions, pendingOrders]);
+  }, [openPositions, pendingOrders, selectedOrderId]);
 
   // Indicator series: compute over fully-closed bars only — the partial
   // bar (the in-progress candle at the playhead) is intentionally NOT
@@ -736,6 +918,54 @@ export default function BacktestChart({
   })();
   /* eslint-enable react-hooks/refs */
 
+  // Floating toolbar for the selected order line. Pending orders expose
+  // Edit (opens the limit dialog with current values) + Delete (cancels the
+  // order); open positions expose only Delete (= close at market). Toolbar
+  // anchors to the entry/trigger Y so it stays put as SL/TP get dragged.
+  /* eslint-disable react-hooks/refs */
+  const orderToolbar = (() => {
+    if (!selectedOrderId) return null;
+    const series = seriesRef.current;
+    const container = containerRef.current;
+    if (!series || !container) return null;
+    let yAnchor: number | null = null;
+    let actions: ReturnType<typeof buildDefaultDrawingActions> = [];
+    if (selectedOrderId.kind === "pending") {
+      const ord = pendingOrders.find((o) => o.id === selectedOrderId.id);
+      if (!ord) return null;
+      yAnchor = series.priceToCoordinate(ord.trigger_price);
+      actions = buildDefaultDrawingActions({
+        t,
+        onSettings: () => setEditPendingOrder(ord),
+        onDelete: () => {
+          onCancelPending(ord.id);
+          setSelectedOrderId(null);
+        },
+      });
+    } else {
+      const pos = openPositions.find((p) => p.id === selectedOrderId.id);
+      if (!pos) return null;
+      yAnchor = series.priceToCoordinate(pos.entry_price);
+      // Gear opens a SL/TP edit dialog (entry + lots are locked — the
+      // simulator already committed to them on fill). Trash closes the
+      // position at market — same path as the table's X button.
+      actions = buildDefaultDrawingActions({
+        t,
+        onSettings: () => setEditOpenPosition(pos),
+        onDelete: () => {
+          onCloseOpenPosition(pos);
+          setSelectedOrderId(null);
+        },
+      });
+    }
+    if (yAnchor == null) return null;
+    return {
+      position: { left: container.clientWidth / 2, top: yAnchor },
+      actions,
+    };
+  })();
+  /* eslint-enable react-hooks/refs */
+
   const selectedDrawing = selectedId ? drawings.find((d) => d.id === selectedId) ?? null : null;
   const settingsDrawing = settingsDrawingId
     ? drawings.find((d) => d.id === settingsDrawingId) ?? null
@@ -770,10 +1000,24 @@ export default function BacktestChart({
       <div className="flex h-full gap-1">
         <DrawingToolbar
           tool={tool}
+          placementMode={placementMode}
           onToolChange={(next) => {
             setTool(next);
             setDraftPoint(null);
             setHoverPoint(null);
+            // Activating a drawing tool exits placement mode — the two
+            // pointer modes are mutually exclusive.
+            setPlacementMode(null);
+            setPlacementHoverPrice(null);
+          }}
+          onPlacementModeChange={(mode) => {
+            // Toggling: clicking the same button cancels; clicking the other
+            // switches direction. Either way drop any in-progress drawing.
+            setPlacementMode((prev) => (prev === mode ? null : mode));
+            setPlacementHoverPrice(null);
+            setDraftPoint(null);
+            setHoverPoint(null);
+            if (tool !== "cursor") setTool("cursor");
           }}
           onDeleteSelected={() => {
             if (selectedId) {
@@ -800,8 +1044,39 @@ export default function BacktestChart({
           <div
             ref={containerRef}
             className="w-full h-full"
-            style={{ cursor: tool === "cursor" ? "default" : "crosshair" }}
+            style={{
+              cursor:
+                placementMode != null
+                  ? "crosshair"
+                  : tool === "cursor"
+                    ? "default"
+                    : "crosshair",
+            }}
           />
+          {/* Placement-mode horizontal preview. Refs are read here directly
+              because pixel positions depend on the live chart instance;
+              paintTick already gates re-renders for chart-state changes,
+              and placementHoverPrice triggers re-render for cursor moves. */}
+          {/* eslint-disable react-hooks/refs */}
+          {renderPlacementPreview({
+            placementMode,
+            placementHoverPrice,
+            series: seriesRef.current,
+            container: containerRef.current,
+          })}
+          {renderOrderLineHandles({
+            pendingOrders,
+            openPositions,
+            selectedOrderId,
+            series: seriesRef.current,
+            container: containerRef.current,
+            paintTick,
+            onSelect: (kind, id) => setSelectedOrderId({ kind, id }),
+            onStartDrag: (kind, id, field) => {
+              dragRef.current = { kind: "orderLine", orderKind: kind, orderId: id, field };
+            },
+          })}
+          {/* eslint-enable react-hooks/refs */}
           {/* Indicators overlay — z-9 so it sits below drawings (z-10) and
               the floating toolbar (z-20). Each polyline has a wide
               transparent hit-line under it so clicks within ~10 px of the
@@ -822,6 +1097,12 @@ export default function BacktestChart({
           {overlay}
           {selectedDrawing && toolbarAnchor && (
             <DrawingFloatingToolbar position={toolbarAnchor} actions={toolbarActions} />
+          )}
+          {orderToolbar && (
+            <DrawingFloatingToolbar
+              position={orderToolbar.position}
+              actions={orderToolbar.actions}
+            />
           )}
         </div>
       </div>
@@ -909,6 +1190,77 @@ export default function BacktestChart({
         }}
         onClose={() => setIndicatorsDialogOpen(false)}
       />
+      <EntryOrderDialog
+        open={entryDialog != null}
+        mode="place"
+        direction={entryDialog?.direction ?? "buy"}
+        initialPrice={entryDialog?.price ?? 0}
+        onClose={() => setEntryDialog(null)}
+        onSubmit={(entry, lots, sl, tp) => {
+          if (entryDialog) {
+            onPlaceLimit(entryDialog.direction, entry, lots, sl, tp);
+          }
+          setEntryDialog(null);
+        }}
+      />
+      {/* Edit dialog for an open position. Entry + lots are disabled inputs
+          (display-only); only SL + TP submit through onUpdateOpenPosition.
+          Snapshot-backed: the dialog renders from ``editOpenPosition`` (set
+          once on open) regardless of whether the underlying position gets
+          closed mid-dialog. On submit we look the position up in live props
+          — if it's gone (auto-closed by SL/TP, or manually closed from the
+          table), the edits are silently dropped. */}
+      <EntryOrderDialog
+        open={editOpenPosition != null}
+        mode="edit-position"
+        direction={editOpenPosition?.direction ?? "buy"}
+        initialPrice={editOpenPosition?.entry_price ?? 0}
+        initialLots={editOpenPosition?.lots}
+        initialSl={editOpenPosition?.sl}
+        initialTp={editOpenPosition?.tp}
+        onClose={() => setEditOpenPosition(null)}
+        onSubmit={(_entry, _lots, sl, tp) => {
+          if (editOpenPosition && openPositions.some((p) => p.id === editOpenPosition.id)) {
+            // Only SL/TP submit — entry + lots are locked. ``undefined``
+            // means "clear the field"; the patch shape supports that.
+            onUpdateOpenPosition(editOpenPosition.id, { sl, tp });
+          }
+          setEditOpenPosition(null);
+        }}
+      />
+      {/* Edit dialog for an existing pending limit. Snapshot-backed for the
+          same reason as above — if the order fills while the dialog is open,
+          the dialog stays mounted with the user's edits intact. On submit
+          we check where the order lives now: still pending → write all four
+          fields; already filled → write just SL/TP to the new open position
+          (entry + lots are now locked by the fill). Gone → drop. */}
+      <EntryOrderDialog
+        open={editPendingOrder != null}
+        mode="edit"
+        direction={editPendingOrder?.direction ?? "buy"}
+        initialPrice={editPendingOrder?.trigger_price ?? 0}
+        initialLots={editPendingOrder?.lots}
+        initialSl={editPendingOrder?.sl}
+        initialTp={editPendingOrder?.tp}
+        onClose={() => setEditPendingOrder(null)}
+        onSubmit={(entry, lots, sl, tp) => {
+          const snap = editPendingOrder;
+          if (snap) {
+            if (pendingOrders.some((o) => o.id === snap.id)) {
+              onUpdatePendingOrder(snap.id, {
+                trigger_price: entry,
+                lots,
+                sl,
+                tp,
+              });
+            } else if (openPositions.some((p) => p.id === snap.id)) {
+              // Filled mid-edit: salvage what's still mutable.
+              onUpdateOpenPosition(snap.id, { sl, tp });
+            }
+          }
+          setEditPendingOrder(null);
+        }}
+      />
       <IndicatorEditDialog
         open={editIndicatorId != null}
         indicator={
@@ -988,7 +1340,9 @@ function TextLabelDialog({
 
 function DrawingToolbar({
   tool,
+  placementMode,
   onToolChange,
+  onPlacementModeChange,
   onDeleteSelected,
   onClearAll,
   canDeleteSelected,
@@ -996,7 +1350,11 @@ function DrawingToolbar({
   onOpenIndicators,
 }: {
   tool: DrawingTool;
+  // Active quick-entry placement, if any. Drives the highlight on the
+  // Long/Short toolbar buttons so the user sees which mode they armed.
+  placementMode: "long" | "short" | null;
   onToolChange: (t: DrawingTool) => void;
+  onPlacementModeChange: (mode: "long" | "short") => void;
   onDeleteSelected: () => void;
   onClearAll: () => void;
   canDeleteSelected: boolean;
@@ -1061,7 +1419,213 @@ function DrawingToolbar({
       >
         <Activity size={16} />
       </Button>
+      <div className="h-px bg-border my-1" />
+      <Button
+        type="button"
+        title={t("backtest.placeLong")}
+        aria-label={t("backtest.placeLong")}
+        size="icon"
+        variant={placementMode === "long" ? "default" : "ghost"}
+        onClick={() => onPlacementModeChange("long")}
+        className={placementMode === "long" ? "" : "text-green-600 hover:text-green-700"}
+      >
+        <LongIcon size={16} />
+      </Button>
+      <Button
+        type="button"
+        title={t("backtest.placeShort")}
+        aria-label={t("backtest.placeShort")}
+        size="icon"
+        variant={placementMode === "short" ? "default" : "ghost"}
+        onClick={() => onPlacementModeChange("short")}
+        className={placementMode === "short" ? "" : "text-red-600 hover:text-red-700"}
+      >
+        <ShortIcon size={16} />
+      </Button>
     </div>
+  );
+}
+
+// ── Entry-order dialog (opened by Long/Short toolbar placement) ──────────────
+// Pre-fills the entry with the price the user clicked on the chart; all four
+// fields are editable. Validation matches the OrderForm flow: lots > 0,
+// SL on the correct side, TP on the correct side. The actual order is placed
+// as a limit via the parent's ``onPlaceLimit`` — that keeps the simulator's
+// fill semantics (skip-the-placement-bar, gap fills) consistent across both
+// entry paths.
+function EntryOrderDialog({
+  open,
+  mode,
+  direction,
+  initialPrice,
+  initialLots,
+  initialSl,
+  initialTp,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  // ``place``         = creating a new limit order.
+  // ``edit``          = modifying an existing pending limit; all four fields
+  //                     pre-filled and editable.
+  // ``edit-position`` = modifying an open position; entry + lots are locked
+  //                     (the simulator has committed to those on fill), only
+  //                     SL + TP can change.
+  mode: "place" | "edit" | "edit-position";
+  direction: "buy" | "sell";
+  initialPrice: number;
+  initialLots?: number;
+  initialSl?: number;
+  initialTp?: number;
+  onClose: () => void;
+  onSubmit: (entry: number, lots: number, sl?: number, tp?: number) => void;
+}) {
+  const t = useT();
+  const [entry, setEntry] = useState("");
+  const [lots, setLots] = useState("0.1");
+  const [sl, setSl] = useState("");
+  const [tp, setTp] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  // Seed inputs when the dialog opens (open transition false → true). Same
+  // pattern as the other dialogs in _drawing_ui.tsx — an inline guard avoids
+  // a useEffect setState-cascade lint hit while still re-seeding only on
+  // open, not on every ``initialPrice`` change.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open && !wasOpen) {
+    setEntry(initialPrice ? initialPrice.toFixed(5) : "");
+    setLots(initialLots != null ? String(initialLots) : "0.1");
+    setSl(initialSl != null ? initialSl.toFixed(5) : "");
+    setTp(initialTp != null ? initialTp.toFixed(5) : "");
+    setError(null);
+    setWasOpen(true);
+  } else if (!open && wasOpen) {
+    setWasOpen(false);
+  }
+
+  const submit = () => {
+    const entryNum = Number(entry);
+    const lotsNum = Number(lots);
+    if (!Number.isFinite(entryNum) || entryNum <= 0) {
+      setError(t("backtest.entryInvalid"));
+      return;
+    }
+    if (!Number.isFinite(lotsNum) || lotsNum <= 0) {
+      setError(t("backtest.lotsMin"));
+      return;
+    }
+    const slNum = sl.trim() === "" ? undefined : Number(sl);
+    const tpNum = tp.trim() === "" ? undefined : Number(tp);
+    if (slNum != null) {
+      // Buy SL must be below entry; Sell SL must be above.
+      const wrong = direction === "buy" ? slNum >= entryNum : slNum <= entryNum;
+      if (wrong) {
+        setError(t("backtest.slInvalid", {
+          side: direction === "buy" ? t("backtest.side.below") : t("backtest.side.above"),
+        }));
+        return;
+      }
+    }
+    if (tpNum != null) {
+      const wrong = direction === "buy" ? tpNum <= entryNum : tpNum >= entryNum;
+      if (wrong) {
+        setError(t("backtest.tpInvalid", {
+          side: direction === "buy" ? t("backtest.side.above") : t("backtest.side.below"),
+        }));
+        return;
+      }
+    }
+    onSubmit(entryNum, lotsNum, slNum, tpNum);
+  };
+
+  const title =
+    mode === "edit" ? t("backtest.editLimit")
+    : mode === "edit-position" ? t("backtest.editPosition")
+    : direction === "buy" ? t("backtest.placeLong") : t("backtest.placeShort");
+  const tone = direction === "buy" ? "text-green-600" : "text-red-600";
+  const submitLabel =
+    mode === "place"
+      ? direction === "buy" ? t("backtest.buy") : t("backtest.sell")
+      : t("common.save");
+  const lockEntry = mode === "edit-position";
+  const lockLots = mode === "edit-position";
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className={tone}>{title}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className="space-y-3"
+        >
+          <div className="space-y-1">
+            <label className="text-xs text-muted-foreground">{t("backtest.entryPrice")}</label>
+            <Input
+              type="number"
+              step="0.00001"
+              value={entry}
+              onChange={(e) => setEntry(e.target.value)}
+              disabled={lockEntry}
+              autoFocus={!lockEntry}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">{t("backtest.lots")}</label>
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={lots}
+                onChange={(e) => setLots(e.target.value)}
+                disabled={lockLots}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">{t("backtest.sl")}</label>
+              <Input
+                type="number"
+                step="0.00001"
+                value={sl}
+                onChange={(e) => setSl(e.target.value)}
+                placeholder="—"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">{t("backtest.tp")}</label>
+              <Input
+                type="number"
+                step="0.00001"
+                value={tp}
+                onChange={(e) => setTp(e.target.value)}
+                placeholder="—"
+              />
+            </div>
+          </div>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              className={
+                direction === "buy"
+                  ? "bg-green-600 hover:bg-green-700 text-white"
+                  : "bg-red-600 hover:bg-red-700 text-white"
+              }
+            >
+              {submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1155,6 +1719,206 @@ function renderIndicatorOverlay({
           </g>
         );
       })}
+    </svg>
+  );
+}
+
+// Horizontal preview line at the cursor's price while the user is in
+// Long/Short placement mode. Pure render — refs are passed in so the host
+// component keeps the eslint-disable noise contained to one call site.
+function renderPlacementPreview({
+  placementMode,
+  placementHoverPrice,
+  series,
+  container,
+}: {
+  placementMode: "long" | "short" | null;
+  placementHoverPrice: number | null;
+  series: ISeriesApi<"Candlestick"> | null;
+  container: HTMLDivElement | null;
+}) {
+  if (!placementMode || placementHoverPrice == null || !series || !container) return null;
+  const y = series.priceToCoordinate(placementHoverPrice);
+  if (y == null) return null;
+  const color = placementMode === "long" ? "#16a34a" : "#dc2626";
+  const label = placementMode === "long" ? "Buy" : "Sell";
+  return (
+    <svg
+      className="absolute inset-0 w-full h-full"
+      style={{ pointerEvents: "none", overflow: "visible", zIndex: 9 }}
+    >
+      <line
+        x1={0}
+        y1={y}
+        x2={container.clientWidth}
+        y2={y}
+        stroke={color}
+        strokeWidth={1}
+        strokeDasharray="4 3"
+      />
+      <text x={6} y={y - 4} fontSize={11} fill={color} style={{ fontWeight: 600 }}>
+        {label} @ {placementHoverPrice.toFixed(5)}
+      </text>
+    </svg>
+  );
+}
+
+// Invisible drag-strips overlaying the order price lines. The visible
+// lines + axis labels come from ``series.createPriceLine``; these strips
+// are a thick transparent hit zone that captures mousedown for selection
+// or drag depending on whether the order is already selected.
+//
+// Two-step interaction (matching the drawing UX + TradingView):
+//  - mousedown on an unselected order → just selects it (toolbar appears,
+//    visible drag handles render on each line).
+//  - mousedown on the already-selected order → starts dragging that field.
+//  - Click empty chart → deselect.
+//
+// Visibility rules:
+//  - Pending limit orders → entry (trigger), SL, TP all draggable.
+//  - Open positions → SL + TP only. Entry is locked: once a position is
+//    filled, the simulator has committed to that price and changing it
+//    retroactively would invalidate the P&L math.
+function renderOrderLineHandles({
+  pendingOrders,
+  openPositions,
+  selectedOrderId,
+  series,
+  container,
+  paintTick,
+  onSelect,
+  onStartDrag,
+}: {
+  pendingOrders: PendingOrder[];
+  openPositions: OpenPosition[];
+  selectedOrderId: { kind: "pending" | "open"; id: string } | null;
+  series: ISeriesApi<"Candlestick"> | null;
+  container: HTMLDivElement | null;
+  paintTick: number;
+  onSelect: (kind: "pending" | "open", id: string) => void;
+  onStartDrag: (
+    kind: "pending" | "open",
+    id: string,
+    field: "entry" | "sl" | "tp",
+  ) => void;
+}) {
+  void paintTick;
+  if (!series || !container) return null;
+  const width = container.clientWidth;
+  const strips: React.ReactNode[] = [];
+  const handles: React.ReactNode[] = [];
+
+  // ``draggable`` lets the strip distinguish "selectable + draggable" lines
+  // (pending entry/SL/TP, open SL/TP) from "selectable only" ones (open
+  // position's entry — locked once filled). Non-draggable strips still need
+  // a click target so the user can select the trade from the entry line.
+  const begin = (
+    kind: "pending" | "open",
+    id: string,
+    field: "entry" | "sl" | "tp",
+    draggable: boolean,
+  ) =>
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const isSelected = selectedOrderId?.kind === kind && selectedOrderId.id === id;
+      if (!isSelected) {
+        onSelect(kind, id);
+        return;
+      }
+      if (draggable) onStartDrag(kind, id, field);
+    };
+
+  const addLine = (
+    key: string,
+    y: number,
+    kind: "pending" | "open",
+    id: string,
+    field: "entry" | "sl" | "tp",
+    draggable: boolean,
+  ) => {
+    const isSelected = selectedOrderId?.kind === kind && selectedOrderId.id === id;
+    strips.push(
+      <line
+        key={key}
+        x1={0}
+        y1={y}
+        x2={width}
+        y2={y}
+        stroke="transparent"
+        strokeWidth={10}
+        style={{
+          // Non-draggable strips use the regular pointer — visual cue that
+          // the line is selectable but won't follow the cursor on drag.
+          cursor: draggable ? "ns-resize" : "pointer",
+          pointerEvents: "stroke",
+        }}
+        onMouseDown={begin(kind, id, field, draggable)}
+      />,
+    );
+    if (isSelected && draggable) {
+      // Visible drag handle on the right side once the order is selected.
+      // Same visual idiom as drawing anchor handles — confirms the line is
+      // grabbable and tells the user where to mousedown for the second step.
+      handles.push(
+        <circle
+          key={`${key}-h`}
+          cx={width - 16}
+          cy={y}
+          r={5}
+          fill="#fbbf24"
+          stroke="white"
+          strokeWidth={1.5}
+          style={{ cursor: "ns-resize", pointerEvents: "auto" }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onStartDrag(kind, id, field);
+          }}
+        />,
+      );
+    }
+  };
+
+  for (const ord of pendingOrders) {
+    const yTrig = series.priceToCoordinate(ord.trigger_price);
+    if (yTrig != null) addLine(`p-${ord.id}-e`, yTrig, "pending", ord.id, "entry", true);
+    if (ord.sl != null) {
+      const y = series.priceToCoordinate(ord.sl);
+      if (y != null) addLine(`p-${ord.id}-sl`, y, "pending", ord.id, "sl", true);
+    }
+    if (ord.tp != null) {
+      const y = series.priceToCoordinate(ord.tp);
+      if (y != null) addLine(`p-${ord.id}-tp`, y, "pending", ord.id, "tp", true);
+    }
+  }
+  for (const pos of openPositions) {
+    // Entry line is selectable but not draggable — the trade is filled,
+    // the price is committed. Letting the user click here is essential
+    // for positions whose SL/TP aren't set yet (no other line to grab).
+    const yEntry = series.priceToCoordinate(pos.entry_price);
+    if (yEntry != null) addLine(`o-${pos.id}-e`, yEntry, "open", pos.id, "entry", false);
+    if (pos.sl != null) {
+      const y = series.priceToCoordinate(pos.sl);
+      if (y != null) addLine(`o-${pos.id}-sl`, y, "open", pos.id, "sl", true);
+    }
+    if (pos.tp != null) {
+      const y = series.priceToCoordinate(pos.tp);
+      if (y != null) addLine(`o-${pos.id}-tp`, y, "open", pos.id, "tp", true);
+    }
+  }
+
+  if (strips.length === 0 && handles.length === 0) return null;
+  return (
+    <svg
+      className="absolute inset-0 w-full h-full"
+      // zIndex sits above drawings overlay so order-line drags take priority
+      // over hitting a drawing that happens to cross the same Y. pointerEvents
+      // = none on the SVG itself; only the individual strips/handles opt-in.
+      style={{ pointerEvents: "none", overflow: "visible", zIndex: 11 }}
+    >
+      {strips}
+      {handles}
     </svg>
   );
 }
