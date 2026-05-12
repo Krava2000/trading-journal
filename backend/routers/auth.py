@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..database import SessionLocal, get_db
 from ..models import Account, User
 from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
-from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME
+from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME, DEMO_USERNAMES
 from ..config import settings
 from ..email_service import send_verification_email
 
@@ -178,6 +178,12 @@ def register(data: UserCreate, request: Request, response: Response, db: Session
 
     if db.query(User).filter(User.email == data.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
+    # Reserve the seeded demo usernames (case-insensitive) so nobody can take
+    # them even if the demo seed hasn't run yet, or if someone deletes the
+    # demo user from admin. The frontend identifies the demo viewer by exact
+    # username; impersonating it would bypass the read-only chrome.
+    if data.username.strip().lower() in DEMO_USERNAMES:
+        raise HTTPException(status_code=400, detail="Username already taken")
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="Username already taken")
 
@@ -272,10 +278,16 @@ def google_login(data: dict, request: Request, response: Response, db: Session =
         # Auto-register
         import secrets
         username = email.split("@")[0]
-        # Ensure unique username
+        # Ensure unique username; also avoid colliding with reserved demo
+        # usernames (e.g. a "demo@gmail.com" would otherwise auto-derive
+        # ``demo`` and either fail the unique check or — worse — sneak past
+        # if the demo seed hadn't run yet.
         base = username
         counter = 1
-        while db.query(User).filter(User.username == username).first():
+        while (
+            username.lower() in DEMO_USERNAMES
+            or db.query(User).filter(User.username == username).first()
+        ):
             username = f"{base}{counter}"
             counter += 1
 

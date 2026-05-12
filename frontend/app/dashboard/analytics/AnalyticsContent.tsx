@@ -31,7 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 type SortDir = "asc" | "desc";
@@ -1970,9 +1970,9 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const { data: diary, isLoading } = useAIDiary();
   const generate = useGenerateAIDiary();
   const { user } = useAuthStore();
-  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter();
+  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
 
   const used = diary?.used_this_week ?? 0;
   const max = diary?.max_per_week ?? 3;
@@ -1980,7 +1980,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const limitReached = remaining <= 0;
 
   const handleGenerate = () => {
-    generate.mutate({ lang, ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() });
+    generate.mutate({ lang, ...filter.buildParams() });
   };
 
   return (
@@ -2065,9 +2065,9 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const { data: ai, isLoading } = useAIAnalysis();
   const generate = useGenerateAIAnalysis();
   const { user } = useAuthStore();
-  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter();
+  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
 
   const used = ai?.used_this_week ?? 0;
   const max = ai?.max_per_week ?? 3;
@@ -2075,7 +2075,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const limitReached = remaining <= 0;
 
   const handleGenerate = () => {
-    generate.mutate({ lang, ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() });
+    generate.mutate({ lang, ...filter.buildParams() });
   };
 
   return (
@@ -2150,7 +2150,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
 // ── AI MENTOR TAB ─────────────────────────────────────────────────────────────
 function AIMentorTab({ accountId }: { accountId?: string }) {
   const t = useT();
-  const isDemo = useAuthStore((s) => s.user?.username === "demo" || s.user?.username === "demo_en");
+  const isDemo = useAuthStore((s) => isDemoUser(s.user));
   const { data: history = [] } = useAIMentorHistory();
   const { data: remaining } = useAIMentorRemaining();
   const { data: symbols = [] } = useSymbols();
@@ -2158,7 +2158,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
   const deleteMutation = useDeleteMentorMessage();
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
-  const filter = useAIFilter();
+  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
 
   const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
   const limitReached = (remaining?.remaining ?? 0) <= 0;
@@ -2167,7 +2167,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
     if (!question.trim() || wordCount > 200 || limitReached) return;
     setError("");
     askMutation.mutate(
-      { question: question.trim(), ...(accountId ? { account_id: accountId } : {}), ...filter.buildParams() },
+      { question: question.trim(), ...filter.buildParams() },
       {
         onSuccess: () => setQuestion(""),
         onError: (err: unknown) => {

@@ -12,7 +12,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import UnderlineExt from "@tiptap/extension-underline";
 import ResizableImage from "@/components/ResizableImage";
 import api from "@/lib/api";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 import { Trade, Account, DailyNote } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
 import TradeModal from "@/components/TradeModal";
@@ -272,7 +272,7 @@ function DayEditor({
   const { data: _sub } = useMySubscription();
   const isPremium = (_sub?.plan || "free") !== "free";
   const user = useAuthStore((s) => s.user);
-  const isDemo = !!user?.username?.startsWith("demo");
+  const isDemo = isDemoUser(user);
   const { data: userTemplates = [] } = useJournalTemplates();
   const deleteTemplateMut = useDeleteTemplate();
 
@@ -682,7 +682,7 @@ export default function JournalPage() {
   const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
-  const isDemo = user?.username?.startsWith("demo");
+  const isDemo = isDemoUser(user);
   const demoDate = (() => {
     const d = new Date(Date.now() - 2 * 86400000);
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;

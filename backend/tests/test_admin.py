@@ -136,3 +136,102 @@ def test_admin_update_feature_request_status(client, auth_headers, admin_headers
     resp = client.patch(f"/api/admin/feature-requests/{fr_id}", json={"status": "planned"}, headers=admin_headers)
     assert resp.status_code == 200
     assert resp.json()["status"] == "planned"
+
+
+# ── User sort ────────────────────────────────────────────────────────────────
+#
+# The admin list endpoint accepts `sort` (whitelisted column) and `sort_dir`
+# (asc/desc). NULLs always go last so a user who never authed doesn't outrank
+# someone who did, in either direction. Unknown values fall back to defaults
+# rather than 500 — the param surface is admin-only but still client-controlled.
+
+def _seed_users_with_activity(client):
+    """Insert three users directly with distinct created_at and last_activity_at
+    so sort ordering is observable. Bypasses the register endpoint to dodge the
+    rate limiter — we don't need auth flow here, just rows. Created with
+    increasing timestamps (alpha oldest, charlie newest) so created_at sort
+    has a deterministic answer; last_activity_at stamps are chosen
+    independently so the two sort modes diverge."""
+    from datetime import datetime, timedelta, timezone
+    from backend.tests.conftest import TestSession
+    from backend.models import User
+    from backend.auth import hash_password
+
+    db = TestSession()
+    try:
+        now = datetime.now(timezone.utc)
+        seeds = [
+            # name,    created_at offset,        last_activity_at
+            ("alpha",   timedelta(days=3),       now - timedelta(hours=1)),  # oldest, recent activity
+            ("bravo",   timedelta(days=2),       None),                       # never logged in
+            ("charlie", timedelta(days=1),       now - timedelta(days=1)),    # newest, day-old activity
+        ]
+        for name, age, activity in seeds:
+            u = User(
+                username=name,
+                email=f"{name}@test.com",
+                hashed_password=hash_password("pass1234"),
+                is_verified=False,
+            )
+            u.created_at = now - age
+            u.last_activity_at = activity
+            db.add(u)
+        db.commit()
+    finally:
+        db.close()
+
+
+def _usernames_in_order(items: list[dict], among: set[str]) -> list[str]:
+    """Project response to just usernames we care about, preserving order."""
+    return [it["username"] for it in items if it["username"] in among]
+
+
+def test_sort_last_activity_desc_puts_null_last(client, admin_headers):
+    _seed_users_with_activity(client)
+    resp = client.get("/api/admin/users?sort=last_activity_at&sort_dir=desc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    # admin (now) > alpha (1h) > trader (12h) > charlie (1d) > bravo (NULL last)
+    assert order == ["alpha", "charlie", "bravo"]
+
+
+def test_sort_last_activity_asc_still_puts_null_last(client, admin_headers):
+    """NULLs go last regardless of direction — a user who never logged in
+    shouldn't show up first when the admin sorts ascending."""
+    _seed_users_with_activity(client)
+    resp = client.get("/api/admin/users?sort=last_activity_at&sort_dir=asc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    # charlie (1d ago, oldest non-null) > alpha (1h, recent) > bravo (NULL last)
+    assert order == ["charlie", "alpha", "bravo"]
+
+
+def test_sort_unknown_column_falls_back_to_created_at(client, admin_headers):
+    """Crafted bad param must not 500 — silent fallback to default sort."""
+    _seed_users_with_activity(client)
+    resp = client.get("/api/admin/users?sort=password&sort_dir=desc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    # Default ordering is created_at desc — the three seeded users were created
+    # alpha → bravo → charlie, so desc puts charlie first among them
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    assert order == ["charlie", "bravo", "alpha"]
+
+
+def test_sort_dir_anything_other_than_asc_is_desc(client, admin_headers):
+    """`sort_dir=DESC` (uppercase) or empty falls through to desc — quietly
+    forgiving but consistent. Whatever the policy, lock the behavior in a test
+    so it doesn't drift."""
+    _seed_users_with_activity(client)
+    for bogus in ["DESC", "descending", "", "down"]:
+        resp = client.get(f"/api/admin/users?sort=created_at&sort_dir={bogus}&page_size=20", headers=admin_headers)
+        assert resp.status_code == 200, f"sort_dir={bogus!r}"
+        order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+        assert order == ["charlie", "bravo", "alpha"], f"sort_dir={bogus!r}"
+
+
+def test_sort_created_at_asc_reverses_default(client, admin_headers):
+    _seed_users_with_activity(client)
+    resp = client.get("/api/admin/users?sort=created_at&sort_dir=asc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    assert order == ["alpha", "bravo", "charlie"]

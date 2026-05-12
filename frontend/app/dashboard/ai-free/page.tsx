@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, isDemoUser } from "@/store/auth";
 import {
   useMySubscription,
   useAIAnalysis,
@@ -36,7 +36,7 @@ export default function AIFreePage() {
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const { user } = useAuthStore();
-  const isDemo = user?.username?.startsWith("demo") ?? false;
+  const isDemo = isDemoUser(user);
 
   const { data: ai, isLoading } = useAIAnalysis();
   const generate = useGenerateAIAnalysis();
