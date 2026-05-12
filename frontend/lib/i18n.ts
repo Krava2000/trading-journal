@@ -7,7 +7,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.trades": "Сделки",
     "nav.calendar": "Календарь",
     "nav.analytics": "Аналитика",
-    "nav.backtest": "Бек-тест",
+    "nav.backtest": "Бэк-тест стратегии",
     "nav.journal": "Дневник",
     "nav.goals": "Цели",
     "nav.rules": "Правила",
@@ -879,9 +879,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "replay.proRequired": "Для просмотра сделки на графике нужен план Pro",
 
     // Backtest
-    "navInfo.backtest": "Бек-тест стратегии на исторических свечах. Создайте отдельный счёт, выберите инструмент, период и таймфрейм — листайте свечи вперёд по одной и пробуйте стратегию в условиях, максимально близких к реальным. Сделки с SL/TP и объёмом меняют баланс счёта; история закрытых сделок остаётся в журнале этого счёта и не влияет на основную аналитику.",
-    "backtest.title": "Бек-тест",
-    "backtest.empty.title": "Создайте счёт для бек-теста",
+    "navInfo.backtest": "Бэк-тест стратегии на исторических свечах. Создайте отдельный счёт, выберите инструмент, период и таймфрейм — листайте свечи вперёд по одной и отрабатывайте стратегию в условиях, максимально близких к реальным. Сделки с SL/TP и объёмом меняют баланс счёта; история закрытых сделок остаётся в журнале этого счёта и не влияет на основную аналитику.",
+    "backtest.title": "Бэк-тест стратегии",
+    "backtest.empty.title": "Создайте счёт для бэк-теста",
     "backtest.empty.desc": "Отдельный счёт нужен, чтобы исторические сделки не смешивались с реальной торговлей.",
     "backtest.newAccount": "Новый счёт",
     "backtest.accountName": "Название",
@@ -1734,7 +1734,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.trades": "Trades",
     "nav.calendar": "Calendar",
     "nav.analytics": "Analytics",
-    "nav.backtest": "Backtest",
+    "nav.backtest": "Strategy Backtest",
     "nav.journal": "Journal",
     "nav.goals": "Goals",
     "nav.rules": "Rules",
@@ -2607,7 +2607,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Backtest
     "navInfo.backtest": "Backtest your strategy on historical candles. Create a separate account, pick an instrument, period, and timeframe — then step forward candle-by-candle and place trades as if you were live. Trades with SL/TP/lots update the account's balance; closed-trade history stays isolated from your real-trading analytics.",
-    "backtest.title": "Backtest",
+    "backtest.title": "Strategy Backtest",
     "backtest.empty.title": "Create a backtest account",
     "backtest.empty.desc": "A dedicated account keeps simulated trades out of your real analytics.",
     "backtest.newAccount": "New account",
