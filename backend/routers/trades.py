@@ -576,21 +576,67 @@ def get_analytics(
             "grade": "",
         })
 
-    # Rank by profit_factor desc, tiebreak by trade count desc
-    # A+ = single best (highest PF, most trades if tied), A = PF >= 1.5, B = PF 1.0-1.5, C = PF < 1.0
-    combo_stats_raw.sort(key=lambda x: (x["profit_factor"], x["count"]), reverse=True)
-    a_plus_assigned = False
+    # Grade thresholds (PF-based, absolute meaning):
+    #   A+ — single best setup, must have >= A_PLUS_MIN_TRADES and PF >= 1.5
+    #   A  — any other setup with PF >= 1.5
+    #   B  — PF 1.0–1.5
+    #   C  — PF < 1.0
+    #
+    # Why A+ has a higher trade minimum than A/B/C: A+ is the "your most proven
+    # setup" callout. Picking it off 3 trades with no losses (PF caps at 99)
+    # crowns a fluke. Other grades are descriptive buckets, not winner-takes-
+    # all, so the noise tolerance is higher there.
+    #
+    # Composite score blends ordinal ranks of total_pnl and profit_factor
+    # (60/40). It's used for two things:
+    #   1. Picking A+ from PF-qualifying candidates — pure PF saturates at 99
+    #      the moment a setup has no losses, so a 3-fluke and a 50-trade proven
+    #      setup are indistinguishable by PF alone. PnL breaks the tie.
+    #   2. Ordering rows within each grade band in the display — surfaces the
+    #      setups that actually drove your account, not just the cleanest
+    #      ratios. Grade letters stay PF-based so the cutoffs keep their
+    #      industry-standard absolute meaning.
+    A_PLUS_MIN_TRADES = 5
+    A_PLUS_PF_CUTOFF = 1.5
+    PNL_WEIGHT = 0.6
+    PF_WEIGHT = 0.4
+
+    # Ranks computed once over the full set; reused for A+ selection and the
+    # final display sort. Ties broken by combo name (alphabetical) so the same
+    # data produces the same A+ winner regardless of DB query plan — without
+    # this, the tc_rows query order (no ORDER BY) seeded the stable-sort
+    # tiebreak and identical data could pick different winners on
+    # SQLite vs Postgres.
+    pnl_sorted = sorted(combo_stats_raw, key=lambda x: (-x["total_pnl"], x["combo"]))
+    pf_sorted = sorted(combo_stats_raw, key=lambda x: (-x["profit_factor"], x["combo"]))
+    pnl_rank = {id(cs): i for i, cs in enumerate(pnl_sorted)}
+    pf_rank = {id(cs): i for i, cs in enumerate(pf_sorted)}
+
+    def _composite(cs: dict) -> float:
+        return PNL_WEIGHT * pnl_rank[id(cs)] + PF_WEIGHT * pf_rank[id(cs)]
+
+    a_plus_candidates = [
+        cs for cs in combo_stats_raw
+        if cs["count"] >= A_PLUS_MIN_TRADES and cs["profit_factor"] >= A_PLUS_PF_CUTOFF
+    ]
+    a_plus = min(a_plus_candidates, key=_composite) if a_plus_candidates else None
+
     for cs in combo_stats_raw:
-        cpf = cs["profit_factor"]
-        if not a_plus_assigned and cpf >= 1.5:
+        if cs is a_plus:
             cs["grade"] = "A+"
-            a_plus_assigned = True
-        elif cpf >= 1.5:
+        elif cs["profit_factor"] >= A_PLUS_PF_CUTOFF:
             cs["grade"] = "A"
-        elif cpf >= 1.0:
+        elif cs["profit_factor"] >= 1.0:
             cs["grade"] = "B"
         else:
             cs["grade"] = "C"
+
+    # Display: grade letter first (A+ → A → B → C), composite score within
+    # each band so high-PnL setups float to the top of their group. Combo
+    # name as final tiebreak for the same determinism reasons as the rank
+    # sorts above.
+    _GRADE_ORDER = {"A+": 0, "A": 1, "B": 2, "C": 3}
+    combo_stats_raw.sort(key=lambda cs: (_GRADE_ORDER.get(cs["grade"], 99), _composite(cs), cs["combo"]))
 
     # ── 6. Time stats (by hour, by day of week) ──────────────────────────────
     if is_sqlite:
