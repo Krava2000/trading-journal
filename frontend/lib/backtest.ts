@@ -121,12 +121,46 @@ export type DrawingType =
   | "fib"
   | "text";
 
+/** Per-level config for a fibonacci retracement drawing. ``value`` is the
+ * ratio (0..2.618), ``enabled`` controls whether the level renders, and
+ * ``color`` is the line + label color. Stored per-drawing so the user can
+ * customize each fib independently of the defaults. */
+export interface FibLevelConfig {
+  value: number;
+  enabled: boolean;
+  color: string;
+}
+
+/** Default fib levels — first 7 enabled, extensions (1.272+) disabled.
+ * Colors loosely follow TradingView's defaults for visual familiarity.
+ *
+ * Frozen so a buggy renderer that mutates ``level.color`` in place can't
+ * silently poison the shared default for every other uncustomized fib.
+ * The dialog still always clones via ``.map(l => ({...l}))`` before
+ * editing — this is belt-and-suspenders. */
+export const FIB_LEVEL_DEFAULTS: ReadonlyArray<Readonly<FibLevelConfig>> = Object.freeze([
+  Object.freeze({ value: 0,     enabled: true,  color: "#787b86" }),
+  Object.freeze({ value: 0.236, enabled: true,  color: "#f23645" }),
+  Object.freeze({ value: 0.382, enabled: true,  color: "#ff9800" }),
+  Object.freeze({ value: 0.5,   enabled: true,  color: "#4caf50" }),
+  Object.freeze({ value: 0.618, enabled: true,  color: "#089981" }),
+  Object.freeze({ value: 0.786, enabled: true,  color: "#00bcd4" }),
+  Object.freeze({ value: 1,     enabled: true,  color: "#787b86" }),
+  Object.freeze({ value: 1.272, enabled: false, color: "#2962ff" }),
+  Object.freeze({ value: 1.414, enabled: false, color: "#9c27b0" }),
+  Object.freeze({ value: 1.618, enabled: false, color: "#e91e63" }),
+  Object.freeze({ value: 2.618, enabled: false, color: "#795548" }),
+]);
+
 export interface Drawing {
   id: string;
   type: DrawingType;
   points: DrawingPoint[];
   color?: string;
   text?: string;
+  /** Per-drawing fib levels override. Only meaningful for ``type: "fib"``.
+   * When undefined, the renderer falls back to ``FIB_LEVEL_DEFAULTS``. */
+  fibLevels?: FibLevelConfig[];
 }
 
 export interface BacktestSession {

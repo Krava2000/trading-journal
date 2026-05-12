@@ -37,8 +37,15 @@ import {
   TrendlineIcon,
 } from "./_icons";
 import {
+  DrawingColorDialog,
+  DrawingFloatingToolbar,
+  FibSettingsDialog,
+  buildDefaultDrawingActions,
+} from "./_drawing_ui";
+import {
   Drawing,
   DrawingPoint,
+  FIB_LEVEL_DEFAULTS,
   OpenPosition,
   PendingOrder,
 } from "@/lib/backtest";
@@ -48,12 +55,11 @@ import { useThemeStore } from "@/store/theme";
 
 type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text";
 
-const DRAWING_COLOR = "#3b82f6";
+// Must match ``DRAWING_DEFAULT_COLOR`` exported from ``_drawing_ui.tsx`` —
+// the value also lives in DRAWING_PALETTE so the settings dialog's swatch
+// matches the live drawing color when the user hasn't customized it yet.
+const DRAWING_COLOR = "#2962ff";
 const DRAWING_SELECTED_COLOR = "#fbbf24";
-
-// Fibonacci retracement levels rendered top-to-bottom. Extends 1.272/1.618
-// (golden expansions) intentionally omitted for MVP — easy to add later.
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0] as const;
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -84,6 +90,9 @@ export interface BacktestChartProps {
   // Called continuously while the user drags an anchor handle on a
   // selected drawing — workspace updates the drawing's ``points[idx]``.
   onUpdateDrawingPoint: (id: string, pointIndex: number, point: DrawingPoint) => void;
+  // Generic field update (e.g. fib levels, color) for the drawing's settings
+  // dialog. The patch is shallow-merged into the drawing.
+  onUpdateDrawing: (id: string, patch: Partial<Drawing>) => void;
 }
 
 export default function BacktestChart({
@@ -98,6 +107,7 @@ export default function BacktestChart({
   onDeleteDrawing,
   onClearDrawings,
   onUpdateDrawingPoint,
+  onUpdateDrawing,
 }: BacktestChartProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +139,10 @@ export default function BacktestChart({
   // user commits.
   const [pendingTextPoint, setPendingTextPoint] = useState<DrawingPoint | null>(null);
   const [textDraft, setTextDraft] = useState("");
+  // ID of the drawing whose settings dialog is open. Drawing-specific
+  // dialogs read this to gate their ``open`` prop; we keep it as a single
+  // string rather than per-type flags so opening one closes the others.
+  const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
 
   // While the user drags an anchor handle, ``dragRef`` holds which drawing
   // and which point are being moved. The mousemove handler reads it on
@@ -222,23 +236,42 @@ export default function BacktestChart({
     });
   }, [theme]);
 
-  // Re-render the SVG overlay whenever the time-axis range or the container
-  // resizes. ``paintTick`` is just a bump-counter — any change forces the
-  // overlay below to recompute pixel positions.
+  // Keep the SVG overlay's pixel positions in sync with the chart's visible
+  // range — including price-axis (vertical) zoom, which lightweight-charts
+  // doesn't expose a dedicated subscription for. ``subscribeVisibleTimeRange``
+  // covers pan and horizontal wheel-zoom, but a drag on the Y-axis (or the
+  // post-zoom auto-scale settle frame) goes unnoticed, leaving drawings at
+  // their old screen position while the chart re-paints underneath.
+  //
+  // Solution: a requestAnimationFrame loop that fingerprints the visible
+  // time range + a sample of ``priceToCoordinate`` and only bumps when the
+  // fingerprint changes. All work is on the client (no network); the per-
+  // frame cost is two cheap getter calls and one string compare while the
+  // chart is idle. Re-renders only happen when something actually moved.
   useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const bump = () => setPaintTick((p) => p + 1);
-    const ts = chart.timeScale();
-    ts.subscribeVisibleTimeRangeChange(bump);
-    ts.subscribeVisibleLogicalRangeChange(bump);
-    const ro = containerRef.current ? new ResizeObserver(bump) : null;
-    if (ro && containerRef.current) ro.observe(containerRef.current);
-    return () => {
-      ts.unsubscribeVisibleTimeRangeChange(bump);
-      ts.unsubscribeVisibleLogicalRangeChange(bump);
-      ro?.disconnect();
+    let rafId = 0;
+    let lastFp = "";
+    const tick = () => {
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      const container = containerRef.current;
+      if (chart && series && container) {
+        const range = chart.timeScale().getVisibleLogicalRange();
+        // Probing priceToCoordinate at a fixed price gives a pixel that
+        // shifts whenever the price scale changes (vertical zoom, autoscale
+        // after horizontal zoom, etc). The exact probe value doesn't matter
+        // — it just needs to be a stable input.
+        const yProbe = series.priceToCoordinate(1);
+        const fp = `${range?.from ?? 0}|${range?.to ?? 0}|${yProbe ?? 0}|${container.clientWidth}x${container.clientHeight}`;
+        if (fp !== lastFp) {
+          lastFp = fp;
+          setPaintTick((p) => p + 1);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
     };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, []);
 
   // Native DOM listeners on the chart container in the *capture* phase.
@@ -266,12 +299,21 @@ export default function BacktestChart({
     };
 
     const onClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      // The floating toolbar lives inside chartAreaRef, so this capture-phase
+      // listener fires for its clicks too. We must not clear the selection
+      // there: a click on the gear button is a "stay selected" interaction
+      // (open the settings dialog), so calling ``setSelectedId(null)`` here
+      // would race with the action — both updates would commit, the action
+      // would still fire, but the toolbar would flicker out the moment the
+      // dialog opens. Short-circuit on the data-attribute and let the
+      // button's onClick run undisturbed.
+      if (target?.closest("[data-drawing-toolbar]")) return;
       if (tool === "cursor") {
         // Clicks on drawing elements (or their drag handles) bubble through
         // the SVG, which has its own selection handlers. Clicks on the
         // chart canvas or empty area land on non-SVG targets — that's a
         // "click off" gesture, so we clear the current selection.
-        const target = e.target as Element | null;
         const insideSvg = target?.closest("svg") != null;
         if (!insideSvg) setSelectedId(null);
         return;
@@ -467,7 +509,72 @@ export default function BacktestChart({
     },
     paintTick,
   });
+
+  // Pixel-coord anchor for the floating toolbar above the selected drawing.
+  // Computed inline (rather than inside renderDrawingOverlay) so it can use
+  // the chart/series refs without polluting the overlay's return shape.
+  // Lives in cursor mode only — while a drawing tool is active the user is
+  // still placing, and the toolbar would be a distraction.
+  const toolbarAnchor: { left: number; top: number } | null = (() => {
+    if (tool !== "cursor" || !selectedId) return null;
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const container = containerRef.current;
+    if (!chart || !series || !container) return null;
+    const d = drawings.find((x) => x.id === selectedId);
+    if (!d) return null;
+    const xOf = (time: number) => extrapolateXForTime(chart, time);
+    const yOf = (price: number) => series.priceToCoordinate(price);
+    if (d.type === "horizontal") {
+      const y = yOf(d.points[0].price);
+      if (y == null) return null;
+      return { left: container.clientWidth / 2, top: y };
+    }
+    if (d.type === "text") {
+      const x = xOf(d.points[0].time);
+      const y = yOf(d.points[0].price);
+      if (x == null || y == null) return null;
+      return { left: x, top: y };
+    }
+    if (d.points.length >= 2) {
+      const x1 = xOf(d.points[0].time);
+      const y1 = yOf(d.points[0].price);
+      const x2 = xOf(d.points[1].time);
+      const y2 = yOf(d.points[1].price);
+      if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
+      return { left: (x1 + x2) / 2, top: Math.min(y1, y2) };
+    }
+    return null;
+  })();
   /* eslint-enable react-hooks/refs */
+
+  const selectedDrawing = selectedId ? drawings.find((d) => d.id === selectedId) ?? null : null;
+  const settingsDrawing = settingsDrawingId
+    ? drawings.find((d) => d.id === settingsDrawingId) ?? null
+    : null;
+  // Whitelist of drawing types whose settings dialog is wired up. Adding a
+  // new drawing type that lacks a dialog must NOT show the gear — clicking
+  // it would set ``settingsDrawingId`` but no dialog would open, leaving
+  // the user confused. Adding a type here without also extending the
+  // dialog routing below will flag the same bug on the next change.
+  const hasSettings = selectedDrawing
+    ? selectedDrawing.type === "fib"
+      || selectedDrawing.type === "trendline"
+      || selectedDrawing.type === "horizontal"
+      || selectedDrawing.type === "rectangle"
+    : false;
+  const toolbarActions = selectedDrawing
+    ? buildDefaultDrawingActions({
+        t,
+        onSettings: hasSettings
+          ? () => setSettingsDrawingId(selectedDrawing.id)
+          : null,
+        onDelete: () => {
+          onDeleteDrawing(selectedDrawing.id);
+          setSelectedId(null);
+        },
+      })
+    : [];
 
   return (
     <Card className="p-2 relative" style={{ height: chartHeight }}>
@@ -506,6 +613,9 @@ export default function BacktestChart({
             style={{ cursor: tool === "cursor" ? "default" : "crosshair" }}
           />
           {overlay}
+          {selectedDrawing && toolbarAnchor && (
+            <DrawingFloatingToolbar position={toolbarAnchor} actions={toolbarActions} />
+          )}
         </div>
       </div>
       <div
@@ -534,6 +644,33 @@ export default function BacktestChart({
           setTextDraft("");
           setTool("cursor");
         }}
+      />
+      <FibSettingsDialog
+        open={settingsDrawing != null && settingsDrawing.type === "fib"}
+        initialLevels={settingsDrawing?.fibLevels}
+        onSave={(levels) => {
+          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, { fibLevels: levels });
+        }}
+        onClose={() => setSettingsDrawingId(null)}
+      />
+      <DrawingColorDialog
+        open={
+          settingsDrawing != null
+          && (settingsDrawing.type === "trendline"
+              || settingsDrawing.type === "horizontal"
+              || settingsDrawing.type === "rectangle")
+        }
+        title={
+          settingsDrawing?.type === "trendline" ? t("backtest.draw.trendlineSettings")
+          : settingsDrawing?.type === "horizontal" ? t("backtest.draw.horizontalSettings")
+          : settingsDrawing?.type === "rectangle" ? t("backtest.draw.rectangleSettings")
+          : ""
+        }
+        initialColor={settingsDrawing?.color}
+        onSave={(color) => {
+          if (settingsDrawing) onUpdateDrawing(settingsDrawing.id, { color });
+        }}
+        onClose={() => setSettingsDrawingId(null)}
       />
     </Card>
   );
@@ -755,21 +892,30 @@ function renderDrawingOverlay({
       const right = Math.max(x1, x2);
       const p1 = d.points[0].price;
       const p2 = d.points[1].price;
+      // Fib levels: use per-drawing override if set, otherwise app defaults.
+      // When the drawing is selected we tint all levels the highlight color
+      // (so the user can see the selection at a glance); otherwise each level
+      // renders in its configured color.
+      const fibLevels = d.fibLevels ?? FIB_LEVEL_DEFAULTS;
+      // Click target: each visible level line gets a wider transparent line
+      // behind it (same pattern as the horizontal-line drawing). The empty
+      // space between levels stays non-interactive so users can still pan
+      // the chart by dragging between the lines.
       return (
         <g key={d.id} className="pointer-events-auto" style={{ cursor: "pointer" }} onClick={select}>
-          <rect x={left} y={Math.min(y1, yOf(p2) ?? y1)} width={right - left}
-                height={Math.abs((yOf(p2) ?? y1) - y1)} fill="transparent" />
-          {FIB_LEVELS.map((lvl) => {
-            const price = p1 + (p2 - p1) * lvl;
+          {fibLevels.map((level) => {
+            if (!level.enabled) return null;
+            const price = p1 + (p2 - p1) * level.value;
             const y = yOf(price);
             if (y == null) return null;
-            const isExtreme = lvl === 0 || lvl === 1;
+            const color = selected ? DRAWING_SELECTED_COLOR : level.color;
             return (
-              <g key={lvl}>
-                <line x1={left} y1={y} x2={right} y2={y} stroke={stroke}
-                      strokeWidth={sw} strokeOpacity={isExtreme ? 1 : 0.6} />
-                <text x={right + 4} y={y + 4} fontSize={10} fill={stroke}>
-                  {`${(lvl * 100).toFixed(1)}% ${price.toFixed(5)}`}
+              <g key={level.value}>
+                <line x1={left} y1={y} x2={right} y2={y} stroke="transparent" strokeWidth={10} />
+                <line x1={left} y1={y} x2={right} y2={y} stroke={color}
+                      strokeWidth={sw} />
+                <text x={right + 4} y={y + 4} fontSize={10} fill={color}>
+                  {`${(level.value * 100).toFixed(1)}% ${price.toFixed(5)}`}
                 </text>
               </g>
             );

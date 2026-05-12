@@ -284,6 +284,15 @@ function BacktestWorkspace({ account }: { account: Account }) {
       ),
     [],
   );
+  // Generic field update for a drawing — used by the per-drawing settings
+  // dialogs (e.g. the fib-levels picker writes ``fibLevels`` here).
+  const handleUpdateDrawing = useCallback(
+    (id: string, patch: Partial<Drawing>) =>
+      setDrawings((prev) =>
+        prev.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+      ),
+    [],
+  );
   // Live FX rates for quote-currency P&L conversion. Falls back to a static
   // table inside ``computePnL`` when this is still loading.
   const { data: fxRates } = useExchangeRates();
@@ -743,6 +752,7 @@ function BacktestWorkspace({ account }: { account: Account }) {
           onDeleteDrawing={handleDeleteDrawing}
           onClearDrawings={handleClearDrawings}
           onUpdateDrawingPoint={handleUpdateDrawingPoint}
+          onUpdateDrawing={handleUpdateDrawing}
         />
       )}
 
