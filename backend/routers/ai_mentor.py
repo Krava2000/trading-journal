@@ -39,6 +39,7 @@ def _count_this_week(user_id: int, db: Session) -> int:
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=1500)
     account_id: int | None = None
+    account_ids: str | None = None
     date_from: str | None = None
     date_to: str | None = None
     symbol: str | None = None
@@ -99,14 +100,15 @@ def ask_mentor(
         raise HTTPException(429, "Weekly limit reached")
 
     # Collect context
-    from .ai_analysis import _collect_stats, _collect_diary_data
+    from .ai_analysis import _collect_stats, _collect_diary_data, _resolve_account_ids
+    resolved_account_ids = _resolve_account_ids(db, user, account_ids=body.account_ids, account_id=body.account_id)
     stats = _collect_stats(
         user, db,
-        account_id=body.account_id,
+        account_ids=resolved_account_ids,
         date_from=body.date_from, date_to=body.date_to, symbol=body.symbol,
         include_missed=body.include_missed,
     )
-    diary = _collect_diary_data(user, db, account_id=body.account_id, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
+    diary = _collect_diary_data(user, db, account_ids=resolved_account_ids, date_from=body.date_from, date_to=body.date_to, symbol=body.symbol)
 
     if not stats and not diary:
         raise HTTPException(400, "Not enough data for AI analysis. Add more trades first.")

@@ -60,6 +60,50 @@ def _count_this_week(user_id: int, db: Session, analysis_type: str = "stats") ->
     ).scalar() or 0
 
 
+_MAX_ACCOUNT_IDS = 100
+
+
+def _resolve_account_ids(
+    db: Session,
+    user: User,
+    *,
+    account_ids: str | None,
+    account_id: int | None,
+) -> list[int] | None:
+    """Resolve the optional account-scope params into a validated list of owned IDs.
+
+    Accepts either `account_ids` (csv, preferred) or legacy `account_id` (single int).
+    Returns None when neither is supplied — collectors then fall back to all
+    non-backtest accounts. When the caller *did* supply scope but none of the IDs
+    parse or belong to the user, raises 400 / 403 — silent fallback to "all
+    accounts" would be a confusing scope mismatch and (for crafted IDs) a way to
+    distinguish whether a foreign account exists. Inputs are capped to defend
+    against pathological CSVs.
+    """
+    if account_ids is None and account_id is None:
+        return None
+
+    raw_ids: list[int] = []
+    if account_ids is not None:
+        for part in account_ids.split(",")[:_MAX_ACCOUNT_IDS]:
+            part = part.strip()
+            if part.isdigit():
+                raw_ids.append(int(part))
+        if not raw_ids:
+            raise HTTPException(status_code=400, detail="Invalid account_ids")
+    elif account_id is not None:
+        raw_ids = [account_id]
+
+    from ..models import Account
+    owned = {a.id for a in db.query(Account.id).filter(
+        Account.user_id == user.id, Account.id.in_(raw_ids)
+    )}
+    result = [i for i in raw_ids if i in owned]
+    if not result:
+        raise HTTPException(status_code=403, detail="Account not found or not owned")
+    return result
+
+
 def _get_cached(user_id: int, db: Session, analysis_type: str = "stats") -> AIAnalysis | None:
     return db.query(AIAnalysis).filter(
         AIAnalysis.user_id == user_id,
@@ -202,7 +246,7 @@ def _collect_stats(
     user: User,
     db: Session,
     *,
-    account_id: int | None = None,
+    account_ids: list[int] | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
     symbol: str | None = None,
@@ -213,9 +257,7 @@ def _collect_stats(
     from ..analytics_helpers import NET_PNL
     from sqlalchemy import case
 
-    if account_id:
-        account_ids = [account_id]
-    else:
+    if not account_ids:
         # AI insights skip backtest accounts — they'd dilute real-trading signal.
         account_ids = [a.id for a in db.query(Account.id).filter(
             Account.user_id == user.id, Account.is_backtest.is_(False)
@@ -539,6 +581,7 @@ def get_analysis_history(
 def generate_analysis(
     lang: str = Query("ru"),
     account_id: int | None = Query(None),
+    account_ids: str | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     symbol: str | None = Query(None),
@@ -560,9 +603,10 @@ def generate_analysis(
         raise HTTPException(status_code=429, detail=f"Limit reached ({max_per_week} per week)")
 
     # Collect stats (with optional filters)
+    resolved_account_ids = _resolve_account_ids(db, user, account_ids=account_ids, account_id=account_id)
     stats = _collect_stats(
         user, db,
-        account_id=account_id,
+        account_ids=resolved_account_ids,
         date_from=date_from, date_to=date_to, symbol=symbol,
         include_missed=include_missed,
     )
@@ -612,14 +656,12 @@ def generate_analysis(
 
 # ── Diary & Notes AI Analysis ─────────────────────────────────────────────────
 
-def _collect_diary_data(user: User, db: Session, *, account_id: int | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
+def _collect_diary_data(user: User, db: Session, *, account_ids: list[int] | None = None, date_from: str | None = None, date_to: str | None = None, symbol: str | None = None) -> dict | None:
     """Collect trade notes + diary entries for AI diary analysis."""
     import re
     from ..models import Trade, Account, DailyNote
 
-    if account_id:
-        account_ids = [account_id]
-    else:
+    if not account_ids:
         account_ids = [a.id for a in db.query(Account.id).filter(
             Account.user_id == user.id, Account.is_backtest.is_(False)
         )]
@@ -752,6 +794,7 @@ def get_diary_analysis(
 def generate_diary_analysis(
     lang: str = Query("ru"),
     account_id: int | None = Query(None),
+    account_ids: str | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
     symbol: str | None = Query(None),
@@ -770,7 +813,8 @@ def generate_diary_analysis(
     if used >= MAX_PER_WEEK_DIARY_PRO:
         raise HTTPException(status_code=429, detail=f"Limit reached ({MAX_PER_WEEK_DIARY_PRO} per week)")
 
-    data = _collect_diary_data(user, db, account_id=account_id, date_from=date_from, date_to=date_to, symbol=symbol)
+    resolved_account_ids = _resolve_account_ids(db, user, account_ids=account_ids, account_id=account_id)
+    data = _collect_diary_data(user, db, account_ids=resolved_account_ids, date_from=date_from, date_to=date_to, symbol=symbol)
     if not data:
         raise HTTPException(status_code=400, detail="Not enough notes (minimum 5 trade notes or 3 diary entries)")
 
