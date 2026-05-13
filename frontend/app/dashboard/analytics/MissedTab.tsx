@@ -252,8 +252,10 @@ export default function MissedTab({ analytics, accountId, fromDate, toDate, onTr
         </CardContent>
       </Card>
 
-      {/* Setup table + reaction breakdown sit side-by-side on wider screens — both contain compact info that wastes width. */}
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* Setup table + reaction breakdown sit side-by-side on wider screens.
+          Setup table gets ~60% width — it carries 6 columns vs the reaction
+          panel's 3 horizontal bars. */}
+      <div className="grid gap-4 md:grid-cols-[3fr_2fr]">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">{t("analytics.missedBySetup")}</CardTitle>
@@ -262,14 +264,14 @@ export default function MissedTab({ analytics, accountId, fromDate, toDate, onTr
             {m.by_setup.length === 0 ? (
               <p className="text-xs text-muted-foreground py-2">{t("analytics.missedNoSetups")}</p>
             ) : (
-              <Table>
+              <Table className="text-xs [&_th]:px-2 [&_th]:h-8 [&_td]:px-2 [&_td]:py-1.5">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("trades.colSetup")}</TableHead>
                     <TableHead className="text-right">{t("analytics.missedColTotal")}</TableHead>
-                    <TableHead className="text-right">{t("trades.missedOutcomeProfitGroup")}</TableHead>
-                    <TableHead className="text-right">{t("trades.missedOutcomeSlGroup")}</TableHead>
-                    <TableHead className="text-right">{t("trades.missedOutcomeStalledGroup")}</TableHead>
+                    <TableHead className="text-right">{t("analytics.missedColWorked")}</TableHead>
+                    <TableHead className="text-right">{t("analytics.missedColLost")}</TableHead>
+                    <TableHead className="text-right">{t("analytics.missedColStalled")}</TableHead>
                     <TableHead>{t("analytics.missedColAdvice")}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -290,10 +292,10 @@ export default function MissedTab({ analytics, accountId, fromDate, toDate, onTr
                       <TableRow key={row.setup}>
                         <TableCell className="font-medium">{row.setup}</TableCell>
                         <TableCell className="text-right">{row.total}</TableCell>
-                        <TableCell className="text-right text-green-400">{row.worked} <span className="text-muted-foreground text-xs">({wp}%)</span></TableCell>
-                        <TableCell className="text-right text-red-400">{row.lost} <span className="text-muted-foreground text-xs">({lp}%)</span></TableCell>
-                        <TableCell className="text-right text-amber-400">{row.stalled} <span className="text-muted-foreground text-xs">({sp}%)</span></TableCell>
-                        <TableCell className={`text-xs ${advice.color}`}>{advice.text}</TableCell>
+                        <TableCell className="text-right text-green-400">{row.worked} <span className="text-muted-foreground">({wp}%)</span></TableCell>
+                        <TableCell className="text-right text-red-400">{row.lost} <span className="text-muted-foreground">({lp}%)</span></TableCell>
+                        <TableCell className="text-right text-amber-400">{row.stalled} <span className="text-muted-foreground">({sp}%)</span></TableCell>
+                        <TableCell className={advice.color}>{advice.text}</TableCell>
                       </TableRow>
                     );
                   })}
