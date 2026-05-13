@@ -174,19 +174,29 @@ def delete_all_trades(
     Returns 204 on success (idempotent — deleting an empty account is fine).
     """
     check_not_demo(user)
-    from ..models import Trade
+    from ..models import (
+        Trade, TradeTag, TradeConfluence, TradeImage, TradeRuleCheck,
+        TradeSetupCheck,
+    )
     account = db.query(Account).filter(
         Account.id == account_id, Account.user_id == user.id,
     ).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    # WARNING: ``query(...).delete(synchronize_session=False)`` bypasses
-    # SQLAlchemy's ORM cascade. We rely on DB-level ``ON DELETE CASCADE``
-    # declared on every Trade child FK (trade_tags, trade_confluences,
-    # trade_images, trade_rule_checks, trade_setup_checks — see models.py).
-    # If you add a new child relationship to Trade, declare ondelete="CASCADE"
-    # on its ForeignKey or this endpoint will leave orphans. Tests enforce
-    # FK behaviour via PRAGMA foreign_keys=ON in conftest.py.
+    # Explicit child cleanup before deleting trades. The Trade child FKs are
+    # declared with ``ON DELETE CASCADE``, so Postgres would handle this for
+    # free — but SQLite's FK enforcement is per-connection PRAGMA and has
+    # bitten us in test suites where a stray connection was left with FK=OFF.
+    # Doing the cleanup explicitly here makes the endpoint behave the same
+    # on every backend regardless of FK state. The bulk_delete-of-trades at
+    # the end stays one statement (the hot path); the few child-deletes are
+    # cheap (indexed on trade_id, scoped to a single account's trades).
+    from sqlalchemy import select
+    trade_ids_select = select(Trade.id).where(Trade.account_id == account_id)
+    for child in (TradeTag, TradeConfluence, TradeImage, TradeRuleCheck, TradeSetupCheck):
+        db.query(child).filter(child.trade_id.in_(trade_ids_select)).delete(
+            synchronize_session=False,
+        )
     db.query(Trade).filter(Trade.account_id == account_id).delete(synchronize_session=False)
     db.commit()
 
