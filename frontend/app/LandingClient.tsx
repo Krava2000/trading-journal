@@ -42,7 +42,43 @@ export default function LandingPage() {
     { icon: Globe, title: t("landing.featMultiLang") },
   ];
 
-  const FAQ = [
+  // Splits a translated string on known contact tokens and replaces them with
+  // anchor elements. Tokens are identical across languages, so this works for
+  // both RU and EN without duplicating the surrounding copy.
+  const linkifyContacts = (text: string): React.ReactNode => {
+    const tokens = [
+      { match: "info@dnevnik.trade", href: "mailto:info@dnevnik.trade", external: false },
+      { match: "@dt_journal", href: "https://t.me/dt_journal", external: true },
+      { match: "в поддержке", href: "/dashboard/support", external: false },
+      { match: "the support page", href: "/dashboard/support", external: false },
+    ];
+    let parts: React.ReactNode[] = [text];
+    tokens.forEach((tok) => {
+      const next: React.ReactNode[] = [];
+      parts.forEach((p, pi) => {
+        if (typeof p !== "string") { next.push(p); return; }
+        p.split(tok.match).forEach((seg, i, arr) => {
+          if (seg) next.push(seg);
+          if (i < arr.length - 1) {
+            next.push(
+              <a
+                key={`${tok.match}-${pi}-${i}`}
+                href={tok.href}
+                {...(tok.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className="underline hover:no-underline"
+              >
+                {tok.match}
+              </a>,
+            );
+          }
+        });
+      });
+      parts = next;
+    });
+    return <>{parts}</>;
+  };
+
+  const FAQ: { q: string; a: React.ReactNode }[] = [
     { q: t("landing.faqQ1"), a: t("landing.faqA1") },
     { q: t("landing.faqQ2"), a: t("landing.faqA2") },
     { q: t("landing.faqQ3"), a: t("landing.faqA3") },
@@ -51,6 +87,7 @@ export default function LandingPage() {
     { q: t("landing.faqQ6"), a: t("landing.faqA6") },
     { q: t("landing.faqQ7"), a: t("landing.faqA7") },
     { q: t("landing.faqQ8"), a: t("landing.faqA8") },
+    { q: t("landing.faqQ9"), a: linkifyContacts(t("landing.faqA9")) },
   ];
 
   const premiumPrice = billingPeriod === "month" ? t("landing.pricePremiumMonth") : billingPeriod === "6mo" ? t("landing.pricePremium6") : t("landing.pricePremium12");
