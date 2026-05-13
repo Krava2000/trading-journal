@@ -233,6 +233,7 @@ def get_analytics(
     symbol: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
+    breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
@@ -241,6 +242,7 @@ def get_analytics(
     from ..database import engine
 
     is_sqlite = engine.dialect.name == "sqlite"
+    breakeven_threshold = max(0.0, breakeven_threshold)
 
     # ── Base filters ──────────────────────────────────────────────────────────
     acct_filter = [Trade.account_id.in_(user_account_ids)]
@@ -263,6 +265,17 @@ def get_analytics(
         except ValueError:
             pass
     pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
+
+    # Count trades that fall inside the break-even band BEFORE we narrow
+    # pnl_filter to exclude them. When threshold is 0 the count is 0.
+    excluded_breakeven_count = 0
+    if breakeven_threshold > 0:
+        excluded_breakeven_count = db.query(func.count()).filter(
+            *acct_filter,
+            Trade.profit_loss.isnot(None),
+            func.abs(NET_PNL) < breakeven_threshold,
+        ).scalar() or 0
+        pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
 
     # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────
     row = db.query(
@@ -305,6 +318,7 @@ def get_analytics(
                 "by_distance": {},
                 "by_entry_zone": {},
             },
+            excluded_breakeven_count=excluded_breakeven_count,
         )
         return empty
 
@@ -974,6 +988,7 @@ def get_analytics(
         pnl_heatmap=pnl_heatmap,
         duration_perf=duration_perf_data,
         missed_stats=missed_stats,
+        excluded_breakeven_count=excluded_breakeven_count,
     )
 
 # ─── Import templates (user-scoped column-mapping presets) ───────────────────

@@ -16,7 +16,7 @@ function _sid(): string { return String(useMentorStore.getState().viewingStudent
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
   trades: (...args: unknown[]) => ["trades", _sid(), ...args],
-  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string) => ["analytics", _sid(), accountId, symbol, fromDate, toDate],
+  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number) => ["analytics", _sid(), accountId, symbol, fromDate, toDate, breakevenThreshold ?? 0],
   accounts: () => ["accounts", _sid()],
   confluences: () => ["confluences", _sid()],
   journal: (month?: string) => ["journal", _sid(), month],
@@ -233,15 +233,16 @@ export function useMissedTrades(accountId?: string, fromDate?: string, toDate?: 
 }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
-export function useAnalytics(accountId?: string, symbol?: string, fromDate?: string, toDate?: string) {
+export function useAnalytics(accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number) {
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
   if (fromDate) params.set("from_date", fromDate);
   if (toDate) params.set("to_date", toDate);
+  if (breakevenThreshold && breakevenThreshold > 0) params.set("breakeven_threshold", String(breakevenThreshold));
   const qs = params.toString();
   return useQuery({
-    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate),
+    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold),
     queryFn: () => api.get<Analytics>(`/trades/analytics${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
   });

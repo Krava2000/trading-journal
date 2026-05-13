@@ -395,3 +395,91 @@ def test_net_pnl_null_for_open_trade(client, auth_headers, account):
     resp = client.post("/api/trades/", json=payload, headers=auth_headers)
     assert resp.status_code == 201
     assert resp.json()["net_pnl"] is None
+
+
+# ---------------------------------------------------------------------------
+# Break-even threshold filter
+# ---------------------------------------------------------------------------
+
+def test_breakeven_threshold_zero_is_noop(client, auth_headers, account):
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.11, 1, 3.0,  "2026-01-02T10:00:00"),
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.09, 1, -4.0, "2026-01-03T10:00:00"),
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.20, 1, 100.0, "2026-01-04T10:00:00"),
+    ])
+    baseline = client.get("/api/trades/analytics", headers=auth_headers).json()
+    with_zero = client.get("/api/trades/analytics?breakeven_threshold=0", headers=auth_headers).json()
+    assert baseline["total_trades"] == with_zero["total_trades"] == 3
+    assert baseline["win_rate"] == with_zero["win_rate"]
+    assert with_zero["excluded_breakeven_count"] == 0
+
+
+def test_breakeven_threshold_excludes_small_trades(client, auth_headers, account):
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "EURUSD", "buy",  1.10, 1.11, 1,   3.0, "2026-01-02T10:00:00"),  # excluded
+        make_trade(account["id"], "EURUSD", "buy",  1.10, 1.09, 1,  -4.0, "2026-01-03T10:00:00"),  # excluded
+        make_trade(account["id"], "EURUSD", "buy",  1.10, 1.20, 1,  10.0, "2026-01-04T10:00:00"),  # win
+        make_trade(account["id"], "EURUSD", "sell", 1.10, 1.15, 1, -20.0, "2026-01-05T10:00:00"),  # loss
+    ])
+    data = client.get("/api/trades/analytics?breakeven_threshold=5", headers=auth_headers).json()
+    assert data["total_trades"] == 2
+    assert data["winning_trades"] == 1
+    assert data["losing_trades"] == 1
+    assert data["win_rate"] == 50.0
+    assert data["excluded_breakeven_count"] == 2
+    assert data["total_profit_loss"] == -10.0
+
+
+def test_breakeven_threshold_propagates_to_downstream_aggregates(client, auth_headers, account):
+    """The single pnl_filter condition must propagate to by_symbol and time_stats too."""
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        # Two EURUSD trades, both noise — should leave EURUSD with 0 trades in by_symbol
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.101, 1,   2.0, "2026-01-02T10:00:00"),
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.099, 1,  -3.0, "2026-01-03T11:00:00"),
+        # Two BTCUSD trades, both real — should be the only symbol left
+        make_trade(aid, "BTCUSD", "buy", 40000, 41000, 0.5,  500.0, "2026-01-04T10:00:00"),
+        make_trade(aid, "BTCUSD", "sell", 41000, 40500, 0.5, 250.0, "2026-01-05T11:00:00"),
+    ])
+    data = client.get("/api/trades/analytics?breakeven_threshold=10", headers=auth_headers).json()
+    # by_symbol must not include EURUSD
+    symbols = {row["symbol"]: row for row in (data["by_symbol"] or [])}
+    assert set(symbols.keys()) == {"BTCUSD"}, f"EURUSD leaked into by_symbol: {symbols}"
+    assert symbols["BTCUSD"]["pl"] == 750.0
+    # time_stats.by_hour must reflect only the 2 BTCUSD trades, not 4
+    hour_trades_total = sum(h["trades"] for h in (data["time_stats"]["by_hour"] or []))
+    assert hour_trades_total == 2
+
+
+def test_breakeven_threshold_empty_after_filter(client, auth_headers, account):
+    """All trades fall inside the band → empty branch still returns excluded count."""
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.101, 1,  2.0, "2026-01-02T10:00:00"),
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.099, 1, -3.0, "2026-01-03T10:00:00"),
+    ])
+    data = client.get("/api/trades/analytics?breakeven_threshold=100", headers=auth_headers).json()
+    assert data["total_trades"] == 0
+    assert data["winning_trades"] == 0
+    assert data["losing_trades"] == 0
+    assert data["excluded_breakeven_count"] == 2
+
+
+def test_breakeven_threshold_boundary_value_included(client, auth_headers, account):
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "EURUSD", "buy",  1.10, 1.11, 1,  5.0,  "2026-01-02T10:00:00"),  # exactly +5 → kept
+        make_trade(account["id"], "EURUSD", "sell", 1.10, 1.15, 1, -5.0,  "2026-01-03T10:00:00"),  # exactly -5 → kept
+        make_trade(account["id"], "EURUSD", "buy",  1.10, 1.11, 1,  4.99, "2026-01-04T10:00:00"),  # excluded
+    ])
+    data = client.get("/api/trades/analytics?breakeven_threshold=5", headers=auth_headers).json()
+    assert data["total_trades"] == 2
+    assert data["excluded_breakeven_count"] == 1
+
+
+def test_breakeven_threshold_negative_treated_as_disabled(client, auth_headers, account):
+    _create_trades(client, auth_headers, [
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.11, 1, 3.0,  "2026-01-02T10:00:00"),
+        make_trade(account["id"], "EURUSD", "buy", 1.10, 1.09, 1, -4.0, "2026-01-03T10:00:00"),
+    ])
+    data = client.get("/api/trades/analytics?breakeven_threshold=-10", headers=auth_headers).json()
+    assert data["total_trades"] == 2
+    assert data["excluded_breakeven_count"] == 0
