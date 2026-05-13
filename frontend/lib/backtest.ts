@@ -271,6 +271,11 @@ export interface BacktestSession {
   // EMA/SMA overlays. Recomputed from the current TF's candles on the fly,
   // so we only persist their config (type/period/color/enabled/thickness).
   indicators?: Indicator[];
+  // Set true when the account hit balance/equity ≤ 0 and the user picked
+  // "Cancel" in the game-over dialog: trades are preserved but no further
+  // trading is allowed until Reset. Persisted so a reload doesn't quietly
+  // unlock the workspace.
+  locked?: boolean;
 }
 
 /**

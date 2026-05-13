@@ -381,6 +381,14 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   const [pendingOrders, setPendingOrders] = useState<PendingOrder[]>(stored?.pendingOrders ?? []);
   const [drawings, setDrawings] = useState<Drawing[]>(stored?.drawings ?? []);
   const [indicators, setIndicators] = useState<Indicator[]>(stored?.indicators ?? []);
+  // Locked = account hit balance/equity ≤ 0 and the user picked "Cancel" in
+  // the game-over dialog. Trades stay in the DB, the chart and history stay
+  // visible, but no further trading is allowed until Reset. Same UI gating
+  // path as ``readOnly`` (demo), via ``effectiveReadOnly`` below.
+  const [locked, setLocked] = useState<boolean>(stored?.locked ?? false);
+  // Combined read-only: demo users OR a locked-out account. Children only
+  // see this — they don't distinguish between the two reasons.
+  const effectiveReadOnly = readOnly || locked;
 
   // Stable callbacks for the chart. The chart's capture-phase listener
   // ``useEffect`` lists these in its deps — without ``useCallback`` they'd
@@ -509,9 +517,10 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       pendingOrders,
       drawings,
       indicators,
+      locked,
     };
     saveSession(session);
-  }, [account.id, started, symbol, timeframe, periodStart, periodEnd, currentTime, openPositions, pendingOrders, drawings, indicators]);
+  }, [account.id, started, symbol, timeframe, periodStart, periodEnd, currentTime, openPositions, pendingOrders, drawings, indicators, locked]);
 
   // Pull closed-trade history for this account so it survives reloads.
   // ``page_size=2000`` — a long backtest session can produce many sessions'
@@ -582,6 +591,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     setPendingOrders([]);
     setDrawings([]);
     setIndicators([]);
+    setLocked(false);
     setGameOverShown(false);
     setGameOverOpen(false);
   }, [confirm, t, account.id]);
@@ -837,6 +847,9 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   const [gameOverShown, setGameOverShown] = useState(false);
   useEffect(() => {
     if (!started || readOnly) return;
+    // ``locked`` means the user already saw the dialog and picked Cancel —
+    // don't re-pop it on every render or on page reload (locked is persisted).
+    if (locked) return;
     if (gameOverShown) return;
     if (currentPrice == null) return;
     const isOver = baseBalance <= 0 || equity <= 0;
@@ -844,7 +857,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       setGameOverOpen(true);
       setGameOverShown(true);
     }
-  }, [baseBalance, equity, started, readOnly, gameOverShown, currentPrice]);
+  }, [baseBalance, equity, started, readOnly, locked, gameOverShown, currentPrice]);
 
   // Market order = fill instantly at current price. (Real brokers fill on
   // the next tick; without sub-bar data, "close of the current segment" is
@@ -966,7 +979,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         instruments={instruments.map((i) => i.symbol)}
         started={started}
         error={periodError}
-        readOnly={readOnly}
+        readOnly={effectiveReadOnly}
         onChangeSymbol={setSymbol}
         onChangePeriodStart={(v) => { setPeriodError(null); setPeriodStart(v); }}
         onChangePeriodEnd={(v) => { setPeriodError(null); setPeriodEnd(v); }}
@@ -983,7 +996,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           openPositions={openPositions}
           pendingOrders={pendingOrders}
           drawings={drawings}
-          readOnly={readOnly}
+          readOnly={effectiveReadOnly}
           onAddDrawing={handleAddDrawing}
           onDeleteDrawing={handleDeleteDrawing}
           onClearDrawings={handleClearDrawings}
@@ -1020,10 +1033,10 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
               canNext={canAdvance}
               timeframe={timeframe}
               onChangeTimeframe={setTimeframe}
-              readOnly={readOnly}
+              readOnly={effectiveReadOnly}
             />
           </Card>
-          {!readOnly && (
+          {!effectiveReadOnly && (
             <Card className="p-3 md:col-span-2">
               <OrderForm
                 onMarket={placeMarket}
@@ -1034,9 +1047,9 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
               />
             </Card>
           )}
-          {readOnly && (
+          {effectiveReadOnly && (
             <Card className="p-3 md:col-span-2 flex items-center justify-center text-sm text-muted-foreground">
-              {t("backtest.demoReadOnly")}
+              {readOnly ? t("backtest.demoReadOnly") : t("backtest.locked")}
             </Card>
           )}
         </div>
@@ -1046,7 +1059,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         <PendingOrdersCard
           orders={pendingOrders}
           onCancel={cancelPending}
-          readOnly={readOnly}
+          readOnly={effectiveReadOnly}
         />
       )}
 
@@ -1060,11 +1073,11 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           onUpdate={(id, patch) =>
             setOpenPositions((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
           }
-          readOnly={readOnly}
+          readOnly={effectiveReadOnly}
         />
       )}
 
-      <HistoryCard history={history} account={account} readOnly={readOnly} />
+      <HistoryCard history={history} account={account} readOnly={effectiveReadOnly} />
 
       <GameOverDialog
         open={gameOverOpen}
@@ -1078,7 +1091,19 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           setGameOverOpen(false);
           await reset();
         }}
-        onClose={() => setGameOverOpen(false)}
+        onCancel={() => {
+          // "Отмена": keep closed trades, lock the workspace. Clear open
+          // positions + pending orders so they don't linger as un-actionable
+          // ghosts on the chart — they were never persisted to the DB and
+          // the user explicitly chose to stop backtesting. Closed trades
+          // (the DB rows referenced by HistoryCard / Account.current_balance)
+          // are untouched. After this, the workspace is effectiveReadOnly so
+          // no further trading is possible until the user hits Reset.
+          setOpenPositions([]);
+          setPendingOrders([]);
+          setLocked(true);
+          setGameOverOpen(false);
+        }}
       />
     </div>
   );
@@ -1092,7 +1117,7 @@ function GameOverDialog({
   equity,
   currency,
   onResetAndRestart,
-  onClose,
+  onCancel,
 }: {
   open: boolean;
   balance: number;
@@ -1102,7 +1127,9 @@ function GameOverDialog({
   // Promise-returning callers — typing as ``() => void`` silently widens
   // Promise rejections into unhandled errors.
   onResetAndRestart: () => void | Promise<void>;
-  onClose: () => void;
+  // Locks the workspace (no further trading) but preserves all closed trades
+  // and the current chart state.
+  onCancel: () => void;
 }) {
   const t = useT();
   // Drives the title — "balance hit zero" vs "equity (mark-to-market) hit
@@ -1111,8 +1138,12 @@ function GameOverDialog({
   // means closed P&L has wiped them.
   const triggeredBy: "balance" | "equity" = balance <= 0 ? "balance" : "equity";
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+    // No-op onOpenChange + showCloseButton=false force the user to pick one
+    // of the two buttons. base-ui Dialog is fully controlled here, so ESC
+    // and click-outside attempts just trigger this handler — which does
+    // nothing — leaving ``open`` truthy.
+    <Dialog open={open} onOpenChange={() => { /* forced choice */ }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {triggeredBy === "balance"
@@ -1140,8 +1171,8 @@ function GameOverDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {t("common.close")}
+          <Button variant="outline" onClick={onCancel}>
+            {t("common.cancel")}
           </Button>
           <Button onClick={onResetAndRestart}>
             {t("backtest.gameOver.restart")}
