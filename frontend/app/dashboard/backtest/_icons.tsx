@@ -100,6 +100,36 @@ export function ShortIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+// Fixed-range volume profile — vertical bracket on the left + horizontal
+// bars of varying length emanating right, evoking the histogram. The
+// brackets read as "this is a ranged tool" (two time anchors) at a glance.
+export function VolumeProfileIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {/* Left bracket = the range's anchor edge */}
+      <path d="M4 3 L4 21" />
+      <path d="M3 3 L7 3" />
+      <path d="M3 21 L7 21" />
+      {/* Histogram bars of varying length — different widths suggest
+          a non-uniform volume distribution. */}
+      <line x1="6" y1="6"  x2="13" y2="6" />
+      <line x1="6" y1="9"  x2="17" y2="9" />
+      <line x1="6" y1="12" x2="20" y2="12" />
+      <line x1="6" y1="15" x2="15" y2="15" />
+      <line x1="6" y1="18" x2="11" y2="18" />
+    </svg>
+  );
+}
+
 export function FibIcon({ size = 16 }: { size?: number }) {
   return (
     <svg

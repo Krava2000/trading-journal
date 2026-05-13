@@ -119,7 +119,8 @@ export type DrawingType =
   | "horizontal"
   | "rectangle"
   | "fib"
-  | "text";
+  | "text"
+  | "volumeProfile";
 
 /** Per-level config for a fibonacci retracement drawing. ``value`` is the
  * ratio (0..2.618), ``enabled`` controls whether the level renders, and
@@ -166,6 +167,234 @@ export interface Drawing {
   thickness?: number;
   /** Font size in CSS pixels for ``type: "text"``. Undefined → 12. */
   fontSize?: number;
+  /** Per-drawing volume-profile config — only meaningful for
+   * ``type: "volumeProfile"``. Undefined → renderer uses defaults. */
+  volumeProfile?: VolumeProfileConfig;
+}
+
+// ── Volume profile ───────────────────────────────────────────────────────────
+
+/** Per-drawing settings for a fixed-range volume profile. Persisted in the
+ * Drawing payload so toggling buy/sell split or moving Value Area boundary
+ * sticks across reloads. */
+export interface VolumeProfileConfig {
+  /** Number of horizontal price buckets (rows in the histogram). */
+  rows: number;
+  /** Fraction of total volume that defines the Value Area (e.g. 0.7 = 70%). */
+  valueAreaPct: number;
+  /** Show the buy/sell color split inside each row. False = single color bars. */
+  showBuySellSplit: boolean;
+  /** Width of the histogram relative to the range rectangle's width (0..1). */
+  widthPct: number;
+}
+
+export const VOLUME_PROFILE_DEFAULTS: Readonly<VolumeProfileConfig> = Object.freeze({
+  rows: 50,
+  valueAreaPct: 0.7,
+  showBuySellSplit: true,
+  widthPct: 0.35,
+});
+
+export const VOLUME_PROFILE_ROW_MIN = 10;
+export const VOLUME_PROFILE_ROW_MAX = 200;
+
+/** One row of a computed volume profile. ``price`` is the row's MID-price;
+ * ``priceLow``/``priceHigh`` are the row's bucket bounds. ``buy``/``sell`` are
+ * the volume attributed to bullish/bearish candles (close>=open vs close<open)
+ * for that bucket. ``total`` = buy + sell. */
+export interface VolumeProfileRow {
+  priceLow: number;
+  priceHigh: number;
+  price: number;
+  buy: number;
+  sell: number;
+  total: number;
+}
+
+export interface VolumeProfileResult {
+  rows: VolumeProfileRow[];
+  /** Index into ``rows`` of the bucket carrying max volume (Point of Control). */
+  pocIndex: number;
+  /** Index of the lowest-price row in the Value Area. */
+  valLowIndex: number;
+  /** Index of the highest-price row in the Value Area. */
+  valHighIndex: number;
+  /** Max(row.total) across all rows — for normalizing the histogram width. */
+  maxRowVolume: number;
+  /** Sum of all volume in the range — useful for debugging / display. */
+  totalVolume: number;
+  /** Inclusive price bounds of the histogram (min low / max high in range). */
+  priceLow: number;
+  priceHigh: number;
+}
+
+/** Compute a fixed-range volume profile from OHLCV candles.
+ *
+ * Algorithm:
+ *  1. Filter candles whose open-time falls within [timeStart, timeEnd]
+ *     (inclusive on both ends — matches the visual range the user drew).
+ *  2. Find priceLow = min(candle.low), priceHigh = max(candle.high) across
+ *     the filtered range. Slice that range into ``rows`` equal-height buckets.
+ *  3. For each candle, distribute its ``volume`` uniformly across the
+ *     buckets that overlap [candle.low, candle.high]. Each bucket receives
+ *     ``volume * (overlap / candle_range)``. If the candle is a doji
+ *     (high == low), the whole volume goes into the single bucket that
+ *     contains that price.
+ *  4. Buy/sell split: a candle's whole volume is attributed to ``buy`` if
+ *     close >= open, else ``sell``. This is the standard approximation
+ *     (TradingView's "Up/Down Volume" split on single-source data).
+ *  5. POC = argmax(row.total). Value Area expands outward from the POC,
+ *     each step picking whichever adjacent row (above or below the current
+ *     band) carries more volume, until the band's cumulative volume crosses
+ *     ``valueAreaPct * totalVolume``.
+ *
+ * Returns empty rows + zero indices when no candles in range or rows < 1.
+ */
+export function computeVolumeProfile(
+  candles: ReadonlyArray<{ time: number; open: number; high: number; low: number; close: number; volume: number }>,
+  timeStart: number,
+  timeEnd: number,
+  rows: number,
+  valueAreaPct: number = 0.7,
+  // Hook for future "use tick-count when volume == 0" fallback. Not wired up
+  // for MVP — keeping the signature stable means we can add it without
+  // touching call sites.
+): VolumeProfileResult {
+  const empty: VolumeProfileResult = {
+    rows: [],
+    pocIndex: 0,
+    valLowIndex: 0,
+    valHighIndex: 0,
+    maxRowVolume: 0,
+    totalVolume: 0,
+    priceLow: 0,
+    priceHigh: 0,
+  };
+  const tLo = Math.min(timeStart, timeEnd);
+  const tHi = Math.max(timeStart, timeEnd);
+  if (rows < 1 || tHi <= tLo) return empty;
+  // Find price bounds and inrange candles in one pass.
+  let priceLow = Infinity;
+  let priceHigh = -Infinity;
+  const inRange: Array<{ low: number; high: number; volume: number; bullish: boolean }> = [];
+  for (const c of candles) {
+    if (c.time < tLo || c.time > tHi) continue;
+    if (c.low < priceLow) priceLow = c.low;
+    if (c.high > priceHigh) priceHigh = c.high;
+    inRange.push({
+      low: c.low,
+      high: c.high,
+      volume: c.volume,
+      bullish: c.close >= c.open,
+    });
+  }
+  if (inRange.length === 0 || !Number.isFinite(priceLow) || !Number.isFinite(priceHigh)) {
+    return empty;
+  }
+  // Degenerate (all flat) — collapse to one bucket.
+  if (priceHigh === priceLow) {
+    let buy = 0;
+    let sell = 0;
+    for (const c of inRange) {
+      if (c.bullish) buy += c.volume;
+      else sell += c.volume;
+    }
+    const total = buy + sell;
+    return {
+      rows: [{ priceLow, priceHigh, price: priceLow, buy, sell, total }],
+      pocIndex: 0,
+      valLowIndex: 0,
+      valHighIndex: 0,
+      maxRowVolume: total,
+      totalVolume: total,
+      priceLow,
+      priceHigh,
+    };
+  }
+  const bucketHeight = (priceHigh - priceLow) / rows;
+  const bucketsBuy = new Array<number>(rows).fill(0);
+  const bucketsSell = new Array<number>(rows).fill(0);
+  for (const c of inRange) {
+    const candleRange = c.high - c.low;
+    // Doji-style bar — pin all volume to the bucket containing the price.
+    if (candleRange <= 0) {
+      const idx = Math.min(rows - 1, Math.max(0, Math.floor((c.low - priceLow) / bucketHeight)));
+      if (c.bullish) bucketsBuy[idx] += c.volume;
+      else bucketsSell[idx] += c.volume;
+      continue;
+    }
+    // Find bucket index span this candle touches.
+    const loIdx = Math.max(0, Math.floor((c.low - priceLow) / bucketHeight));
+    const hiIdx = Math.min(rows - 1, Math.floor((c.high - priceLow) / bucketHeight));
+    for (let i = loIdx; i <= hiIdx; i++) {
+      const bLo = priceLow + i * bucketHeight;
+      const bHi = bLo + bucketHeight;
+      const overlap = Math.min(c.high, bHi) - Math.max(c.low, bLo);
+      if (overlap <= 0) continue;
+      const share = c.volume * (overlap / candleRange);
+      if (c.bullish) bucketsBuy[i] += share;
+      else bucketsSell[i] += share;
+    }
+  }
+  const out: VolumeProfileRow[] = new Array(rows);
+  let pocIdx = 0;
+  let maxRowVolume = 0;
+  let totalVolume = 0;
+  for (let i = 0; i < rows; i++) {
+    const bLo = priceLow + i * bucketHeight;
+    const bHi = bLo + bucketHeight;
+    const buy = bucketsBuy[i];
+    const sell = bucketsSell[i];
+    const total = buy + sell;
+    out[i] = { priceLow: bLo, priceHigh: bHi, price: (bLo + bHi) / 2, buy, sell, total };
+    if (total > maxRowVolume) {
+      maxRowVolume = total;
+      pocIdx = i;
+    }
+    totalVolume += total;
+  }
+  return {
+    rows: out,
+    pocIndex: pocIdx,
+    ...computeValueArea(out, pocIdx, totalVolume, valueAreaPct),
+    maxRowVolume,
+    totalVolume,
+    priceLow,
+    priceHigh,
+  };
+}
+
+/** Expand a Value Area band outward from the POC: each step picks the
+ * denser of the two adjacent rows (or extends to the only available side
+ * at the band's edge) and adds it to the band. Stops once cumulative
+ * volume crosses ``valueAreaPct * totalVolume``. The TradingView/Sierra
+ * convention is "next-two-rows on the denser side"; we use the simpler
+ * "next-one-row" form here which matches most volume-profile libraries
+ * and is visually indistinguishable at typical row counts. */
+function computeValueArea(
+  rows: ReadonlyArray<VolumeProfileRow>,
+  pocIndex: number,
+  totalVolume: number,
+  valueAreaPct: number,
+): { valLowIndex: number; valHighIndex: number } {
+  if (rows.length === 0) return { valLowIndex: 0, valHighIndex: 0 };
+  const target = totalVolume * valueAreaPct;
+  let low = pocIndex;
+  let high = pocIndex;
+  let acc = rows[pocIndex].total;
+  while (acc < target && (low > 0 || high < rows.length - 1)) {
+    const above = high < rows.length - 1 ? rows[high + 1].total : -1;
+    const below = low > 0 ? rows[low - 1].total : -1;
+    if (above < 0 && below < 0) break;
+    if (above >= below) {
+      high++;
+      acc += rows[high].total;
+    } else {
+      low--;
+      acc += rows[low].total;
+    }
+  }
+  return { valLowIndex: low, valHighIndex: high };
 }
 
 /** Discrete thickness options the settings dialog exposes. Stored as

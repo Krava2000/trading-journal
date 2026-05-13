@@ -38,6 +38,7 @@ import {
   RectangleIcon,
   ShortIcon,
   TrendlineIcon,
+  VolumeProfileIcon,
 } from "./_icons";
 import {
   DRAWING_DEFAULT_COLOR,
@@ -59,14 +60,16 @@ import {
   Indicator,
   OpenPosition,
   PendingOrder,
+  VOLUME_PROFILE_DEFAULTS,
   computeEMA,
   computeSMA,
+  computeVolumeProfile,
 } from "@/lib/backtest";
 import type { Candle } from "@/lib/types";
 import { useT } from "@/lib/useT";
 import { useThemeStore } from "@/store/theme";
 
-type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text";
+type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text" | "volumeProfile";
 
 // Renderer aliases — single source of truth lives in ``_drawing_ui.tsx``,
 // keeping the dialog's swatch always identical to the rendered drawing.
@@ -508,7 +511,7 @@ export default function BacktestChart({
         setTextDraft("");
         return;
       }
-      // Two-point tools (trendline, rectangle, fib).
+      // Two-point tools (trendline, rectangle, fib, volumeProfile).
       if (draftPoint == null) {
         setDraftPoint(point);
       } else {
@@ -868,6 +871,11 @@ export default function BacktestChart({
     chart: chartRef.current,
     series: seriesRef.current,
     container: containerRef.current,
+    // Visible candles (fully-revealed + partial). Volume-profile drawings
+    // need this to slice OHLCV by time range. ``visible`` is the same array
+    // the candlestick series renders, so the profile always matches what
+    // the user actually sees.
+    candles: visible,
     onSelect: setSelectedId,
     onStartDrag: (drawingId, pointIndex) => {
       dragRef.current = { kind: "point", drawingId, pointIndex };
@@ -912,6 +920,25 @@ export default function BacktestChart({
       const y = yOf(d.points[0].price);
       if (x == null || y == null) return null;
       return { left: x, top: y };
+    }
+    if (d.type === "volumeProfile") {
+      // For the volume profile, the user's click-Y on the chart is
+      // typically mid-action, not above the histogram — anchoring the
+      // floating toolbar to it lands the toolbar on top of the bars.
+      // Anchor instead to the top of the histogram's natural price range
+      // (yOf(priceHigh)) at the range's horizontal midpoint, so the
+      // toolbar floats just above the bars where it's visible.
+      const x1 = xOf(d.points[0].time);
+      const x2 = xOf(d.points[1].time);
+      if (x1 == null || x2 == null) return null;
+      const tLo = Math.min(d.points[0].time, d.points[1].time);
+      const tHi = Math.max(d.points[0].time, d.points[1].time);
+      const cfg = { ...VOLUME_PROFILE_DEFAULTS, ...(d.volumeProfile ?? {}) };
+      const prof = computeVolumeProfile(visible, tLo, tHi, cfg.rows, cfg.valueAreaPct);
+      const yTop = prof.rows.length > 0 ? yOf(prof.priceHigh) : null;
+      // Fallback to a fixed offset from the top when the range is empty —
+      // still gives the user a reachable toolbar.
+      return { left: (x1 + x2) / 2, top: yTop ?? 24 };
     }
     if (d.points.length >= 2) {
       const x1 = xOf(d.points[0].time);
@@ -1379,6 +1406,7 @@ function DrawingToolbar({
     { id: "horizontal", icon: HorizontalLineIcon, label: t("backtest.draw.horizontal") },
     { id: "rectangle", icon: RectangleIcon, label: t("backtest.draw.rectangle") },
     { id: "fib", icon: FibIcon, label: t("backtest.draw.fib") },
+    { id: "volumeProfile", icon: VolumeProfileIcon, label: t("backtest.draw.volumeProfile") },
     { id: "text", icon: Type, label: t("backtest.draw.text") },
   ];
   return (
@@ -1943,6 +1971,7 @@ function renderDrawingOverlay({
   chart,
   series,
   container,
+  candles,
   onSelect,
   onStartDrag,
   onStartMoveDrag,
@@ -1956,6 +1985,7 @@ function renderDrawingOverlay({
   chart: IChartApi | null;
   series: ISeriesApi<"Candlestick"> | null;
   container: HTMLDivElement | null;
+  candles: Candle[];
   onSelect: (id: string) => void;
   onStartDrag: (drawingId: string, pointIndex: number) => void;
   // Begin translating the entire drawing. The cursor point at mousedown is
@@ -2107,6 +2137,133 @@ function renderDrawingOverlay({
         </g>
       );
     }
+    if (d.type === "volumeProfile") {
+      const x1 = xOf(d.points[0].time);
+      const x2 = xOf(d.points[1].time);
+      if (x1 == null || x2 == null) return null;
+      const left = Math.min(x1, x2);
+      const right = Math.max(x1, x2);
+      const rangeWidth = right - left;
+      if (rangeWidth < 2) return null;
+      const cfg = { ...VOLUME_PROFILE_DEFAULTS, ...(d.volumeProfile ?? {}) };
+      const tLo = Math.min(d.points[0].time, d.points[1].time);
+      const tHi = Math.max(d.points[0].time, d.points[1].time);
+      const profile = computeVolumeProfile(candles, tLo, tHi, cfg.rows, cfg.valueAreaPct);
+      if (profile.rows.length === 0 || profile.maxRowVolume === 0) {
+        // Empty range — render the bounding rect so the user can still see
+        // what they drew (and drag it to a range that has candles).
+        return (
+          <g key={d.id} className="pointer-events-auto" style={{ cursor: selected ? "move" : "pointer" }} onMouseDown={beginMove}>
+            <rect x={left} y={0} width={rangeWidth} height={height} fill={stroke} fillOpacity={0.04} stroke={stroke} strokeDasharray="2 4" strokeWidth={1} />
+          </g>
+        );
+      }
+      // Map each row's price bucket to chart-y coordinates. Top of the
+      // bucket = priceHigh's y; bottom = priceLow's y. Skip rows whose
+      // bucket falls off-screen (yOf returned null).
+      const histWidth = Math.max(20, rangeWidth * cfg.widthPct);
+      const COLOR_BUY = "#26a69a";   // teal, matches TradingView default
+      const COLOR_SELL = "#ef5350";  // soft red
+      const POC_HIGHLIGHT = "#ff9800"; // orange, distinct from buy/sell
+      // Background tint over the whole range. Subtle — the chart still
+      // dominates; the tint just signals "this region is selected".
+      // ``pointerEvents: none`` so clicks inside the range but OUTSIDE
+      // the histogram bars don't select/drag the drawing. Only the bars
+      // themselves are interactive — matches the user's expectation of
+      // "click the profile to grab the profile".
+      const bg = (
+        <rect
+          x={left}
+          y={0}
+          width={rangeWidth}
+          height={height}
+          fill={stroke}
+          fillOpacity={0.04}
+          stroke={stroke}
+          strokeOpacity={selected ? 0.5 : 0.2}
+          strokeDasharray="2 4"
+          strokeWidth={1}
+          style={{ pointerEvents: "none" }}
+        />
+      );
+      const bars: React.ReactNode[] = [];
+      // Bars anchor to the LEFT edge of the range; they grow rightward.
+      // That's the TradingView default for "FRVP" — bars sit at the start
+      // of the selected range, leaving the price action to their right.
+      for (let i = 0; i < profile.rows.length; i++) {
+        const row = profile.rows[i];
+        if (row.total === 0) continue;
+        const yTop = yOf(row.priceHigh);
+        const yBot = yOf(row.priceLow);
+        if (yTop == null || yBot == null) continue;
+        const top = Math.min(yTop, yBot);
+        const barH = Math.max(1, Math.abs(yBot - yTop) - 0.5);
+        const totalWidth = (row.total / profile.maxRowVolume) * histWidth;
+        const insideVA = i >= profile.valLowIndex && i <= profile.valHighIndex;
+        const isPoc = i === profile.pocIndex;
+        // Opacity: POC full, inside VA medium, outside VA light. Matches
+        // the screenshot's deeper-color-near-POC convention.
+        const opacity = isPoc ? 0.95 : insideVA ? 0.7 : 0.35;
+        // Selection visual: when the drawing is selected, brighten the
+        // bars and add a thin outline in the selection color so the user
+        // can clearly tell the drawing is active. Without this, the only
+        // selection cue was the bg rect's outline, which is easy to miss.
+        const barOpacity = selected ? Math.min(1, opacity + 0.15) : opacity;
+        const barStroke = selected ? DRAWING_SELECTED_COLOR : "none";
+        const barStrokeOpacity = selected ? 0.6 : 0;
+        if (cfg.showBuySellSplit) {
+          const buyWidth = (row.buy / profile.maxRowVolume) * histWidth;
+          const sellWidth = (row.sell / profile.maxRowVolume) * histWidth;
+          // Stack buy first (closest to anchor) then sell, like TradingView.
+          bars.push(
+            <g key={`${d.id}-r${i}`}>
+              {buyWidth > 0 && (
+                <rect x={left} y={top} width={buyWidth} height={barH}
+                  fill={isPoc ? POC_HIGHLIGHT : COLOR_BUY} fillOpacity={barOpacity}
+                  stroke={barStroke} strokeOpacity={barStrokeOpacity} strokeWidth={selected ? 0.5 : 0} />
+              )}
+              {sellWidth > 0 && (
+                <rect x={left + buyWidth} y={top} width={sellWidth} height={barH}
+                  fill={isPoc ? POC_HIGHLIGHT : COLOR_SELL} fillOpacity={barOpacity}
+                  stroke={barStroke} strokeOpacity={barStrokeOpacity} strokeWidth={selected ? 0.5 : 0} />
+              )}
+            </g>,
+          );
+        } else {
+          bars.push(
+            <rect key={`${d.id}-r${i}`} x={left} y={top} width={totalWidth} height={barH}
+              fill={isPoc ? POC_HIGHLIGHT : COLOR_BUY} fillOpacity={barOpacity}
+              stroke={barStroke} strokeOpacity={barStrokeOpacity} strokeWidth={selected ? 0.5 : 0} />,
+          );
+        }
+      }
+      // POC horizontal line — anchored to the LEFT edge of the range (where
+      // the histogram bars begin) and extended to the right edge of the
+      // chart, matching the TradingView FRVP convention. Only the POC is
+      // shown; VAH/VAL are conveyed via the histogram's row opacity (inside
+      // VA = darker, outside = lighter), which keeps the chart from getting
+      // cluttered with extra horizontal lines.
+      const pocY = yOf(profile.rows[profile.pocIndex].price);
+      const refLines: React.ReactNode[] = [];
+      if (pocY != null) {
+        // ``pointerEvents: none`` — the POC line extends from the
+        // histogram all the way to the chart's right edge, well past the
+        // drawing's "body". A user clicking somewhere on that extension
+        // wouldn't expect it to select the histogram.
+        refLines.push(
+          <line key={`${d.id}-poc`} x1={left} y1={pocY} x2={width} y2={pocY}
+            stroke={POC_HIGHLIGHT} strokeWidth={1.5}
+            style={{ pointerEvents: "none" }} />,
+        );
+      }
+      return (
+        <g key={d.id} className="pointer-events-auto" style={{ cursor: selected ? "move" : "pointer" }} onMouseDown={beginMove}>
+          {bg}
+          {bars}
+          {refLines}
+        </g>
+      );
+    }
     if (d.type === "text") {
       const x = xOf(d.points[0].time);
       const y = yOf(d.points[0].price);
@@ -2122,7 +2279,7 @@ function renderDrawingOverlay({
 
   const ghost = (() => {
     if (!draftPoint || !hoverPoint) return null;
-    if (tool !== "trendline" && tool !== "rectangle" && tool !== "fib") return null;
+    if (tool !== "trendline" && tool !== "rectangle" && tool !== "fib" && tool !== "volumeProfile") return null;
     return drawingNode({
       id: "__ghost__",
       type: tool,
@@ -2139,6 +2296,34 @@ function renderDrawingOverlay({
       if (selectedDrawing.type === "horizontal") {
         const y = yOf(selectedDrawing.points[0].price);
         if (y != null) positions.push({ x: width - 16, y, pointIndex: 0 });
+      } else if (selectedDrawing.type === "volumeProfile") {
+        // Volume-profile points only carry time information — the price
+        // is unused (priceLow/priceHigh are derived from the candle data).
+        // Rendering handles at the point's raw Y would let the user drag
+        // them vertically with no visible effect on the histogram, looking
+        // broken. Snap each handle's Y to the histogram's natural corners
+        // (priceHigh for one, priceLow for the other) so the handles read
+        // as "drag the time edges of this range" and vertical drag motion
+        // is visually absorbed back to the corner on next render.
+        const tLo = Math.min(selectedDrawing.points[0].time, selectedDrawing.points[1].time);
+        const tHi = Math.max(selectedDrawing.points[0].time, selectedDrawing.points[1].time);
+        const cfg = { ...VOLUME_PROFILE_DEFAULTS, ...(selectedDrawing.volumeProfile ?? {}) };
+        const prof = computeVolumeProfile(candles, tLo, tHi, cfg.rows, cfg.valueAreaPct);
+        const yHi = prof.rows.length > 0 ? yOf(prof.priceHigh) : null;
+        const yLo = prof.rows.length > 0 ? yOf(prof.priceLow) : null;
+        // Fallback if range is empty (no candles): park handles a quarter
+        // of the way down/up from the chart edges. Still draggable.
+        const yTop = yHi ?? height * 0.2;
+        const yBot = yLo ?? height * 0.8;
+        // Map each point to its corresponding visual corner. Point[0] sits
+        // on the left edge → top corner; point[1] on the right → bottom.
+        // If the user drew right-to-left, swap so the visible handles still
+        // line up with their underlying points.
+        const drawnLtoR = selectedDrawing.points[0].time <= selectedDrawing.points[1].time;
+        const x0 = xOf(selectedDrawing.points[0].time);
+        const x1 = xOf(selectedDrawing.points[1].time);
+        if (x0 != null) positions.push({ x: x0, y: drawnLtoR ? yTop : yBot, pointIndex: 0 });
+        if (x1 != null) positions.push({ x: x1, y: drawnLtoR ? yBot : yTop, pointIndex: 1 });
       } else {
         selectedDrawing.points.forEach((p, idx) => {
           const x = xOf(p.time);
