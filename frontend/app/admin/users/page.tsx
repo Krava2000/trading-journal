@@ -267,10 +267,12 @@ export default function AdminUsersPage() {
                               bybit: "bg-orange-900/50 text-orange-300 border-transparent",
                               ctrader: "bg-sky-900/50 text-sky-300 border-transparent",
                               manual: "bg-muted text-muted-foreground border-transparent",
+                              backtest: "bg-purple-900/50 text-purple-300 border-transparent",
                             };
                             const LABEL: Record<string, string> = {
                               mt5: "MT5", binance: "Binance", bybit: "Bybit",
                               ctrader: "cTrader", manual: "Manual",
+                              backtest: "Backtest",
                             };
                             return Object.entries(counts).map(([p, n]) => (
                               <Badge key={p} className={`${STYLE[p] ?? STYLE.manual} text-[10px] px-1.5`}>

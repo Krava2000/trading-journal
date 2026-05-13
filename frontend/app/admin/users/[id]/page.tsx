@@ -110,11 +110,17 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
           <CardContent className="p-5">
             <p className="text-sm font-semibold text-muted-foreground mb-3">Accounts</p>
             <div className="space-y-2">
-              {user.accounts.map((acc: { id: number; name: string; account_type: string; initial_balance: number; current_balance: number | null; trade_count: number }) => (
+              {user.accounts.map((acc: { id: number; name: string; account_type: string; is_backtest?: boolean; initial_balance: number; current_balance: number | null; trade_count: number }) => (
                 <div key={acc.id} className="flex items-center justify-between text-sm py-2 border-b border-border/50 last:border-0">
                   <div>
                     <span className="font-medium">{acc.name}</span>
-                    <Badge variant="outline" className="ml-2 text-xs">{acc.account_type}</Badge>
+                    {/* Backtest takes precedence — it's a workspace mode, not
+                        a broker classification. is_backtest accounts always
+                        carry an account_type (defaulted to "real"), but the
+                        user only ever thinks of them as their backtest. */}
+                    <Badge variant="outline" className="ml-2 text-xs">
+                      {acc.is_backtest ? t("backtest.typeLabel") : acc.account_type}
+                    </Badge>
                   </div>
                   <div className="text-right text-muted-foreground">
                     ${(acc.current_balance ?? acc.initial_balance).toLocaleString()} · {acc.trade_count} trades

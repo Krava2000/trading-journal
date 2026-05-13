@@ -247,7 +247,7 @@ const MAPPABLE_FIELDS = [
 type ImportStep = "upload" | "mapping" | "done";
 
 function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, initialFile, initialCurrency }: {
-  accounts: { id: number; name: string; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
+  accounts: { id: number; name: string; is_backtest?: boolean; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
@@ -938,10 +938,18 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importAccount")}</Label>
             <Select value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
               <SelectTrigger className="w-full">
-                <SelectValue placeholder={t("trades.importSelectAccount")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.importSelectAccount"); }}</SelectValue>
+                <SelectValue placeholder={t("trades.importSelectAccount")}>{(value: string) => {
+                  const a = accounts.find(x => String(x.id) === value);
+                  if (!a) return t("trades.importSelectAccount");
+                  return a.is_backtest ? `${a.name} (${t("backtest.typeLabel")})` : a.name;
+                }}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {accounts.map((a) => (
+                {/* Backtest accounts are filtered out — CSV import into a
+                    replay-mode account would mix synthetic and imported
+                    trades and break the workspace's reset/equity tracking.
+                    Backend also rejects (see /trades/import-csv). */}
+                {accounts.filter((a) => !a.is_backtest).map((a) => (
                   <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -1581,7 +1589,11 @@ function TradesPageContent() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" label={t("trades.allAccounts")}>{t("trades.allAccounts")}</SelectItem>
-            {accounts.map((a) => (
+            {/* Backtest accounts live in their own workspace; surfacing
+                them here would either show nothing (default trades query
+                excludes is_backtest) or leak replay trades into the main
+                trades view if the user picks one. Filter them out. */}
+            {accounts.filter((a) => !a.is_backtest).map((a) => (
               <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
             ))}
           </SelectContent>

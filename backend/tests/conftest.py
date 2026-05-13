@@ -15,8 +15,22 @@ TestSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # SQLite has foreign-key enforcement OFF by default. Production (Postgres)
 # is always-on. Tests would silently leak orphans on bulk deletes — and the
 # test would still pass. Force-on so the test environment behaves like prod.
+#
+# Belt-and-suspenders: ``connect`` fires only when a new underlying DBAPI
+# connection is created. Pooled checkouts reuse existing connections — if
+# any code path (eg the teardown PRAGMA toggle below) left a connection
+# with FK=OFF, subsequent tests would silently pick it up. The ``checkout``
+# listener re-asserts FK=ON every time a connection leaves the pool, which
+# fixes order-dependent cascade-delete failures we saw in CI.
 @event.listens_for(engine, "connect")
 def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
+@event.listens_for(engine, "checkout")
+def _enable_sqlite_foreign_keys_on_checkout(dbapi_connection, _connection_record, _connection_proxy):
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.close()

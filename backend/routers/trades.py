@@ -2294,6 +2294,13 @@ async def import_csv(
     """Импорт сделок из MT5 (xlsx/HTML/XML/CSV) или Binance/Bybit Futures (CSV)."""
     check_not_demo(user)
     account = _check_account(account_id, user, db)
+    # Backtest accounts get their trades from the Backtest workspace's
+    # replay engine — mixing them with imported broker trades would break
+    # both the equity math and the user's mental model. The frontend
+    # filters them out of the picker but a hand-crafted POST would slip
+    # through without this gate.
+    if account.is_backtest:
+        raise HTTPException(status_code=400, detail="Cannot import trades into a backtest account")
     import_currency = currency or account.currency or "USD"
 
     content = await file.read()
@@ -3241,6 +3248,11 @@ async def import_mapped(
     import json as _json
     check_not_demo(user)
     account = _check_account(account_id, user, db)
+    # Mirror the same backtest-account gate as /import-csv. Backtest accounts
+    # are populated by the replay engine; importing through mapped-CSV would
+    # corrupt their equity math.
+    if account.is_backtest:
+        raise HTTPException(status_code=400, detail="Cannot import trades into a backtest account")
     import_currency = currency or account.currency or "USD"
 
     try:

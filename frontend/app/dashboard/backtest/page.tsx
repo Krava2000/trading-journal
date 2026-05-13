@@ -18,6 +18,13 @@ import {
 import PlanGate from "@/components/PlanGate";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -142,9 +149,41 @@ function BacktestInner() {
 
   const [accountId, setAccountId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  // Live equity reported by the workspace child. Tracked here so the header
+  // can sit balance + equity side-by-side. ``null`` when the workspace
+  // hasn't reported yet (account switch, before first price loads).
+  const [equity, setEquity] = useState<number | null>(null);
+  const handleEquityChange = useCallback((next: number | null) => {
+    setEquity(next);
+  }, []);
+  // Latest reset() pointer published by the active workspace. Stored in a
+  // ref (not state) because re-rendering on every reset-fn change would
+  // be wasteful — the parent only calls it imperatively from a click handler.
+  const resetFnRef = useRef<(() => Promise<void>) | null>(null);
+  const handleRegisterReset = useCallback((fn: () => Promise<void>) => {
+    resetFnRef.current = fn;
+  }, []);
+  const triggerHeaderReset = useCallback(async () => {
+    // Workspace's reset() already shows a confirm dialog and handles the
+    // DELETE /accounts/{id}/trades + cache invalidation. Header button just
+    // forwards through.
+    await resetFnRef.current?.();
+  }, []);
   // Derive active account: explicit selection wins, else first backtest account.
   // Done at render time so we don't need an effect to initialize state.
   const activeAccountId = accountId ?? backtestAccounts[0]?.id ?? null;
+  // Account switch remounts the workspace (keyed by id) but the parent's
+  // ``equity`` state would still hold the previous account's value until
+  // the new workspace's first effect-flush. That'd flash a stale number
+  // in the header for one frame. Clear *during render* on id change — this
+  // is the React-recommended pattern for derived-from-props resets (see
+  // "You Might Not Need an Effect"). Sidesteps the set-state-in-effect
+  // lint and avoids the extra render an effect would add.
+  const lastEquityAccountIdRef = useRef(activeAccountId);
+  if (lastEquityAccountIdRef.current !== activeAccountId) {
+    lastEquityAccountIdRef.current = activeAccountId;
+    setEquity(null);
+  }
 
   if (accountsLoading) {
     return (
@@ -203,18 +242,57 @@ function BacktestInner() {
             {t("backtest.newAccount")}
           </Button>
         )}
-        <div className="ml-auto text-sm">
-          <span className="text-muted-foreground">{t("backtest.balance")}: </span>
-          <span className="font-semibold tabular-nums">
-            {(activeAccount.current_balance ?? activeAccount.initial_balance).toFixed(2)}{" "}
-            {activeAccount.currency}
-          </span>
+        <div className="ml-auto flex items-center gap-4 text-sm">
+          {/* Header-level Reset — convenience duplicate of SetupRow's Reset.
+              The user wanted it near Balance/Equity so it's reachable while
+              they're focused on the running session, not just before/after
+              Start. Hidden for demo (DB mutation, 403s). The underlying
+              reset() call shows its own confirm dialog. */}
+          {!isDemo && (
+            <Button size="sm" variant="outline" onClick={triggerHeaderReset}>
+              {t("backtest.reset")}
+            </Button>
+          )}
+          <div>
+            <span className="text-muted-foreground">{t("backtest.balance")}: </span>
+            <span className="font-semibold tabular-nums">
+              {(activeAccount.current_balance ?? activeAccount.initial_balance).toFixed(2)}{" "}
+              {activeAccount.currency}
+            </span>
+          </div>
+          {/* Equity = balance + unrealized PnL of open positions, computed
+              live by the workspace as the chart advances or SL/TP move.
+              Colored green/red relative to balance so the user gets a
+              quick "am I in profit on open positions?" read. */}
+          <div>
+            <span className="text-muted-foreground">{t("backtest.equity")}: </span>
+            {(() => {
+              const balance = activeAccount.current_balance ?? activeAccount.initial_balance;
+              const eq = equity ?? balance;
+              // Tolerance: a position at break-even still has tiny non-zero
+              // PnL (fx round-trip, contract-size math) — rendering that as
+              // green/red is noise. Stay neutral within half a cent.
+              const delta = eq - balance;
+              const tone = delta > 0.005 ? "text-green-600" : delta < -0.005 ? "text-red-600" : "";
+              return (
+                <span className={`font-semibold tabular-nums ${tone}`}>
+                  {eq.toFixed(2)} {activeAccount.currency}
+                </span>
+              );
+            })()}
+          </div>
         </div>
       </div>
 
       {/* Remount the workspace when switching accounts so internal state
           re-initializes from the new account's localStorage session. */}
-      <BacktestWorkspace key={activeAccount.id} account={activeAccount} readOnly={isDemo} />
+      <BacktestWorkspace
+        key={activeAccount.id}
+        account={activeAccount}
+        readOnly={isDemo}
+        onEquityChange={handleEquityChange}
+        onRegisterReset={handleRegisterReset}
+      />
 
       <CreateAccountDialog
         open={createOpen}
@@ -242,7 +320,21 @@ function shiftDateBack(dateIso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: boolean }) {
+function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset }: {
+  account: Account;
+  readOnly: boolean;
+  // Reports live equity (balance + unrealized PnL of open positions) up to
+  // the parent so the header can show it side-by-side with the static
+  // balance. Fires on every position/price change. ``null`` means we
+  // don't have enough data to compute yet (no price loaded).
+  onEquityChange: (equity: number | null) => void;
+  // Hands the workspace's ``reset`` function up to the parent so the
+  // header-area Reset button can invoke it without lifting all of the
+  // workspace's local state (started/openPositions/etc) up too. The
+  // parent stashes the latest pointer in a ref and the button calls
+  // through that. The reset has its own confirm dialog built-in.
+  onRegisterReset: (resetFn: () => Promise<void>) => void;
+}) {
   // Demo defaults — auto-start with a 30-day window ending today (covers
   // the seeded ~2-week trade range with margin), playhead at periodEnd so
   // every candle is revealed. Effectively "look at the finished backtest"
@@ -454,7 +546,7 @@ function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: 
     setStarted(true);
   };
 
-  const reset = async () => {
+  const reset = useCallback(async () => {
     const ok = await confirm({
       title: t("backtest.reset"),
       description: t("backtest.resetConfirm"),
@@ -464,10 +556,25 @@ function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: 
     if (!ok) return;
     // Single bulk-delete endpoint (one DB transaction on the backend) instead
     // of one DELETE per trade — a long backtest session may have hundreds.
-    api.delete(`/accounts/${account.id}/trades`).then(() => {
-      queryClient.invalidateQueries({ queryKey: ["trades"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-    });
+    // ``await`` matters: if we proceed to setStarted(false) before the DB
+    // catches up, useAccounts() could still see the pre-reset balance and
+    // a chained game-over check (e.g. user clicks Start immediately) would
+    // re-fire against stale data.
+    try {
+      await api.delete(`/accounts/${account.id}/trades`);
+    } catch (e) {
+      console.error("[backtest] reset DELETE failed", e);
+      // Surface so the user knows the DB still has trades — local state
+      // below would otherwise quietly diverge.
+      if (typeof window !== "undefined") {
+        window.alert(t("backtest.saveTradeFailed"));
+      }
+      return;
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["trades"] }),
+      queryClient.invalidateQueries({ queryKey: ["accounts"] }),
+    ]);
     clearSession(account.id);
     setStarted(false);
     setCurrentTime(null);
@@ -475,7 +582,16 @@ function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: 
     setPendingOrders([]);
     setDrawings([]);
     setIndicators([]);
-  };
+    setGameOverShown(false);
+    setGameOverOpen(false);
+  }, [confirm, t, account.id]);
+
+  // Publish the latest ``reset`` reference up to the parent. With reset now
+  // stable via useCallback, the effect re-runs only when its identity
+  // genuinely changes (account switch), not on every render tick.
+  useEffect(() => {
+    onRegisterReset(reset);
+  }, [reset, onRegisterReset]);
 
   // Close a position via POST /trades/ with source="backtest".
   const persistClose = async (
@@ -688,6 +804,47 @@ function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: 
     : visibleCount > 0
       ? candles[visibleCount - 1].close
       : null;
+
+  // Live equity = balance committed to DB + unrealized PnL on open
+  // positions at currentPrice. Updates as the chart advances or the user
+  // drags SL/TP. Reported up to the header via onEquityChange so balance
+  // and equity sit next to each other.
+  const baseBalance = account.current_balance ?? account.initial_balance;
+  const equity = useMemo(() => {
+    if (openPositions.length === 0) return baseBalance;
+    if (currentPrice == null) return baseBalance;
+    let unrealized = 0;
+    for (const pos of openPositions) {
+      unrealized += computePnL(symbol, pos.direction, pos.entry_price, currentPrice, pos.lots, fxRates);
+    }
+    return baseBalance + unrealized;
+  }, [openPositions, currentPrice, baseBalance, symbol, fxRates]);
+  useEffect(() => {
+    onEquityChange(equity);
+  }, [equity, onEquityChange]);
+
+  // Game-over detection: triggers when balance OR live equity drops to ≤ 0.
+  // Modal pops up once per "fall" — dismissing it sets ``gameOverShown`` so
+  // the user can keep tweaking (e.g. closing positions to recover) without
+  // the dialog re-firing on every tick. Reset clears the flag.
+  //
+  // Gated on ``currentPrice != null`` so it doesn't fire while candles are
+  // still loading (equity would be ``baseBalance`` then, but if baseBalance
+  // happens to be 0 because TanStack hasn't refetched after a Reset yet,
+  // we'd pop the modal during a stale-data window). The currentPrice check
+  // is a proxy for "we have a real session running".
+  const [gameOverOpen, setGameOverOpen] = useState(false);
+  const [gameOverShown, setGameOverShown] = useState(false);
+  useEffect(() => {
+    if (!started || readOnly) return;
+    if (gameOverShown) return;
+    if (currentPrice == null) return;
+    const isOver = baseBalance <= 0 || equity <= 0;
+    if (isOver) {
+      setGameOverOpen(true);
+      setGameOverShown(true);
+    }
+  }, [baseBalance, equity, started, readOnly, gameOverShown, currentPrice]);
 
   // Market order = fill instantly at current price. (Real brokers fill on
   // the next tick; without sub-bar data, "close of the current segment" is
@@ -908,7 +1065,90 @@ function BacktestWorkspace({ account, readOnly }: { account: Account; readOnly: 
       )}
 
       <HistoryCard history={history} account={account} readOnly={readOnly} />
+
+      <GameOverDialog
+        open={gameOverOpen}
+        balance={baseBalance}
+        equity={equity}
+        currency={account.currency}
+        onResetAndRestart={async () => {
+          // Reset already wipes trades, clears session, and re-shows SetupRow.
+          // The confirm dialog inside reset() doubles as the user's chance to
+          // back out, so we don't need an extra one here.
+          setGameOverOpen(false);
+          await reset();
+        }}
+        onClose={() => setGameOverOpen(false)}
+      />
     </div>
+  );
+}
+
+// ── Game-over modal shown when balance or live equity hits ≤ 0 ───────────────
+
+function GameOverDialog({
+  open,
+  balance,
+  equity,
+  currency,
+  onResetAndRestart,
+  onClose,
+}: {
+  open: boolean;
+  balance: number;
+  equity: number;
+  currency: string;
+  // ``async () => { await reset(); }`` flows in from the parent, so accept
+  // Promise-returning callers — typing as ``() => void`` silently widens
+  // Promise rejections into unhandled errors.
+  onResetAndRestart: () => void | Promise<void>;
+  onClose: () => void;
+}) {
+  const t = useT();
+  // Drives the title — "balance hit zero" vs "equity (mark-to-market) hit
+  // zero" feels different to the user. Equity dropping while balance is
+  // still positive means open positions can recover; balance dropping
+  // means closed P&L has wiped them.
+  const triggeredBy: "balance" | "equity" = balance <= 0 ? "balance" : "equity";
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {triggeredBy === "balance"
+              ? t("backtest.gameOver.balanceTitle")
+              : t("backtest.gameOver.equityTitle")}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">
+            {t("backtest.gameOver.body")}
+          </p>
+          <div className="grid grid-cols-2 gap-2 pt-2">
+            <div>
+              <div className="text-xs text-muted-foreground">{t("backtest.balance")}</div>
+              <div className={`tabular-nums font-semibold ${balance < 0 ? "text-red-600" : ""}`}>
+                {balance.toFixed(2)} {currency}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-muted-foreground">{t("backtest.equity")}</div>
+              <div className={`tabular-nums font-semibold ${equity < 0 ? "text-red-600" : ""}`}>
+                {equity.toFixed(2)} {currency}
+              </div>
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          <Button onClick={onResetAndRestart}>
+            {t("backtest.gameOver.restart")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

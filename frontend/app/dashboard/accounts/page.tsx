@@ -578,10 +578,12 @@ export default function AccountsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <Badge
-                  variant={typeBadgeVariant[acc.account_type]?.variant ?? "secondary"}
-                  className={typeBadgeVariant[acc.account_type]?.className}
+                  variant={acc.is_backtest ? "secondary" : (typeBadgeVariant[acc.account_type]?.variant ?? "secondary")}
+                  className={acc.is_backtest ? "" : typeBadgeVariant[acc.account_type]?.className}
                 >
-                  {acc.account_type}
+                  {/* Backtest is a workspace mode, not a broker classification —
+                      always wins over account_type for display. */}
+                  {acc.is_backtest ? t("backtest.typeLabel") : acc.account_type}
                 </Badge>
                 {!isMentorView && <Button variant="ghost" size="icon-xs" onClick={() => { setDeleteTarget(acc); setDeleteConfirmText(""); }} className="text-muted-foreground hover:text-destructive">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>

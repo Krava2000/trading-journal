@@ -203,7 +203,12 @@ def list_users(
         # accounts UI (keys present → connected to that platform).
         platforms = []
         for a in accs:
-            if a.mt5_login:
+            if a.is_backtest:
+                # Backtest is a workspace mode, not a broker — surface it
+                # as its own badge so the admin doesn't think the user has
+                # a "manual" account when it's actually a replay session.
+                platforms.append("backtest")
+            elif a.mt5_login:
                 platforms.append("mt5")
             elif a.binance_api_key:
                 platforms.append("binance")
@@ -247,7 +252,7 @@ def get_user(user_id: int, admin: User = Depends(require_admin), db: Session = D
 
     payload = {
         **result.model_dump(),
-        "accounts": [{"id": a.id, "name": a.name, "account_type": a.account_type, "initial_balance": a.initial_balance, "current_balance": a.current_balance, "trade_count": len(a.trades)} for a in accounts],
+        "accounts": [{"id": a.id, "name": a.name, "account_type": a.account_type, "is_backtest": a.is_backtest, "initial_balance": a.initial_balance, "current_balance": a.current_balance, "trade_count": len(a.trades)} for a in accounts],
         "subscription": {"plan": sub.plan, "status": sub.status} if sub else {"plan": "free", "status": "active"},
     }
 
