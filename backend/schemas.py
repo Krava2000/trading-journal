@@ -343,6 +343,9 @@ class AnalyticsSummary(BaseModel):
     # exposed so future analytics views (distance/entry-zone heatmaps, the
     # 6-bar distribution) can land without backend changes.
     missed_stats: Optional[dict] = None
+    # Count of closed trades whose |NET_PNL| fell below the break-even
+    # threshold the caller passed in. 0 when the threshold is disabled.
+    excluded_breakeven_count: int = 0
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────
