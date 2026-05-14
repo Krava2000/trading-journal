@@ -25,6 +25,11 @@ interface Props {
   accounts: Account[];
   onClose: () => void;
   onSaved: () => void;
+  // Force read-only mode regardless of mentor-view state. Used by the
+  // locked-account backtest flow where the user kept historical trades
+  // but should not be able to edit them (the lock framing implies "this
+  // backtest is sealed"). ORed with the existing mentor-view gate.
+  readOnly?: boolean;
 }
 
 const emptyForm = {
@@ -189,12 +194,12 @@ function Lightbox({
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
-export default function TradeModal({ trade, accounts, onClose, onSaved }: Props) {
+export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly: forceReadOnly = false }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const { data: _sub } = useMySubscription();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
-  const readOnly = isMentorView;
+  const readOnly = isMentorView || forceReadOnly;
   const [form, setForm] = useState(trade ? toFormValues(trade) : emptyForm);
   const [selectedConfluences, setSelectedConfluences] = useState<number[]>(
     trade?.confluences?.map((c) => c.id) ?? []

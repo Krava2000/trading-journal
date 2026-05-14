@@ -1585,16 +1585,22 @@ function TradesPageContent() {
         />
         <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setSymbolFilter(new Set()); setPage(1); }}>
           <SelectTrigger className="w-[140px] sm:w-[180px]">
-            <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("trades.allAccounts"); }}</SelectValue>
+            <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); if (!a) return t("trades.allAccounts"); return a.is_backtest ? `${a.name} (${t("backtest.typeLabel")})` : a.name; }}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" label={t("trades.allAccounts")}>{t("trades.allAccounts")}</SelectItem>
-            {/* Backtest accounts live in their own workspace; surfacing
-                them here would either show nothing (default trades query
-                excludes is_backtest) or leak replay trades into the main
-                trades view if the user picks one. Filter them out. */}
-            {accounts.filter((a) => !a.is_backtest).map((a) => (
-              <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
+            {/* Backtest accounts ARE selectable here. The default "All
+                accounts" query still excludes them (backend default
+                ``include_backtest=False``), so they don't leak into
+                aggregates — but when the user explicitly picks a backtest
+                account, the backend honors account_id and returns its
+                trades. Surfacing them is important after a locked-out
+                Cancel: users want to inspect the trades that drained the
+                account, which is now reachable only via this filter. */}
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={String(a.id)} label={a.name}>
+                {a.is_backtest ? `${a.name} (${t("backtest.typeLabel")})` : a.name}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>

@@ -609,6 +609,12 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     exitPrice: number,
     closeTime: number,
     exitReason: "hit_tp" | "hit_sl" | "manual_other",
+    // ``skipInvalidation`` lets bulk callers (e.g. the game-over Cancel
+    // flow closing N positions in a row) suppress per-call cache busts
+    // and batch a single invalidate at the end. Default false preserves
+    // per-call behavior for the single-close callers (manual close,
+    // advance's SL/TP exit).
+    opts: { skipInvalidation?: boolean } = {},
   ): Promise<boolean> => {
     // Return value: true = trade was saved to the DB, callers should drop
     // the position from local state; false = save failed, callers must
@@ -634,8 +640,10 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         source: "backtest",
         exit_reason: exitReason,
       });
-      queryClient.invalidateQueries({ queryKey: ["trades"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      if (!opts.skipInvalidation) {
+        queryClient.invalidateQueries({ queryKey: ["trades"] });
+        queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      }
       return true;
     } catch (e) {
       console.error("[backtest] persistClose failed; keeping position open", e);
@@ -648,6 +656,15 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       return false;
     }
   };
+  // Convenience alias for bulk callers — same as persistClose but with
+  // cache invalidation suppressed. Caller is responsible for invalidating
+  // after the batch.
+  const persistCloseQuiet = (
+    pos: OpenPosition,
+    exitPrice: number,
+    closeTime: number,
+    exitReason: "hit_tp" | "hit_sl" | "manual_other",
+  ) => persistClose(pos, exitPrice, closeTime, exitReason, { skipInvalidation: true });
 
   // Guard against re-entrant advances. ``advance`` is async and awaits
   // ``persistClose`` (a POST). With autoplay running and the user clicking
@@ -656,6 +673,14 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   // twice (duplicate POST /trades/). The ref short-circuits a second call
   // while a previous one is still in flight.
   const advancingRef = useRef(false);
+  // Same idea for the game-over Cancel flow — it persists every open
+  // position before locking, and the dialog stays mounted during the
+  // awaits. A user double-clicking Cancel would otherwise spawn two
+  // close chains and create duplicate trade rows. ``isClosingOut`` is
+  // state (not just a ref) so the dialog can disable its buttons and
+  // surface a "Saving..." label.
+  const cancelingRef = useRef(false);
+  const [isClosingOut, setIsClosingOut] = useState(false);
 
   // Advance: complete the candle that currently contains the playhead (if a
   // partial exists), else reveal the next candle. Either way, currentTime
@@ -1077,7 +1102,16 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         />
       )}
 
-      <HistoryCard history={history} account={account} readOnly={effectiveReadOnly} />
+      <HistoryCard
+        history={history}
+        account={account}
+        readOnly={effectiveReadOnly}
+        // Row clicks should remain available when the account is locked —
+        // users explicitly chose to stop trading but still want to inspect
+        // their trade history. Only true demo users get fully un-clickable
+        // rows (they'd hit 403s on any modal save attempt anyway).
+        rowsClickable={!readOnly}
+      />
 
       <GameOverDialog
         open={gameOverOpen}
@@ -1091,19 +1125,59 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           setGameOverOpen(false);
           await reset();
         }}
-        onCancel={() => {
-          // "Отмена": keep closed trades, lock the workspace. Clear open
-          // positions + pending orders so they don't linger as un-actionable
-          // ghosts on the chart — they were never persisted to the DB and
-          // the user explicitly chose to stop backtesting. Closed trades
-          // (the DB rows referenced by HistoryCard / Account.current_balance)
-          // are untouched. After this, the workspace is effectiveReadOnly so
-          // no further trading is possible until the user hits Reset.
-          setOpenPositions([]);
-          setPendingOrders([]);
-          setLocked(true);
-          setGameOverOpen(false);
+        onCancel={async () => {
+          // "Отмена": persist any open positions as closed trades at the
+          // current price BEFORE locking. The trade(s) that drove equity
+          // to zero would otherwise be silently discarded — the user
+          // would see balance hit zero in history with no corresponding
+          // losing trade.
+          //
+          // ``cancelingRef`` short-circuits re-entry: the dialog stays
+          // mounted during the awaits and POST /trades/ has no
+          // idempotency key, so a double-click on Cancel would otherwise
+          // create duplicate Trade rows.
+          //
+          // ``persistCloseQuiet`` skips the per-call cache invalidation;
+          // we batch a single invalidate at the end after all POSTs land.
+          // Saves a handful of redundant refetches.
+          //
+          // If any save fails, we abort the lock and leave the modal
+          // open. The user already saw the alert from persistCloseQuiet;
+          // closing the dialog while their data is unsaved would be a
+          // silent data loss.
+          if (cancelingRef.current) return;
+          cancelingRef.current = true;
+          setIsClosingOut(true);
+          try {
+            if (currentPrice != null && effectiveCurrentTime != null) {
+              for (const pos of openPositions) {
+                const ok = await persistCloseQuiet(pos, currentPrice, effectiveCurrentTime, "manual_other");
+                if (!ok) {
+                  // Bail out — don't clear positions or lock. The user can
+                  // retry Cancel, or hit Restart (which DELETE-bulk-wipes
+                  // the account anyway). The alert has already surfaced
+                  // the failure.
+                  return;
+                }
+              }
+              // Single batched cache invalidation after the whole loop.
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["trades"] }),
+                queryClient.invalidateQueries({ queryKey: ["accounts"] }),
+              ]);
+            }
+            // Pending orders never filled — drop them. They're not "trades"
+            // in any sense (no entry, no exit, no P&L) so nothing to persist.
+            setOpenPositions([]);
+            setPendingOrders([]);
+            setLocked(true);
+            setGameOverOpen(false);
+          } finally {
+            cancelingRef.current = false;
+            setIsClosingOut(false);
+          }
         }}
+        isClosingOut={isClosingOut}
       />
     </div>
   );
@@ -1118,6 +1192,7 @@ function GameOverDialog({
   currency,
   onResetAndRestart,
   onCancel,
+  isClosingOut,
 }: {
   open: boolean;
   balance: number;
@@ -1128,8 +1203,14 @@ function GameOverDialog({
   // Promise rejections into unhandled errors.
   onResetAndRestart: () => void | Promise<void>;
   // Locks the workspace (no further trading) but preserves all closed trades
-  // and the current chart state.
-  onCancel: () => void;
+  // and the current chart state. Async because it persists open positions
+  // as closed trades before locking.
+  onCancel: () => void | Promise<void>;
+  // True while ``onCancel`` is mid-flight (persisting open positions).
+  // Disables both buttons so a double-click can't spawn parallel close
+  // chains, and surfaces a "saving..." label so the user knows the
+  // dialog is busy rather than frozen.
+  isClosingOut: boolean;
 }) {
   const t = useT();
   // Drives the title — "balance hit zero" vs "equity (mark-to-market) hit
@@ -1171,10 +1252,10 @@ function GameOverDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            {t("common.cancel")}
+          <Button variant="outline" onClick={onCancel} disabled={isClosingOut}>
+            {isClosingOut ? t("backtest.gameOver.saving") : t("common.cancel")}
           </Button>
-          <Button onClick={onResetAndRestart}>
+          <Button onClick={onResetAndRestart} disabled={isClosingOut}>
             {t("backtest.gameOver.restart")}
           </Button>
         </DialogFooter>

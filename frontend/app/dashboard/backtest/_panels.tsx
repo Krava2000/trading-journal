@@ -811,13 +811,20 @@ export function HistoryCard({
   history,
   account,
   readOnly,
+  rowsClickable = !readOnly,
 }: {
   history: Trade[];
   account: Account;
-  // Demo viewers see the rows but can't open the edit modal or delete
-  // trades. Hiding the cursor + X column keeps them out of the 403 path
-  // (DELETE /trades/N and the modal Save both hit check_not_demo).
+  // Hides the per-row delete (X) button. For locked-out backtest accounts
+  // we want the delete gated (no mutations) but rows still clickable —
+  // see ``rowsClickable``.
   readOnly?: boolean;
+  // Whether table rows open the trade detail modal on click. Defaults to
+  // ``!readOnly`` (legacy demo behavior: read-only ⇒ unclickable). Pass
+  // ``true`` to keep click-to-view enabled even while ``readOnly`` is on
+  // — used by the locked-account flow where the user kept trades but
+  // can't mutate them.
+  rowsClickable?: boolean;
 }) {
   const t = useT();
   const confirm = useConfirm();
@@ -858,8 +865,8 @@ export function HistoryCard({
             {history.map((h) => (
               <TableRow
                 key={h.id}
-                className={readOnly ? "" : "cursor-pointer hover:bg-muted/50"}
-                onClick={readOnly ? undefined : () => setSelected(h)}
+                className={rowsClickable ? "cursor-pointer hover:bg-muted/50" : ""}
+                onClick={rowsClickable ? () => setSelected(h) : undefined}
               >
                 <TableCell className="tabular-nums text-xs">
                   {h.open_time.slice(0, 16).replace("T", " ")}
@@ -905,6 +912,11 @@ export function HistoryCard({
           accounts={[account]}
           onClose={() => setSelected(null)}
           onSaved={() => setSelected(null)}
+          // Locked-account history is sealed — the user opted to keep the
+          // record of what happened, not edit it. Demo viewers (the
+          // legacy ``readOnly`` source) also get the read-only modal so
+          // they don't hit a 403 on save attempts.
+          readOnly={readOnly}
         />
       )}
     </Card>
