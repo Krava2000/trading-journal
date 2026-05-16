@@ -28,6 +28,43 @@ PRICE_TO_PLAN = {
 }
 
 
+def _extract_subscription_period(sd: dict) -> tuple[int | None, int | None]:
+    """Return (start_ts, end_ts) unix timestamps for a Stripe Subscription dict.
+
+    Stripe API ``2025-04-30.basil`` moved ``current_period_start`` /
+    ``current_period_end`` off the top-level Subscription onto each
+    SubscriptionItem. The pinned SDK default is ``2026-03-25.dahlia``, so the
+    top-level fields are gone — we must read from ``items.data[0]``. Top-level
+    is kept as a fallback for legacy API versions; ``start_date`` covers the
+    start ts as last resort, ``latest_invoice`` covers the end ts.
+    """
+    start_ts = None
+    end_ts = None
+    items = (sd.get("items") or {}).get("data") or []
+    if items:
+        first = items[0] or {}
+        start_ts = first.get("current_period_start")
+        end_ts = first.get("current_period_end")
+    if not start_ts:
+        start_ts = sd.get("current_period_start") or sd.get("start_date")
+    if not end_ts:
+        end_ts = sd.get("current_period_end")
+    if not end_ts:
+        inv_id = sd.get("latest_invoice")
+        if inv_id:
+            try:
+                inv = stripe.Invoice.retrieve(inv_id)
+                lines = inv.to_dict().get("lines", {}).get("data", [])
+                if lines:
+                    period = lines[0].get("period", {}) or {}
+                    end_ts = period.get("end")
+                    if not start_ts:
+                        start_ts = period.get("start")
+            except Exception as e:
+                logger.warning("Failed to retrieve invoice %s for period fallback: %s", inv_id, e)
+    return start_ts, end_ts
+
+
 def _get_or_create_customer(user: User, db: Session) -> str:
     """Get or create a Stripe customer for the user."""
     if user.stripe_customer_id:
@@ -92,22 +129,7 @@ def sync_subscription(user: User = Depends(get_current_user), db: Session = Depe
         plan = PRICE_TO_PLAN.get(price_id, "pro")
         sub_db.plan = plan
         sub_db.status = "active"
-        # Period from subscription or invoice lines
-        start_ts = sd.get("current_period_start") or sd.get("start_date")
-        end_ts = sd.get("current_period_end")
-        if not end_ts:
-            # Get period from latest invoice line items
-            inv_id = sd.get("latest_invoice")
-            if inv_id:
-                try:
-                    inv = stripe.Invoice.retrieve(inv_id)
-                    lines = inv.to_dict().get("lines", {}).get("data", [])
-                    if lines:
-                        end_ts = lines[0].get("period", {}).get("end")
-                        if not start_ts:
-                            start_ts = lines[0].get("period", {}).get("start")
-                except Exception:
-                    pass
+        start_ts, end_ts = _extract_subscription_period(sd)
         if start_ts:
             sub_db.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
         if end_ts:
@@ -220,10 +242,11 @@ def _handle_checkout_completed(session, db: Session):
         sub.plan = plan
         sub.status = "active"
         sub.payment_source = "stripe"
-        if sd.get("current_period_start"):
-            sub.current_period_start = datetime.fromtimestamp(sd["current_period_start"], tz=timezone.utc)
-        if sd.get("current_period_end"):
-            sub.current_period_end = datetime.fromtimestamp(sd["current_period_end"], tz=timezone.utc)
+        start_ts, end_ts = _extract_subscription_period(sd)
+        if start_ts:
+            sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
+        if end_ts:
+            sub.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
         db.commit()
         logger.info("Subscription activated: user=%s plan=%s source=stripe", user.id, plan)
 
@@ -252,10 +275,11 @@ def _handle_subscription_updated(stripe_sub, db: Session):
     sub.plan = plan
     sub.status = "active" if status == "active" else ("past_due" if status == "past_due" else "cancelled")
     sub.payment_source = "stripe"
-    if sd.get("current_period_start"):
-        sub.current_period_start = datetime.fromtimestamp(sd["current_period_start"], tz=timezone.utc)
-    if sd.get("current_period_end"):
-        sub.current_period_end = datetime.fromtimestamp(sd["current_period_end"], tz=timezone.utc)
+    start_ts, end_ts = _extract_subscription_period(sd)
+    if start_ts:
+        sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
+    if end_ts:
+        sub.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
     db.commit()
     logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, plan, status)
 
