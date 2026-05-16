@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence, ImportTemplate
@@ -280,10 +281,58 @@ def get_trades(
         pnl_filter_excluded_count=pnl_filter_excluded_count,
     )
 
+def _idempotent_match(existing: Trade, data: TradeCreate) -> bool:
+    """Is ``existing`` the same write the caller is trying to perform?
+
+    The unique constraint ``(user_id, external_id)`` alone is too loose:
+    (1) a user could reuse an ``external_id`` across two of their accounts —
+    the existing row would match by external_id but belong to a different
+    account, so silently returning it would mislead the caller; (2) on the
+    post-rollback recovery path the violation might have been a *different*
+    unique field (e.g. ``mt5_ticket``), in which case the row we just
+    found by external_id is unrelated to the write that just failed.
+    Verifying account + other dedup IDs match keeps the idempotent return
+    semantically honest.
+    """
+    if existing.account_id != data.account_id:
+        return False
+    if data.mt5_ticket is not None and existing.mt5_ticket != data.mt5_ticket:
+        return False
+    return True
+
+
 @router.post("/", response_model=TradeOut, status_code=201)
 def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     _check_account(data.account_id, user, db)
+
+    # Idempotency by ``(user_id, external_id)``. The backtest engine sends
+    # ``external_id="bt-<positionId>"`` so a Cloudflare 504 (write succeeded,
+    # response timed out) that triggers a client-side retry doesn't produce a
+    # duplicate trade row. Returning the pre-existing row keeps the client's
+    # view consistent without surfacing a 409 it can't act on.
+    if data.external_id:
+        existing = (
+            db.query(Trade)
+            .filter(Trade.user_id == user.id, Trade.external_id == data.external_id)
+            .first()
+        )
+        if existing:
+            if not _idempotent_match(existing, data):
+                # Same external_id, different account / mt5_ticket — the
+                # caller picked a key that's already in use for a row that
+                # is *not* the one they're trying to write. Surface the
+                # conflict explicitly so the caller knows to rename, rather
+                # than silently giving them the wrong row.
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"external_id {data.external_id!r} already in use for a different trade",
+                )
+            _log.info(
+                "trade idempotent return: user=%s external_id=%s trade_id=%s",
+                user.id, data.external_id, existing.id,
+            )
+            return existing
 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
@@ -291,7 +340,36 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     trade_data["session"] = _calc_session(trade_data.get("open_time"))
     trade = Trade(**trade_data, user_id=user.id)
     db.add(trade)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Race: two concurrent POSTs with the same external_id both passed the
+        # SELECT above, both INSERTed. The DB's unique constraint catches the
+        # second one; recover by returning the row the winner wrote — but
+        # only if the existing row genuinely matches this write (see
+        # ``_idempotent_match``). If we find a row by external_id whose
+        # account / mt5_ticket disagree, the constraint that actually fired
+        # was a *different* unique field, and returning that row would be a
+        # lie — surface a 409 instead.
+        db.rollback()
+        if data.external_id:
+            existing = (
+                db.query(Trade)
+                .filter(Trade.user_id == user.id, Trade.external_id == data.external_id)
+                .first()
+            )
+            if existing:
+                if _idempotent_match(existing, data):
+                    _log.warning(
+                        "trade idempotent recovery from IntegrityError: user=%s external_id=%s trade_id=%s",
+                        user.id, data.external_id, existing.id,
+                    )
+                    return existing
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"external_id {data.external_id!r} already in use for a different trade",
+                )
+        raise
 
     for tag_id in tag_ids:
         tag = db.query(Tag).filter(Tag.id == tag_id, Tag.user_id == user.id).first()

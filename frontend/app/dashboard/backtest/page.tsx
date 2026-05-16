@@ -42,6 +42,7 @@ import { useAuthStore, isDemoUser } from "@/store/auth";
 import { useExchangeRates } from "@/lib/useCurrency";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  BacktestChunkProgress,
   SIM_KEYS,
   TF_ORDER,
   useBacktestCandles,
@@ -449,13 +450,27 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   // playhead lands at the period boundary, so everything left of that is
   // pre-revealed and the user's first Next click reveals their first bar.
   const dataStart = shiftDateBack(periodStart, CONTEXT_DAYS_BEFORE_START);
+  // Chunked-load progress (only meaningful when M1 windows > 1 calendar
+  // month split into multiple sub-fetches; single-chunk fetches still fire
+  // the callback once on completion so the overlay can clear itself).
+  const [chunkProgress, setChunkProgress] = useState<BacktestChunkProgress | null>(null);
+  const handleChunkProgress = useCallback((p: BacktestChunkProgress) => {
+    setChunkProgress(p);
+  }, []);
   const candlesQuery = useBacktestCandles({
     symbol: started ? symbol : null,
     timeframe,
     from: started ? toIsoZ(dataStart) : null,
     to: started ? toIsoZ(periodEnd) : null,
     enabled: started,
+    onChunkProgress: handleChunkProgress,
   });
+  // Reset progress when query identity changes (TF/symbol/period switch).
+  // Without this, switching from a finished M1 fetch to M5 would briefly
+  // show stale "12/12 loaded" on the new pending query.
+  useEffect(() => {
+    setChunkProgress(null);
+  }, [symbol, timeframe, periodStart, periodEnd, started]);
 
   // Memoize so the empty-fallback array isn't a new reference each render —
   // visibleCount useMemo below would otherwise re-run on every render.
@@ -640,6 +655,12 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         timeframe,
         source: "backtest",
         exit_reason: exitReason,
+        // Idempotency key — POST /trades/ dedupes by (user_id, external_id),
+        // so a Cloudflare 504 that hides the success from us can be safely
+        // retried by ``advance`` without producing a duplicate trade row.
+        // ``bt-`` prefix keeps the namespace clear of broker IDs from CSV
+        // imports (which are typically numeric / UUID-like).
+        external_id: `bt-${pos.id}`,
       });
       if (!opts.skipInvalidation) {
         queryClient.invalidateQueries({ queryKey: ["trades"] });
@@ -1019,6 +1040,17 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           visibleCount={visibleCount}
           partialBar={partialBar}
           loading={candlesQuery.isLoading}
+          loadingLabel={
+            // No `> 1` gate: a single-chunk M1/M5/M15 window can still mean
+            // ~120k bars and a multi-second wait, so the user benefits from
+            // seeing "0 / 1 → 1 / 1" rather than a silent spinner.
+            candlesQuery.isLoading && chunkProgress
+              ? t("backtest.loadingChunks", {
+                  loaded: String(chunkProgress.loaded),
+                  total: String(chunkProgress.total),
+                })
+              : undefined
+          }
           openPositions={openPositions}
           pendingOrders={pendingOrders}
           drawings={drawings}

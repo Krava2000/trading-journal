@@ -314,3 +314,120 @@ def test_get_trades_csv_malformed_falls_back_to_all(client, auth_headers, accoun
     client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": aid}, headers=auth_headers)
     data = client.get("/api/trades/?account_id=abc,xyz", headers=auth_headers).json()
     assert data["total"] == 1
+
+
+# ── Idempotency via external_id ─────────────────────────────────────────────
+# Backtest closes use ``external_id="bt-<positionId>"`` so a Cloudflare 504 on
+# the write (response lost, trade still saved) that triggers a client retry
+# doesn't create a duplicate row. The endpoint silently returns the existing
+# trade instead of 409-ing.
+
+def test_create_trade_idempotent_by_external_id(client, auth_headers, account):
+    payload = {
+        **TRADE_PAYLOAD,
+        "account_id": account["id"],
+        "external_id": "bt-abc12345",
+        "profit_loss": 100.0,
+    }
+    first = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert first.status_code == 201
+    first_id = first.json()["id"]
+
+    # Retry with the same external_id but a different profit_loss — the
+    # existing row's data wins; we do NOT overwrite. This matches the
+    # client's expectation: the original write succeeded, we just lost the
+    # response, and the second call should be a no-op that yields the same id.
+    retry = client.post(
+        "/api/trades/",
+        json={**payload, "profit_loss": 999.0},
+        headers=auth_headers,
+    )
+    assert retry.status_code == 201
+    assert retry.json()["id"] == first_id
+    assert retry.json()["profit_loss"] == 100.0
+
+    listing = client.get("/api/trades/", headers=auth_headers).json()
+    assert listing["total"] == 1
+
+
+def test_create_trade_external_id_conflict_across_accounts(client, auth_headers, account):
+    # Same user, same external_id, but DIFFERENT account. The unique constraint
+    # is per-user — silently returning the wrong-account row would mislead the
+    # caller into thinking it persisted to the new account. Expect a 409.
+    payload_a = {**TRADE_PAYLOAD, "account_id": account["id"], "external_id": "bt-shared"}
+    resp_a = client.post("/api/trades/", json=payload_a, headers=auth_headers)
+    assert resp_a.status_code == 201
+
+    second_account = client.post("/api/accounts/", json={
+        "name": "Second",
+        "initial_balance": 5000.0,
+        "account_type": "real",
+        "currency": "USD",
+    }, headers=auth_headers).json()
+
+    resp_b = client.post(
+        "/api/trades/",
+        json={**payload_a, "account_id": second_account["id"]},
+        headers=auth_headers,
+    )
+    assert resp_b.status_code == 409
+    assert "external_id" in resp_b.json()["detail"]
+
+
+def test_create_trade_without_external_id_does_not_dedupe(client, auth_headers, account):
+    # Two POSTs without an external_id should create two separate rows — the
+    # dedup is opt-in via the column. Sanity check that we didn't accidentally
+    # make every POST idempotent.
+    payload = {**TRADE_PAYLOAD, "account_id": account["id"]}
+    first = client.post("/api/trades/", json=payload, headers=auth_headers)
+    second = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["id"] != second.json()["id"]
+
+
+def test_create_trade_external_id_scoped_per_user(client, auth_headers, account):
+    # User A's external_id="bt-xyz" should not collide with user B's "bt-xyz".
+    # The unique constraint is (user_id, external_id) and the idempotency
+    # lookup must respect user scoping — otherwise two users running the
+    # same backtest position-id sequence would steal each other's trades.
+    payload_a = {**TRADE_PAYLOAD, "account_id": account["id"], "external_id": "bt-xyz"}
+    resp_a = client.post("/api/trades/", json=payload_a, headers=auth_headers)
+    assert resp_a.status_code == 201
+
+    # Register a second user inline (no factory fixture in conftest).
+    client.cookies.clear()
+    reg = client.post("/api/auth/register", json={
+        "email": "trader2@test.com",
+        "username": "trader2",
+        "password": "secret123",
+    })
+    assert reg.status_code == 201
+    login = client.post("/api/auth/login", json={
+        "username": "trader2",
+        "password": "secret123",
+    })
+    other_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    # Pro plan so account creation isn't blocked by free-tier caps.
+    from backend.tests.conftest import TestSession  # type: ignore[attr-defined]
+    from backend.models import User, Subscription
+    db = TestSession()
+    u = db.query(User).filter(User.username == "trader2").first()
+    sub = db.query(Subscription).filter(Subscription.user_id == u.id).first()
+    if sub:
+        sub.plan = "pro"
+    else:
+        db.add(Subscription(user_id=u.id, plan="pro", status="active"))
+    db.commit()
+    db.close()
+    other_account = client.post("/api/accounts/", json={
+        "name": "B Account",
+        "initial_balance": 10000.0,
+        "account_type": "real",
+        "currency": "USD",
+    }, headers=other_headers).json()
+
+    payload_b = {**TRADE_PAYLOAD, "account_id": other_account["id"], "external_id": "bt-xyz"}
+    resp_b = client.post("/api/trades/", json=payload_b, headers=other_headers)
+    assert resp_b.status_code == 201
+    assert resp_b.json()["id"] != resp_a.json()["id"]

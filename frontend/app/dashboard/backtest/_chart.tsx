@@ -93,6 +93,10 @@ export interface BacktestChartProps {
   // intra-bar action the user has stepped through.
   partialBar: Candle | null;
   loading: boolean;
+  /** Optional text shown alongside the loading spinner. Backtest passes
+   * "N / M months" while M1 chunks are streaming in so the user knows the
+   * fetch is progressing, not frozen. */
+  loadingLabel?: string;
   openPositions: OpenPosition[];
   pendingOrders: PendingOrder[];
   // User drawings live in the workspace's session — chart just renders
@@ -158,6 +162,7 @@ export default function BacktestChart({
   visibleCount,
   partialBar,
   loading,
+  loadingLabel,
   openPositions,
   pendingOrders,
   drawings,
@@ -1070,8 +1075,11 @@ export default function BacktestChart({
         />}
         <div ref={chartAreaRef} className="relative flex-1 min-w-0 overflow-hidden">
           {loading && (
-            <div className="absolute inset-0 flex items-center justify-center bg-background/70 z-10">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/70 z-10">
               <Loader2 className="animate-spin text-muted-foreground" />
+              {loadingLabel && (
+                <div className="text-xs text-muted-foreground">{loadingLabel}</div>
+              )}
             </div>
           )}
           {!loading && candles.length === 0 ? (

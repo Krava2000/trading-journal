@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
 import {
   CandlesResponse,
@@ -86,6 +86,19 @@ export const SIM_KEYS = {
     from,
     to,
   ],
+  // Per-chunk cache used by ``useBacktestCandles`` when it splits an M1
+  // window into calendar-month sub-fetches. Keeping a distinct prefix from
+  // ``backtestCandles`` avoids a footgun where a single-chunk outer fetch
+  // and its only chunk share the same key — that'd let the inner
+  // ``fetchQuery`` collide with the outer query that's currently calling it.
+  backtestChunk: (symbol: string, tf: SimulatorTimeframe, from: string, to: string) => [
+    "simulator",
+    "backtest-chunk",
+    symbol,
+    tf,
+    from,
+    to,
+  ],
 };
 
 export function useSimulatorInstruments(enabled = true) {
@@ -137,27 +150,126 @@ export function useSimulatorCandles(params: {
   });
 }
 
+/** Split a [from, to] window into per-calendar-month sub-windows.
+ *
+ * Intraday TFs (M1/M5/M15) over wide windows produce enough rows that a
+ * single response approaches Cloudflare's 100s edge timeout — even M5 over
+ * 5 years is ~360k bars and ~20MB of JSON. Splitting along calendar
+ * boundaries keeps each request small AND lets adjacent windows (e.g. user
+ * nudges start by 1 day) reuse all interior month-chunks from cache — only
+ * the partial edge chunks refetch.
+ */
+function splitByCalendarMonths(fromIso: string, toIso: string): Array<{ from: string; to: string }> {
+  const start = new Date(fromIso);
+  const end = new Date(toIso);
+  if (!(start < end)) return [{ from: fromIso, to: toIso }];
+
+  const chunks: Array<{ from: string; to: string }> = [];
+  let cur = start;
+  while (cur < end) {
+    const nextMonthStart = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 1));
+    const chunkEnd = nextMonthStart < end ? nextMonthStart : end;
+    chunks.push({ from: cur.toISOString(), to: chunkEnd.toISOString() });
+    cur = chunkEnd;
+  }
+  return chunks;
+}
+
+/** Timeframes that get chunked. H1+ generates few enough bars per year that
+ * a single request stays well under the edge timeout, so chunking them just
+ * adds HTTP overhead without buying anything. */
+const CHUNKED_TIMEFRAMES = new Set<SimulatorTimeframe>(["M1", "M5", "M15"]);
+
+export function planBacktestChunks(
+  from: string,
+  to: string,
+  timeframe: SimulatorTimeframe,
+): Array<{ from: string; to: string }> {
+  if (!CHUNKED_TIMEFRAMES.has(timeframe)) return [{ from, to }];
+  return splitByCalendarMonths(from, to);
+}
+
+export type BacktestChunkProgress = { loaded: number; total: number };
+
 /** Disk-backed candle fetch for the Backtest page. Unlike
  * ``useSimulatorCandles`` (which hits the capped Replay endpoint), this
  * goes against the parquet store, so M1 over a 5-year window is fair
  * game. Long ``staleTime`` because historical bars never change once
- * they're written. */
+ * they're written.
+ *
+ * Intraday TFs (M1/M5/M15) fetch the window in calendar-month chunks (see
+ * ``planBacktestChunks``) — a single wide-window request used to 504 at
+ * Cloudflare's edge; chunked-and-merged stays under the per-request budget
+ * and lets adjacent backtests reuse already-cached months. The outer query
+ * still caches the merged result under the full-window key, so
+ * ``computePartialBar`` (which reads finer-TF cache by the same window
+ * key) keeps working unchanged. */
 export function useBacktestCandles(params: {
   symbol: string | null;
   timeframe: SimulatorTimeframe;
   from: string | null;
   to: string | null;
   enabled?: boolean;
+  /** Called after each chunk completes with cumulative progress. The
+   * workspace uses this to render a "loading N of M" overlay. Fires once
+   * with ``{loaded: total, total}`` even for single-chunk fetches so the
+   * UI can hide the indicator on completion. */
+  onChunkProgress?: (progress: BacktestChunkProgress) => void;
 }) {
-  const { symbol, timeframe, from, to, enabled = true } = params;
+  const { symbol, timeframe, from, to, enabled = true, onChunkProgress } = params;
+  const qc = useQueryClient();
   return useQuery({
     queryKey: SIM_KEYS.backtestCandles(symbol ?? "", timeframe, from ?? "", to ?? ""),
-    queryFn: () =>
-      api
-        .get<CandlesResponse>("/simulator/backtest-candles", {
-          params: { symbol, timeframe, from, to },
-        })
-        .then((r) => r.data),
+    queryFn: async ({ signal }) => {
+      const chunks = planBacktestChunks(from!, to!, timeframe);
+      // Fire an immediate "0 of N" so the user sees the chunk count the
+      // moment the spinner appears — without this they'd stare at a bare
+      // spinner for the full duration of chunk 1 (which is the slow one on
+      // cold parquet reads), defeating most of the point of chunking.
+      onChunkProgress?.({ loaded: 0, total: chunks.length });
+      const results: CandlesResponse[] = [];
+      for (let i = 0; i < chunks.length; i++) {
+        if (signal.aborted) throw new DOMException("aborted", "AbortError");
+        const c = chunks[i];
+        // ``fetchQuery`` keeps each chunk under its own key so a neighbouring
+        // window (different edges, same interior months) reuses these reads.
+        // ``staleTime: Infinity`` on the inner call would be ideal but the
+        // wrapper's 24h staleTime is enough; historical bars don't change.
+        const data = await qc.fetchQuery({
+          queryKey: SIM_KEYS.backtestChunk(symbol!, timeframe, c.from, c.to),
+          queryFn: () =>
+            api
+              .get<CandlesResponse>("/simulator/backtest-candles", {
+                params: { symbol, timeframe, from: c.from, to: c.to },
+                signal,
+              })
+              .then((r) => r.data),
+          staleTime: 1000 * 60 * 60 * 24,
+        });
+        results.push(data);
+        onChunkProgress?.({ loaded: i + 1, total: chunks.length });
+      }
+      // Boundary candles (e.g. 2024-04-01T00:00:00 when chunk1 is Mar→Apr 1
+      // and chunk2 is Apr 1→May) appear in BOTH adjacent chunks because the
+      // backend's window filter is inclusive on both ends. lightweight-charts
+      // asserts strict-ascending time order in setData, so we dedupe by
+      // ``time`` here. Chunks are individually sorted and concatenated in
+      // order, so a single-pass equal-to-previous check is sufficient.
+      const merged: CandlesResponse["candles"] = [];
+      let prevTime = Number.NEGATIVE_INFINITY;
+      for (const r of results) {
+        for (const c of r.candles) {
+          if (c.time === prevTime) continue;
+          merged.push(c);
+          prevTime = c.time;
+        }
+      }
+      return {
+        symbol: results[0]?.symbol ?? symbol!,
+        timeframe,
+        candles: merged,
+      } satisfies CandlesResponse;
+    },
     enabled: enabled && !!symbol && !!from && !!to,
     staleTime: 1000 * 60 * 60 * 24, // 24h — historical bars are immutable
   });
