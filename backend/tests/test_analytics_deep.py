@@ -411,7 +411,7 @@ def test_breakeven_threshold_zero_is_noop(client, auth_headers, account):
     with_zero = client.get("/api/trades/analytics?breakeven_threshold=0", headers=auth_headers).json()
     assert baseline["total_trades"] == with_zero["total_trades"] == 3
     assert baseline["win_rate"] == with_zero["win_rate"]
-    assert with_zero["excluded_breakeven_count"] == 0
+    assert with_zero["pnl_filter_excluded_count"] == 0
 
 
 def test_breakeven_threshold_excludes_small_trades(client, auth_headers, account):
@@ -426,7 +426,7 @@ def test_breakeven_threshold_excludes_small_trades(client, auth_headers, account
     assert data["winning_trades"] == 1
     assert data["losing_trades"] == 1
     assert data["win_rate"] == 50.0
-    assert data["excluded_breakeven_count"] == 2
+    assert data["pnl_filter_excluded_count"] == 2
     assert data["total_profit_loss"] == -10.0
 
 
@@ -461,7 +461,7 @@ def test_breakeven_threshold_empty_after_filter(client, auth_headers, account):
     assert data["total_trades"] == 0
     assert data["winning_trades"] == 0
     assert data["losing_trades"] == 0
-    assert data["excluded_breakeven_count"] == 2
+    assert data["pnl_filter_excluded_count"] == 2
 
 
 def test_breakeven_threshold_boundary_value_included(client, auth_headers, account):
@@ -472,7 +472,7 @@ def test_breakeven_threshold_boundary_value_included(client, auth_headers, accou
     ])
     data = client.get("/api/trades/analytics?breakeven_threshold=5", headers=auth_headers).json()
     assert data["total_trades"] == 2
-    assert data["excluded_breakeven_count"] == 1
+    assert data["pnl_filter_excluded_count"] == 1
 
 
 def test_breakeven_threshold_negative_treated_as_disabled(client, auth_headers, account):
@@ -482,4 +482,68 @@ def test_breakeven_threshold_negative_treated_as_disabled(client, auth_headers, 
     ])
     data = client.get("/api/trades/analytics?breakeven_threshold=-10", headers=auth_headers).json()
     assert data["total_trades"] == 2
-    assert data["excluded_breakeven_count"] == 0
+    assert data["pnl_filter_excluded_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# PnL filter — new modes (min_pnl, max_pnl, range)
+# ---------------------------------------------------------------------------
+
+def test_min_pnl_excludes_losers_and_small_winners(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.11, 1,   5.0, "2026-01-02T10:00:00"),  # excluded (small win)
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.20, 1,  15.0, "2026-01-03T10:00:00"),  # kept
+        make_trade(aid, "EURUSD", "sell", 1.10, 1.15, 1, -20.0, "2026-01-04T10:00:00"),  # excluded (loser)
+    ])
+    data = client.get("/api/trades/analytics?min_pnl=10", headers=auth_headers).json()
+    assert data["total_trades"] == 1
+    assert data["winning_trades"] == 1
+    assert data["losing_trades"] == 0
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["total_profit_loss"] == 15.0
+
+
+def test_max_pnl_excludes_winners_and_small_losers(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.20, 1,  50.0, "2026-01-02T10:00:00"),  # excluded (winner)
+        make_trade(aid, "EURUSD", "sell", 1.10, 1.11, 1,  -5.0, "2026-01-03T10:00:00"),  # excluded (small loss)
+        make_trade(aid, "EURUSD", "sell", 1.10, 1.15, 1, -15.0, "2026-01-04T10:00:00"),  # kept
+    ])
+    data = client.get("/api/trades/analytics?max_pnl=-10", headers=auth_headers).json()
+    assert data["total_trades"] == 1
+    assert data["winning_trades"] == 0
+    assert data["losing_trades"] == 1
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["total_profit_loss"] == -15.0
+
+
+def test_pnl_range_keeps_trades_in_window(client, auth_headers, account):
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.11, 1,   3.0, "2026-01-02T10:00:00"),  # excluded (below)
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.15, 1,  10.0, "2026-01-03T10:00:00"),  # kept
+        make_trade(aid, "EURUSD", "buy",  1.10, 1.20, 1, 100.0, "2026-01-04T10:00:00"),  # excluded (above)
+    ])
+    data = client.get("/api/trades/analytics?min_pnl=5&max_pnl=50", headers=auth_headers).json()
+    assert data["total_trades"] == 1
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["total_profit_loss"] == 10.0
+
+
+def test_min_pnl_propagates_to_downstream_aggregates(client, auth_headers, account):
+    """min_pnl=10 should filter by_symbol the same way it filters headline stats."""
+    aid = account["id"]
+    _create_trades(client, auth_headers, [
+        # EURUSD: both trades below threshold → symbol should disappear
+        make_trade(aid, "EURUSD", "buy", 1.10, 1.101, 1,  2.0, "2026-01-02T10:00:00"),
+        make_trade(aid, "EURUSD", "buy", 1.10, 1.099, 1, -3.0, "2026-01-03T10:00:00"),
+        # BTCUSD: both above threshold → should remain
+        make_trade(aid, "BTCUSD", "buy",  40000, 41000, 0.5, 500.0, "2026-01-04T10:00:00"),
+        make_trade(aid, "BTCUSD", "sell", 41000, 40500, 0.5, 250.0, "2026-01-05T10:00:00"),
+    ])
+    data = client.get("/api/trades/analytics?min_pnl=10", headers=auth_headers).json()
+    symbols = {row["symbol"]: row for row in (data["by_symbol"] or [])}
+    assert set(symbols.keys()) == {"BTCUSD"}, f"EURUSD leaked into by_symbol: {symbols}"
+    assert symbols["BTCUSD"]["pl"] == 750.0

@@ -714,7 +714,7 @@ export default function JournalPage() {
   const month = format(currentMonth, "yyyy-MM");
   const { data: notes = [] } = useJournal(month);
   const { data: allTags = [] } = useJournalTags();
-  const { data: tradesData } = useTrades(undefined, undefined, 1, 1000, "open_time", "asc");
+  const { data: tradesData } = useTrades({ pageSize: 1000, sortDir: "asc" });
 
   // Auto-navigate to latest entry month if current month is empty (skip for demo)
   const { data: latestDate } = useLatestJournalDate();

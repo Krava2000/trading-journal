@@ -208,7 +208,7 @@ export interface Analytics {
   pnl_heatmap: { day: number; hour: number; pnl: number; count: number }[] | null;
   duration_perf: { duration: number; pnl: number; win: boolean }[] | null;
   missed_stats: MissedStats | null;
-  excluded_breakeven_count: number;
+  pnl_filter_excluded_count: number;
 }
 
 export type MissedOutcomeClass = "worked" | "lost" | "stalled" | "unspecified";

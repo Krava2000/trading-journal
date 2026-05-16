@@ -300,6 +300,10 @@ class PaginatedTrades(BaseModel):
     total: int
     page: int
     pages: int
+    # Count of closed trades hidden by the PnL filter (breakeven_threshold,
+    # min_pnl, max_pnl) within the same account/symbol/date/status scope as
+    # the main query. 0 when no PnL filter is active.
+    pnl_filter_excluded_count: int = 0
 
 
 # ─── Analytics ────────────────────────────────────────────────────────────────
@@ -343,9 +347,10 @@ class AnalyticsSummary(BaseModel):
     # exposed so future analytics views (distance/entry-zone heatmaps, the
     # 6-bar distribution) can land without backend changes.
     missed_stats: Optional[dict] = None
-    # Count of closed trades whose |NET_PNL| fell below the break-even
-    # threshold the caller passed in. 0 when the threshold is disabled.
-    excluded_breakeven_count: int = 0
+    # Count of closed trades hidden by the active PnL filter (any mode:
+    # breakeven band, min winner, max loser, or range). 0 when no PnL
+    # filter is active.
+    pnl_filter_excluded_count: int = 0
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────

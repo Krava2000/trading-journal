@@ -40,7 +40,12 @@ export default function DashboardPage() {
   const { accountId, setAccountId, fromDate, setFromDate, toDate, setToDate } = filter;
   const { data: analytics } = useAnalytics(filter.params.accountId, undefined, filter.params.fromDate, filter.params.toDate);
   const { data: accounts = [] } = useAccounts();
-  const { data: recentData } = useTrades(filter.params.accountId, undefined, 1, 30, "open_time", "desc", undefined, false, filter.params.fromDate, filter.params.toDate);
+  const { data: recentData } = useTrades({
+    accountId: filter.params.accountId,
+    pageSize: 30,
+    fromDate: filter.params.fromDate,
+    toDate: filter.params.toDate,
+  });
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
@@ -379,11 +384,12 @@ function DashboardCalendar({
 
   const fromDate = format(subDays(startOfMonth(month), 10), "yyyy-MM-dd");
   const toDate = format(addDays(endOfMonth(month), 10), "yyyy-MM-dd");
-  const { data: calendarData } = useTrades(
-    accountId, undefined, 1, 2000,
-    "open_time", "desc", undefined, false,
-    fromDate, toDate,
-  );
+  const { data: calendarData } = useTrades({
+    accountId,
+    pageSize: 2000,
+    fromDate,
+    toDate,
+  });
 
   return (
     <TradeCalendar

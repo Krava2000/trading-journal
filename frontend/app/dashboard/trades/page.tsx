@@ -6,6 +6,7 @@ import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } f
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade, useSaveTrade, useSymbols } from "@/lib/queries";
+import { PnlFilter, pnlFilterToParams, DEFAULT_PNL_FILTER, type PnlFilterState } from "@/components/PnlFilter";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
@@ -1171,16 +1172,26 @@ function TradesPageContent() {
       return next;
     });
   }
+  const [pnlFilter, setPnlFilter] = useState<PnlFilterState>(DEFAULT_PNL_FILTER);
+  const [showHidden, setShowHidden] = useState(false);
+
   const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
   const qc = useQueryClient();
-  const { data, refetch } = useTrades(
-    accountFilter || undefined,
-    symbolFilterStr,
-    page, pageSize, sortKey, sortDir,
-    undefined, showCancelled,
-    fromDate || undefined,
-    toDate || undefined,
-  );
+  const filterParams = showHidden ? {} : pnlFilterToParams(pnlFilter);
+  const { data, refetch } = useTrades({
+    accountId: accountFilter || undefined,
+    symbol: symbolFilterStr,
+    page,
+    pageSize,
+    sortBy: sortKey,
+    sortDir,
+    includeCancelled: showCancelled,
+    fromDate: fromDate || undefined,
+    toDate: toDate || undefined,
+    breakevenThreshold: filterParams.breakevenThreshold,
+    minPnl: filterParams.minPnl,
+    maxPnl: filterParams.maxPnl,
+  });
   const trades = data?.items ?? [];
   const totalPages = data?.pages ?? 1;
   const totalCount = data?.total ?? 0;
@@ -1623,6 +1634,14 @@ function TradesPageContent() {
             </Button>
           )}
         </div>
+        <PnlFilter
+          state={pnlFilter}
+          onChange={(next) => {
+            if (next.mode !== pnlFilter.mode) setShowHidden(false);
+            setPnlFilter(next);
+            setPage(1);
+          }}
+        />
         {(sortKey !== "open_time" || sortDir !== "desc") && (
           <Button
             variant="outline"
@@ -1727,6 +1746,20 @@ function TradesPageContent() {
         </Table>
         </div>
       </div>
+
+      {pnlFilter.mode !== "off" && (showHidden || (data?.pnl_filter_excluded_count ?? 0) > 0) && (
+        <div className="mt-2 text-xs text-muted-foreground">
+          <button
+            type="button"
+            className="underline hover:no-underline"
+            onClick={() => setShowHidden((v) => !v)}
+          >
+            {showHidden
+              ? t("trades.pnlFilterShown")
+              : t("trades.pnlFilterHidden").replace("{count}", String(data?.pnl_filter_excluded_count ?? 0))}
+          </button>
+        </div>
+      )}
 
       {/* DataTable footer */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mt-3 px-1 gap-2">

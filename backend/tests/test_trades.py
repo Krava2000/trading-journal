@@ -151,3 +151,115 @@ def test_update_trade_confluences(client, auth_headers, account, trade):
     # Remove all confluences
     resp = client.patch(f"/api/trades/{trade['id']}", json={"confluence_ids": []}, headers=auth_headers)
     assert len(resp.json()["confluences"]) == 0
+
+
+# ---------------------------------------------------------------------------
+# PnL filter (breakeven_threshold, min_pnl, max_pnl)
+# ---------------------------------------------------------------------------
+
+def _post_trade(client, auth_headers, account_id, symbol, pnl, status="closed", open_time="2026-01-02T10:00:00"):
+    payload = {
+        "account_id": account_id,
+        "symbol": symbol,
+        "direction": "buy",
+        "entry_price": 1.10,
+        "exit_price": 1.11 if pnl is None or pnl >= 0 else 1.09,
+        "lots": 1.0,
+        "profit_loss": pnl,
+        "status": status,
+        "open_time": open_time,
+        "close_time": "2026-01-02T11:00:00" if status == "closed" else None,
+    }
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert resp.status_code == 201, f"Failed to create trade: {resp.text}"
+    return resp.json()
+
+
+def test_pnl_filter_off_is_noop(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 3.0,  open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -4.0, open_time="2026-01-03T10:00:00")
+    baseline = client.get("/api/trades/", headers=auth_headers).json()
+    with_zero = client.get("/api/trades/?breakeven_threshold=0", headers=auth_headers).json()
+    assert baseline["total"] == with_zero["total"] == 2
+    assert with_zero["pnl_filter_excluded_count"] == 0
+
+
+def test_pnl_filter_breakeven_band(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 3.0,   open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -4.0,  open_time="2026-01-03T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", 10.0,  open_time="2026-01-04T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -20.0, open_time="2026-01-05T10:00:00")
+    data = client.get("/api/trades/?breakeven_threshold=5", headers=auth_headers).json()
+    assert data["total"] == 2
+    assert data["pnl_filter_excluded_count"] == 2
+    pnls = sorted(t["profit_loss"] for t in data["items"])
+    assert pnls == [-20.0, 10.0]
+
+
+def test_pnl_filter_min_pnl_min_winner(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 5.0,   open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", 15.0,  open_time="2026-01-03T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -20.0, open_time="2026-01-04T10:00:00")
+    data = client.get("/api/trades/?min_pnl=10", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["items"][0]["profit_loss"] == 15.0
+
+
+def test_pnl_filter_max_pnl_max_loser(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 50.0,  open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -5.0,  open_time="2026-01-03T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -15.0, open_time="2026-01-04T10:00:00")
+    data = client.get("/api/trades/?max_pnl=-10", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["items"][0]["profit_loss"] == -15.0
+
+
+def test_pnl_filter_range(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 3.0,   open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", 10.0,  open_time="2026-01-03T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", 100.0, open_time="2026-01-04T10:00:00")
+    data = client.get("/api/trades/?min_pnl=5&max_pnl=50", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["pnl_filter_excluded_count"] == 2
+    assert data["items"][0]["profit_loss"] == 10.0
+
+
+def test_pnl_filter_boundary_inclusive(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 5.0,   open_time="2026-01-02T10:00:00")
+    _post_trade(client, auth_headers, aid, "EURUSD", -5.0,  open_time="2026-01-03T10:00:00")
+    be = client.get("/api/trades/?breakeven_threshold=5", headers=auth_headers).json()
+    assert be["total"] == 2
+    mw = client.get("/api/trades/?min_pnl=5", headers=auth_headers).json()
+    assert mw["total"] == 1 and mw["items"][0]["profit_loss"] == 5.0
+
+
+def test_pnl_filter_negative_threshold_clamped(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 3.0,  open_time="2026-01-02T10:00:00")
+    data = client.get("/api/trades/?breakeven_threshold=-10", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["pnl_filter_excluded_count"] == 0
+
+
+def test_pnl_filter_does_not_touch_open_trades(client, auth_headers, account):
+    aid = account["id"]
+    _post_trade(client, auth_headers, aid, "EURUSD", 2.0,  open_time="2026-01-02T10:00:00")
+    open_payload = {
+        "account_id": aid, "symbol": "EURUSD", "direction": "buy",
+        "entry_price": 1.10, "lots": 1.0, "status": "open",
+        "open_time": "2026-01-03T10:00:00",
+    }
+    resp = client.post("/api/trades/", json=open_payload, headers=auth_headers)
+    assert resp.status_code == 201
+    data = client.get("/api/trades/?breakeven_threshold=5", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["pnl_filter_excluded_count"] == 1
+    assert data["items"][0]["status"] == "open"

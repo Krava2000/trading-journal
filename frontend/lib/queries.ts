@@ -8,6 +8,7 @@ export interface PaginatedTrades {
   total: number;
   page: number;
   pages: number;
+  pnl_filter_excluded_count: number;
 }
 
 /** Prefix all cache keys with student_id so mentor↔own data never mix. */
@@ -16,7 +17,7 @@ function _sid(): string { return String(useMentorStore.getState().viewingStudent
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
   trades: (...args: unknown[]) => ["trades", _sid(), ...args],
-  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number) => ["analytics", _sid(), accountId, symbol, fromDate, toDate, breakevenThreshold ?? 0],
+  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number, minPnl?: number, maxPnl?: number) => ["analytics", _sid(), accountId, symbol, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null],
   accounts: () => ["accounts", _sid()],
   confluences: () => ["confluences", _sid()],
   journal: (month?: string) => ["journal", _sid(), month],
@@ -176,18 +177,37 @@ export function useSymbols(accountId?: number | string) {
   });
 }
 
-export function useTrades(
-  accountId?: string,
-  symbol?: string,
+export type UseTradesOptions = {
+  accountId?: string;
+  symbol?: string;
+  page?: number;
+  pageSize?: number;
+  sortBy?: string;
+  sortDir?: string;
+  status?: string;
+  includeCancelled?: boolean;
+  fromDate?: string;
+  toDate?: string;
+  breakevenThreshold?: number;
+  minPnl?: number;
+  maxPnl?: number;
+};
+
+export function useTrades({
+  accountId,
+  symbol,
   page = 1,
   pageSize = 15,
   sortBy = "open_time",
   sortDir = "desc",
-  status?: string,
+  status,
   includeCancelled = false,
-  fromDate?: string,
-  toDate?: string,
-) {
+  fromDate,
+  toDate,
+  breakevenThreshold,
+  minPnl,
+  maxPnl,
+}: UseTradesOptions = {}) {
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
@@ -195,13 +215,16 @@ export function useTrades(
   if (includeCancelled) params.set("include_cancelled", "true");
   if (fromDate) params.set("from_date", fromDate);
   if (toDate) params.set("to_date", toDate);
+  if (breakevenThreshold && breakevenThreshold > 0) params.set("breakeven_threshold", String(breakevenThreshold));
+  if (minPnl !== undefined) params.set("min_pnl", String(minPnl));
+  if (maxPnl !== undefined) params.set("max_pnl", String(maxPnl));
   params.set("page", String(page));
   params.set("page_size", String(pageSize));
   params.set("sort_by", sortBy);
   params.set("sort_dir", sortDir);
 
   return useQuery({
-    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate),
+    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
     staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
   });
@@ -233,16 +256,18 @@ export function useMissedTrades(accountId?: string, fromDate?: string, toDate?: 
 }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
-export function useAnalytics(accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number) {
+export function useAnalytics(accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number, minPnl?: number, maxPnl?: number) {
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
   if (fromDate) params.set("from_date", fromDate);
   if (toDate) params.set("to_date", toDate);
   if (breakevenThreshold && breakevenThreshold > 0) params.set("breakeven_threshold", String(breakevenThreshold));
+  if (minPnl !== undefined) params.set("min_pnl", String(minPnl));
+  if (maxPnl !== undefined) params.set("max_pnl", String(maxPnl));
   const qs = params.toString();
   return useQuery({
-    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold),
+    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold, minPnl, maxPnl),
     queryFn: () => api.get<Analytics>(`/trades/analytics${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
   });

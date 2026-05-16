@@ -2,7 +2,7 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
 import MissedTab from "./MissedTab";
-import { BreakEvenFilter } from "./BreakEvenFilter";
+import { PnlFilter, pnlFilterToParams, DEFAULT_PNL_FILTER, type PnlFilterState } from "@/components/PnlFilter";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
@@ -403,7 +403,7 @@ function InlineTradesList({
   const t = useT();
   const { format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
-  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", "closed", false);
+  const { data } = useTrades({ accountId, symbol, pageSize: 5000, status: "closed" });
   const trades = useMemo(() => {
     const items = data?.items ?? [];
     return items.filter(filterFn);
@@ -487,7 +487,7 @@ function LazyTradesModal({
   onClose: () => void;
   onEditTrade: (t: Trade) => void;
 }) {
-  const { data } = useTrades(accountId, symbol, 1, 5000, "open_time", "desc", undefined, true);
+  const { data } = useTrades({ accountId, symbol, pageSize: 5000, includeCancelled: true });
   const trades = useMemo(() => {
     const items = data?.items ?? [];
     return filterFn ? items.filter(filterFn) : items;
@@ -576,10 +576,10 @@ function SymbolMultiSelect({
 }
 
 /* ── Duration Performance Scatter ────────────────────────────────────────── */
-function DurationPerfChart({ accountId, symbol, breakevenThreshold }: { accountId?: string; symbol?: string; breakevenThreshold: number }) {
+function DurationPerfChart({ accountId, symbol, breakevenThreshold, minPnl, maxPnl }: { accountId?: string; symbol?: string; breakevenThreshold?: number; minPnl?: number; maxPnl?: number }) {
   const { symbol: currSym, convert } = useCurrency();
   const t = useT();
-  const { data: analytics } = useAnalytics(accountId, symbol, undefined, undefined, breakevenThreshold);
+  const { data: analytics } = useAnalytics(accountId, symbol, undefined, undefined, breakevenThreshold, minPnl, maxPnl);
 
   const durationPerf = useMemo(
     () => (analytics?.duration_perf ?? []).map((p: { duration: number; pnl: number; win: boolean }) => ({
@@ -635,11 +635,11 @@ function DurationPerfChart({ accountId, symbol, breakevenThreshold }: { accountI
 }
 
 /* ── P&L Heatmap (day x hour) ────────────────────────────────────────────── */
-function PnlHeatmap({ accountId, symbol, breakevenThreshold }: { accountId?: string; symbol?: string; breakevenThreshold: number }) {
+function PnlHeatmap({ accountId, symbol, breakevenThreshold, minPnl, maxPnl }: { accountId?: string; symbol?: string; breakevenThreshold?: number; minPnl?: number; maxPnl?: number }) {
   const { symbol: currSym, convert } = useCurrency();
   const t = useT();
   // Server emits pre-aggregated (day, hour, pnl, count) cells.
-  const { data: analytics } = useAnalytics(accountId, symbol, undefined, undefined, breakevenThreshold);
+  const { data: analytics } = useAnalytics(accountId, symbol, undefined, undefined, breakevenThreshold, minPnl, maxPnl);
 
   const dayNames = t("calendar.weekdaysSun").split(",");
   const dayOrder = [1, 2, 3, 4, 5, 6, 0]; // Mon->Sun
@@ -782,7 +782,7 @@ function ComboTab({
   }, [setupsOpen]);
 
   // Load all closed trades
-  const { data } = useTrades(accountId, symbolFilterStr, 1, 5000, "open_time", "desc", "closed", false);
+  const { data } = useTrades({ accountId, symbol: symbolFilterStr, pageSize: 5000, status: "closed" });
   const allTrades = useMemo(() => data?.items ?? [], [data]);
 
   const emotionLabels: Record<string, string> = {
@@ -1088,12 +1088,13 @@ function AnalyticsPageContent() {
   const [selectedHour, setSelectedHour] = useState<number | null>(null);
   const qc = useQueryClient();
 
-  const [breakevenThreshold, setBreakevenThreshold] = useState<number>(0);
+  const [pnlFilter, setPnlFilter] = useState<PnlFilterState>(DEFAULT_PNL_FILTER);
+  const pnlFilterParams = pnlFilterToParams(pnlFilter);
 
   const { data: accounts = [] } = useAccounts();
   const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
-  const { data: analyticsAll } = useAnalytics(filter.params.accountId, undefined, undefined, undefined, breakevenThreshold);
-  const { data: analytics } = useAnalytics(filter.params.accountId, symbolFilterStr, filter.params.fromDate, filter.params.toDate, breakevenThreshold);
+  const { data: analyticsAll } = useAnalytics(filter.params.accountId, undefined, undefined, undefined, pnlFilterParams.breakevenThreshold, pnlFilterParams.minPnl, pnlFilterParams.maxPnl);
+  const { data: analytics } = useAnalytics(filter.params.accountId, symbolFilterStr, filter.params.fromDate, filter.params.toDate, pnlFilterParams.breakevenThreshold, pnlFilterParams.minPnl, pnlFilterParams.maxPnl);
 
   // All symbols for the filter dropdown
   const { data: symbolsData } = useSymbols();
@@ -1430,15 +1431,28 @@ function AnalyticsPageContent() {
                   );
                 })()}
 
-                <DurationPerfChart accountId={accountId || undefined} symbol={symbolFilterStr} breakevenThreshold={breakevenThreshold} />
-                <PnlHeatmap accountId={accountId || undefined} symbol={symbolFilterStr} breakevenThreshold={breakevenThreshold} />
-                <BreakEvenFilter
-                  value={breakevenThreshold}
-                  onChange={setBreakevenThreshold}
-                  excludedCount={analytics?.excluded_breakeven_count ?? 0}
-                />
+                <DurationPerfChart accountId={accountId || undefined} symbol={symbolFilterStr} {...pnlFilterParams} />
+                <PnlHeatmap accountId={accountId || undefined} symbol={symbolFilterStr} {...pnlFilterParams} />
               </>
             )}
+
+            {/* PnL filter is rendered OUTSIDE the byHour.length>0 gate so that
+                when a too-narrow filter empties the result set, the user can
+                still reach the control and widen / clear the filter. */}
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-sm font-semibold">{t("analytics.pnlFilterTitle")}</h3>
+                  <p className="text-xs text-muted-foreground">{t("analytics.pnlFilterHint")}</p>
+                  <PnlFilter state={pnlFilter} onChange={setPnlFilter} />
+                  {pnlFilter.mode !== "off" && (analytics?.pnl_filter_excluded_count ?? 0) > 0 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                      {t("analytics.pnlFilterExcluded").replace("{count}", String(analytics?.pnl_filter_excluded_count ?? 0))}
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </TabsContent>
 

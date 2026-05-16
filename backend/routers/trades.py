@@ -130,6 +130,9 @@ def get_trades(
     include_cancelled: bool = Query(False),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
+    breakeven_threshold: float = Query(0.0, description="Hide closed trades with |NET_PNL| below this value. 0 = disabled."),
+    min_pnl: Optional[float] = Query(None, description="Hide closed trades with NET_PNL below this value."),
+    max_pnl: Optional[float] = Query(None, description="Hide closed trades with NET_PNL above this value."),
     page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(15, ge=1, le=5000),
     sort_by: str = Query("open_time"),
@@ -138,6 +141,7 @@ def get_trades(
     user: User = Depends(get_effective_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
+    breakeven_threshold = max(0.0, breakeven_threshold)
 
     # Base filter query (no relations loaded — for count + ID pagination)
     base_q = db.query(Trade).filter(Trade.account_id.in_(user_account_ids))
@@ -171,6 +175,38 @@ def get_trades(
     if is_missed is not None:
         base_q = base_q.filter(Trade.is_missed.is_(is_missed))
 
+    # Snapshot the query before PnL filters so we can count what they hide.
+    pre_pnl_filter_q = base_q
+
+    if breakeven_threshold > 0:
+        base_q = base_q.filter(
+            Trade.profit_loss.is_(None) | (func.abs(NET_PNL) >= breakeven_threshold)
+        )
+    if min_pnl is not None:
+        base_q = base_q.filter(
+            Trade.profit_loss.is_(None) | (NET_PNL >= min_pnl)
+        )
+    if max_pnl is not None:
+        base_q = base_q.filter(
+            Trade.profit_loss.is_(None) | (NET_PNL <= max_pnl)
+        )
+
+    pnl_filter_excluded_count = 0
+    if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
+        hide_clauses = []
+        if breakeven_threshold > 0:
+            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
+        if min_pnl is not None:
+            hide_clauses.append(NET_PNL < min_pnl)
+        if max_pnl is not None:
+            hide_clauses.append(NET_PNL > max_pnl)
+        combined = hide_clauses[0]
+        for c in hide_clauses[1:]:
+            combined = combined | c
+        pnl_filter_excluded_count = pre_pnl_filter_q.filter(
+            Trade.profit_loss.isnot(None), combined
+        ).count()
+
     total = base_q.count()
 
     if sort_by == "r_mfe":
@@ -185,7 +221,11 @@ def get_trades(
     ids = [r.id for r in ordered.with_entities(Trade.id).offset((page - 1) * page_size).limit(page_size).all()]
 
     if not ids:
-        return PaginatedTrades(items=[], total=total, page=page, pages=max(1, math.ceil(total / page_size)))
+        return PaginatedTrades(
+            items=[], total=total, page=page,
+            pages=max(1, math.ceil(total / page_size)),
+            pnl_filter_excluded_count=pnl_filter_excluded_count,
+        )
 
     items = (
         db.query(Trade)
@@ -199,7 +239,11 @@ def get_trades(
         .all()
     )
 
-    return PaginatedTrades(items=items, total=total, page=page, pages=max(1, math.ceil(total / page_size)))
+    return PaginatedTrades(
+        items=items, total=total, page=page,
+        pages=max(1, math.ceil(total / page_size)),
+        pnl_filter_excluded_count=pnl_filter_excluded_count,
+    )
 
 @router.post("/", response_model=TradeOut, status_code=201)
 def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -234,6 +278,8 @@ def get_analytics(
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
     breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
+    min_pnl: Optional[float] = Query(None, description="Trades with NET_PNL below this value are excluded from all analytics."),
+    max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
@@ -266,16 +312,29 @@ def get_analytics(
             pass
     pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
 
-    # Count trades that fall inside the break-even band BEFORE we narrow
-    # pnl_filter to exclude them. When threshold is 0 the count is 0.
-    excluded_breakeven_count = 0
-    if breakeven_threshold > 0:
-        excluded_breakeven_count = db.query(func.count()).filter(
+    # Count trades the active PnL filter (any mode: breakeven band, min winner,
+    # max loser, or range) hides from analytics. Computed against the same
+    # account/symbol/date scope. 0 when no PnL filter is active.
+    pnl_filter_excluded_count = 0
+    if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
+        hide_clauses = []
+        if breakeven_threshold > 0:
+            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
+            pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
+        if min_pnl is not None:
+            hide_clauses.append(NET_PNL < min_pnl)
+            pnl_filter.append(NET_PNL >= min_pnl)
+        if max_pnl is not None:
+            hide_clauses.append(NET_PNL > max_pnl)
+            pnl_filter.append(NET_PNL <= max_pnl)
+        combined = hide_clauses[0]
+        for c in hide_clauses[1:]:
+            combined = combined | c
+        pnl_filter_excluded_count = db.query(func.count()).filter(
             *acct_filter,
             Trade.profit_loss.isnot(None),
-            func.abs(NET_PNL) < breakeven_threshold,
+            combined,
         ).scalar() or 0
-        pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
 
     # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────
     row = db.query(
@@ -318,7 +377,7 @@ def get_analytics(
                 "by_distance": {},
                 "by_entry_zone": {},
             },
-            excluded_breakeven_count=excluded_breakeven_count,
+            pnl_filter_excluded_count=pnl_filter_excluded_count,
         )
         return empty
 
@@ -988,7 +1047,7 @@ def get_analytics(
         pnl_heatmap=pnl_heatmap,
         duration_perf=duration_perf_data,
         missed_stats=missed_stats,
-        excluded_breakeven_count=excluded_breakeven_count,
+        pnl_filter_excluded_count=pnl_filter_excluded_count,
     )
 
 # ─── Import templates (user-scoped column-mapping presets) ───────────────────

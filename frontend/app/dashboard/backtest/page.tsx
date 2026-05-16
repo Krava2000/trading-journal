@@ -527,9 +527,10 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   // worth of trades; we want them all in the table without pagination UI.
   // Scoped to a single account so this never grows beyond what one backtest
   // account holds.
-  const { data: historyData } = useTrades(
-    String(account.id), undefined, 1, 2000, "open_time", "desc",
-  );
+  const { data: historyData } = useTrades({
+    accountId: String(account.id),
+    pageSize: 2000,
+  });
   const history: Trade[] = useMemo(
     () => historyData?.items ?? [],
     [historyData],

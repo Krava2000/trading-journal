@@ -166,8 +166,8 @@ export default function CalendarPage() {
 
   // Tiny fetches for the sidebar tabs and the one-shot month auto-jump.
   // `recentData` doubles as the "latest trade" probe for the initial month.
-  const { data: recentData } = useTrades(undefined, undefined, 1, 10, "open_time", "desc");
-  const { data: openData } = useTrades(undefined, undefined, 1, 200, "open_time", "desc", "open");
+  const { data: recentData } = useTrades({ pageSize: 10 });
+  const { data: openData } = useTrades({ pageSize: 200, status: "open" });
   const recentTradesAll = useMemo(() => recentData?.items ?? [], [recentData]);
   const openTrades = useMemo(() => openData?.items ?? [], [openData]);
 
@@ -185,12 +185,11 @@ export default function CalendarPage() {
   // may close on the 1st of the next month.
   const fromDate = format(subDays(startOfMonth(currentMonth), 10), "yyyy-MM-dd");
   const toDate = format(addDays(endOfMonth(currentMonth), 10), "yyyy-MM-dd");
-  const { data: tradesData } = useTrades(
-    undefined, undefined, 1, 2000,
-    "open_time", "desc",
-    undefined, false,
-    fromDate, toDate,
-  );
+  const { data: tradesData } = useTrades({
+    pageSize: 2000,
+    fromDate,
+    toDate,
+  });
   const trades = tradesData?.items ?? [];
 
   function loadTrades() {

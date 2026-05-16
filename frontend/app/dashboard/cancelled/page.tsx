@@ -15,12 +15,12 @@ export default function CancelledPage() {
   const [search, setSearch] = useState("");
   const [accountFilter, setAccountFilter] = useState("");
 
-  const { data } = useTrades(
-    accountFilter || undefined,
-    search || undefined,
-    1, 500, "open_time", "desc",
-    "cancelled"
-  );
+  const { data } = useTrades({
+    accountId: accountFilter || undefined,
+    symbol: search || undefined,
+    pageSize: 500,
+    status: "cancelled",
+  });
   const trades = data?.items ?? [];
   const { data: accounts = [] } = useAccounts();
 
