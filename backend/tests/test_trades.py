@@ -263,3 +263,54 @@ def test_pnl_filter_does_not_touch_open_trades(client, auth_headers, account):
     assert data["total"] == 1
     assert data["pnl_filter_excluded_count"] == 1
     assert data["items"][0]["status"] == "open"
+
+
+# ---------------------------------------------------------------------------
+# Multi-account scope (account_id accepts CSV)
+# ---------------------------------------------------------------------------
+
+def test_get_trades_csv_account_filter(client, auth_headers, account):
+    aid = account["id"]
+    resp = client.post(
+        "/api/accounts/",
+        json={"name": "Second", "currency": "USD", "initial_balance": 1000},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 201
+    aid2 = resp.json()["id"]
+    resp = client.post(
+        "/api/accounts/",
+        json={"name": "Third", "currency": "USD", "initial_balance": 1000},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 201
+    aid3 = resp.json()["id"]
+
+    for acc in (aid, aid2, aid3):
+        client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": acc, "symbol": f"SYM{acc}"}, headers=auth_headers)
+
+    single = client.get(f"/api/trades/?account_id={aid}", headers=auth_headers).json()
+    assert single["total"] == 1
+
+    csv_two = client.get(f"/api/trades/?account_id={aid},{aid2}", headers=auth_headers).json()
+    assert csv_two["total"] == 2
+    returned_aids = {t["account_id"] for t in csv_two["items"]}
+    assert returned_aids == {aid, aid2}
+
+    all_trades = client.get("/api/trades/", headers=auth_headers).json()
+    assert all_trades["total"] == 3
+
+
+def test_get_trades_csv_silently_ignores_unowned_ids(client, auth_headers, account):
+    aid = account["id"]
+    client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": aid}, headers=auth_headers)
+    data = client.get(f"/api/trades/?account_id={aid},99999", headers=auth_headers).json()
+    assert data["total"] == 1
+    assert data["items"][0]["account_id"] == aid
+
+
+def test_get_trades_csv_malformed_falls_back_to_all(client, auth_headers, account):
+    aid = account["id"]
+    client.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": aid}, headers=auth_headers)
+    data = client.get("/api/trades/?account_id=abc,xyz", headers=auth_headers).json()
+    assert data["total"] == 1

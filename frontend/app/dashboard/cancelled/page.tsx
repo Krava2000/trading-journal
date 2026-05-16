@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { Search, XCircle } from "lucide-react";
 import { useTrades, useAccounts } from "@/lib/queries";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/useT";
@@ -13,10 +13,10 @@ export default function CancelledPage() {
   const t = useT();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [search, setSearch] = useState("");
-  const [accountFilter, setAccountFilter] = useState("");
+  const [accountFilters, setAccountFilters] = useState<Set<string>>(new Set());
 
   const { data } = useTrades({
-    accountId: accountFilter || undefined,
+    accountId: accountFilters.size > 0 ? [...accountFilters].join(",") : undefined,
     symbol: search || undefined,
     pageSize: 500,
     status: "cancelled",
@@ -49,17 +49,12 @@ export default function CancelledPage() {
             className="pl-8"
           />
         </div>
-        <Select value={accountFilter || null} onValueChange={(v) => setAccountFilter(v === "all" ? "" : v ?? "")}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder={t("cancelled.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("cancelled.allAccounts"); }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" label={t("cancelled.allAccounts")}>{t("cancelled.allAccounts")}</SelectItem>
-            {accounts.map((a) => (
-              <SelectItem key={a.id} value={String(a.id)} label={a.name}>{a.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <AccountMultiSelect
+          accounts={accounts}
+          selected={accountFilters}
+          onChange={setAccountFilters}
+          className="w-[180px] sm:w-[220px]"
+        />
       </div>
 
       {/* Table */}

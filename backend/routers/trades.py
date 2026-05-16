@@ -54,21 +54,50 @@ def get_all_user_account_ids(
     return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
 
 
+def _parse_account_ids_csv(raw: Optional[str]) -> Optional[list[int]]:
+    """Parse `?account_id=12,15,18` CSV into a deduplicated list of ints.
+
+    Returns None when the param is absent or yields no valid IDs. Silently
+    drops non-integer tokens so a malformed CSV doesn't 500 — caller falls
+    back to "all accounts" semantics, matching the empty-param behavior.
+    Capped at 100 IDs to defend against pathological inputs."""
+    if not raw:
+        return None
+    seen: set[int] = set()
+    out: list[int] = []
+    for token in raw.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            v = int(token)
+        except ValueError:
+            continue
+        if v in seen:
+            continue
+        seen.add(v)
+        out.append(v)
+        if len(out) >= 100:
+            break
+    return out or None
+
+
 def get_user_account_ids(
     user: User = Depends(get_effective_user),
     db: Session = Depends(get_db),
-    account_id: Optional[int] = Query(None),
+    account_id: Optional[str] = Query(None),
     include_backtest: bool = Query(False),
 ) -> list[int]:
     """Account IDs owned by the user. By default backtest accounts are
     excluded so global aggregates (Trades table, analytics, calendar) only
-    reflect real trading. Two opt-ins reverse the filter:
-      - ``include_backtest=true`` — explicitly include them in a global query.
-      - ``account_id=<id>`` — explicit single-account scope returns all
-        accounts so the endpoint's own ``account_id`` filter can land on a
-        backtest account."""
+    reflect real trading. Opt-ins reverse the filter:
+      - ``account_id=<csv>`` — explicit scope (single or comma-separated).
+        When set, returns *all* the user's accounts so the endpoint's own
+        ``account_id`` filter can land on any of them, including backtest.
+      - ``include_backtest=true`` — keep backtest in the global "all" scope."""
+    parsed_ids = _parse_account_ids_csv(account_id)
     q = db.query(Account.id).filter(Account.user_id == user.id)
-    if account_id is None and not include_backtest:
+    if parsed_ids is None and not include_backtest:
         q = q.filter(Account.is_backtest.is_(False))
     return [a.id for a in q.all()]
 
@@ -108,12 +137,17 @@ _RR_EXPR = case(
 
 @router.get("/symbols", response_model=List[str])
 def get_symbols(
-    account_id: Optional[int] = Query(None),
+    account_id: Optional[str] = Query(None),
     account_ids: list[int] = Depends(get_user_account_ids),
     db: Session = Depends(get_db),
 ):
-    """Return all distinct symbols, optionally filtered by account."""
-    ids = [account_id] if account_id and account_id in account_ids else account_ids
+    """Return all distinct symbols, optionally filtered by account scope (CSV)."""
+    parsed = _parse_account_ids_csv(account_id)
+    owned = set(account_ids)
+    if parsed:
+        ids = [i for i in parsed if i in owned] or account_ids
+    else:
+        ids = account_ids
     rows = db.query(Trade.symbol).filter(
         Trade.account_id.in_(ids),
     ).distinct().order_by(Trade.symbol).all()
@@ -122,7 +156,7 @@ def get_symbols(
 
 @router.get("/", response_model=PaginatedTrades)
 def get_trades(
-    account_id: Optional[int] = Query(None),
+    account_id: Optional[str] = Query(None),
     symbol: Optional[str] = Query(None),
     setup: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
@@ -145,8 +179,9 @@ def get_trades(
 
     # Base filter query (no relations loaded — for count + ID pagination)
     base_q = db.query(Trade).filter(Trade.account_id.in_(user_account_ids))
-    if account_id:
-        base_q = base_q.filter(Trade.account_id == account_id)
+    parsed_account_ids = _parse_account_ids_csv(account_id)
+    if parsed_account_ids:
+        base_q = base_q.filter(Trade.account_id.in_(parsed_account_ids))
     if symbol:
         symbols = [s.strip() for s in symbol.split(",") if s.strip()]
         if len(symbols) == 1:
@@ -273,7 +308,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
 
 @router.get("/analytics", response_model=AnalyticsSummary)
 def get_analytics(
-    account_id: Optional[int] = Query(None),
+    account_id: Optional[str] = Query(None),
     symbol: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
@@ -292,8 +327,9 @@ def get_analytics(
 
     # ── Base filters ──────────────────────────────────────────────────────────
     acct_filter = [Trade.account_id.in_(user_account_ids)]
-    if account_id:
-        acct_filter.append(Trade.account_id == account_id)
+    parsed_account_ids = _parse_account_ids_csv(account_id)
+    if parsed_account_ids:
+        acct_filter.append(Trade.account_id.in_(parsed_account_ids))
     if symbol:
         symbols = [s.strip() for s in symbol.split(",") if s.strip()]
         if len(symbols) == 1:
@@ -749,15 +785,17 @@ def get_analytics(
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
     ).filter(*pnl_filter, Trade.close_time.isnot(None)).order_by(Trade.close_time.asc()).all()
 
-    # Get initial balance for drawdown calc
-    if account_id:
-        from ..models import Account as AccModel
-        acc = db.query(AccModel.initial_balance).filter(AccModel.id == int(account_id)).first()
-        initial_balance = float(acc.initial_balance) if acc else 0
+    # Get initial balance for drawdown calc — sum across the active account
+    # scope so multi-account drawdown is computed against the right base.
+    from ..models import Account as AccModel
+    if parsed_account_ids:
+        accs = db.query(func.sum(AccModel.initial_balance)).filter(
+            AccModel.id.in_(parsed_account_ids),
+            AccModel.user_id == user.id,
+        ).scalar()
     else:
-        from ..models import Account as AccModel
         accs = db.query(func.sum(AccModel.initial_balance)).filter(AccModel.user_id == user.id).scalar()
-        initial_balance = float(accs or 0)
+    initial_balance = float(accs or 0)
 
     equity_curve = []
     equity = 0.0

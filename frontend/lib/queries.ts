@@ -14,6 +14,13 @@ export interface PaginatedTrades {
 /** Prefix all cache keys with student_id so mentor↔own data never mix. */
 function _sid(): string { return String(useMentorStore.getState().viewingStudentId ?? "me"); }
 
+/** Sort the tokens of an account-id CSV so callers building the same logical
+ *  selection in different orders ("1,2" vs "2,1") share one cache entry. */
+function _sortAccountCsv(csv: string | undefined): string | undefined {
+  if (!csv || !csv.includes(",")) return csv;
+  return csv.split(",").map((s) => s.trim()).filter(Boolean).sort().join(",");
+}
+
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
   trades: (...args: unknown[]) => ["trades", _sid(), ...args],
@@ -170,9 +177,10 @@ export function useDeleteMentorMessage() {
 }
 
 export function useSymbols(accountId?: number | string) {
+  const norm = typeof accountId === "string" ? _sortAccountCsv(accountId) : accountId;
   return useQuery({
-    queryKey: ["symbols", accountId ?? "all"],
-    queryFn: () => api.get<string[]>(`/trades/symbols${accountId ? `?account_id=${accountId}` : ""}`).then((r) => r.data),
+    queryKey: ["symbols", norm ?? "all"],
+    queryFn: () => api.get<string[]>(`/trades/symbols${norm ? `?account_id=${norm}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 2,
   });
 }
@@ -208,6 +216,7 @@ export function useTrades({
   minPnl,
   maxPnl,
 }: UseTradesOptions = {}) {
+  accountId = _sortAccountCsv(accountId);
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
@@ -257,6 +266,7 @@ export function useMissedTrades(accountId?: string, fromDate?: string, toDate?: 
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
 export function useAnalytics(accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number, minPnl?: number, maxPnl?: number) {
+  accountId = _sortAccountCsv(accountId);
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);

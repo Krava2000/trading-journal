@@ -7,6 +7,7 @@ import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useDeleteTrade, useSaveTrade, useSymbols } from "@/lib/queries";
 import { PnlFilter, pnlFilterToParams, DEFAULT_PNL_FILTER, type PnlFilterState } from "@/components/PnlFilter";
+import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trade } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
@@ -1102,7 +1103,7 @@ function TradesPageContent() {
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
-  const [accountFilter, setAccountFilter] = useState("");
+  const [accountFilters, setAccountFilters] = useState<Set<string>>(new Set());
   // Empty-state link from analytics → /dashboard/trades?cancelled=1 pre-opens
   // cancelled view so the user can flag promahs without an extra click. We
   // read once at mount and ignore later URL changes — toggling the checkbox
@@ -1179,7 +1180,7 @@ function TradesPageContent() {
   const qc = useQueryClient();
   const filterParams = showHidden ? {} : pnlFilterToParams(pnlFilter);
   const { data, refetch } = useTrades({
-    accountId: accountFilter || undefined,
+    accountId: accountFilters.size > 0 ? [...accountFilters].join(",") : undefined,
     symbol: symbolFilterStr,
     page,
     pageSize,
@@ -1196,7 +1197,7 @@ function TradesPageContent() {
   const totalPages = data?.pages ?? 1;
   const totalCount = data?.total ?? 0;
   const { data: accounts = [] } = useAccounts();
-  const { data: symbolsData } = useSymbols(accountFilter || undefined);
+  const { data: symbolsData } = useSymbols(accountFilters.size > 0 ? [...accountFilters].join(",") : undefined);
   const allSymbols = symbolsData ?? [];
   const deleteMutation = useDeleteTrade();
   const saveTrade = useSaveTrade();
@@ -1594,27 +1595,15 @@ function TradesPageContent() {
           selected={symbolFilter}
           onChange={(s) => { setSymbolFilter(s); setPage(1); }}
         />
-        <Select value={accountFilter || null} onValueChange={(v) => { setAccountFilter(v === "all" ? "" : v ?? ""); setSymbolFilter(new Set()); setPage(1); }}>
-          <SelectTrigger className="w-[140px] sm:w-[180px]">
-            <SelectValue placeholder={t("trades.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); if (!a) return t("trades.allAccounts"); return a.is_backtest ? `${a.name} (${t("backtest.typeLabel")})` : a.name; }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" label={t("trades.allAccounts")}>{t("trades.allAccounts")}</SelectItem>
-            {/* Backtest accounts ARE selectable here. The default "All
-                accounts" query still excludes them (backend default
-                ``include_backtest=False``), so they don't leak into
-                aggregates — but when the user explicitly picks a backtest
-                account, the backend honors account_id and returns its
-                trades. Surfacing them is important after a locked-out
-                Cancel: users want to inspect the trades that drained the
-                account, which is now reachable only via this filter. */}
-            {accounts.map((a) => (
-              <SelectItem key={a.id} value={String(a.id)} label={a.name}>
-                {a.is_backtest ? `${a.name} (${t("backtest.typeLabel")})` : a.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {/* Backtest accounts are selectable here. When nothing is picked the
+            backend defaults to "all real accounts"; ticking a backtest account
+            scopes the query to it (and any others picked). */}
+        <AccountMultiSelect
+          accounts={accounts}
+          selected={accountFilters}
+          onChange={(s) => { setAccountFilters(s); setSymbolFilter(new Set()); setPage(1); }}
+          className="w-[140px] sm:w-[200px]"
+        />
         <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-muted-foreground hover:text-foreground transition-colors">
           <input
             type="checkbox"
@@ -1804,7 +1793,7 @@ function TradesPageContent() {
       </div>
 
       <ExportModal
-        accountId={accountFilter || undefined}
+        accountId={accountFilters.size > 0 ? [...accountFilters].join(",") : undefined}
         symbol={symbolFilterStr}
         showCancelled={showCancelled}
         open={showExport}

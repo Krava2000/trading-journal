@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useCurrency } from "@/lib/useCurrency";
 import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
+import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { chartDateFormatters } from "@/lib/utils";
 import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,7 +38,7 @@ const tt = {
 
 export default function DashboardPage() {
   const filter = useDateAccountFilter();
-  const { accountId, setAccountId, fromDate, setFromDate, toDate, setToDate } = filter;
+  const { accountIds, setAccountIds, fromDate, setFromDate, toDate, setToDate } = filter;
   const { data: analytics } = useAnalytics(filter.params.accountId, undefined, filter.params.fromDate, filter.params.toDate);
   const { data: accounts = [] } = useAccounts();
   const { data: recentData } = useTrades({
@@ -186,16 +187,12 @@ export default function DashboardPage() {
         </div>
         <div className="flex items-center gap-2">
           {accounts.length > 1 && (
-            <select
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-            >
-              <option value="">{t("overview.allAccounts")}</option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>{acc.name}</option>
-              ))}
-            </select>
+            <AccountMultiSelect
+              accounts={accounts}
+              selected={accountIds}
+              onChange={setAccountIds}
+              className="w-[140px] sm:w-[260px]"
+            />
           )}
           <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
           <span className="text-muted-foreground">—</span>
@@ -299,7 +296,7 @@ export default function DashboardPage() {
         <div className="xl:col-span-2">
           <DashboardCalendar
             accounts={accounts}
-            accountId={accountId || undefined}
+            accountId={filter.params.accountId}
             initialLatestTrade={recentData?.items?.[0]}
             onTradeUpdated={() => {
               qc.invalidateQueries({ queryKey: ["trades"] });

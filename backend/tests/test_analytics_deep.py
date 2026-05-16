@@ -547,3 +547,30 @@ def test_min_pnl_propagates_to_downstream_aggregates(client, auth_headers, accou
     symbols = {row["symbol"]: row for row in (data["by_symbol"] or [])}
     assert set(symbols.keys()) == {"BTCUSD"}, f"EURUSD leaked into by_symbol: {symbols}"
     assert symbols["BTCUSD"]["pl"] == 750.0
+
+
+def test_analytics_csv_account_scope(client, auth_headers, account):
+    """analytics?account_id=A,B aggregates over both accounts only."""
+    aid = account["id"]
+    resp = client.post(
+        "/api/accounts/",
+        json={"name": "Second", "currency": "USD", "initial_balance": 1000},
+        headers=auth_headers,
+    )
+    aid2 = resp.json()["id"]
+    resp = client.post(
+        "/api/accounts/",
+        json={"name": "Third", "currency": "USD", "initial_balance": 1000},
+        headers=auth_headers,
+    )
+    aid3 = resp.json()["id"]
+
+    _create_trades(client, auth_headers, [
+        make_trade(aid,  "EURUSD", "buy", 1.10, 1.20, 1, 100.0, "2026-01-02T10:00:00"),
+        make_trade(aid2, "EURUSD", "buy", 1.10, 1.20, 1,  50.0, "2026-01-03T10:00:00"),
+        make_trade(aid3, "EURUSD", "buy", 1.10, 1.20, 1, 999.0, "2026-01-04T10:00:00"),
+    ])
+
+    data = client.get(f"/api/trades/analytics?account_id={aid},{aid2}", headers=auth_headers).json()
+    assert data["total_trades"] == 2
+    assert data["total_profit_loss"] == 150.0

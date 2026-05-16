@@ -3,6 +3,7 @@ import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
 import MissedTab from "./MissedTab";
 import { PnlFilter, pnlFilterToParams, DEFAULT_PNL_FILTER, type PnlFilterState } from "@/components/PnlFilter";
+import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Confluence, Account, ConfluenceStatItem, Rule } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
@@ -19,7 +20,7 @@ import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
 import { useAIFilter, AIFilterPanel } from "./AIFilterPanel";
 import { PnLBadge } from "@/components/PnLBadge";
-import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
+import { useDateAccountFilter, parseAccountIdCsv } from "@/lib/useDateAccountFilter";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1075,7 +1076,9 @@ function AnalyticsPageContent() {
   const fmt = (n: number) => fmtCurrency(n);
   const [tab, setTab] = useState<Tab>("overview");
   const filter = useDateAccountFilter();
-  const { accountId, setAccountId, fromDate, setFromDate, toDate, setToDate } = filter;
+  const { accountIds, setAccountIds, fromDate, setFromDate, toDate, setToDate } = filter;
+  // CSV string for backend / child-prop API surface (undefined when no scope).
+  const accountId = filter.params.accountId;
   const [symbolFilter, setSymbolFilter] = useState<Set<string>>(new Set());
 
   const [sortCol, setSortCol] = useState("winRate");
@@ -1159,21 +1162,28 @@ function AnalyticsPageContent() {
           <h2 className="text-lg sm:text-xl font-bold">{t("analytics.title")}</h2>
           <p className="text-xs sm:text-sm text-muted-foreground">{t("analytics.subtitle")}</p>
         </div>
-        <Select value={accountId || null} onValueChange={(v) => setAccountId(v === "all" ? "" : v ?? "")}>
-          <SelectTrigger className="w-[140px] sm:w-[180px]">
-            <SelectValue placeholder={t("analytics.allAccounts")}>{(value: string) => { const a = accounts.find(x => String(x.id) === value); return a ? a.name : t("analytics.allAccounts"); }}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" label={t("analytics.allAccounts")}>{t("analytics.allAccounts")}</SelectItem>
-            {accounts.map((acc) => <SelectItem key={acc.id} value={String(acc.id)}>{acc.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <AccountMultiSelect
+          accounts={accounts}
+          selected={accountIds}
+          onChange={setAccountIds}
+          className="w-[140px] sm:w-[260px]"
+        />
       </div>
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="w-full sm:w-auto overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+          <div
+            className="w-full sm:w-auto overflow-x-auto"
+            style={{
+              scrollbarWidth: "none",
+              // Right-edge fade hints at horizontal-scrollable content when
+              // the tab row overflows the viewport. When all tabs fit, the
+              // 24px fade lands on trailing whitespace and is invisible.
+              maskImage: "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)",
+              WebkitMaskImage: "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)",
+            }}
+          >
           <TabsList variant="line">
             <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
             <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
@@ -1994,7 +2004,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
+  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
 
   const used = diary?.used_this_week ?? 0;
   const max = diary?.max_per_week ?? 3;
@@ -2089,7 +2099,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
+  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
 
   const used = ai?.used_this_week ?? 0;
   const max = ai?.max_per_week ?? 3;
@@ -2180,7 +2190,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
   const deleteMutation = useDeleteMentorMessage();
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
-  const filter = useAIFilter({ initialAccountIds: accountId ? [parseInt(accountId)] : [] });
+  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
 
   const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
   const limitReached = (remaining?.remaining ?? 0) <= 0;
