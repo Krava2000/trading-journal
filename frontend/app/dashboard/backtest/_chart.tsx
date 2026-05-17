@@ -64,6 +64,7 @@ import {
   computeEMA,
   computeSMA,
   computeVolumeProfile,
+  priceFormatForSymbol,
 } from "@/lib/backtest";
 import type { Candle } from "@/lib/types";
 import { useT } from "@/lib/useT";
@@ -87,6 +88,11 @@ import { extrapolateXForTime, extrapolateTimeForX } from "@/lib/backtest-chart-h
 
 export interface BacktestChartProps {
   candles: Candle[];
+  /** Selected instrument symbol — drives the price-axis precision so forex
+   * pairs show 5 digits, JPY pairs 3, metals/indices 2, etc. Without this,
+   * lightweight-charts defaults to 2-digit prices and EURUSD looks like
+   * "1.08" instead of "1.08234". */
+  symbol: string;
   visibleCount: number;
   // Optional partial bar appended after the fully-revealed slice. Its OHLC
   // is computed by the parent from finer-TF cached data and reflects the
@@ -159,6 +165,7 @@ export interface BacktestChartProps {
 
 export default function BacktestChart({
   candles,
+  symbol,
   visibleCount,
   partialBar,
   loading,
@@ -374,6 +381,11 @@ export default function BacktestChart({
         horzLines: { color: "rgba(127,127,127,0.10)" },
       },
     });
+    // Note: ``priceFormat`` is intentionally not set here. The dedicated
+    // ``[symbol]`` effect below applies it (and re-applies on instrument
+    // switch). Reading ``symbol`` here would force ``symbol`` into this
+    // effect's deps, which would re-create the entire chart on every
+    // symbol change — losing zoom level, scroll position, and drawings.
     const series = chart.addSeries(CandlestickSeries, {
       upColor: "#16a34a",
       downColor: "#dc2626",
@@ -403,6 +415,30 @@ export default function BacktestChart({
       },
     });
   }, [theme]);
+
+  // Re-apply price-axis precision when the user switches instrument mid-session.
+  // createChart() runs once with an empty deps array, so without this the axis
+  // would stay frozen on whatever symbol was selected at mount.
+  //
+  // Also force the price scale back to autoScale mode and reset the time
+  // scale: if the user manually zoomed/dragged the axes on the previous
+  // symbol, lightweight-charts switches them to manual mode and ignores
+  // ``autoscaleInfoProvider`` ranges. Switching XAUUSD (~4000) → EURUSD
+  // (~1.08) would otherwise leave the viewport stuck at the old prices /
+  // time range, making the user pan around to find the candles.
+  //
+  // First-mount run is effectively a no-op: the series has no data yet,
+  // ``autoScale: true`` is the lightweight-charts default, and
+  // ``fitContent()`` on an empty series does nothing. The viewport reset
+  // only matters from the second invocation onward (user changes symbol).
+  useEffect(() => {
+    const series = seriesRef.current;
+    const chart = chartRef.current;
+    if (!series || !chart) return;
+    series.applyOptions({ priceFormat: priceFormatForSymbol(symbol) });
+    chart.priceScale("right").applyOptions({ autoScale: true });
+    chart.timeScale().fitContent();
+  }, [symbol]);
 
   // Keep the SVG overlay's pixel positions in sync with the chart's visible
   // range — including price-axis (vertical) zoom, which lightweight-charts
@@ -737,22 +773,39 @@ export default function BacktestChart({
     );
   }, [visible]);
 
-  useEffect(() => {
-    const series = seriesRef.current;
-    if (!series || candles.length === 0) return;
+  // Price-axis range. Spans only the bars revealed so far, not the entire
+  // historical period — otherwise opening a multi-year USDJPY session
+  // (range ~100..162) squashes the current ~155 area into a thin band.
+  // ``visible`` follows ``visibleCount`` as the user advances, so the
+  // axis naturally widens with the bars they've stepped through.
+  //
+  // Bounds are memoized to scalars so the effect's deps are stable across
+  // unrelated parent re-renders. ``partialBar`` is intentionally NOT
+  // memoized upstream (it's a runtime ``qc.getQueryData`` lookup), so
+  // ``visible`` re-memos every render whenever a partial bar exists.
+  // Depending on ``visible`` directly would reinstall a fresh
+  // ``autoscaleInfoProvider`` on every keystroke / hover / drag.
+  const [visLo, visHi] = useMemo(() => {
+    if (visible.length === 0) return [0, 0];
     let lo = Infinity;
     let hi = -Infinity;
-    for (const c of candles) {
+    for (const c of visible) {
       if (c.low < lo) lo = c.low;
       if (c.high > hi) hi = c.high;
     }
-    const pad = (hi - lo) * 0.04 || 1;
+    return [lo, hi];
+  }, [visible]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series || visLo === visHi) return;
+    const pad = (visHi - visLo) * 0.04 || 1;
     series.applyOptions({
       autoscaleInfoProvider: () => ({
-        priceRange: { minValue: lo - pad, maxValue: hi + pad },
+        priceRange: { minValue: visLo - pad, maxValue: visHi + pad },
       }),
     });
-  }, [candles]);
+  }, [visLo, visHi]);
 
   // Re-create SL/TP/entry/trigger price lines for every active order whenever
   // the set, its prices, or the selected order change. Cheaper than diffing —

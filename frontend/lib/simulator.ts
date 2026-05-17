@@ -150,16 +150,29 @@ export function useSimulatorCandles(params: {
   });
 }
 
-/** Split a [from, to] window into per-calendar-month sub-windows.
+/** Number of calendar months per chunk for intraday-TF backtest fetches.
+ * Bigger chunks = fewer round-trips (less HTTP overhead, fewer parquet-open
+ * costs on the backend); smaller chunks = more cache reuse across adjacent
+ * windows + lower per-request payload. 3 months is a balance — keeps each
+ * request well under Cloudflare's edge timeout even for M1 (~130k bars per
+ * quarter) while cutting chunk count by 3x vs. monthly.
+ *
+ * Changing this value invalidates existing TanStack Query caches for
+ * ``backtestChunk`` keys: chunks built with the old boundary won't be hit
+ * by lookups built with the new boundary, so the first backtest after a
+ * deploy refetches every chunk cold. Steady-state recovers after one pass. */
+const CHUNK_MONTHS = 3;
+
+/** Split a [from, to] window into ``CHUNK_MONTHS``-aligned sub-windows.
  *
  * Intraday TFs (M1/M5/M15) over wide windows produce enough rows that a
  * single response approaches Cloudflare's 100s edge timeout — even M5 over
  * 5 years is ~360k bars and ~20MB of JSON. Splitting along calendar
  * boundaries keeps each request small AND lets adjacent windows (e.g. user
- * nudges start by 1 day) reuse all interior month-chunks from cache — only
- * the partial edge chunks refetch.
+ * nudges start by 1 day) reuse all interior chunks from cache — only the
+ * partial edge chunks refetch.
  */
-function splitByCalendarMonths(fromIso: string, toIso: string): Array<{ from: string; to: string }> {
+function splitByCalendarChunks(fromIso: string, toIso: string): Array<{ from: string; to: string }> {
   const start = new Date(fromIso);
   const end = new Date(toIso);
   if (!(start < end)) return [{ from: fromIso, to: toIso }];
@@ -167,8 +180,8 @@ function splitByCalendarMonths(fromIso: string, toIso: string): Array<{ from: st
   const chunks: Array<{ from: string; to: string }> = [];
   let cur = start;
   while (cur < end) {
-    const nextMonthStart = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 1));
-    const chunkEnd = nextMonthStart < end ? nextMonthStart : end;
+    const nextChunkStart = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + CHUNK_MONTHS, 1));
+    const chunkEnd = nextChunkStart < end ? nextChunkStart : end;
     chunks.push({ from: cur.toISOString(), to: chunkEnd.toISOString() });
     cur = chunkEnd;
   }
@@ -186,7 +199,7 @@ export function planBacktestChunks(
   timeframe: SimulatorTimeframe,
 ): Array<{ from: string; to: string }> {
   if (!CHUNKED_TIMEFRAMES.has(timeframe)) return [{ from, to }];
-  return splitByCalendarMonths(from, to);
+  return splitByCalendarChunks(from, to);
 }
 
 export type BacktestChunkProgress = { loaded: number; total: number };

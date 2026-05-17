@@ -8,6 +8,8 @@ import {
   loadSession,
   saveSession,
   clearSession,
+  priceDigitsForSymbol,
+  priceFormatForSymbol,
   type BacktestSession,
 } from "@/lib/backtest";
 
@@ -324,5 +326,67 @@ describe("computeEMA", () => {
 
   it("returns all-null when fewer closes than period", () => {
     expect(computeEMA([1, 2], 5)).toEqual([null, null]);
+  });
+});
+
+describe("priceDigitsForSymbol", () => {
+  // Table-driven: one row per branch + a representative from each asset class.
+  // Catches silent drift if someone adjusts a pipSize in INSTRUMENT_SPECS for
+  // P&L reasons and accidentally changes display precision.
+  it.each([
+    // Forex non-JPY → 5 digits (pipette display)
+    ["EURUSD", 5],
+    ["GBPUSD", 5],
+    ["AUDUSD", 5],
+    ["USDCAD", 5],
+    ["USDCHF", 5],
+    ["EURGBP", 5],
+    // JPY-quote forex → 3 digits
+    ["USDJPY", 3],
+    ["EURJPY", 3],
+    ["GBPJPY", 3],
+    ["CHFJPY", 3],
+    // Metals
+    ["XAUUSD", 2],
+    ["XAGUSD", 3],
+    // Crypto
+    ["BTCUSD", 2],
+    ["ETHUSD", 2],
+    // Indices
+    ["US500", 2],
+    ["NAS100", 2],
+    ["US30", 2],
+    ["GER40", 2],
+    // Unknown → safe forex default
+    ["UNKNOWN", 5],
+    ["", 5],
+  ])("priceDigitsForSymbol(%s) === %i", (sym, expected) => {
+    expect(priceDigitsForSymbol(sym)).toBe(expected);
+  });
+});
+
+describe("priceFormatForSymbol", () => {
+  it("pairs precision with matching minMove (EURUSD: 5 / 0.00001)", () => {
+    expect(priceFormatForSymbol("EURUSD")).toEqual({
+      type: "price",
+      precision: 5,
+      minMove: 0.00001,
+    });
+  });
+
+  it("USDJPY: 3 / 0.001", () => {
+    expect(priceFormatForSymbol("USDJPY")).toEqual({
+      type: "price",
+      precision: 3,
+      minMove: 0.001,
+    });
+  });
+
+  it("XAUUSD: 2 / 0.01", () => {
+    expect(priceFormatForSymbol("XAUUSD")).toEqual({
+      type: "price",
+      precision: 2,
+      minMove: 0.01,
+    });
   });
 });

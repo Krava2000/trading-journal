@@ -1037,6 +1037,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       {started && (
         <BacktestChart
           candles={candles}
+          symbol={symbol}
           visibleCount={visibleCount}
           partialBar={partialBar}
           loading={candlesQuery.isLoading}

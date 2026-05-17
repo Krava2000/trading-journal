@@ -1,4 +1,10 @@
-import { findEventCandleIndex, minTimeframe, tfIndex, TF_ORDER } from "@/lib/simulator";
+import {
+  findEventCandleIndex,
+  minTimeframe,
+  tfIndex,
+  TF_ORDER,
+  planBacktestChunks,
+} from "@/lib/simulator";
 
 const at = (...times: number[]) => times.map((t) => ({ time: t }));
 
@@ -64,7 +70,7 @@ describe("minTimeframe", () => {
 
 describe("tfIndex / TF_ORDER", () => {
   it("orders TFs from finest to coarsest", () => {
-    expect(TF_ORDER).toEqual(["M1", "M5", "M15", "H1", "H4", "D1"]);
+    expect(TF_ORDER).toEqual(["M1", "M5", "M15", "H1", "H4", "D1", "W1", "MN1"]);
   });
 
   it("returns ascending indices for coarser TFs", () => {
@@ -73,5 +79,90 @@ describe("tfIndex / TF_ORDER", () => {
     expect(tfIndex("M15")).toBeLessThan(tfIndex("H1"));
     expect(tfIndex("H1")).toBeLessThan(tfIndex("H4"));
     expect(tfIndex("H4")).toBeLessThan(tfIndex("D1"));
+  });
+});
+
+describe("planBacktestChunks", () => {
+  // CHUNK_MONTHS = 3 → chunks step from each calendar-month-start to the
+  // 1st of the month 3 months later. The first chunk's ``from`` is the raw
+  // input; every interior chunk lands on a quarter boundary.
+
+  it("non-chunked timeframe returns a single chunk verbatim", () => {
+    const out = planBacktestChunks("2020-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z", "H1");
+    expect(out).toEqual([
+      { from: "2020-01-01T00:00:00.000Z", to: "2025-01-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("aligned 5-year M1 window produces exactly 20 quarter-aligned chunks", () => {
+    const out = planBacktestChunks(
+      "2020-01-01T00:00:00.000Z",
+      "2025-01-01T00:00:00.000Z",
+      "M1",
+    );
+    expect(out).toHaveLength(20);
+    expect(out[0]).toEqual({
+      from: "2020-01-01T00:00:00.000Z",
+      to: "2020-04-01T00:00:00.000Z",
+    });
+    expect(out[1]).toEqual({
+      from: "2020-04-01T00:00:00.000Z",
+      to: "2020-07-01T00:00:00.000Z",
+    });
+    expect(out[out.length - 1]).toEqual({
+      from: "2024-10-01T00:00:00.000Z",
+      to: "2025-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("non-aligned start: only the first chunk's ``from`` is non-quarter; rest snap to month-1", () => {
+    const out = planBacktestChunks(
+      "2020-01-15T00:00:00.000Z",
+      "2020-09-01T00:00:00.000Z",
+      "M5",
+    );
+    expect(out).toEqual([
+      { from: "2020-01-15T00:00:00.000Z", to: "2020-04-01T00:00:00.000Z" },
+      { from: "2020-04-01T00:00:00.000Z", to: "2020-07-01T00:00:00.000Z" },
+      { from: "2020-07-01T00:00:00.000Z", to: "2020-09-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("adjacent windows reuse interior chunk keys (cache-reuse claim)", () => {
+    // Both windows differ only in their start day; the two interior chunks
+    // should share identical {from, to} pairs so TanStack Query reuses them.
+    const a = planBacktestChunks(
+      "2020-01-15T00:00:00.000Z",
+      "2020-09-01T00:00:00.000Z",
+      "M1",
+    );
+    const b = planBacktestChunks(
+      "2020-01-20T00:00:00.000Z",
+      "2020-09-01T00:00:00.000Z",
+      "M1",
+    );
+    expect(a.slice(1)).toEqual(b.slice(1));
+  });
+
+  it("sub-quarter window returns a single chunk", () => {
+    const out = planBacktestChunks(
+      "2020-01-15T00:00:00.000Z",
+      "2020-02-10T00:00:00.000Z",
+      "M15",
+    );
+    expect(out).toEqual([
+      { from: "2020-01-15T00:00:00.000Z", to: "2020-02-10T00:00:00.000Z" },
+    ]);
+  });
+
+  it("from === to falls back to a single (empty) chunk — backend will reject, not us", () => {
+    const out = planBacktestChunks(
+      "2020-01-01T00:00:00.000Z",
+      "2020-01-01T00:00:00.000Z",
+      "M1",
+    );
+    expect(out).toEqual([
+      { from: "2020-01-01T00:00:00.000Z", to: "2020-01-01T00:00:00.000Z" },
+    ]);
   });
 });

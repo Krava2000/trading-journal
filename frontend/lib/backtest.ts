@@ -607,6 +607,36 @@ export function computePnL(
 }
 
 /**
+ * Price-axis display digits for a symbol — derived from its pip size + quote
+ * currency. Forex non-JPY uses 5 digits (pipettes), forex JPY uses 3, silver
+ * (sub-cent pip) uses 3, and metals/indices/crypto with pip ≥ 0.1 use 2.
+ * Unknown symbols default to 5 (safe for forex, the most common case where
+ * the chart's default-2 looks broken).
+ */
+export function priceDigitsForSymbol(symbol: string): number {
+  const spec = INSTRUMENT_SPECS[symbol];
+  if (!spec) return 5;
+  if (spec.pipSize === 0.0001) return 5;
+  if (spec.pipSize === 0.01) return spec.quote === "JPY" ? 3 : 2;
+  if (spec.pipSize === 0.001) return 3;
+  // pipSize >= 0.1 → 2 digits (metals/indices/crypto). Covers every current
+  // spec; the explicit final return handles future exotic pip values
+  // (e.g. 0.05) by falling back to the unknown-symbol default.
+  if (spec.pipSize >= 0.1) return 2;
+  return 5;
+}
+
+/**
+ * lightweight-charts ``priceFormat`` for the candle series. Pairs the digit
+ * count with the matching ``minMove`` so the y-axis grid lines land on
+ * sensible price increments (e.g. EURUSD ticks every 0.00001, not 0.01).
+ */
+export function priceFormatForSymbol(symbol: string): { type: "price"; precision: number; minMove: number } {
+  const digits = priceDigitsForSymbol(symbol);
+  return { type: "price", precision: digits, minMove: Math.pow(10, -digits) };
+}
+
+/**
  * Was the position closed during a candle?
  *
  * Buy positions hit SL when low ≤ SL and hit TP when high ≥ TP.
