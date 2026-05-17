@@ -31,34 +31,34 @@ export interface AIFilter {
   buildParams: () => { date_from?: string; date_to?: string; symbol?: string; account_ids?: string; include_missed: boolean };
 }
 
-/** Optional seed values. Used when the panel sits inside a page that already
- *  has its own scope (e.g. analytics top-bar account selector) — pre-populating
- *  avoids forcing the user to pick the same account twice. Initial values only;
- *  they don't track parent changes after mount. */
+/** The account scope is owned by the page-level AccountMultiSelect, not by
+ *  the AI panel — we just receive the current selection on every render so
+ *  AI generation always reflects what the rest of the page is showing. */
 export interface UseAIFilterOpts {
-  initialAccountIds?: number[];
+  accountIds?: number[];
 }
 
 export function useAIFilter(opts?: UseAIFilterOpts): AIFilter {
-  const initialAccountIds = opts?.initialAccountIds ?? [];
-  const [filterMode, setFilterMode] = useState<"all" | "filtered">(
-    initialAccountIds.length ? "filtered" : "all"
-  );
+  const accountIds = opts?.accountIds ?? [];
+  const [filterMode, setFilterMode] = useState<"all" | "filtered">("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
-  const [selectedAccountIds, setSelectedAccountIds] = useState<number[]>(initialAccountIds);
   const [includeMissed, setIncludeMissed] = useState<boolean>(true);
 
   const buildParams = () => {
     const p: { date_from?: string; date_to?: string; symbol?: string; account_ids?: string; include_missed: boolean } = {
       include_missed: includeMissed,
     };
+    // Account scope is always honored — it's the page-level view scope, not
+    // an AI-panel refinement. Without this, "Все сделки" mode silently falls
+    // back to the backend's "all real accounts" default and a user whose
+    // global picker has only backtest accounts gets zero trades.
+    if (accountIds.length) p.account_ids = accountIds.join(",");
     if (filterMode === "filtered") {
       if (dateFrom) p.date_from = dateFrom;
       if (dateTo) p.date_to = dateTo;
       if (selectedSymbols.length) p.symbol = selectedSymbols.join(",");
-      if (selectedAccountIds.length) p.account_ids = selectedAccountIds.join(",");
     }
     return p;
   };
@@ -68,7 +68,7 @@ export function useAIFilter(opts?: UseAIFilterOpts): AIFilter {
     dateFrom, setDateFrom,
     dateTo, setDateTo,
     selectedSymbols, setSelectedSymbols,
-    selectedAccountIds,
+    selectedAccountIds: accountIds,
     includeMissed, setIncludeMissed,
     buildParams,
   };

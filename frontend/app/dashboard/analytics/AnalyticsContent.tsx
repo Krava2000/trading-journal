@@ -2004,7 +2004,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
+  const filter = useAIFilter({ accountIds: parseAccountIdCsv(accountId) });
 
   const used = diary?.used_this_week ?? 0;
   const max = diary?.max_per_week ?? 3;
@@ -2099,7 +2099,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const { user } = useAuthStore();
   const isDemo = isDemoUser(user);
   const { data: symbols = [] } = useSymbols();
-  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
+  const filter = useAIFilter({ accountIds: parseAccountIdCsv(accountId) });
 
   const used = ai?.used_this_week ?? 0;
   const max = ai?.max_per_week ?? 3;
@@ -2190,7 +2190,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
   const deleteMutation = useDeleteMentorMessage();
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
-  const filter = useAIFilter({ initialAccountIds: parseAccountIdCsv(accountId) });
+  const filter = useAIFilter({ accountIds: parseAccountIdCsv(accountId) });
 
   const wordCount = question.trim().split(/\s+/).filter(Boolean).length;
   const limitReached = (remaining?.remaining ?? 0) <= 0;

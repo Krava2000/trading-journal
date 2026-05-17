@@ -69,9 +69,10 @@ export function useAIAnalysis() {
 export function useGenerateAIAnalysis() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
+    mutationFn: (params: { lang: string; account_id?: string; account_ids?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
       const p = new URLSearchParams({ lang: params.lang });
-      if (params.account_id) p.set("account_id", params.account_id);
+      if (params.account_ids) p.set("account_ids", params.account_ids);
+      else if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
       if (params.date_to) p.set("date_to", params.date_to);
       if (params.symbol) p.set("symbol", params.symbol);
@@ -116,9 +117,10 @@ export function useGenerateAIDiary() {
     // only analyzes free-text notes/journal entries — missed-trade outcomes
     // aren't part of that signal. Accepting the param keeps the call sites
     // uniform with the shared AIFilter buildParams() shape.
-    mutationFn: (params: { lang: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
+    mutationFn: (params: { lang: string; account_id?: string; account_ids?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) => {
       const p = new URLSearchParams({ lang: params.lang });
-      if (params.account_id) p.set("account_id", params.account_id);
+      if (params.account_ids) p.set("account_ids", params.account_ids);
+      else if (params.account_id) p.set("account_id", params.account_id);
       if (params.date_from) p.set("date_from", params.date_from);
       if (params.date_to) p.set("date_to", params.date_to);
       if (params.symbol) p.set("symbol", params.symbol);
@@ -151,10 +153,10 @@ export function useAIMentorRemaining() {
 export function useAskMentor() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { question: string; account_id?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) =>
+    mutationFn: (params: { question: string; account_id?: string; account_ids?: string; date_from?: string; date_to?: string; symbol?: string; include_missed?: boolean }) =>
       api.post<import("./types").MentorMessage>("/ai-mentor/ask", {
         question: params.question,
-        ...(params.account_id ? { account_id: Number(params.account_id) } : {}),
+        ...(params.account_ids ? { account_ids: params.account_ids } : params.account_id ? { account_id: Number(params.account_id) } : {}),
         ...(params.date_from ? { date_from: params.date_from } : {}),
         ...(params.date_to ? { date_to: params.date_to } : {}),
         ...(params.symbol ? { symbol: params.symbol } : {}),
