@@ -1175,30 +1175,20 @@ function AnalyticsPageContent() {
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div
-            className="w-full sm:w-auto overflow-x-auto"
-            style={{
-              scrollbarWidth: "none",
-              // Right-edge fade hints at horizontal-scrollable content when
-              // the tab row overflows the viewport. When all tabs fit, the
-              // 24px fade lands on trailing whitespace and is invisible.
-              maskImage: "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)",
-              WebkitMaskImage: "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)",
-            }}
-          >
-          <TabsList variant="line">
-            <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
-            <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
-            <TabsTrigger value="missed">{t("analytics.missed")}</TabsTrigger>
-            <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
-            <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
-            {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
-            {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}</TabsTrigger>}
-            {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}</TabsTrigger>}
-          </TabsList>
+        <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
+          <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
+            <TabsList variant="line">
+              <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
+              <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
+              <TabsTrigger value="missed">{t("analytics.missed")}</TabsTrigger>
+              <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
+              <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
+              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}</TabsTrigger>}
+            </TabsList>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap md:shrink-0 order-2">
             <SymbolMultiSelect
               allSymbols={allSymbols}
               selected={symbolFilter}

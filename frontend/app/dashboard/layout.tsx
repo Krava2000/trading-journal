@@ -368,10 +368,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {/* Desktop collapse button */}
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="fixed top-[68px] z-50 p-1.5 rounded-md text-muted-foreground/50 hover:text-foreground hover:bg-muted transition-colors hidden md:block"
-            style={{ left: collapsed ? 34 : 222 }}
+            aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            title={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            className="fixed top-[68px] z-50 -translate-x-1/2 h-7 w-7 flex items-center justify-center rounded-full border border-sidebar-border bg-sidebar text-sidebar-foreground/70 shadow-sm hover:text-foreground hover:bg-muted hover:border-foreground/30 hover:scale-110 transition-all hidden md:flex"
+            style={{ left: collapsed ? 52 : 240 }}
           >
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
           </button>
           {viewingStudentId && (
             <div className="bg-primary/10 border-b border-primary/20 px-6 py-2.5 flex items-center justify-between">
