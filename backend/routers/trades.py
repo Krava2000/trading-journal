@@ -5,7 +5,8 @@ import uuid
 import shutil
 import logging
 from pathlib import Path
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date as date_type
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
@@ -21,6 +22,20 @@ from ..rate_limit import trade_create_limiter, trade_import_limiter, enforce_rat
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
+
+
+_tz_cache: dict[str, ZoneInfo] = {}
+def _tz(name: Optional[str]) -> ZoneInfo:
+    """Cached ZoneInfo lookup with safe fallback to UTC for unknown/empty names."""
+    key = name or "UTC"
+    z = _tz_cache.get(key)
+    if z is None:
+        try:
+            z = ZoneInfo(key)
+        except Exception:
+            z = ZoneInfo("UTC")
+        _tz_cache[key] = z
+    return z
 
 
 router = APIRouter(prefix="/trades", tags=["trades"])
@@ -268,6 +283,7 @@ def get_trades(
     items = (
         db.query(Trade)
         .options(
+            joinedload(Trade.account),
             subqueryload(Trade.tags).subqueryload(TradeTag.tag),
             subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
             subqueryload(Trade.images),
@@ -555,6 +571,7 @@ def get_analytics(
     # frontend Promahi tab and any future drill-down views read from the same
     # response without extra round-trips.
     missed_rows = db.query(Trade).options(
+        joinedload(Trade.account),
         subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
     ).filter(
         *acct_filter,
@@ -833,47 +850,30 @@ def get_analytics(
     _GRADE_ORDER = {"A+": 0, "A": 1, "B": 2, "C": 3}
     combo_stats_raw.sort(key=lambda cs: (_GRADE_ORDER.get(cs["grade"], 99), _composite(cs), cs["combo"]))
 
-    # ── 6. Time stats (by hour, by day of week) ──────────────────────────────
-    if is_sqlite:
-        hour_expr = func.cast(func.strftime("%H", Trade.open_time), Integer)
-        dow_expr = func.cast(func.strftime("%w", Trade.open_time), Integer)
-    else:
-        from sqlalchemy import extract
-        hour_expr = extract("hour", Trade.open_time).cast(Integer)
-        dow_expr = extract("dow", Trade.open_time).cast(Integer)
-
-    hour_rows = db.query(
-        hour_expr.label("h"),
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(hour_expr).all()
-
-    by_hour = [{"hour": f"{r.h}:00", "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in hour_rows if r.total > 0]
-    by_hour.sort(key=lambda x: int(x["hour"].split(":")[0]))
-
-    day_names = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
-    day_rows = db.query(
-        dow_expr.label("d"),
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter, Trade.close_time.isnot(None)).group_by(dow_expr).all()
-
-    by_day = [{"day": day_names[r.d], "day_idx": r.d, "win_rate": round((r.wins or 0) / r.total * 100, 1), "trades": r.total, "pnl": round(float(r.pnl or 0), 2)} for r in day_rows]
-
-    # ── 7. Equity curve + Streaks + R-distribution + Daily P&L (Python loop) ─
-    # Pull commission/swap alongside profit_loss so per-trade pnl reflects fees
-    # the same way the SQL aggregates above do.
+    # ── 6+7. Per-trade Python loop (TZ-aware) ────────────────────────────────
+    # All time-bucketed aggregates (by_hour, by_day, heatmap, daily P&L,
+    # equity curve, today/week, duration scatter) are computed inside the
+    # single loop below. Each trade is bucketed in *its own account's TZ*
+    # (TradeZella/Tradervue convention) — so a multi-account user with broker
+    # accounts in different zones gets each trade placed at the local time it
+    # actually happened from that broker's perspective.
+    #
+    # We previously had two extra SQL aggregates for by_hour/by_day; they were
+    # removed because SQL `extract(hour, ts)` ignores account.timezone and
+    # would have to JOIN+convert per row — at which point Python iteration on
+    # the existing pass is simpler and free.
+    from ..models import Account as AccModel
     light_rows = db.query(
         Trade.close_time, Trade.open_time, Trade.profit_loss,
         Trade.commission, Trade.swap,
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
-    ).filter(*pnl_filter, Trade.close_time.isnot(None)).order_by(Trade.close_time.asc()).all()
+        AccModel.timezone.label("acct_tz"),
+    ).join(AccModel, AccModel.id == Trade.account_id) \
+     .filter(*pnl_filter, Trade.close_time.isnot(None)) \
+     .order_by(Trade.close_time.asc()).all()
 
     # Get initial balance for drawdown calc — sum across the active account
     # scope so multi-account drawdown is computed against the right base.
-    from ..models import Account as AccModel
     if parsed_account_ids:
         accs = db.query(func.sum(AccModel.initial_balance)).filter(
             AccModel.id.in_(parsed_account_ids),
@@ -907,16 +907,41 @@ def get_analytics(
     closed_pnls: list[float] = []
     heatmap_map: dict[tuple[int, int], dict] = {}
     duration_perf_data: list[dict] = []
-    from datetime import date as date_type
-    today = date_type.today()
-    # Monday of current week
-    week_start = today - timedelta(days=today.weekday())
+    # by_hour / by_day buckets are populated in the same loop, replacing the
+    # SQL aggregates that used to compute them without TZ-awareness.
+    by_hour_map: dict[int, dict] = {}
+    by_day_map: dict[int, dict] = {}
+    # today/week_start are per-account-TZ; cache the pair by tz name so we
+    # don't recompute datetime.now(tz) for every trade.
+    _today_cache: dict[str, tuple[date_type, date_type]] = {}
+    def _today_week(tz_name: str) -> tuple[date_type, date_type]:
+        cached = _today_cache.get(tz_name)
+        if cached is not None:
+            return cached
+        td = datetime.now(_tz(tz_name)).date()
+        ws = td - timedelta(days=td.weekday())
+        _today_cache[tz_name] = (td, ws)
+        return td, ws
 
     for r in light_rows:
         pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
         equity += pl
         eq_abs += pl
-        ct = r.close_time
+        tz_name = r.acct_tz or "UTC"
+        tz = _tz(tz_name)
+        # Convert UTC-stored timestamps to account-local wall-clock for all
+        # downstream bucketing (date, hour, weekday). SQLite strips tzinfo on
+        # DateTime(timezone=True), so values come back naive — re-attach UTC
+        # before astimezone(), otherwise Python treats the naive value as local
+        # and the conversion is wrong by the server's UTC offset.
+        def _to_tz(dt):
+            if dt is None:
+                return None
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(tz)
+        ct = _to_tz(r.close_time)
+        ot = _to_tz(r.open_time)
         # ISO so the frontend can format ticks and tooltips with year info.
         # `DD.MM` alone caused chart ambiguity once data spanned >1 year.
         date_str = ct.strftime("%Y-%m-%d") if ct else ""
@@ -927,19 +952,19 @@ def get_analytics(
         # Daily P&L aggregation
         daily_pnl_map[date_key] = round(daily_pnl_map.get(date_key, 0) + pl, 2)
 
-        # Today / this week
+        # Today / this week (per-TZ)
         if ct:
-            cd = ct.date() if hasattr(ct, "date") else ct
-            if cd == today:
+            cd = ct.date()
+            today_local, week_start_local = _today_week(tz_name)
+            if cd == today_local:
                 today_pnl += pl
                 today_count += 1
-            if cd >= week_start:
+            if cd >= week_start_local:
                 week_pnl += pl
                 week_count += 1
 
-        # Time performance scatter (hour:min → pnl)
-        if r.open_time:
-            ot = r.open_time
+        # Time performance scatter (hour:min → pnl), heatmap, by_hour, by_day
+        if ot:
             time_perf_data.append({"time": ot.hour * 60 + ot.minute, "pnl": round(pl, 2), "win": pl >= 0})
             # Day×hour heatmap. Convert Python's weekday (Mon=0..Sun=6) to the
             # JS/Postgres-dow convention (Sun=0..Sat=6) so the day index lines
@@ -952,6 +977,27 @@ def get_analytics(
             else:
                 cell["pnl"] = round(cell["pnl"] + pl, 2)
                 cell["count"] += 1
+
+            # by_hour bucket
+            hslot = by_hour_map.get(ot.hour)
+            if hslot is None:
+                hslot = {"trades": 0, "wins": 0, "pnl": 0.0}
+                by_hour_map[ot.hour] = hslot
+            hslot["trades"] += 1
+            if pl > 0:
+                hslot["wins"] += 1
+            hslot["pnl"] += pl
+
+            # by_day bucket
+            dslot = by_day_map.get(day_idx)
+            if dslot is None:
+                dslot = {"trades": 0, "wins": 0, "pnl": 0.0}
+                by_day_map[day_idx] = dslot
+            dslot["trades"] += 1
+            if pl > 0:
+                dslot["wins"] += 1
+            dslot["pnl"] += pl
+
             # Duration-vs-pnl scatter (minutes between open and close)
             if ct:
                 duration_min = max(1, int((ct - ot).total_seconds() // 60))
@@ -993,6 +1039,29 @@ def get_analytics(
             max_loss_streak = cur_streak
 
     daily_pnl = [{"date": k, "pnl": v} for k, v in daily_pnl_map.items()]
+
+    # Emit by_hour / by_day from the TZ-aware accumulators built during the loop.
+    by_hour = [
+        {
+            "hour": f"{h}:00",
+            "win_rate": round(slot["wins"] / slot["trades"] * 100, 1),
+            "trades": slot["trades"],
+            "pnl": round(slot["pnl"], 2),
+        }
+        for h, slot in sorted(by_hour_map.items())
+        if slot["trades"] > 0
+    ]
+    _day_names = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
+    by_day = [
+        {
+            "day": _day_names[d],
+            "day_idx": d,
+            "win_rate": round(slot["wins"] / slot["trades"] * 100, 1),
+            "trades": slot["trades"],
+            "pnl": round(slot["pnl"], 2),
+        }
+        for d, slot in sorted(by_day_map.items())
+    ]
 
     # Downsample heavy per-trade series before sending over the wire. Full
     # precision is used above for aggregates (max_dd, streaks, r_values);
@@ -1262,6 +1331,7 @@ def delete_import_template(
 @router.get("/{trade_id}", response_model=TradeOut)
 def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
     trade = db.query(Trade).options(
+        joinedload(Trade.account),
         joinedload(Trade.tags).joinedload(TradeTag.tag),
         joinedload(Trade.confluences).joinedload(TradeConfluence.confluence),
         joinedload(Trade.images),

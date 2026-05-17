@@ -1,7 +1,19 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Optional, List
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .models import AccountType, TradeDirection, TradeStatus
+
+
+def _validate_iana_tz(v: Optional[str]) -> Optional[str]:
+    """Validate that `v` is a known IANA timezone (e.g. "Europe/Athens"). None passes through."""
+    if v is None:
+        return v
+    try:
+        ZoneInfo(v)
+        return v
+    except ZoneInfoNotFoundError:
+        raise ValueError(f"Invalid IANA timezone: {v!r}")
 
 
 # ─── Auth ─────────────────────────────────────────────────────────────────────
@@ -58,6 +70,9 @@ class AccountCreate(BaseModel):
     binance_api_secret: Optional[str] = None
     binance_testnet: bool = False
     is_backtest: bool = False
+    timezone: str = "UTC"
+
+    _v_tz = field_validator("timezone")(_validate_iana_tz)
 
 class AccountUpdate(BaseModel):
     name: Optional[str] = None
@@ -78,6 +93,9 @@ class AccountUpdate(BaseModel):
     binance_api_key: Optional[str] = None
     binance_api_secret: Optional[str] = None
     binance_testnet: Optional[bool] = None
+    timezone: Optional[str] = None
+
+    _v_tz = field_validator("timezone")(_validate_iana_tz)
 
 class AccountOut(BaseModel):
     id: int
@@ -106,6 +124,7 @@ class AccountOut(BaseModel):
     ctrader_broker_name: Optional[str] = None
     ctrader_needs_reauth: bool = False
     is_backtest: bool = False
+    timezone: str = "UTC"
     created_at: datetime
     trade_count: int = 0
 
@@ -222,6 +241,9 @@ class TradeImageOut(BaseModel):
 class TradeOut(BaseModel):
     id: int
     account_id: int
+    # IANA TZ of the trade's account, denormalized so the frontend can format
+    # timestamps without an accounts.find() join at every call site.
+    account_timezone: str = "UTC"
     symbol: str
     direction: TradeDirection
     status: TradeStatus

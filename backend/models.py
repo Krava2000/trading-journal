@@ -114,6 +114,13 @@ class Account(Base):
     # query param on /trades/* endpoints) and from the account-count limit.
     is_backtest = Column(Boolean, nullable=False, default=False, server_default="false")
 
+    # IANA timezone string (e.g. "UTC", "Europe/Athens", "America/New_York").
+    # All trade timestamps stored in DB are UTC; this controls how they are
+    # displayed, accepted as user input, and bucketed in aggregations for this
+    # account. Default 'UTC' keeps display unchanged for accounts created
+    # before the per-account TZ feature.
+    timezone = Column(String, nullable=False, default="UTC", server_default="UTC")
+
     owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 
@@ -195,6 +202,17 @@ class Trade(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     account = relationship("Account", back_populates="trades")
+
+    @property
+    def account_timezone(self) -> str:
+        """IANA timezone of the owning account. Falls back to 'UTC' if the
+        relationship is not loaded or the account has been deleted (which
+        shouldn't normally happen — FK is CASCADE — but defends serialization)."""
+        try:
+            return (self.account.timezone if self.account else None) or "UTC"
+        except Exception:
+            return "UTC"
+
     tags = relationship("TradeTag", back_populates="trade", cascade="all, delete-orphan")
     images = relationship("TradeImage", back_populates="trade", cascade="all, delete-orphan")
     confluences = relationship("TradeConfluence", back_populates="trade", cascade="all, delete-orphan")

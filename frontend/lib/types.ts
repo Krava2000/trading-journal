@@ -25,6 +25,9 @@ export interface Account {
   ctrader_broker_name: string | null;
   ctrader_needs_reauth: boolean;
   is_backtest: boolean;
+  /** IANA timezone string, e.g. "UTC", "Europe/Athens". Used to display, edit
+   *  and bucket every timestamp belonging to trades on this account. */
+  timezone: string;
   created_at: string;
   trade_count: number;
 }
@@ -67,6 +70,9 @@ export interface TradeImage {
 export interface Trade {
   id: number;
   account_id: number;
+  /** IANA TZ of the trade's account, denormalized so frontend can format
+   *  timestamps without an accounts.find() at every call site. */
+  account_timezone: string;
   symbol: string;
   direction: TradeDirection;
   status: TradeStatus;

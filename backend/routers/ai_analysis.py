@@ -337,22 +337,53 @@ def _collect_stats(
             for r in dir_rows
         }
 
-    # 3. By day of week
-    from sqlalchemy import extract, Integer
-    dow_expr = extract("dow", Trade.open_time).cast(Integer)
+    # 3. By day of week — bucket each trade in its own account's TZ so users
+    # on non-UTC accounts see the right weekday (mirrors `analytics_endpoint`
+    # which already does TZ-aware bucketing; the legacy `extract("dow", ...)`
+    # SQL aggregate was UTC-blind and disagreed with /analytics for non-UTC
+    # accounts).
+    from datetime import timezone as _tz_utc
+    from zoneinfo import ZoneInfo
+    _tz_cache: dict[str, ZoneInfo] = {}
+    def _tz(name: str) -> ZoneInfo:
+        z = _tz_cache.get(name or "UTC")
+        if z is None:
+            try:
+                z = ZoneInfo(name or "UTC")
+            except Exception:
+                z = ZoneInfo("UTC")
+            _tz_cache[name or "UTC"] = z
+        return z
     dow_rows = db.query(
-        dow_expr.label("dow"),
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter).group_by(dow_expr).order_by(dow_expr).all()
+        Trade.open_time, Trade.profit_loss, Trade.commission, Trade.swap,
+        Account.timezone.label("acct_tz"),
+    ).join(Account, Account.id == Trade.account_id).filter(*pnl_filter).all()
+    dow_buckets: dict[int, dict[str, float]] = {}
+    for r in dow_rows:
+        if r.open_time is None:
+            continue
+        ot = r.open_time
+        if ot.tzinfo is None:
+            ot = ot.replace(tzinfo=_tz_utc.utc)
+        ot = ot.astimezone(_tz(r.acct_tz or "UTC"))
+        # JS/Postgres-dow convention: Sun=0..Sat=6
+        d = (ot.weekday() + 1) % 7
+        pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
+        slot = dow_buckets.setdefault(d, {"trades": 0, "wins": 0, "pnl": 0.0})
+        slot["trades"] += 1
+        if pl > 0:
+            slot["wins"] += 1
+        slot["pnl"] += pl
 
-    if dow_rows:
+    if dow_buckets:
         day_names = {0: "Sunday", 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday"}
         stats["by_day_of_week"] = {
-            day_names.get(r.dow, str(r.dow)): {"trades": r.total, "wr": round((r.wins or 0) / r.total * 100, 1),
-                                                "pnl": round(float(r.pnl or 0), 0)}
-            for r in dow_rows
+            day_names[d]: {
+                "trades": int(slot["trades"]),
+                "wr": round(slot["wins"] / slot["trades"] * 100, 1),
+                "pnl": round(slot["pnl"], 0),
+            }
+            for d, slot in sorted(dow_buckets.items())
         }
 
     # 4. Overtrading — performance by daily trade count buckets

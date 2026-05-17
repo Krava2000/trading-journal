@@ -788,6 +788,7 @@ def _create_demo_user(db: Session, lang: str = "ru"):
         initial_balance=10000.0,
         current_balance=None,
         is_active=True,
+        timezone="UTC",
     )
     db.add(account)
     db.flush()
@@ -879,6 +880,7 @@ def _create_demo_user(db: Session, lang: str = "ru"):
         current_balance=None,
         is_active=True,
         is_backtest=True,
+        timezone="UTC",
     )
     db.add(bt_account)
     db.flush()

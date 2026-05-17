@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo, useEffect } from "react";
 import { format } from "date-fns";
+import { fmtTradeTime } from "@/lib/tradeTime";
 import type { Trade, Analytics } from "@/lib/types";
 import { useT } from "@/lib/useT";
 import { useMissedTrades } from "@/lib/queries";
@@ -448,7 +449,7 @@ export default function MissedTab({ analytics, accountId, fromDate, toDate, onTr
                         : (trade.setup ?? "—");
                       return (
                         <TableRow key={trade.id} className="cursor-pointer hover:bg-muted/30" onClick={() => onTradeEdit(trade)}>
-                          <TableCell className="text-xs whitespace-nowrap">{format(new Date(trade.open_time), "dd.MM.yy HH:mm")}</TableCell>
+                          <TableCell className="text-xs whitespace-nowrap">{fmtTradeTime(trade, "dd.MM.yy HH:mm")}</TableCell>
                           <TableCell className="text-xs font-medium">{trade.symbol}</TableCell>
                           <TableCell className="text-xs">
                             <span className={trade.direction === "buy" ? "text-green-400" : "text-red-400"}>

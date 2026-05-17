@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo, memo, useRef, useEffect, Suspense } from "react";
 import { format } from "date-fns";
+import { fmtTradeTime } from "@/lib/tradeTime";
 import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle, Info } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
@@ -73,6 +74,9 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
   const toDate = to ? new Date(to + "T23:59:59") : null;
 
   const filtered = trades.filter((t) => {
+    // Absolute UTC instant compared against the user-picked UTC date range —
+    // this is a range filter, not a display, so it does NOT go through the
+    // account-TZ helper.
     const d = new Date(t.open_time);
     if (fromDate && d < fromDate) return false;
     if (toDate && d > toDate) return false;
@@ -122,8 +126,8 @@ function exportToCsv(trades: Trade[], from: string, to: string) {
       t.profit_loss_pips ?? "",
       t.commission,
       t.swap,
-      format(new Date(t.open_time), "dd.MM.yyyy HH:mm"),
-      t.close_time ? format(new Date(t.close_time), "dd.MM.yyyy HH:mm") : "",
+      fmtTradeTime(t, "dd.MM.yyyy HH:mm"),
+      fmtTradeTime(t, "dd.MM.yyyy HH:mm", "close"),
       t.emotion ?? "",
       t.notes ?? "",
       t.tags.map((tag) => tag.name).join("; "),
@@ -1362,7 +1366,7 @@ function TradesPageContent() {
       enableSorting: true,
       cell: ({ row }) => (
         <span className="text-muted-foreground text-xs">
-          {format(new Date(row.original.open_time), "dd.MM.yy HH:mm")}
+          {fmtTradeTime(row.original, "dd.MM.yy HH:mm")}
         </span>
       ),
       meta: { align: "left" },
@@ -1449,7 +1453,7 @@ function TradesPageContent() {
       enableSorting: false,
       cell: ({ row }) => (
         <span className="text-muted-foreground text-xs">
-          {row.original.close_time ? format(new Date(row.original.close_time), "dd.MM.yy HH:mm") : "\u2014"}
+          {row.original.close_time ? fmtTradeTime(row.original, "dd.MM.yy HH:mm", "close") : "\u2014"}
         </span>
       ),
       meta: { align: "left" },

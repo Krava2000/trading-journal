@@ -239,6 +239,10 @@ async def import_backup(
             old_id = acc_data.pop("id", None)
             acc_data.pop("user_id", None)
             acc_data.pop("created_at", None)
+            # Legacy backups predate the per-account timezone field — default
+            # to UTC so the resulting account looks identical to a pre-feature one.
+            if not acc_data.get("timezone"):
+                acc_data["timezone"] = "UTC"
             name = acc_data.get("name", "")
             if name in existing_accounts:
                 if old_id is not None:

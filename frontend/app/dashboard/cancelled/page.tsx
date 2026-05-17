@@ -1,6 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
 import { format } from "date-fns";
+import { fmtTradeTime } from "@/lib/tradeTime";
 import { Search, XCircle } from "lucide-react";
 import { useTrades, useAccounts } from "@/lib/queries";
 import { Input } from "@/components/ui/input";
@@ -107,7 +108,7 @@ export default function CancelledPage() {
                     {t.take_profit ?? "\u2014"}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs">
-                    {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
+                    {fmtTradeTime(t, "dd.MM.yy HH:mm")}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs max-w-[200px] truncate">
                     {t.notes || "\u2014"}

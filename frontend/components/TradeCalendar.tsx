@@ -8,6 +8,7 @@ import {
 } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
+import { fmtTradeTime } from "@/lib/tradeTime";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
@@ -83,8 +84,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
   const dayMap = useMemo(() => {
     const map = new Map<string, Trade[]>();
     trades.forEach((t) => {
-      const date = t.close_time || t.open_time;
-      const key = format(new Date(date), "yyyy-MM-dd");
+      const key = fmtTradeTime(t, "yyyy-MM-dd", t.close_time ? "close" : "open");
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(t);
     });
@@ -391,7 +391,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                     className="border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors"
                   >
                     <td className="px-4 py-2 text-muted-foreground text-xs">
-                      {format(new Date(t.close_time || t.open_time), "dd.MM")}
+                      {fmtTradeTime(t, "dd.MM", t.close_time ? "close" : "open")}
                     </td>
                     <td className="px-4 py-2 font-medium">{t.symbol}</td>
                     <td className="px-4 py-2">

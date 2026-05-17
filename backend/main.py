@@ -77,6 +77,7 @@ _account_cols = [
     ("ctrader_needs_reauth", "BOOLEAN DEFAULT FALSE"),
     ("ctrader_is_live", "BOOLEAN DEFAULT FALSE"),
     ("is_backtest", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("timezone", "VARCHAR NOT NULL DEFAULT 'UTC'"),
 ]
 _trade_cols = [
     ("bybit_order_id", "VARCHAR"),

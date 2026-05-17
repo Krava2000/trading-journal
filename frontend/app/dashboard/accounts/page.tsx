@@ -33,7 +33,31 @@ const emptyForm = {
   mt5_login: "", mt5_password: "", mt5_server: "",
   bybit_api_key: "", bybit_api_secret: "", bybit_testnet: false,
   binance_api_key: "", binance_api_secret: "", binance_testnet: false,
+  timezone: "UTC",
 };
+
+// Curated broker timezones, styled to match the picker in ReplayModal:
+// GMT±N (region / known brokers). Values are IANA names so DST is handled
+// automatically — that's why winter/summer offsets appear as a single entry.
+const TZ_PRESETS: Array<{ v: string; label: string }> = [
+  { v: "UTC",                 label: "UTC (crypto / Binance / Bybit)" },
+  { v: "Europe/Athens",       label: "GMT+2/+3 (MT5 EET — большинство MT5-брокеров)" },
+  { v: "Europe/Moscow",       label: "GMT+3 (Moscow, без перехода)" },
+  { v: "Europe/Kiev",         label: "GMT+2/+3 (Kyiv)" },
+  { v: "Europe/London",       label: "GMT+0/+1 (London)" },
+  { v: "Europe/Berlin",       label: "GMT+1/+2 (Central Europe)" },
+  { v: "America/New_York",    label: "GMT-5/-4 (New York — OANDA, NinjaTrader)" },
+  { v: "America/Chicago",     label: "GMT-6/-5 (Chicago — CME)" },
+  { v: "America/Los_Angeles", label: "GMT-8/-7 (US Pacific)" },
+  { v: "America/Sao_Paulo",   label: "GMT-3 (São Paulo)" },
+  { v: "Asia/Dubai",          label: "GMT+4 (Dubai)" },
+  { v: "Asia/Karachi",        label: "GMT+5 (Karachi)" },
+  { v: "Asia/Bangkok",        label: "GMT+7 (Bangkok / Jakarta)" },
+  { v: "Asia/Singapore",      label: "GMT+8 (Singapore / HK / China)" },
+  { v: "Asia/Tokyo",          label: "GMT+9 (Tokyo / Seoul)" },
+  { v: "Australia/Sydney",    label: "GMT+10/+11 (Sydney)" },
+  { v: "Pacific/Auckland",    label: "GMT+12/+13 (Auckland)" },
+];
 
 export default function AccountsPage() {
   const t = useT();
@@ -197,6 +221,7 @@ export default function AccountsPage() {
         binance_api_key: isBinance ? form.binance_api_key || null : null,
         binance_api_secret: isBinance ? form.binance_api_secret || null : null,
         binance_testnet: isBinance ? form.binance_testnet : false,
+        timezone: form.timezone || "UTC",
       });
       const newAcc = res.data;
       const hasMt5 = form.mt5_login && form.mt5_password;
@@ -290,6 +315,29 @@ export default function AccountsPage() {
   const [editBalanceTarget, setEditBalanceTarget] = useState<Account | null>(null);
   const [editBalanceValue, setEditBalanceValue] = useState("");
   const [editBalanceSaving, setEditBalanceSaving] = useState(false);
+
+  const [editTzTarget, setEditTzTarget] = useState<Account | null>(null);
+  const [editTzValue, setEditTzValue] = useState<string>("UTC");
+  const [editTzSaving, setEditTzSaving] = useState(false);
+
+  async function saveTimezone() {
+    if (!editTzTarget) return;
+    setEditTzSaving(true);
+    try {
+      await api.patch(`/accounts/${editTzTarget.id}`, { timezone: editTzValue });
+      setEditTzTarget(null);
+      await load();
+      // Display of every existing trade for this account shifts when TZ
+      // changes — invalidate trade-driven caches so the next dashboard view
+      // re-renders with the new bucketing.
+      await queryClient.invalidateQueries({ queryKey: ["trades"] });
+      await queryClient.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Error");
+    } finally {
+      setEditTzSaving(false);
+    }
+  }
 
   async function saveInitialBalance() {
     if (!editBalanceTarget) return;
@@ -616,6 +664,22 @@ export default function AccountsPage() {
                   )}
                 </span>
                 {acc.trade_count > 0 && <span>• {acc.trade_count} {t("accounts.trades")}</span>}
+                <span className="inline-flex items-center gap-1">
+                  • TZ: {acc.timezone || "UTC"}
+                  {!isMentorView && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditTzTarget(acc);
+                        setEditTzValue(acc.timezone || "UTC");
+                      }}
+                      className="opacity-60 hover:opacity-100 hover:text-foreground transition"
+                      title={t("accounts.editTimezone")}
+                    >
+                      <Pencil size={11} />
+                    </button>
+                  )}
+                </span>
               </div>
 
               {(acc.max_drawdown || acc.profit_target || acc.mt5_login || acc.binance_api_key || acc.bybit_api_key || acc.ctrader_account_id) && (
@@ -931,6 +995,20 @@ export default function AccountsPage() {
               </div>
             </div>
 
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1">{t("accounts.timezone")}</Label>
+              <Select value={form.timezone} onValueChange={(v) => set("timezone", v ?? "UTC")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TZ_PRESETS.map((tz) => (
+                    <SelectItem key={tz.v} value={tz.v} label={tz.label}>{tz.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             {/* Initial balance — only for manual accounts. Sync-based
                 accounts get it auto-filled from the broker on first sync. */}
             {platform === "manual" && (
@@ -1183,6 +1261,47 @@ export default function AccountsPage() {
               </Button>
               <Button type="submit" disabled={editBalanceSaving}>
                 {editBalanceSaving ? "…" : t("accounts.save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit timezone dialog */}
+      <Dialog
+        open={editTzTarget !== null}
+        onOpenChange={(open) => { if (!open) setEditTzTarget(null); }}
+      >
+        <DialogContent className="sm:max-w-md" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>{t("accounts.editTimezone")}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => { e.preventDefault(); saveTimezone(); }}
+            className="space-y-4 py-2"
+          >
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1">{t("accounts.timezone")}</Label>
+              <Select value={editTzValue} onValueChange={(v) => setEditTzValue(v ?? "UTC")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TZ_PRESETS.map((tz) => (
+                    <SelectItem key={tz.v} value={tz.v} label={tz.label}>{tz.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-amber-500/90 mt-2">
+                {t("accounts.editTimezoneWarning")}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setEditTzTarget(null)}>
+                {t("accounts.cancel")}
+              </Button>
+              <Button type="submit" disabled={editTzSaving}>
+                {editTzSaving ? "…" : t("accounts.save")}
               </Button>
             </DialogFooter>
           </form>

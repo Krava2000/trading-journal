@@ -14,6 +14,7 @@ import {
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
+import { fmtTradeTime } from "@/lib/tradeTime";
 import {
   TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
@@ -315,7 +316,7 @@ export default function DashboardPage() {
               {recentTrades.map((tr: Trade) => (
                 <div key={tr.id} onClick={() => setEditTrade(tr)}
                   className="flex items-center text-xs py-2 cursor-pointer hover:bg-muted/50 rounded px-2 -mx-1 transition-colors">
-                  <span className="text-muted-foreground w-20 shrink-0">{tr.close_time ? format(new Date(tr.close_time), "dd.MM.yy") : "—"}</span>
+                  <span className="text-muted-foreground w-20 shrink-0">{tr.close_time ? fmtTradeTime(tr, "dd.MM.yy", "close") : "—"}</span>
                   <span className="font-medium flex-1 truncate">{tr.symbol}</span>
                   <span className={`font-semibold shrink-0 ${
                     tr.net_pnl == null ? "text-muted-foreground" : tr.net_pnl >= 0 ? "text-green-400" : "text-red-400"

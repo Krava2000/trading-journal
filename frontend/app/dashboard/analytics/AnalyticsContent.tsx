@@ -13,6 +13,7 @@ import {
   ScatterChart, Scatter,
 } from "recharts";
 import { format } from "date-fns";
+import { fmtTradeTime, tradeLocalParts } from "@/lib/tradeTime";
 import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
@@ -227,6 +228,8 @@ function TradesListModal({
     if (hideCancelled) {
       list = list.filter((t) => t.status !== "cancelled");
     }
+    // Absolute UTC range filters — do NOT route through tradeTime helpers,
+    // these are point-in-time comparisons, not display.
     if (dateFrom) {
       const from = new Date(dateFrom).getTime();
       list = list.filter((t) => new Date(t.open_time).getTime() >= from);
@@ -362,7 +365,7 @@ function TradesListModal({
                       {t.net_pnl != null ? fmt(t.net_pnl) : "—"}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
-                      {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
+                      {fmtTradeTime(t, "dd.MM.yy HH:mm")}
                     </TableCell>
                     <TableCell className="text-center text-xs">
                       {r != null ? (
@@ -459,7 +462,7 @@ function InlineTradesList({
                   {t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  {format(new Date(t.open_time), "dd.MM.yy HH:mm")}
+                  {fmtTradeTime(t, "dd.MM.yy HH:mm")}
                 </TableCell>
               </TableRow>
             ))}
@@ -1056,7 +1059,7 @@ function ComboTab({
                       {tr.net_pnl != null ? fmtAbs(tr.net_pnl, tr.currency) : "—"}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {format(new Date(tr.open_time), "dd.MM.yy HH:mm")}
+                      {fmtTradeTime(tr, "dd.MM.yy HH:mm")}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -1131,7 +1134,7 @@ function AnalyticsPageContent() {
 
 
   const dayFilterFn = useCallback(
-    (t: Trade) => new Date(t.open_time).getDay() === selectedDayIdx,
+    (t: Trade) => tradeLocalParts(t).day === selectedDayIdx,
     [selectedDayIdx]
   );
   const longShortStats = a?.long_short ?? { long_win_rate: null, short_win_rate: null, long_pnl: null, short_pnl: null };
@@ -1865,7 +1868,7 @@ function AnalyticsPageContent() {
       <LazyTradesModal
         title={t("analytics.tradesInHour").replace("{hour}", String(selectedHour))}
         accountId={accountId || undefined}
-        filterFn={(t) => new Date(t.open_time).getHours() === selectedHour}
+        filterFn={(t) => tradeLocalParts(t).hour === selectedHour}
         accounts={accounts}
         onClose={() => setSelectedHour(null)}
         onEditTrade={(t) => { setEditTrade(t); setShowTradeModal(true); }}

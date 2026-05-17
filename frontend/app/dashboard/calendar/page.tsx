@@ -11,6 +11,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, AreaChart,
 } from "recharts";
 import { format, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
+import { fmtTradeTime, toAccountTime } from "@/lib/tradeTime";
 import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -206,7 +207,7 @@ export default function CalendarPage() {
   const dailyPnl = useMemo(() => {
     const map = new Map<string, number>();
     closedTrades.forEach((t) => {
-      const key = format(new Date(t.close_time!), "MM/dd/yy");
+      const key = fmtTradeTime(t, "MM/dd/yy", "close");
       map.set(key, (map.get(key) || 0) + convert(tradePnL(t)!, t.currency));
     });
     return Array.from(map.entries()).map(([date, pnl]) => ({ date, pnl: parseFloat(pnl.toFixed(2)) }));
@@ -221,7 +222,7 @@ export default function CalendarPage() {
     let equity = totalInitialBalance;
     return closedTrades.map((t) => {
       equity += convert(tradePnL(t)!, t.currency);
-      return { date: format(new Date(t.close_time!), "MM/dd/yy"), balance: parseFloat(equity.toFixed(2)) };
+      return { date: fmtTradeTime(t, "MM/dd/yy", "close"), balance: parseFloat(equity.toFixed(2)) };
     });
   }, [closedTrades, totalInitialBalance, convert]);
 
@@ -239,7 +240,7 @@ export default function CalendarPage() {
   const drawdownDateFmt = useMemo(() => chartDateFormatters(drawdownData.map((d) => d.date)), [drawdownData]);
 
   const timePerf = useMemo(() => closedTrades.map((t) => {
-    const d = new Date(t.open_time);
+    const d = toAccountTime(t.open_time, t.account_timezone);
     const pnl = convert(tradePnL(t)!, t.currency);
     return { time: d.getHours() * 60 + d.getMinutes(), pnl, win: pnl >= 0 };
   }), [closedTrades, convert]);
@@ -386,7 +387,7 @@ export default function CalendarPage() {
             <div className="space-y-1 overflow-y-auto" style={{ height: sizes.recent?.height ?? 200 }}>
               {(activeTab === "recent" ? recentTrades : openTrades).map((t) => (
                 <div key={t.id} className="flex items-center justify-between text-xs py-1">
-                  <span className="text-muted-foreground w-20">{format(new Date(t.open_time), "MM/dd/yyyy")}</span>
+                  <span className="text-muted-foreground w-20">{fmtTradeTime(t, "MM/dd/yyyy")}</span>
                   <span className="font-medium flex-1 text-center">{t.symbol}</span>
                   <span className={`font-semibold w-20 text-right ${
                     t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"

@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
+import { utcIsoToWallClock, wallClockToUtcIso } from "@/lib/tradeTime";
 
 interface Props {
   trade: Trade | null;
@@ -66,8 +67,8 @@ function toFormValues(t: Trade) {
     currency: t.currency || "",
     profit_loss: t.profit_loss != null ? String(t.profit_loss) : "",
     mfe: t.mfe != null ? String(t.mfe) : "",
-    open_time: t.open_time.slice(0, 16),
-    close_time: t.close_time ? t.close_time.slice(0, 16) : "",
+    open_time: utcIsoToWallClock(t.open_time, t.account_timezone),
+    close_time: t.close_time ? utcIsoToWallClock(t.close_time, t.account_timezone) : "",
     notes: t.notes || "",
     emotion: t.emotion || "",
     missed_distance: (t.missed_distance ?? "") as "" | "close" | "normal" | "far",
@@ -397,6 +398,10 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
     setLoading(true);
     setError("");
     try {
+      // Interpret the datetime-local inputs in the selected account's TZ —
+      // converted to real UTC before sending. Replaces the older `+"Z"` hack
+      // that labelled wall-clock as UTC.
+      const acctTz = accounts.find((a) => a.id === Number(form.account_id))?.timezone || "UTC";
       const payload = {
         account_id: Number(form.account_id),
         symbol: form.symbol.toUpperCase(),
@@ -409,12 +414,8 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
         currency: form.currency || null,
         profit_loss: form.profit_loss ? Number(form.profit_loss) : null,
         mfe: form.mfe ? Number(form.mfe) : null,
-        // Append "Z" so new Date() treats the datetime-local input as UTC,
-        // matching how backend returns and how slice(0,16) strips the TZ on
-        // load. Without this, each save shifted the value by the user's TZ
-        // offset (local→UTC roundtrip).
-        open_time: new Date(form.open_time + "Z").toISOString(),
-        close_time: form.close_time ? new Date(form.close_time + "Z").toISOString() : null,
+        open_time: wallClockToUtcIso(form.open_time, acctTz),
+        close_time: form.close_time ? wallClockToUtcIso(form.close_time, acctTz) : null,
         notes: form.notes || null,
         emotion: form.emotion || null,
         status: trade?.status === "cancelled" ? "cancelled" : (form.close_time ? "closed" : "open"),
@@ -593,6 +594,17 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
                   onChange={(e) => set("close_time", e.target.value)}
                 />
               </div>
+              {/* TZ hint — show the IANA timezone of the currently-selected
+                  account so the user knows what wall-clock they're entering. */}
+              {(() => {
+                const acctTz = accounts.find((a) => a.id === Number(form.account_id))?.timezone;
+                if (!acctTz) return null;
+                return (
+                  <div className="col-span-4 text-[10px] text-muted-foreground -mt-1">
+                    {t("modal.timeTzHint", { tz: acctTz })}
+                  </div>
+                );
+              })()}
             </div>
             </div>
 
