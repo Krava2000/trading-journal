@@ -13,7 +13,9 @@ from ..models import (
     Account, Trade, Tag, TradeTag, Confluence, TradeConfluence,
     TradeImage, DailyNote, Rule, TradeRuleCheck, Goal, User,
 )
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo
+from ..plan_utils import enforce_import_limits
+from ..rate_limit import backup_import_limiter, enforce_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +190,8 @@ async def import_backup(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    check_not_demo(current_user)
+    enforce_rate_limit(backup_import_limiter, current_user.id)
     user_id = current_user.id
 
     if not file.filename or not file.filename.endswith(".zip"):
@@ -315,6 +319,10 @@ async def import_backup(
             summary["rules"] += 1
 
         # 5. Trades
+        # Apply the same per-import cap + free-plan trade cap as CSV imports
+        # so a 100 MB backup ZIP can't bypass the protections by carrying a
+        # JSON-encoded million-row trades array.
+        enforce_import_limits(db, user_id, len(data.get("trades", [])))
         for trade_data in data.get("trades", []):
             old_id = trade_data.pop("id", None)
             old_account_id = trade_data.pop("account_id", None)

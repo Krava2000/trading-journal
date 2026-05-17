@@ -79,8 +79,19 @@ def reset_db():
 def reset_rate_limiters():
     """Clear rate limiters between tests so they don't interfere."""
     from backend.routers.auth import login_limiter, register_limiter
-    login_limiter._attempts.clear()
-    register_limiter._attempts.clear()
+    from backend.rate_limit import (
+        trade_create_limiter,
+        trade_import_limiter,
+        backup_import_limiter,
+    )
+    for lim in (
+        login_limiter,
+        register_limiter,
+        trade_create_limiter,
+        trade_import_limiter,
+        backup_import_limiter,
+    ):
+        lim._attempts.clear()
     yield
 
 

@@ -16,6 +16,8 @@ from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage,
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
 from ..sync_common import calc_session as _calc_session
 from ..auth import get_current_user, get_effective_user, check_not_demo
+from ..plan_utils import enforce_trade_limit, enforce_import_limits
+from ..rate_limit import trade_create_limiter, trade_import_limiter, enforce_rate_limit
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
@@ -304,6 +306,7 @@ def _idempotent_match(existing: Trade, data: TradeCreate) -> bool:
 @router.post("/", response_model=TradeOut, status_code=201)
 def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
+    enforce_rate_limit(trade_create_limiter, user.id)
     _check_account(data.account_id, user, db)
 
     # Idempotency by ``(user_id, external_id)``. The backtest engine sends
@@ -333,6 +336,11 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
                 user.id, data.external_id, existing.id,
             )
             return existing
+
+    # Only enforce the trade-count cap once we know we're inserting a NEW
+    # row — idempotent retries above must remain free-of-charge or a free
+    # user near the cap would be unable to recover from Cloudflare 504s.
+    enforce_trade_limit(db, user.id, adding=1)
 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
@@ -2483,6 +2491,7 @@ async def import_csv(
 ):
     """Импорт сделок из MT5 (xlsx/HTML/XML/CSV) или Binance/Bybit Futures (CSV)."""
     check_not_demo(user)
+    enforce_rate_limit(trade_import_limiter, user.id)
     account = _check_account(account_id, user, db)
     # Backtest accounts get their trades from the Backtest workspace's
     # replay engine — mixing them with imported broker trades would break
@@ -2541,6 +2550,7 @@ async def import_csv(
         from ..db_utils import upsert, count_existing, get_account_user_id
         from ..models import Trade as TradeModel
         user_id = get_account_user_id(db, account_id)
+        enforce_import_limits(db, user_id, len(trades))
         for t in trades:
             t["currency"] = import_currency
             t["user_id"] = user_id
@@ -2620,6 +2630,7 @@ async def import_csv(
     from ..db_utils import upsert, insert_ignore, get_account_user_id
     from ..models import Trade as TradeModel
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
 
     for t in trades:
         t["currency"] = import_currency
@@ -2663,6 +2674,7 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Binance")
 
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
@@ -2861,6 +2873,7 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
         raise HTTPException(status_code=400, detail="Не удалось сгруппировать сделки QUIK")
 
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
@@ -3020,6 +3033,7 @@ def _import_tv_analytics_csv(db, content: bytes, account_id: int, import_currenc
         raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
 
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
@@ -3224,6 +3238,7 @@ def _import_ctrader_csv(db, content: bytes, account_id: int, import_currency: st
         raise HTTPException(status_code=400, detail="Не найдено сделок в cTrader Statement")
 
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["account_id"] = account_id
         t["user_id"] = user_id
@@ -3260,6 +3275,7 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Bybit")
 
     user_id = get_account_user_id(db, account_id)
+    enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
@@ -3437,6 +3453,7 @@ async def import_mapped(
     """
     import json as _json
     check_not_demo(user)
+    enforce_rate_limit(trade_import_limiter, user.id)
     account = _check_account(account_id, user, db)
     # Mirror the same backtest-account gate as /import-csv. Backtest accounts
     # are populated by the replay engine; importing through mapped-CSV would
@@ -3607,6 +3624,8 @@ async def import_mapped(
 
     if not trades:
         raise HTTPException(status_code=400, detail=f"No valid trades found ({skipped} rows skipped due to missing data)")
+
+    enforce_import_limits(db, user.id, len(trades))
 
     # Split by whether external_id is present. Trades with an ID get exact
     # upsert semantics — re-importing the same file produces zero new rows.
