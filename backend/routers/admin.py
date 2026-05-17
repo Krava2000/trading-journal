@@ -242,6 +242,11 @@ def get_user(user_id: int, admin: User = Depends(require_admin), db: Session = D
         raise HTTPException(status_code=404, detail="User not found")
 
     accounts = db.query(Account).filter(Account.user_id == user.id).all()
+    # Refresh manual/backtest balances from trade P&L (sync accounts already
+    # have current_balance kept up to date by their sync engines).
+    from .accounts import _recompute_manual_balance
+    for acc in accounts:
+        _recompute_manual_balance(db, acc)
     trade_count = db.query(Trade).join(Account).filter(Account.user_id == user.id).count()
 
     result = UserAdminOut.model_validate(user)
