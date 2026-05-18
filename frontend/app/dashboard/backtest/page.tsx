@@ -59,6 +59,7 @@ import {
   checkExit,
   checkLimitFill,
   clearSession,
+  ClosedTradeMark,
   computePnL,
   loadSession,
   saveSession,
@@ -550,6 +551,31 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     () => historyData?.items ?? [],
     [historyData],
   );
+
+  // Trades closed inside this backtest window, normalised for the chart's
+  // entry/exit-arrow renderer. Filtered to the current symbol so flipping
+  // from XAUUSD to EURUSD doesn't drag gold trades onto the FX chart.
+  // ``Date.parse / 1000`` is intentional: the chart's time scale runs in
+  // UTC unix seconds (matches ``candle.time``), and ``Trade.open_time`` is
+  // already an ISO-UTC string.
+  const closedTrades: ClosedTradeMark[] = useMemo(() => {
+    const out: ClosedTradeMark[] = [];
+    for (const tr of history) {
+      if (tr.symbol !== symbol) continue;
+      if (tr.status !== "closed") continue;
+      if (tr.exit_price == null || tr.close_time == null) continue;
+      out.push({
+        id: String(tr.id),
+        direction: tr.direction,
+        entry_time: Math.floor(new Date(tr.open_time).getTime() / 1000),
+        entry_price: tr.entry_price,
+        exit_time: Math.floor(new Date(tr.close_time).getTime() / 1000),
+        exit_price: tr.exit_price,
+        pnl: tr.net_pnl ?? tr.profit_loss ?? 0,
+      });
+    }
+    return out;
+  }, [history, symbol]);
 
   const [periodError, setPeriodError] = useState<string | null>(null);
 
@@ -1074,6 +1100,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
           }
           onCancelPending={cancelPending}
           onCloseOpenPosition={closeManually}
+          closedTrades={closedTrades}
         />
       )}
 

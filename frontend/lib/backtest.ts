@@ -89,6 +89,21 @@ export interface OpenPosition {
 
 export type OrderType = "market" | "limit";
 
+/** Minimal chart-side payload for a closed trade — the chart needs only
+ *  entry/exit times + prices + a win/loss flag to render arrows and the
+ *  dashed connector. Times are unix seconds (UTC) so they share the same
+ *  scale as ``candle.time``. ``pnl`` drives the connector color (green
+ *  for profit, red for loss, neutral for flat). */
+export interface ClosedTradeMark {
+  id: string;
+  direction: "buy" | "sell";
+  entry_time: number;
+  entry_price: number;
+  exit_time: number;
+  exit_price: number;
+  pnl: number;
+}
+
 export interface PendingOrder {
   id: string;
   direction: "buy" | "sell";

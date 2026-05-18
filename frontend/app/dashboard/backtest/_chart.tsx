@@ -18,7 +18,10 @@ import {
   IPriceLine,
   ISeriesApi,
   LineStyle,
+  Time,
   UTCTimestamp,
+  isBusinessDay,
+  isUTCTimestamp,
 } from "lightweight-charts";
 
 import { Button } from "@/components/ui/button";
@@ -52,6 +55,7 @@ import {
   buildDefaultDrawingActions,
 } from "./_drawing_ui";
 import {
+  ClosedTradeMark,
   DEFAULT_DRAWING_THICKNESS,
   DEFAULT_TEXT_FONT_SIZE,
   Drawing,
@@ -66,8 +70,10 @@ import {
   computeVolumeProfile,
   priceFormatForSymbol,
 } from "@/lib/backtest";
+import { findEventCandleIndex } from "@/lib/simulator";
 import type { Candle } from "@/lib/types";
 import { useT } from "@/lib/useT";
+import { useLangStore } from "@/store/lang";
 import { useThemeStore } from "@/store/theme";
 
 type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" | "text" | "volumeProfile";
@@ -75,6 +81,47 @@ type DrawingTool = "cursor" | "trendline" | "horizontal" | "rectangle" | "fib" |
 // Renderer aliases — single source of truth lives in ``_drawing_ui.tsx``,
 // keeping the dialog's swatch always identical to the rendered drawing.
 const DRAWING_COLOR = DRAWING_DEFAULT_COLOR;
+
+// Trade-zone visual tuning. Mirrors TradeChart so backtest and replay read
+// the same way at a glance. Outer rectangles = static TP/SL targets; inner
+// = MFE/MAE excursion since the position opened, saturated on top of outer.
+const ZONE_OUTER_ALPHA = 0.10;
+const ZONE_OUTER_BORDER_ALPHA = 0.45;
+const ZONE_INNER_ALPHA = 0.30;
+const ZONE_MIN_HEIGHT_PX = 0.5;
+const ZONE_MIN_WIDTH_PX = 1;
+
+interface ZoneRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface PositionZones {
+  id: string;
+  profitOuter?: ZoneRect;
+  profitInner?: ZoneRect;
+  lossOuter?: ZoneRect;
+  lossInner?: ZoneRect;
+}
+
+/** Pixel-space layout for one trade (open or closed). Pre-computed once
+ *  per chart paint so the arrow + connector + label renderers all read
+ *  the same source-of-truth coords. ``exitX/Y`` are present only for
+ *  closed trades. ``pnlSign`` drives the connector color: ``1`` = green
+ *  win, ``-1`` = red loss, ``0`` = neutral grey (flat / commission-only). */
+interface TradeRender {
+  id: string;
+  direction: "buy" | "sell";
+  kind: "open" | "closed";
+  entryX: number;
+  entryY: number;
+  exitX?: number;
+  exitY?: number;
+  pnlSign?: -1 | 0 | 1;
+}
+
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10);
@@ -155,6 +202,11 @@ export interface BacktestChartProps {
   // close button so behavior is consistent (FX-rate guard, persistClose,
   // pending-close retry on save failure).
   onCloseOpenPosition: (pos: OpenPosition) => void;
+  // Closed trades for the current symbol (already saved to the trades DB).
+  // Rendered as entry/exit arrows + dashed connector, MT5-style — survives
+  // rewind and Reload, so the user always sees the history of decisions
+  // they've made within this backtest window.
+  closedTrades: ClosedTradeMark[];
   // Demo accounts: hide all order-mutation affordances. Chart + drawings
   // + indicators still work (purely client-side), but Long/Short toolbar,
   // order-line strips/handles, and edit dialogs go away. The backend would
@@ -187,6 +239,7 @@ export default function BacktestChart({
   onUpdateOpenPosition,
   onCancelPending,
   onCloseOpenPosition,
+  closedTrades,
   readOnly = false,
 }: BacktestChartProps) {
   const t = useT();
@@ -200,7 +253,19 @@ export default function BacktestChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const linesRef = useRef<IPriceLine[]>([]);
+  const [positionZones, setPositionZones] = useState<PositionZones[]>([]);
+  // Unified per-trade render state. One entry per open position OR closed
+  // trade, holding every pixel coordinate the SVG overlay needs:
+  //  - entry arrow + label (always present when entryX/entryY resolved)
+  //  - exit arrow + label (closed trades only)
+  //  - dashed connector entry → exit (closed trades only)
+  // Built in a single effect so the three visual layers always share the
+  // same source-of-truth coords (no chance of arrows drifting out of sync
+  // with the connector after a TF switch / zoom). Recomputed on
+  // pan/zoom/resize via ``paintTick``.
+  const [tradeRenders, setTradeRenders] = useState<TradeRender[]>([]);
   const theme = useThemeStore((s) => s.theme);
+  const lang = useLangStore((s) => s.lang);
 
   // Drawing state. ``tool`` is the active drawing mode; ``draftPoint`` is
   // the first click of a two-point shape (trendline/rectangle/fib) — when
@@ -415,6 +480,52 @@ export default function BacktestChart({
       },
     });
   }, [theme]);
+
+  // Crosshair tooltip on the time axis — prepend the weekday so the user
+  // can see "Mon · 07 Jan '22 · 02:00" instead of just the date. Locale
+  // follows the app's lang setting (ru/en). The lightweight-charts ``Time``
+  // is a union of UTCTimestamp (number) | BusinessDay ({year,month,day}) |
+  // business-day string ("2022-01-07"); we dispatch via the package's
+  // type guards so all three are handled. Backtest only feeds numeric
+  // times, so the BusinessDay / string branches are defensive — they keep
+  // the formatter safe if the data source ever changes.
+  //
+  // ``Intl.DateTimeFormat`` instances are built once per ``lang`` change
+  // and closed over by the formatter, avoiding a fresh allocation on
+  // every crosshair move.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const locale = lang === "ru" ? "ru-RU" : "en-US";
+    const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+    const dateFmt = new Intl.DateTimeFormat(locale, {
+      day: "2-digit", month: "short", year: "2-digit", timeZone: "UTC",
+    });
+    const formatTime = (time: Time): string => {
+      let ms: number;
+      let withClock = false;
+      if (isUTCTimestamp(time)) {
+        ms = (time as number) * 1000;
+        withClock = true;
+      } else if (isBusinessDay(time)) {
+        ms = Date.UTC(time.year, time.month - 1, time.day);
+      } else {
+        // Business-day string ("YYYY-MM-DD") fallback.
+        ms = Date.parse(time as string);
+        if (Number.isNaN(ms)) return String(time);
+      }
+      const d = new Date(ms);
+      const weekday = weekdayFmt.format(d);
+      const date = dateFmt.format(d);
+      if (!withClock) return `${weekday} · ${date}`;
+      const hh = String(d.getUTCHours()).padStart(2, "0");
+      const mm = String(d.getUTCMinutes()).padStart(2, "0");
+      return `${weekday} · ${date} · ${hh}:${mm}`;
+    };
+    chart.applyOptions({
+      localization: { locale, timeFormatter: formatTime },
+    });
+  }, [lang]);
 
   // Re-apply price-axis precision when the user switches instrument mid-session.
   // createChart() runs once with an empty deps array, so without this the axis
@@ -879,6 +990,159 @@ export default function BacktestChart({
     }
   }, [openPositions, pendingOrders, selectedOrderId]);
 
+  // Unified trade-render computation — produces one ``TradeRender`` per
+  // open position or closed trade, holding entry/exit pixel coords used
+  // by the SVG overlay below (entry arrow, optional exit arrow + dashed
+  // connector). Centralising the snap + coord lookups guarantees the
+  // arrows and connector always land on the same bar; if one side hides
+  // because timeToCoordinate returned null, the others hide with it.
+  //
+  // ``findEventCandleIndex`` snaps the event's wall-clock time to the
+  // current TF's containing bar so an M15-opened trade still shows on H1
+  // (the raw mid-bar timestamp would otherwise return null).
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series) {
+      setTradeRenders([]);
+      return;
+    }
+    const ts = chart.timeScale();
+    const xForTime = (t: number) => {
+      const idx = findEventCandleIndex(candles, t);
+      if (idx < 0 || idx >= visible.length) return null;
+      return ts.timeToCoordinate(candles[idx].time as UTCTimestamp);
+    };
+    const out: TradeRender[] = [];
+    for (const pos of openPositions) {
+      const x = xForTime(pos.entry_time);
+      const y = series.priceToCoordinate(pos.entry_price);
+      if (x == null || y == null) continue;
+      out.push({
+        id: `open-${pos.id}`,
+        kind: "open",
+        direction: pos.direction,
+        entryX: x,
+        entryY: y,
+      });
+    }
+    for (const tr of closedTrades) {
+      const ex = xForTime(tr.entry_time);
+      const ey = series.priceToCoordinate(tr.entry_price);
+      if (ex == null || ey == null) continue;
+      const xx = xForTime(tr.exit_time);
+      const xy = series.priceToCoordinate(tr.exit_price);
+      const entry: TradeRender = {
+        id: `closed-${tr.id}`,
+        kind: "closed",
+        direction: tr.direction,
+        entryX: ex,
+        entryY: ey,
+        pnlSign: tr.pnl > 0 ? 1 : tr.pnl < 0 ? -1 : 0,
+      };
+      if (xx != null && xy != null) {
+        entry.exitX = xx;
+        entry.exitY = xy;
+      }
+      out.push(entry);
+    }
+    setTradeRenders(out);
+  }, [candles, visible.length, openPositions, closedTrades, paintTick]);
+
+  // Trade zones — per open position, two nested rectangles per side:
+  //   OUTER (dashed, light fill) — entry → TP / entry → SL: static targets.
+  //   INNER (saturated, no border) — entry → favorable / adverse extreme:
+  //     how far price has gotten since the position opened. Grows as the
+  //     playhead advances. Clamped to its outer target so the saturated
+  //     rectangle never sticks out past the dashed boundary.
+  // Multiple open positions stack — each gets its own pair of zones.
+  // paintTick re-fires on chart pan/zoom/resize so the HTML overlays track
+  // the canvas.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series || visible.length === 0) {
+      setPositionZones([]);
+      return;
+    }
+    const ts = chart.timeScale();
+    const next: PositionZones[] = [];
+
+    // Per-position zone computation. Stretches from the entry candle to
+    // the playhead (last revealed bar) and carries static TP/SL targets
+    // as outer rectangles + favorable/adverse excursion as inner
+    // rectangles. Only invoked for open positions — closed trades render
+    // as bare arrows + dashed connector elsewhere, no zone needed.
+    const pushZones = (
+      id: string,
+      entry_time: number,
+      entry_price: number,
+      direction: "buy" | "sell",
+      tp: number | undefined,
+      sl: number | undefined,
+    ) => {
+      const entryIdx = findEventCandleIndex(candles, entry_time);
+      if (entryIdx < 0 || entryIdx >= visible.length) return;
+      const endIdx = visible.length - 1;
+      if (endIdx < entryIdx) return;
+      let minLow = entry_price;
+      let maxHigh = entry_price;
+      for (let i = entryIdx; i <= endIdx; i++) {
+        const c = visible[i];
+        if (c.low < minLow) minLow = c.low;
+        if (c.high > maxHigh) maxHigh = c.high;
+      }
+      const isBuy = direction === "buy";
+      let favorableExtreme = isBuy ? maxHigh : minLow;
+      let adverseExtreme = isBuy ? minLow : maxHigh;
+      if (tp != null) {
+        favorableExtreme = isBuy
+          ? Math.min(favorableExtreme, tp)
+          : Math.max(favorableExtreme, tp);
+      }
+      if (sl != null) {
+        adverseExtreme = isBuy
+          ? Math.max(adverseExtreme, sl)
+          : Math.min(adverseExtreme, sl);
+      }
+      const x1 = ts.timeToCoordinate(candles[entryIdx].time as UTCTimestamp);
+      const x2 = ts.timeToCoordinate(visible[endIdx].time as UTCTimestamp);
+      const yEntry = series.priceToCoordinate(entry_price);
+      if (x1 == null || x2 == null || yEntry == null) return;
+      const left = Math.min(x1, x2);
+      const width = Math.max(ZONE_MIN_WIDTH_PX, Math.abs(x2 - x1));
+      const rectBetween = (yA: number, yB: number): ZoneRect | undefined => {
+        const top = Math.min(yA, yB);
+        const bottom = Math.max(yA, yB);
+        if (bottom - top <= ZONE_MIN_HEIGHT_PX) return undefined;
+        return { left, top, width, height: bottom - top };
+      };
+      const pz: PositionZones = { id };
+      if (tp != null) {
+        const yTP = series.priceToCoordinate(tp);
+        if (yTP != null) pz.profitOuter = rectBetween(yEntry, yTP);
+      }
+      if (sl != null) {
+        const ySL = series.priceToCoordinate(sl);
+        if (ySL != null) pz.lossOuter = rectBetween(yEntry, ySL);
+      }
+      const yFav = series.priceToCoordinate(favorableExtreme);
+      if (yFav != null) pz.profitInner = rectBetween(yEntry, yFav);
+      const yAdv = series.priceToCoordinate(adverseExtreme);
+      if (yAdv != null) pz.lossInner = rectBetween(yEntry, yAdv);
+      next.push(pz);
+    };
+
+    for (const pos of openPositions) {
+      pushZones(`open-${pos.id}`, pos.entry_time, pos.entry_price, pos.direction, pos.tp, pos.sl);
+    }
+
+    setPositionZones(next);
+    // ``visible`` (not visible.length) — the inner-zone math reads
+    // visible[i].low/high inside the loop, so partial-bar OHLC updates
+    // mid-bar must trigger a recompute even when length is unchanged.
+  }, [candles, visible, openPositions, paintTick]);
+
   // Indicator series: compute over fully-closed bars only — the partial
   // bar (the in-progress candle at the playhead) is intentionally NOT
   // included. Its OHLC is aggregated from a finer-TF cache and represents
@@ -1152,6 +1416,166 @@ export default function BacktestChart({
                     : "crosshair",
             }}
           />
+          {/* Trade zones — nested rectangles per open position, anchored to
+              the entry candle and stretching to the playhead. zIndex 4 keeps
+              them above the chart canvas but below indicators (9), drawings
+              (10), and order-line handles (11) so trading affordances stay
+              clickable. */}
+          {positionZones.map((pz) => (
+            <div key={pz.id}>
+              {pz.profitOuter && (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: pz.profitOuter.left,
+                    top: pz.profitOuter.top,
+                    width: pz.profitOuter.width,
+                    height: pz.profitOuter.height,
+                    backgroundColor: `rgba(22, 163, 74, ${ZONE_OUTER_ALPHA})`,
+                    border: `1px dashed rgba(22, 163, 74, ${ZONE_OUTER_BORDER_ALPHA})`,
+                    pointerEvents: "none",
+                    zIndex: 4,
+                  }}
+                />
+              )}
+              {pz.lossOuter && (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: pz.lossOuter.left,
+                    top: pz.lossOuter.top,
+                    width: pz.lossOuter.width,
+                    height: pz.lossOuter.height,
+                    backgroundColor: `rgba(220, 38, 38, ${ZONE_OUTER_ALPHA})`,
+                    border: `1px dashed rgba(220, 38, 38, ${ZONE_OUTER_BORDER_ALPHA})`,
+                    pointerEvents: "none",
+                    zIndex: 4,
+                  }}
+                />
+              )}
+              {pz.profitInner && (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: pz.profitInner.left,
+                    top: pz.profitInner.top,
+                    width: pz.profitInner.width,
+                    height: pz.profitInner.height,
+                    backgroundColor: `rgba(22, 163, 74, ${ZONE_INNER_ALPHA})`,
+                    pointerEvents: "none",
+                    zIndex: 5,
+                  }}
+                />
+              )}
+              {pz.lossInner && (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: pz.lossInner.left,
+                    top: pz.lossInner.top,
+                    width: pz.lossInner.width,
+                    height: pz.lossInner.height,
+                    backgroundColor: `rgba(220, 38, 38, ${ZONE_INNER_ALPHA})`,
+                    pointerEvents: "none",
+                    zIndex: 5,
+                  }}
+                />
+              )}
+            </div>
+          ))}
+          {/* Trade overlay — entry/exit arrows + closed-trade dashed
+              connector. zIndex 8: above the trade zones (4-5), below
+              indicators (9) / drawings (10) / order handles (11). Arrows
+              are SVG triangles with their *tip* at the exact entry/exit
+              price + an "Entry" or "Exit" label — same visual language as
+              Trade Replay, but pinned to price instead of candle
+              high/low. Driven by the unified ``tradeRenders`` state so
+              arrows, labels, and connectors share coords by construction
+              (no chance of one drifting after a TF switch). */}
+          {tradeRenders.length > 0 && (
+            <svg
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                overflow: "visible",
+                zIndex: 8,
+              }}
+              width="100%"
+              height="100%"
+            >
+              {/* Connectors first so arrows paint on top. Color: green for
+                  a winning trade, red for a loss, neutral grey for an
+                  exactly-zero PnL (commission-only flat trade). */}
+              {tradeRenders.map((r) => {
+                if (r.kind !== "closed" || r.exitX == null || r.exitY == null) return null;
+                const stroke = r.pnlSign === 1 ? "#16a34a"
+                  : r.pnlSign === -1 ? "#dc2626"
+                  : "#9ca3af";
+                return (
+                  <line
+                    key={`conn-${r.id}`}
+                    x1={r.entryX}
+                    y1={r.entryY}
+                    x2={r.exitX}
+                    y2={r.exitY}
+                    stroke={stroke}
+                    strokeWidth={1.2}
+                    strokeDasharray="4 3"
+                    opacity={0.85}
+                  />
+                );
+              })}
+              {/* Arrows. lightweight-charts' default marker proportions:
+                  small filled triangle (~5px half-width × ~7px height),
+                  no stroke, faint text label snug to the base. */}
+              {tradeRenders.map((r) => {
+                const renderArrow = (
+                  key: string,
+                  x: number,
+                  y: number,
+                  role: "entry" | "exit",
+                ) => {
+                  const W = 5;
+                  const H = 7;
+                  const color = role === "entry" ? "#3b82f6" : "#a855f7";
+                  // ``pointsUp`` = triangle ▲ with TIP at (x, y), base
+                  // below. Buy-entry and sell-exit point up (toward the
+                  // price from below); sell-entry and buy-exit point
+                  // down (from above).
+                  const pointsUp = role === "entry"
+                    ? r.direction === "buy"
+                    : r.direction === "sell";
+                  const points = pointsUp
+                    ? `${x},${y} ${x - W},${y + H} ${x + W},${y + H}`
+                    : `${x},${y} ${x - W},${y - H} ${x + W},${y - H}`;
+                  const labelY = pointsUp ? y + H + 10 : y - H - 3;
+                  const label = role === "entry" ? "Entry" : "Exit";
+                  return (
+                    <g key={key}>
+                      <polygon points={points} fill={color} />
+                      <text
+                        x={x}
+                        y={labelY}
+                        textAnchor="middle"
+                        fontSize={10}
+                        fill={color}
+                      >
+                        {label}
+                      </text>
+                    </g>
+                  );
+                };
+                const parts: React.ReactNode[] = [
+                  renderArrow(`${r.id}-entry`, r.entryX, r.entryY, "entry"),
+                ];
+                if (r.kind === "closed" && r.exitX != null && r.exitY != null) {
+                  parts.push(renderArrow(`${r.id}-exit`, r.exitX, r.exitY, "exit"));
+                }
+                return <g key={r.id}>{parts}</g>;
+              })}
+            </svg>
+          )}
           {/* Placement-mode horizontal preview. Refs are read here directly
               because pixel positions depend on the live chart instance;
               paintTick already gates re-renders for chart-state changes,
