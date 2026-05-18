@@ -253,6 +253,11 @@ export default function BacktestChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const linesRef = useRef<IPriceLine[]>([]);
+  // ``visible`` is recomputed below per render — but closures captured by
+  // the click/move useEffect down below need the freshest value without
+  // re-installing the listeners. The ref is written right after the
+  // ``visible`` useMemo and read by the effect's handlers.
+  const visibleRef = useRef<Candle[]>([]);
   const [positionZones, setPositionZones] = useState<PositionZones[]>([]);
   // Unified per-trade render state. One entry per open position OR closed
   // trade, holding every pixel coordinate the SVG overlay needs:
@@ -607,7 +612,13 @@ export default function BacktestChart({
       const series = seriesRef.current;
       if (!chart || !series) return null;
       const rect = area.getBoundingClientRect();
-      const time = extrapolateTimeForX(chart, clientX - rect.left);
+      // ``visible`` (not ``candles``) — these helpers must operate on the
+      // exact data series the chart was last fed via ``setData(visible)``,
+      // otherwise binary-search indices won't align with the chart's
+      // logical scale (the bug that flung drawings to the far left on
+      // TF switch). ``visible`` is hoisted in the component body and the
+      // closure captures the latest value at effect-run time.
+      const time = extrapolateTimeForX(chart, clientX - rect.left, visibleRef.current);
       const price = series.coordinateToPrice(clientY - rect.top);
       if (time == null || price == null) return null;
       return { time, price };
@@ -869,6 +880,13 @@ export default function BacktestChart({
     if (partialBar) full.push(partialBar);
     return full;
   }, [candles, visibleCount, partialBar]);
+  // Mirror ``visible`` into a ref so the click+mousemove useEffect (which
+  // is installed once and reads stale closure state) can grab the freshest
+  // array without us having to add ``visible`` to its deps and reinstall
+  // listeners on every partial-bar tick.
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
 
   useEffect(() => {
     const series = seriesRef.current;
@@ -1230,7 +1248,7 @@ export default function BacktestChart({
     if (!chart || !series || !container) return null;
     const d = drawings.find((x) => x.id === selectedId);
     if (!d) return null;
-    const xOf = (time: number) => extrapolateXForTime(chart, time);
+    const xOf = (time: number) => extrapolateXForTime(chart, time, visible);
     const yOf = (price: number) => series.priceToCoordinate(price);
     if (d.type === "horizontal") {
       const y = yOf(d.points[0].price);
@@ -1613,6 +1631,11 @@ export default function BacktestChart({
             chart: chartRef.current,
             seriesApi: seriesRef.current,
             container: containerRef.current,
+            // Pass ``visible`` (what the chart actually rendered), not the
+            // full ``candles`` — the binary-search inside extrapolateXForTime
+            // must produce indices that match the chart's current logical
+            // scale, which is set from ``visible`` via setData.
+            candles: visible,
             paintTick,
             onIndicatorClick: setEditIndicatorId,
           })}
@@ -2173,6 +2196,7 @@ function renderIndicatorOverlay({
   chart,
   seriesApi,
   container,
+  candles,
   paintTick,
   onIndicatorClick,
 }: {
@@ -2181,6 +2205,7 @@ function renderIndicatorOverlay({
   chart: IChartApi | null;
   seriesApi: ISeriesApi<"Candlestick"> | null;
   container: HTMLDivElement | null;
+  candles: Candle[];
   paintTick: number;
   onIndicatorClick: (id: string) => void;
 }) {
@@ -2222,7 +2247,11 @@ function renderIndicatorOverlay({
           // compresses those visually but linear-time interp doesn't),
           // making the indicator visibly desync from the candles.
           let x: number | null = ts.timeToCoordinate(s.times[i] as never) as number | null;
-          if (x == null) x = extrapolateXForTime(chart, s.times[i]);
+          if (x == null) x = extrapolateXForTime(chart, s.times[i], candles);
+          // ``candles`` here flows in via the function arg — passed by the
+          // top-level chart component so logical-space interp can map an
+          // indicator's exact-bar time even on the rare paint where the
+          // chart's logical scale hasn't quite caught up to ``timeToCoordinate``.
           const y = seriesApi.priceToCoordinate(v);
           if (x == null || y == null) continue;
           pts.push(`${x},${y}`);
@@ -2485,7 +2514,7 @@ function renderDrawingOverlay({
   const height = container.clientHeight;
   if (width <= 0 || height <= 0) return null;
 
-  const xOf = (time: number): number | null => extrapolateXForTime(chart, time);
+  const xOf = (time: number): number | null => extrapolateXForTime(chart, time, candles);
   const yOf = (price: number): number | null => series.priceToCoordinate(price);
 
   // Helper: convert a DOM mousedown's clientXY into chart-space (time, price)
@@ -2493,7 +2522,7 @@ function renderDrawingOverlay({
   // the chart hasn't sized yet — the caller silently skips in that case.
   const cursorPointFromEvent = (e: React.MouseEvent): DrawingPoint | null => {
     const rect = container.getBoundingClientRect();
-    const time = extrapolateTimeForX(chart, e.clientX - rect.left);
+    const time = extrapolateTimeForX(chart, e.clientX - rect.left, candles);
     const price = series.coordinateToPrice(e.clientY - rect.top);
     if (time == null || price == null) return null;
     return { time, price };
