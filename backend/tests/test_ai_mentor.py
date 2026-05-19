@@ -50,8 +50,8 @@ def test_remaining_starts_at_max(client, pro_user):
     assert resp.status_code == 200
     data = resp.json()
     assert data["used"] == 0
-    assert data["remaining"] == 3
-    assert data["limit"] == 3
+    assert data["remaining"] == 5
+    assert data["limit"] == 5
 
 
 # ── Ask ──────────────────────────────────────────────────────────────────────
@@ -89,16 +89,16 @@ def test_remaining_decreases(mock_haiku, client, pro_user, trades):
     resp = client.get("/api/ai-mentor/remaining", headers=pro_user)
     data = resp.json()
     assert data["used"] == 1
-    assert data["remaining"] == 2
+    assert data["remaining"] == 4
 
 
 @patch("backend.routers.ai_mentor._call_haiku_mentor", side_effect=_mock_haiku)
 def test_rate_limit_enforced(mock_haiku, client, pro_user, trades):
-    for i in range(3):
+    for i in range(5):
         resp = client.post("/api/ai-mentor/ask", json={"question": f"Question number {i} about my trades"}, headers=pro_user)
         assert resp.status_code == 200
 
-    # 4th should be rejected
+    # 6th should be rejected
     resp = client.post("/api/ai-mentor/ask", json={"question": "This should be rejected by rate limit"}, headers=pro_user)
     assert resp.status_code == 429
 
