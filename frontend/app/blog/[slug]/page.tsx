@@ -93,6 +93,19 @@ export default async function PostPage({ params }: Props) {
     ],
   };
 
+  const faqJsonLd = post.faqs.length > 0 ? {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: post.faqs.map((f) => ({
+      "@type": "Question",
+      name: f.question,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: f.answer,
+      },
+    })),
+  } : null;
+
   return (
     <>
       <script
@@ -103,6 +116,12 @@ export default async function PostPage({ params }: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
+      {faqJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        />
+      )}
       <article className="py-16 px-6">
         <div className="max-w-[720px] mx-auto">
           {/* Header */}
@@ -119,6 +138,18 @@ export default async function PostPage({ params }: Props) {
               {post.title}
             </h1>
           </div>
+
+          {/* TL;DR callout */}
+          {post.tldr && (
+            <div className="mb-10 border-l-4 border-blue-500 bg-blue-500/5 pl-4 py-3 pr-4 rounded-r">
+              <div className="text-xs font-semibold uppercase tracking-wider text-blue-400 mb-1.5">
+                Кратко
+              </div>
+              <div className="text-base text-gray-200 leading-relaxed">
+                {post.tldr}
+              </div>
+            </div>
+          )}
 
           {/* MDX Content */}
           <div>

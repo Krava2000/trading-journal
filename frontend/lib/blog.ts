@@ -12,7 +12,14 @@ export interface BlogPost {
   readingTime: number;
   keywords: string[];
   relatedPosts: string[];
+  tldr?: string;
   content: string;
+  faqs: FaqItem[];
+}
+
+export interface FaqItem {
+  question: string;
+  answer: string;
 }
 
 // Controls display order (newest concept first). Add new slugs at the top.
@@ -35,7 +42,48 @@ const POST_ORDER: string[] = [
   "kak-vesti-torgovyj-dnevnik",
 ];
 
-export function getAllPosts(): Omit<BlogPost, "content">[] {
+function stripMarkdown(s: string): string {
+  return s
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/\*(.+?)\*/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/>\s+/g, "")
+    .replace(/\n+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractFaqs(content: string): FaqItem[] {
+  // Split at FAQ section header
+  const parts = content.split(
+    /^##\s+(?:Частые вопросы|FAQ|Часто задаваемые вопросы|Вопросы и ответы)[ \t]*\n/m
+  );
+  if (parts.length < 2) return [];
+
+  // Take everything after the FAQ header, then trim at the next H2
+  let faqContent = parts[1];
+  const nextH2 = faqContent.match(/^##\s+[^#]/m);
+  if (nextH2 && nextH2.index !== undefined) {
+    faqContent = faqContent.substring(0, nextH2.index);
+  }
+
+  // Append a sentinel so the last Q&A is bounded
+  faqContent += "\n### __END__\n";
+
+  const qaRegex = /^###\s+(.+?)[ \t]*\n+([\s\S]*?)(?=^###\s+)/gm;
+  const items: FaqItem[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = qaRegex.exec(faqContent)) !== null) {
+    const question = m[1].trim();
+    if (question === "__END__") continue;
+    const answer = stripMarkdown(m[2]);
+    if (question && answer) items.push({ question, answer });
+  }
+  return items;
+}
+
+export function getAllPosts(): Omit<BlogPost, "content" | "faqs">[] {
   return POST_ORDER
     .map((slug) => {
       const filePath = path.join(CONTENT_DIR, `${slug}.mdx`);
@@ -50,9 +98,10 @@ export function getAllPosts(): Omit<BlogPost, "content">[] {
         readingTime: data.readingTime ?? 5,
         keywords: data.keywords ?? [],
         relatedPosts: data.relatedPosts ?? [],
+        tldr: data.tldr ?? undefined,
       };
     })
-    .filter(Boolean) as Omit<BlogPost, "content">[];
+    .filter(Boolean) as Omit<BlogPost, "content" | "faqs">[];
 }
 
 export function getPostBySlug(slug: string): BlogPost | null {
@@ -68,7 +117,9 @@ export function getPostBySlug(slug: string): BlogPost | null {
     readingTime: data.readingTime ?? 5,
     keywords: data.keywords ?? [],
     relatedPosts: data.relatedPosts ?? [],
+    tldr: data.tldr ?? undefined,
     content,
+    faqs: extractFaqs(content),
   };
 }
 
