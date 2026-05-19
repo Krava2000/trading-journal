@@ -2000,7 +2000,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
   const filter = useAIFilter({ accountIds: parseAccountIdCsv(accountId) });
 
   const used = diary?.used_this_week ?? 0;
-  const max = diary?.max_per_week ?? 3;
+  const max = diary?.max_per_week ?? 5;
   const remaining = max - used;
   const limitReached = remaining <= 0;
 
@@ -2095,7 +2095,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
   const filter = useAIFilter({ accountIds: parseAccountIdCsv(accountId) });
 
   const used = ai?.used_this_week ?? 0;
-  const max = ai?.max_per_week ?? 3;
+  const max = ai?.max_per_week ?? 5;
   const remaining = max - used;
   const limitReached = remaining <= 0;
 

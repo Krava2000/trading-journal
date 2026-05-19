@@ -1,4 +1,4 @@
-"""AI-powered trade analysis using Claude Haiku. Cached, rate-limited to 3/week, resets Saturday 00:00 UTC."""
+"""AI-powered trade analysis using Claude Haiku. Cached, rate-limited weekly, resets Saturday 00:00 UTC."""
 
 import json
 import logging
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
 
 MAX_PER_WEEK_STATS_PRO = 5    # Pro limit for trade analysis
-MAX_PER_WEEK_DIARY_PRO = 3    # Pro limit for diary analysis
+MAX_PER_WEEK_DIARY_PRO = 5    # Pro limit for diary analysis
 MAX_PER_WEEK_FREE = 1         # Free limit (stats analysis only — diary/mentor stay Pro-only)
 
 # Sample-size guardrail for missed-trade AI insights — mirror the Missed analytics

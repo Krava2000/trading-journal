@@ -1,4 +1,4 @@
-"""AI Mentor — free-form Q&A about the trader's data. Pro only, 3 questions/week."""
+"""AI Mentor — free-form Q&A about the trader's data. Pro only, 5 questions/week."""
 
 import json
 import logging
@@ -18,7 +18,7 @@ from ..auth import get_current_user, get_effective_user, check_not_demo
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-mentor", tags=["ai-mentor"])
 
-MAX_PER_WEEK = 3
+MAX_PER_WEEK = 5  # 5 questions/week
 
 
 def _week_start() -> datetime:
