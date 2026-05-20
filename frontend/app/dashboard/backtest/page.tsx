@@ -597,6 +597,25 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     setStarted(true);
   };
 
+  const randomPeriod = () => {
+    // Historical M1 data is loaded from 2018-01-01; anything earlier has no candles.
+    const min = new Date("2018-01-01T00:00:00Z").getTime();
+    // Cap the random start at 30 days before today so the picked window has
+    // room to actually be backtested.
+    const minOffsetMs = 30 * 24 * 60 * 60 * 1000;
+    const max = Date.now() - minOffsetMs;
+    const startMs = min + Math.random() * (max - min);
+    const startIso = new Date(startMs).toISOString().slice(0, 10);
+    setPeriodStart(startIso);
+    setPeriodEnd(todayIso(0));
+    setPeriodError(null);
+    setCurrentTime(null);
+    setOpenPositions([]);
+    setPendingOrders([]);
+    setDrawings([]);
+    setStarted(true);
+  };
+
   const reset = useCallback(async () => {
     const ok = await confirm({
       title: t("backtest.reset"),
@@ -1057,6 +1076,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         onChangePeriodStart={(v) => { setPeriodError(null); setPeriodStart(v); }}
         onChangePeriodEnd={(v) => { setPeriodError(null); setPeriodEnd(v); }}
         onStart={start}
+        onRandomPeriod={randomPeriod}
         onReset={reset}
       />
 

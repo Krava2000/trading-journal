@@ -247,6 +247,7 @@ export function SetupRow({
   onChangePeriodStart,
   onChangePeriodEnd,
   onStart,
+  onRandomPeriod,
   onReset,
   readOnly,
 }: {
@@ -266,6 +267,7 @@ export function SetupRow({
   onChangePeriodStart: (v: string) => void;
   onChangePeriodEnd: (v: string) => void;
   onStart: () => void;
+  onRandomPeriod: () => void;
   onReset: () => void;
 }) {
   const t = useT();
@@ -301,6 +303,11 @@ export function SetupRow({
         />
       </div>
       {!readOnly && <Button onClick={onStart}>{t("backtest.start")}</Button>}
+      {!started && !readOnly && (
+        <Button variant="outline" onClick={onRandomPeriod}>
+          {t("backtest.randomPeriod")}
+        </Button>
+      )}
       {started && !readOnly && (
         <Button variant="outline" onClick={onReset}>
           {t("backtest.reset")}

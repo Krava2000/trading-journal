@@ -39,12 +39,11 @@ def account_limit(plan: str) -> int:
 
 # Hard cap on total trades a free-tier account can hold. Without this, a
 # single authenticated free user can flood the trades table via POST /trades/
-# or CSV import (no per-request limit, no row cap on parsed CSVs). 100k is
-# well above any realistic manual or imported usage (a decade of HFT-style
-# scalping wouldn't get close) so genuine users never see it; flood
-# scenarios still hit the wall in tens of requests. Pro tiers pay for
+# or CSV import (no per-request limit, no row cap on parsed CSVs). 10k is
+# the plan boundary — sufficient for ~2 years of active manual or moderate
+# imported usage; heavy users hit it and convert. Pro tiers pay for
 # unlimited capacity, hence the high sentinel.
-FREE_TRADE_LIMIT = 100_000
+FREE_TRADE_LIMIT = 10_000
 PRO_TRADE_LIMIT = 10**9  # effectively unlimited
 
 
