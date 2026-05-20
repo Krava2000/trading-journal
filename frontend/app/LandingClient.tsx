@@ -147,7 +147,7 @@ export default function LandingPage() {
                       : dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"
                   }`}
                 >
-                  {code.toUpperCase()}
+                  {code === "en" ? "English" : "Russian"}
                 </button>
               ))}
             </div>
