@@ -73,7 +73,7 @@ function DateCell({ userId, value, field }: { userId: number; value: string | nu
     setLoading(true);
     try {
       await api.patch(`/admin/subscriptions/${userId}`, {
-        [field]: dateValue ? `${dateValue}T23:59:59` : null,
+        [field]: dateValue ? `${dateValue}T23:59:59Z` : null,
       });
       qc.invalidateQueries({ queryKey: ["admin", "users"] });
     } finally {
@@ -97,7 +97,7 @@ function DateCell({ userId, value, field }: { userId: number; value: string | nu
   return (
     <td className="p-3 text-center">
       <button onClick={() => setEditing(true)} className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-        {value ? format(new Date(value), "dd.MM.yyyy") : "—"}
+        {value ? value.slice(0, 10).split("-").reverse().join(".") : "—"}
       </button>
     </td>
   );
