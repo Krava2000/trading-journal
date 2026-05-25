@@ -51,6 +51,7 @@ export default function LandingPage() {
       { match: "@dt_journal", href: "https://t.me/dt_journal", external: true },
       { match: "в поддержке", href: "/dashboard/support", external: false },
       { match: "the support page", href: "/dashboard/support", external: false },
+      { match: "Trustpilot", href: "https://www.trustpilot.com/review/dnevnik.trade", external: true },
     ];
     let parts: React.ReactNode[] = [text];
     tokens.forEach((tok) => {
@@ -992,6 +993,7 @@ export default function LandingPage() {
           <div className={`flex items-center gap-6 text-sm ${dimText}`}>
             <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>
             <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
+            <a href="https://www.trustpilot.com/review/dnevnik.trade" target="_blank" rel="noopener" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>Trustpilot</a>
           </div>
           <p className={`text-xs ${dimText}`}>{t("landing.footerSecurity")}</p>
         </div>

@@ -109,6 +109,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
             <Link href="/blog" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.navBlog")}</Link>
             <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>
             <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
+            <a href="https://www.trustpilot.com/review/dnevnik.trade" target="_blank" rel="noopener" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>Trustpilot</a>
           </div>
         </div>
         <div className={`max-w-6xl mx-auto mt-6 pt-6 border-t ${borderColor} flex flex-col sm:flex-row items-center justify-between gap-4 text-sm ${dimText}`}>
