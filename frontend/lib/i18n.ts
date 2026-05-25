@@ -3127,7 +3127,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.pricingFeatPro3": "AI analysis (3 types)",
     "landing.pricingFeatPro4": "Screenshot uploads",
     "landing.pricingFeatPro5": "Historical backtest",
-    "landing.pricingFeatPro6": "Unlimited accounts & trades",
+    "landing.pricingFeatPro6": "Unlimited accounts and trades",
     "landing.pricingFeatPro7": "Mentoring (shared access)",
     "landing.pricingFeatPro8": "Priority support",
     "landing.faqTitle": "Frequently asked questions",
