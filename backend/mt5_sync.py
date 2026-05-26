@@ -481,6 +481,57 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
     return True
 
 
+def _wait_history_ready(mt5, name: str, max_wait_s: float = 10.0, poll_s: float = 0.5) -> bool:
+    """Wait for MT5's deal cache to stop growing after a login switch.
+
+    Returns ``True`` if we observed the cache stabilize, ``False`` if we
+    timed out or had to skip (older module without ``history_deals_total``,
+    broker error). Callers can use the return value to decide whether the
+    classic "empty-list, retry once" safety net is still warranted.
+
+    Background: after ``_ensure_mt5_ready`` switches the terminal to a
+    different login, the terminal pulls history from the broker passively.
+    ``history_deals_get`` doesn't trigger that pull — it just returns
+    whatever is currently in the local cache. For recent positions this
+    is often the ENTRY_IN deal without the matching ENTRY_OUT, so
+    ``_group_deals`` inserts them with ``status=open`` and the calendar
+    (which filters on ``close_time``) keeps them hidden until the *next*
+    sync flips them to ``closed``.
+
+    We poll ``history_deals_total`` over a wide range as a cheap proxy
+    for "cache has stopped growing" — same local store, so the count is
+    just a free signal we can sample while we wait out the passive pull.
+    Three matching samples (~1.5s) is our heuristic for "done."
+    """
+    import time
+    wide_from = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    wide_to = datetime.now(timezone.utc) + timedelta(hours=4)
+    try:
+        prev = mt5.history_deals_total(wide_from, wide_to)
+    except Exception as e:
+        logger.warning(f"[{name}] history_deals_total unavailable, skipping warm-up: {e}")
+        return False
+    stable = 0
+    elapsed = 0.0
+    while elapsed < max_wait_s:
+        time.sleep(poll_s)
+        elapsed += poll_s
+        try:
+            cur = mt5.history_deals_total(wide_from, wide_to)
+        except Exception:
+            cur = prev
+        if cur == prev:
+            stable += 1
+            if stable >= 3:
+                logger.info(f"[{name}] History ready: {cur} deals (stable after {elapsed:.1f}s)")
+                return True
+        else:
+            stable = 0
+            prev = cur
+    logger.warning(f"[{name}] History warm-up timed out at {prev} deals after {max_wait_s}s")
+    return False
+
+
 def _find_initial_deposit(mt5, name: str) -> float | None:
     """Ищет самый ранний deal с type=BALANCE и profit>0 за всю историю.
     Это первый депозит на счёт. Возвращает сумму или None, если не найдено."""
@@ -525,6 +576,9 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
         raise RuntimeError(f"No account info: {err}")
     logger.info(f"[{name}] Account: balance={info.balance}, equity={info.equity}, server={info.server}")
 
+    # Wait for MT5 to finish streaming history after the login switch.
+    warmup_ok = _wait_history_ready(mt5, name)
+
     is_first = account.id not in last_synced
     date_from = (
         datetime.now(timezone.utc) - timedelta(days=DAYS_INITIAL)
@@ -540,16 +594,16 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     deal_list = list(deals) if deals else []
     logger.info(f"[{name}] Deals fetched: {len(deal_list)}")
 
-    # First sync right after a login switch: the terminal may still be
-    # pulling history from the broker, so an empty result is often spurious
-    # rather than a genuinely empty account. One short retry after 2s catches
-    # that case. Periodic syncs (is_first=False) skip the retry since zero
-    # new deals is the normal, legitimate outcome there.
-    if is_first and not deal_list:
+    # Fallback for older MetaTrader5 modules without history_deals_total: if
+    # warm-up was skipped/timed out AND the first fetch came back empty,
+    # give the terminal a couple seconds and try once more. The empty-list
+    # case on a first sync is almost always a cold cache, not a genuinely
+    # empty account.
+    if is_first and not deal_list and not warmup_ok:
         time.sleep(2)
         deals = mt5.history_deals_get(date_from, date_to)
         deal_list = list(deals) if deals else []
-        logger.info(f"[{name}] Deals refetched after warm-up: {len(deal_list)}")
+        logger.info(f"[{name}] Deals refetched after fallback sleep: {len(deal_list)}")
 
     trades, close_updates = _group_deals(deal_list)
 
