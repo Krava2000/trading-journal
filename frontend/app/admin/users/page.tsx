@@ -194,6 +194,11 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Source</th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
+                <th className="text-right p-3" title="Distinct UTC days the user opened the app since the feature rolled out">
+                  <button onClick={() => toggleSort("active_days")} className="hover:text-foreground transition-colors">
+                    Active days<SortIcon col="active_days" />
+                  </button>
+                </th>
                 <th className="text-left p-3">
                   <button onClick={() => toggleSort("created_at")} className="hover:text-foreground transition-colors">
                     Registered<SortIcon col="created_at" />
@@ -208,9 +213,9 @@ export default function AdminUsersPage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={12} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
+                <tr><td colSpan={13} className="text-center p-8 text-muted-foreground">Loading...</td></tr>
               ) : data?.items.length === 0 ? (
-                <tr><td colSpan={12} className="text-center p-8 text-muted-foreground">No users found</td></tr>
+                <tr><td colSpan={13} className="text-center p-8 text-muted-foreground">No users found</td></tr>
               ) : data?.items.map((u) => (
                 <tr key={u.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
                   <td className="p-3">
@@ -285,6 +290,7 @@ export default function AdminUsersPage() {
                     </div>
                   </td>
                   <td className="p-3 text-right">{u.trade_count}</td>
+                  <td className="p-3 text-right">{u.active_days ?? 0}</td>
                   <td className="p-3 text-muted-foreground text-xs">{format(new Date(u.created_at), "dd.MM.yyyy")}</td>
                   <td
                     className="p-3 text-muted-foreground text-xs"

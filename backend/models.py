@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, BigInteger, String, Float, DateTime, Boolean,
+    Column, Integer, BigInteger, String, Float, DateTime, Date, Boolean,
     ForeignKey, Text, Enum, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
@@ -53,6 +53,21 @@ class User(Base):
 
     accounts = relationship("Account", back_populates="owner")
     referrer = relationship("User", remote_side=[id], foreign_keys=[referrer_id])
+
+
+class UserActiveDay(Base):
+    """One row per (user, UTC calendar day) the user touched any authenticated
+    endpoint. Powers the "Active days" column in the admin panel. Written
+    once per user per day from `get_current_user` (cheap upsert via
+    `insert_ignore`). Started from rollout — no backfill, so very-long-term
+    users will show a count that lags their registration date by a few weeks."""
+
+    __tablename__ = "user_active_days"
+    __table_args__ = (UniqueConstraint("user_id", "date", name="uq_user_active_day"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    date = Column(Date, nullable=False)
 
 
 # ─── Торговые счета ───────────────────────────────────────────────────────────

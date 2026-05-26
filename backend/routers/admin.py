@@ -14,7 +14,7 @@ from ..database import get_db
 from ..models import (
     User, Account, Trade, TradeImage, FeatureRequest, Subscription,
     SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal,
-    PartnerCommission, PartnerPayout,
+    PartnerCommission, PartnerPayout, UserActiveDay,
 )
 from ..schemas import (
     UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate,
@@ -161,7 +161,20 @@ def list_users(
     # Sort column is whitelisted; unknown values fall back to created_at so a
     # bad query string can't 500 the admin page. NULLs go last regardless of
     # direction — a user who never logged in shouldn't outrank one who did.
-    sort_col = _SORTABLE_USER_COLUMNS.get(sort, User.created_at)
+    if sort == "active_days":
+        # Sortable via an outer-joined COUNT subquery so paging stays correct
+        # across users with zero recorded days (they show NULL from the join
+        # and sort last via nullslast).
+        active_days_subq = (
+            db.query(
+                UserActiveDay.user_id.label("uid"),
+                func.count(UserActiveDay.id).label("cnt"),
+            ).group_by(UserActiveDay.user_id).subquery()
+        )
+        query = query.outerjoin(active_days_subq, active_days_subq.c.uid == User.id)
+        sort_col = active_days_subq.c.cnt
+    else:
+        sort_col = _SORTABLE_USER_COLUMNS.get(sort, User.created_at)
     order = sort_col.desc() if sort_dir != "asc" else sort_col.asc()
     users = query.order_by(order.nullslast()).offset((page - 1) * page_size).limit(page_size).all()
 
@@ -190,6 +203,16 @@ def list_users(
     # All subscriptions for these users in one query
     all_subs = db.query(Subscription).filter(Subscription.user_id.in_(user_ids)).all()
     sub_by_user = {s.user_id: s for s in all_subs}
+
+    # Distinct active-day counts per user. Zero for users who haven't hit any
+    # authenticated endpoint since the feature rolled out.
+    active_day_counts = (
+        db.query(UserActiveDay.user_id, func.count(UserActiveDay.id))
+        .filter(UserActiveDay.user_id.in_(user_ids))
+        .group_by(UserActiveDay.user_id)
+        .all()
+    )
+    active_days_by_user = {uid: cnt for uid, cnt in active_day_counts}
 
     items = []
     for u in users:
@@ -220,6 +243,7 @@ def list_users(
                 platforms.append("manual")
         d["account_platforms"] = platforms
         d["trade_count"] = trade_count
+        d["active_days"] = active_days_by_user.get(u.id, 0)
         d["plan"] = sub.plan if sub else "free"
         d["plan_start"] = sub.current_period_start.isoformat() if sub and sub.current_period_start else None
         d["plan_end"] = sub.current_period_end.isoformat() if sub and sub.current_period_end else None

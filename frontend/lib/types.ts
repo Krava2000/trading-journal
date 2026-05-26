@@ -279,6 +279,7 @@ export interface AdminUser {
   account_count: number;
   account_platforms?: Array<"mt5" | "binance" | "bybit" | "ctrader" | "manual">;
   trade_count: number;
+  active_days: number;
   plan: string;
   plan_start: string | null;
   plan_end: string | null;

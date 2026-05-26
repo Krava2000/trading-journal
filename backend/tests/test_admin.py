@@ -235,3 +235,112 @@ def test_sort_created_at_asc_reverses_default(client, admin_headers):
     assert resp.status_code == 200
     order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
     assert order == ["alpha", "bravo", "charlie"]
+
+
+# ── Active days counter ─────────────────────────────────────────────────────
+#
+# UserActiveDay records one row per (user, UTC date) the user touched any
+# authenticated endpoint. The admin user list exposes a `active_days` count
+# and a `sort=active_days` ordering.
+
+def test_active_day_recorded_on_first_authenticated_call(client, auth_headers):
+    """First auth-protected request creates today's UserActiveDay row."""
+    from backend.tests.conftest import TestSession
+    from backend.models import User, UserActiveDay
+
+    # auth_headers fixture already exercised /api/auth/login + a DB write,
+    # but the day-row is created on the next authenticated request (login
+    # itself sets last_activity_at). One hit to /api/auth/me is enough.
+    client.cookies.clear()
+    resp = client.get("/api/auth/me", headers=auth_headers)
+    assert resp.status_code == 200
+
+    db = TestSession()
+    try:
+        user = db.query(User).filter(User.username == "trader").first()
+        rows = db.query(UserActiveDay).filter(UserActiveDay.user_id == user.id).count()
+        assert rows == 1, f"expected exactly one active-day row, got {rows}"
+    finally:
+        db.close()
+
+
+def test_active_day_not_double_counted_same_day(client, auth_headers):
+    """Repeated requests within the same UTC day must not add extra rows.
+    The 60s activity-stamp throttle gates the write, and the unique
+    `(user_id, date)` index is the belt to that suspenders."""
+    from backend.tests.conftest import TestSession
+    from backend.models import User, UserActiveDay
+
+    client.cookies.clear()
+    for _ in range(5):
+        client.get("/api/auth/me", headers=auth_headers)
+
+    db = TestSession()
+    try:
+        user = db.query(User).filter(User.username == "trader").first()
+        rows = db.query(UserActiveDay).filter(UserActiveDay.user_id == user.id).count()
+        assert rows == 1, f"five requests should yield one row, got {rows}"
+    finally:
+        db.close()
+
+
+def _seed_users_with_active_days(client):
+    """Insert three users and N distinct UserActiveDay rows each (alpha=3,
+    bravo=1, charlie=0). Skips the auth flow entirely — we're testing the
+    aggregation/sort, not the write path."""
+    from datetime import date, timedelta
+    from backend.tests.conftest import TestSession
+    from backend.models import User, UserActiveDay
+    from backend.auth import hash_password
+
+    db = TestSession()
+    try:
+        today = date.today()
+        seeds = [("alpha", 3), ("bravo", 1), ("charlie", 0)]
+        for name, day_count in seeds:
+            u = User(
+                username=name,
+                email=f"{name}@test.com",
+                hashed_password=hash_password("pass1234"),
+                is_verified=False,
+            )
+            db.add(u)
+            db.flush()
+            for i in range(day_count):
+                db.add(UserActiveDay(user_id=u.id, date=today - timedelta(days=i)))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_admin_response_includes_active_days_count(client, admin_headers):
+    _seed_users_with_active_days(client)
+    resp = client.get("/api/admin/users?search=alpha", headers=admin_headers)
+    assert resp.status_code == 200
+    item = resp.json()["items"][0]
+    assert item["username"] == "alpha"
+    assert item["active_days"] == 3
+
+    resp = client.get("/api/admin/users?search=charlie", headers=admin_headers)
+    item = resp.json()["items"][0]
+    assert item["username"] == "charlie"
+    assert item["active_days"] == 0
+
+
+def test_sort_active_days_desc_orders_highest_first(client, admin_headers):
+    _seed_users_with_active_days(client)
+    resp = client.get("/api/admin/users?sort=active_days&sort_dir=desc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    # alpha (3) > bravo (1) > charlie (0, NULL from outer join → nullslast)
+    assert order == ["alpha", "bravo", "charlie"]
+
+
+def test_sort_active_days_asc_keeps_zero_users_last(client, admin_headers):
+    """Project convention: NULLs always go last, matching last_activity_at."""
+    _seed_users_with_active_days(client)
+    resp = client.get("/api/admin/users?sort=active_days&sort_dir=asc&page_size=20", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
+    # bravo (1) > alpha (3), then charlie (0) last
+    assert order == ["bravo", "alpha", "charlie"]

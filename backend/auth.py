@@ -104,6 +104,15 @@ def get_current_user(
     if last is None or (now - last) > timedelta(seconds=60):
         try:
             user.last_activity_at = now
+            # Distinct-day counter: insert today's row when it's the first
+            # activity we've seen on this UTC date. `insert_ignore` shrugs off
+            # the race where two concurrent requests both think they're first.
+            today_utc = now.date()
+            last_date_utc = last.date() if last else None
+            if last_date_utc != today_utc:
+                from .models import UserActiveDay
+                from .db_utils import insert_ignore
+                insert_ignore(db, UserActiveDay, [{"user_id": user.id, "date": today_utc}], ["user_id", "date"])
             db.commit()
         except Exception:
             db.rollback()
