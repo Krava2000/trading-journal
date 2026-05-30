@@ -253,6 +253,15 @@ export default function BacktestChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const linesRef = useRef<IPriceLine[]>([]);
+  // Incremental candle-feed tracking (consumed by the setData effect far
+  // below). Declared up here, beside the chart refs, so the chart-creation
+  // effect can reset them whenever it builds a fresh (empty) series. Without
+  // that reset, a series recreated by React Strict Mode's mount double-invoke
+  // would pair with stale "previous" data and the feed effect would append
+  // only the last bar onto an empty chart — the "all candles vanish on
+  // tab-return" bug. Tying these to the series lifecycle keeps them in sync.
+  const prevVisibleRef = useRef<Candle[]>([]);
+  const prevCandlesRef = useRef<Candle[] | null>(null);
   // ``visible`` is recomputed below per render — but closures captured by
   // the click/move useEffect down below need the freshest value without
   // re-installing the listeners. The ref is written right after the
@@ -466,11 +475,19 @@ export default function BacktestChart({
     });
     chartRef.current = chart;
     seriesRef.current = series;
+    // A freshly-created series is empty — reset the incremental-feed tracking
+    // so the next data effect does a full ``setData`` rather than appending
+    // onto nothing. This is what makes the chart survive a series re-creation
+    // (Strict Mode double-invoke, remount) when candle data is already cached.
+    prevVisibleRef.current = [];
+    prevCandlesRef.current = null;
     return () => {
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
       linesRef.current = [];
+      prevVisibleRef.current = [];
+      prevCandlesRef.current = null;
     };
   }, []);
 
@@ -888,19 +905,56 @@ export default function BacktestChart({
     visibleRef.current = visible;
   }, [visible]);
 
+  // Incrementally feed the candle series. During replay the playhead advances
+  // one bar (or just mutates the in-progress partial bar) per tick, so the
+  // common case is "append one bar / update the last bar" — ``series.update``
+  // is O(1), whereas ``setData`` re-indexes the whole revealed array (O(n) per
+  // tick → O(n^2) over a run).
+  //
+  // Eligibility is gated on the SOURCE ``candles`` array being the same object
+  // reference as last render, not on comparing bar timestamps. That's the only
+  // reliable signal: a symbol switch keeps the same timeframe+window, so the
+  // candle *timestamps* are identical and only the prices differ — a time-based
+  // prefix check would wrongly accept it and leave stale bars on screen. Every
+  // real data change (symbol switch, TF switch, fresh load, refetch) yields a
+  // NEW ``candles`` array, forcing the safe ``setData`` path; advancing the
+  // playhead reslices the SAME array, so prior bars are guaranteed unchanged.
+  // (prevVisibleRef / prevCandlesRef are declared up with the chart refs so
+  // the chart-creation effect can reset them when it builds a fresh series —
+  // see the comment there.)
   useEffect(() => {
     const series = seriesRef.current;
     if (!series) return;
-    series.setData(
-      visible.map((c) => ({
-        time: c.time as UTCTimestamp,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-      })),
-    );
-  }, [visible]);
+    const toBar = (c: Candle) => ({
+      time: c.time as UTCTimestamp,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+    });
+    const prev = prevVisibleRef.current;
+    // Same underlying fetch + the revealed slice grew by at most one bar ⇒ only
+    // the trailing (possibly partial) bar can have changed. A shrink (rewind)
+    // or a >1 jump (skip-to-entry/exit) falls through to setData.
+    const sameSource = prevCandlesRef.current === candles;
+    const incremental =
+      sameSource &&
+      prev.length > 0 &&
+      visible.length >= prev.length &&
+      visible.length - prev.length <= 1;
+    if (incremental) {
+      // Re-push from the previous last bar forward: that bar may have gone
+      // partial → more-complete, and any newly appended bar follows it.
+      // ``update`` must be called in ascending time order, which this is.
+      for (let i = Math.max(0, prev.length - 1); i < visible.length; i++) {
+        series.update(toBar(visible[i]));
+      }
+    } else {
+      series.setData(visible.map(toBar));
+    }
+    prevVisibleRef.current = visible;
+    prevCandlesRef.current = candles;
+  }, [visible, candles]);
 
   // Price-axis range. Spans only the bars revealed so far, not the entire
   // historical period — otherwise opening a multi-year USDJPY session

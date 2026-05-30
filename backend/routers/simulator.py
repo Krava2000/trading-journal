@@ -97,6 +97,46 @@ def _require_pro(user: User, db: Session) -> None:
     require_pro(db, user.id, feature="Simulator")
 
 
+# ── Response serialization ───────────────────────────────────────────────────
+
+def _df_to_candles(df: pd.DataFrame) -> list[CandleOut]:
+    """Vectorized OHLCV DataFrame → ``CandleOut`` list. Shared by ``/candles``
+    (dukascopy frame, time in the index) and ``/backtest-candles`` (disk frame,
+    time in a ``time`` column).
+
+    ``iterrows()`` + a ``CandleOut()`` per row is 3-10x slower than pulling each
+    column to a list once and zipping — for a 3-month M1 chunk (~130k rows) that
+    per-row overhead dominated response-build time. Time source is normalized to
+    tz-aware UTC upstream, so a single ``astype("int64")`` epoch conversion is
+    valid; a (defensive) naive source falls back to per-element ``.timestamp()``
+    to preserve the previous semantics. ``to_numpy(dtype=float)`` avoids an extra
+    copy when a column is already float64. Volume defaults to 0 when absent.
+    """
+    if df.empty:
+        return []
+    time_src = df["time"] if "time" in df.columns else df.index
+    # DatetimeIndex exposes ``.tz`` directly; a Series exposes it via ``.dt``.
+    tz = getattr(time_src, "tz", None)
+    if tz is None:
+        tz = getattr(getattr(time_src, "dt", None), "tz", None)
+    if tz is not None:
+        times = (time_src.astype("int64") // 1_000_000_000).tolist()
+    else:
+        times = [int(ts.timestamp()) for ts in time_src]
+    opens = df["open"].to_numpy(dtype=float).tolist()
+    highs = df["high"].to_numpy(dtype=float).tolist()
+    lows = df["low"].to_numpy(dtype=float).tolist()
+    closes = df["close"].to_numpy(dtype=float).tolist()
+    volumes = (
+        df["volume"].to_numpy(dtype=float).tolist()
+        if "volume" in df.columns else [0.0] * len(df)
+    )
+    return [
+        CandleOut(time=t, open=o, high=h, low=lo, close=c, volume=v)
+        for t, o, h, lo, c, v in zip(times, opens, highs, lows, closes, volumes)
+    ]
+
+
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @router.get("/instruments", response_model=List[InstrumentOut])
@@ -185,17 +225,7 @@ def get_candles(
     if len(df) > _MAX_RESPONSE_ROWS:
         df = df.iloc[-_MAX_RESPONSE_ROWS:]
 
-    candles = [
-        CandleOut(
-            time=int(ts.timestamp()),
-            open=float(row["open"]),
-            high=float(row["high"]),
-            low=float(row["low"]),
-            close=float(row["close"]),
-            volume=float(row["volume"]),
-        )
-        for ts, row in df.iterrows()
-    ]
+    candles = _df_to_candles(df)
     return CandlesResponse(symbol=canonical, timeframe=timeframe, candles=candles)
 
 
@@ -260,15 +290,5 @@ def get_backtest_candles(
             # Serve what we have on disk rather than 500ing.
             df = hd.get_candles(canonical, timeframe, from_, to)
 
-    candles = [
-        CandleOut(
-            time=int(row["time"].timestamp()),
-            open=float(row["open"]),
-            high=float(row["high"]),
-            low=float(row["low"]),
-            close=float(row["close"]),
-            volume=float(row.get("volume", 0)),
-        )
-        for _, row in df.iterrows()
-    ]
+    candles = _df_to_candles(df)
     return CandlesResponse(symbol=canonical, timeframe=timeframe, candles=candles)

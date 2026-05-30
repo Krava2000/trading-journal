@@ -37,7 +37,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 
 import api from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
-import { useAccounts, useTrades } from "@/lib/queries";
+import { PaginatedTrades, isTradesQueryForAccount, useAccounts, useTrades } from "@/lib/queries";
 import { useAuthStore, isDemoUser } from "@/store/auth";
 import { useExchangeRates } from "@/lib/useCurrency";
 import { useQueryClient } from "@tanstack/react-query";
@@ -682,7 +682,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     // keep the position open so the user doesn't silently lose data.
     const pnl = computePnL(symbol, pos.direction, pos.entry_price, exitPrice, pos.lots, fxRates);
     try {
-      await api.post("/trades/", {
+      const { data: created } = await api.post<Trade>("/trades/", {
         account_id: account.id,
         symbol,
         direction: pos.direction,
@@ -708,7 +708,28 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         external_id: `bt-${pos.id}`,
       });
       if (!opts.skipInvalidation) {
-        queryClient.invalidateQueries({ queryKey: ["trades"] });
+        // Optimistically splice the new trade into this account's cached
+        // history instead of refetching the whole list. During autoplay many
+        // trades close in quick succession; the old invalidateQueries(["trades"])
+        // re-fetched the *active* backtest history query (page_size=2000) on
+        // every single close — a real server hit per trade. ``isTradesQueryForAccount``
+        // centralizes the trades query-key shape (see lib/queries.ts).
+        queryClient.setQueriesData<PaginatedTrades>(
+          { predicate: (q) => isTradesQueryForAccount(q.queryKey, account.id) },
+          (old) => {
+            if (!old || !Array.isArray(old.items)) return old;
+            if (old.items.some((tr) => tr.id === created.id)) return old;
+            // Prepend: the on-page table self-heals to exact server sort on the
+            // next genuine refetch (the refetchType:"none" invalidation below
+            // marks it stale). Good enough for live backtest UX.
+            return { ...old, items: [created, ...old.items], total: old.total + 1 };
+          },
+        );
+        // Mark all trades queries stale WITHOUT refetching now. This preserves
+        // the old cross-view freshness (dashboard / calendar / trades page
+        // reconcile on their next mount/focus) while skipping the expensive
+        // immediate refetch of the active backtest history query.
+        queryClient.invalidateQueries({ queryKey: ["trades"], refetchType: "none" });
         queryClient.invalidateQueries({ queryKey: ["accounts"] });
       }
       return true;

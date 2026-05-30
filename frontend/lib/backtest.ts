@@ -54,8 +54,20 @@ export function aggregatePartialBar(
   let close = 0;
   let high = -Infinity;
   let low = Infinity;
-  for (const c of finer) {
-    if (c.time < partialStart) continue;
+  // Binary-search the first candle with time >= partialStart instead of
+  // scanning from index 0. ``finer`` is sorted ascending (backend guarantee),
+  // and for M1 data it can hold tens of thousands of bars while the partial
+  // window spans only one coarse bar — the from-zero scan was pure waste on
+  // every (un-memoized) render, e.g. while dragging an SL/TP line.
+  let lo = 0;
+  let hi = finer.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (finer[mid].time < partialStart) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < finer.length; i++) {
+    const c = finer[i];
     if (c.time >= playhead) break;
     if (open == null) open = c.open;
     close = c.close;

@@ -241,6 +241,17 @@ export function useTrades({
   });
 }
 
+/** Predicate for `setQueriesData` / `invalidateQueries` matching every cached
+ * `useTrades` query for one account. Centralizes the trades query-key shape
+ * (`["trades", sid, accountId, ...]` — see `KEYS.trades`) so callers don't
+ * hardcode array indices that would silently break if the key is reshaped. */
+export function isTradesQueryForAccount(
+  queryKey: readonly unknown[],
+  accountId: string | number,
+): boolean {
+  return queryKey[0] === "trades" && queryKey[2] === String(accountId);
+}
+
 /** All missed trades for the user (or current account/date filter), in one
  *  shot — used by the combo-analysis section of the analytics Promahi tab,
  *  which filters/breaks-down on the client.

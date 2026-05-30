@@ -127,7 +127,18 @@ def get_candles(symbol: str, tf: str, start: datetime, end: datetime) -> pd.Data
         return pd.DataFrame(columns=COLUMNS)
     start = _ensure_utc(start)
     end = _ensure_utc(end)
-    df = pd.read_parquet(path)
+    # Predicate pushdown: only materialize row-groups overlapping [start, end]
+    # instead of loading the whole file (M1 over years is millions of rows /
+    # ~10 MB). The stored ``time`` column is tz-aware UTC (see save_candles),
+    # so the filter bounds must be tz-aware too — naive bounds raise in pyarrow.
+    # Pushdown is row-group-granular (returns a superset), so the mask below
+    # still runs. Any failure (older/naive file, corrupt metadata) falls back
+    # to a full read; correctness is guaranteed by the mask either way.
+    try:
+        df = pd.read_parquet(path, filters=[("time", ">=", start), ("time", "<=", end)])
+    except Exception as e:
+        logger.warning("Parquet pushdown failed for %s/%s (%s); full read", symbol, tf, e)
+        df = pd.read_parquet(path)
     if df.empty:
         return df
     # Parquet stores ``time`` as tz-naive ns by default — coerce to UTC for
