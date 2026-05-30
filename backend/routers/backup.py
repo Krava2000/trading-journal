@@ -14,7 +14,7 @@ from ..models import (
     TradeImage, DailyNote, Rule, TradeRuleCheck, Goal, User,
 )
 from ..auth import get_current_user, check_not_demo
-from ..plan_utils import enforce_import_limits
+from ..plan_utils import enforce_import_limits, MAX_IMAGES_PER_TRADE
 from ..rate_limit import backup_import_limiter, enforce_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -482,6 +482,10 @@ async def import_backup(
         db.flush()
 
         # 11. Restore image files and update TradeImage records (skip duplicates)
+        # Per-trade image counts so a crafted backup can't attach unlimited
+        # images to one trade (mirrors the upload-endpoint cap). Seeded from the
+        # DB on first sight of a trade, then tracked in-memory as we add.
+        images_per_trade: dict[int, int] = {}
         for img_data in data.get("trade_images", []):
             old_trade_id = img_data.get("trade_id")
             new_trade_id = trade_map.get(old_trade_id)
@@ -497,6 +501,13 @@ async def import_backup(
                 TradeImage.file_path == old_file_path,
             ).first()
             if exists:
+                continue
+
+            # Enforce the per-trade image cap (disk-fill guard).
+            count = images_per_trade.get(new_trade_id)
+            if count is None:
+                count = db.query(TradeImage).filter(TradeImage.trade_id == new_trade_id).count()
+            if count >= MAX_IMAGES_PER_TRADE:
                 continue
 
             # Try to extract the file from the ZIP
@@ -520,6 +531,7 @@ async def import_backup(
                 caption=caption,
             )
             db.add(trade_image)
+            images_per_trade[new_trade_id] = count + 1
             if file_restored:
                 summary["images"] += 1
 

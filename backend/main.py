@@ -544,6 +544,15 @@ app.add_middleware(SlidingSessionMiddleware)
 # Global exception handler — log unhandled errors
 from fastapi.responses import JSONResponse
 
+# Translate image-processing failures (invalid/corrupt/oversized uploads, incl.
+# decompression bombs) into a clean 400 in one place, so upload endpoints don't
+# each repeat the same try/except.
+from .image_utils import ImageProcessingError
+
+@app.exception_handler(ImageProcessingError)
+async def image_processing_error_handler(request: Request, exc: ImageProcessingError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled error: {request.method} {request.url.path} — {exc}", exc_info=True)

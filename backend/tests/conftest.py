@@ -83,6 +83,8 @@ def reset_rate_limiters():
         trade_create_limiter,
         trade_import_limiter,
         backup_import_limiter,
+        image_upload_limiter,
+        heavy_read_limiter,
     )
     for lim in (
         login_limiter,
@@ -90,6 +92,8 @@ def reset_rate_limiters():
         trade_create_limiter,
         trade_import_limiter,
         backup_import_limiter,
+        image_upload_limiter,
+        heavy_read_limiter,
     ):
         lim._attempts.clear()
     yield

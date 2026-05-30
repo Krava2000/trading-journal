@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from ..database import get_db
 from ..models import Confluence, ConfluenceCheckItem, TradeSetupCheck, Trade, Account, User
 from ..schemas import ConfluenceCreate, ConfluenceUpdate, ConfluenceOut, CheckItemOut
@@ -59,7 +59,7 @@ def delete_confluence(confluence_id: int, db: Session = Depends(get_db), user: U
 # ── Checklist items per confluence ─────────────────────────────────────────────
 
 class CheckItemIn(BaseModel):
-    name: str
+    name: str = Field(max_length=200)
     order_index: int = 0
 
 

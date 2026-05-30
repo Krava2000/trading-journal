@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from ..database import SessionLocal, get_db
@@ -385,8 +386,8 @@ def resend_verification(db: Session = Depends(get_db), current_user: User = Depe
 @router.post("/forgot-password")
 def forgot_password(data: dict, db: Session = Depends(get_db)):
     email = data.get("email", "")
-    if not email:
-        raise HTTPException(status_code=400, detail="Email required")
+    if not isinstance(email, str) or not email or len(email) > 254:
+        raise HTTPException(status_code=400, detail="Valid email required")
 
     if not email_limiter.can_send(email):
         remaining = email_limiter.remaining(email)
@@ -410,8 +411,10 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     token = data.get("token", "")
     new_password = data.get("password", "")
 
-    if len(new_password) < 8:
-        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    if not isinstance(token, str) or len(token) > 4096:
+        raise HTTPException(status_code=400, detail="Invalid token")
+    if not isinstance(new_password, str) or len(new_password) < 8 or len(new_password) > 128:
+        raise HTTPException(status_code=400, detail="Password must be 8-128 characters")
 
     try:
         from jose import jwt as _jwt
@@ -434,10 +437,18 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     db.commit()
     return {"ok": True, "message": "Password updated successfully"}
 
+class FeatureRequestIn(BaseModel):
+    # Optional + default "" so a missing OR explicit-null title/description is
+    # tolerated (matching the previous raw-dict `(data.get(x) or "")` behavior),
+    # while an empty title still yields our own 400 below rather than a 422.
+    title: Optional[str] = Field(default="", max_length=300)
+    description: Optional[str] = Field(default="", max_length=5000)
+
+
 @router.post("/feature-request")
-def feature_request(data: dict, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    title = (data.get("title") or "").strip()
-    description = (data.get("description") or "").strip()
+def feature_request(data: FeatureRequestIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    title = (data.title or "").strip()
+    description = (data.description or "").strip()
     if not title:
         raise HTTPException(status_code=400, detail="Title is required")
 

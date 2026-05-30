@@ -153,6 +153,70 @@ def test_update_trade_confluences(client, auth_headers, account, trade):
     assert len(resp.json()["confluences"]) == 0
 
 
+# ── Confluence-count abuse guards (analytics O(2^N) bomb) ─────────────────────
+
+
+def test_create_trade_rejects_excessive_confluence_ids(client, auth_headers, account):
+    """confluence_ids is capped at 50 items to prevent join-table bloat and the
+    setup-combination analytics from being weaponised."""
+    payload = {**TRADE_PAYLOAD, "account_id": account["id"], "confluence_ids": list(range(1, 60))}
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert resp.status_code == 422
+
+
+def test_analytics_with_many_confluences_does_not_blow_up(client, auth_headers, account):
+    """A trade carrying many confluences must NOT detonate the O(2^N) combo
+    loop — the clamp keeps /analytics responsive and correct."""
+    conf_ids = []
+    for i in range(12):
+        c = client.post(
+            "/api/confluences/",
+            json={"name": f"Setup {i}", "color": "#3B82F6"},
+            headers=auth_headers,
+        ).json()
+        conf_ids.append(c["id"])
+
+    payload = {**TRADE_PAYLOAD, "account_id": account["id"], "confluence_ids": conf_ids}
+    resp = client.post("/api/trades/", json=payload, headers=auth_headers)
+    assert resp.status_code == 201
+    assert len(resp.json()["confluences"]) == 12  # all attached (12 < 50 cap)
+
+    resp = client.get("/api/trades/analytics", headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["total_trades"] == 1
+
+
+# ── Heavy-read rate limiting (analytics + large page_size fetches) ────────────
+
+
+def test_large_page_size_is_rate_limited(client, auth_headers, monkeypatch):
+    from backend.rate_limit import heavy_read_limiter
+    monkeypatch.setattr(heavy_read_limiter, "max_attempts", 1)
+    # First heavy fetch is allowed, second is throttled.
+    r1 = client.get("/api/trades/?page_size=600", headers=auth_headers)
+    assert r1.status_code == 200
+    r2 = client.get("/api/trades/?page_size=600", headers=auth_headers)
+    assert r2.status_code == 429
+
+
+def test_small_page_size_is_not_rate_limited(client, auth_headers, monkeypatch):
+    from backend.rate_limit import heavy_read_limiter
+    monkeypatch.setattr(heavy_read_limiter, "max_attempts", 1)
+    # Normal paginated browsing never trips the heavy-read limiter.
+    for _ in range(3):
+        r = client.get("/api/trades/?page_size=15", headers=auth_headers)
+        assert r.status_code == 200
+
+
+def test_analytics_is_rate_limited(client, auth_headers, monkeypatch):
+    from backend.rate_limit import heavy_read_limiter
+    monkeypatch.setattr(heavy_read_limiter, "max_attempts", 1)
+    r1 = client.get("/api/trades/analytics", headers=auth_headers)
+    assert r1.status_code == 200
+    r2 = client.get("/api/trades/analytics", headers=auth_headers)
+    assert r2.status_code == 429
+
+
 # ---------------------------------------------------------------------------
 # PnL filter (breakeven_threshold, min_pnl, max_pnl)
 # ---------------------------------------------------------------------------

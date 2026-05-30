@@ -4,7 +4,13 @@ import io
 import pytest
 from PIL import Image
 
-from backend.image_utils import compress_image, MAX_DIMENSION, JPEG_QUALITY
+from backend.image_utils import (
+    compress_image,
+    MAX_DIMENSION,
+    JPEG_QUALITY,
+    MAX_PIXELS,
+    ImageProcessingError,
+)
 
 
 def _make_png(w: int, h: int, mode: str = "RGB") -> bytes:
@@ -42,11 +48,21 @@ def test_jpeg_stays_jpeg():
 
 
 def test_gif_passthrough():
-    """GIF images should be returned unchanged to preserve animation."""
-    gif_data = b"GIF89a" + b"\x00" * 100
+    """Valid GIFs are returned byte-for-byte unchanged to preserve animation."""
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 60), (10, 20, 30)).save(buf, format="GIF")
+    gif_data = buf.getvalue()
+    assert gif_data[:3] == b"GIF"
     result, ext = compress_image(gif_data)
     assert ext == ".gif"
     assert result == gif_data
+
+
+def test_malformed_gif_rejected():
+    """A file claiming to be a GIF but unparseable is rejected (the passthrough
+    still validates the header)."""
+    with pytest.raises(ImageProcessingError):
+        compress_image(b"GIF89a" + b"\x00" * 100)
 
 
 # ── RGBA / transparency handling ────────────────────────────────────────────
@@ -122,3 +138,60 @@ def test_output_is_valid_jpeg():
     assert img.format == "JPEG"
     assert img.size[0] <= MAX_DIMENSION
     assert img.mode == "RGB"
+
+
+# ── Decompression-bomb / invalid-input guards ────────────────────────────────
+
+
+def test_invalid_data_raises():
+    """Non-image bytes must raise ImageProcessingError (→ HTTP 400), not crash."""
+    with pytest.raises(ImageProcessingError):
+        compress_image(b"this is definitely not an image")
+
+
+def test_oversized_image_rejected(monkeypatch):
+    """An image whose pixel count exceeds MAX_PIXELS is rejected BEFORE the
+    full bitmap is allocated (decompression-bomb guard). We lower the cap via
+    monkeypatch so the test stays tiny instead of allocating a real bomb."""
+    monkeypatch.setattr("backend.image_utils.MAX_PIXELS", 10_000)  # 100x100 px
+    data = _make_png(200, 200)  # 40,000 px > 10,000
+    with pytest.raises(ImageProcessingError):
+        compress_image(data)
+
+
+def test_image_just_under_pixel_cap_ok(monkeypatch):
+    """An image at/under the cap still processes normally."""
+    monkeypatch.setattr("backend.image_utils.MAX_PIXELS", 1_000_000)
+    data = _make_png(500, 500)  # 250,000 px < 1,000,000
+    result, ext = compress_image(data)
+    assert ext == ".jpg"
+
+
+def test_real_default_cap_is_sane():
+    """A normal high-res screenshot is well under the production cap."""
+    assert 3840 * 2160 < MAX_PIXELS  # 4K screenshot comfortably allowed
+
+
+def test_decompression_bomb_at_open_raises_clean_error(monkeypatch):
+    """An image declaring > 2x Pillow's cap makes Image.open() itself raise
+    DecompressionBombError (NOT an OSError). compress_image must convert that to
+    ImageProcessingError so the endpoint returns 400 — not let it escape as 500.
+    This is the >2x path the explicit w*h check never reaches."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 20)      # 2x threshold = 40 px
+    monkeypatch.setattr("backend.image_utils.MAX_PIXELS", 20)
+    data = _make_png(100, 100)  # 10_000 px, far above 2x the cap
+    with pytest.raises(ImageProcessingError):
+        compress_image(data)
+
+
+def test_gif_oversized_rejected(monkeypatch):
+    """A GIF over the pixel cap is rejected too (the GIF passthrough still
+    validates declared dimensions)."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 20)
+    monkeypatch.setattr("backend.image_utils.MAX_PIXELS", 20)
+    buf = io.BytesIO()
+    Image.new("RGB", (100, 100), (1, 2, 3)).save(buf, format="GIF")
+    data = buf.getvalue()
+    assert data[:3] == b"GIF"
+    with pytest.raises(ImageProcessingError):
+        compress_image(data)

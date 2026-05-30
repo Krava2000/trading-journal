@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 from ..database import get_db
 from ..models import Rule, TradeRuleCheck, Trade, Account, User
@@ -13,9 +13,9 @@ router = APIRouter(prefix="/rules", tags=["rules"])
 # ── Schemas ────────────────────────────────────────────────────────────────────
 
 class RuleIn(BaseModel):
-    name: str
-    description: Optional[str] = None
-    color: str = "#3B82F6"
+    name: str = Field(max_length=200)
+    description: Optional[str] = Field(None, max_length=5_000)
+    color: str = Field("#3B82F6", max_length=32)
     order_index: int = 0
 
 

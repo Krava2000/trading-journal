@@ -79,6 +79,13 @@ def enforce_trade_limit(
         )
 
 
+# Max screenshots stored per trade. Enforced as "how many more may be added"
+# against the current count (upload endpoint) and as a hard ceiling on inserts
+# during backup restore, so neither path can fill the disk with images. Trades
+# that already hold more (created before this cap) keep their existing images.
+MAX_IMAGES_PER_TRADE = 3
+
+
 # Hard cap on rows parsed from a single import file (CSV / XLSX / backup ZIP).
 # Acts as a belt-and-suspenders guard alongside the per-endpoint file-size
 # limits: a 10 MB CSV can already hold 150k+ rows. Applies to everyone —

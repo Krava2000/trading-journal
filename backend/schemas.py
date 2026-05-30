@@ -19,9 +19,9 @@ def _validate_iana_tz(v: Optional[str]) -> Optional[str]:
 # ─── Auth ─────────────────────────────────────────────────────────────────────
 
 class UserCreate(BaseModel):
-    email: EmailStr
-    username: str = Field(min_length=3)
-    password: str = Field(min_length=8)
+    email: EmailStr = Field(max_length=254)
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=8, max_length=128)
     referral_code: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{4,16}$")
 
 class UserOut(BaseModel):
@@ -38,13 +38,16 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 class UserUpdate(BaseModel):
-    base_currency: Optional[str] = None
+    base_currency: Optional[str] = Field(None, max_length=10)
 
 class Token(BaseModel):
     access_token: str
     token_type: str
 
 class LoginRequest(BaseModel):
+    # Deliberately uncapped: existing accounts may have long usernames/passwords
+    # (registration historically had no cap), and enforcing a length here would
+    # lock them out. Login-payload abuse is bounded by the login rate limiter.
     username: str
     password: str
 
@@ -52,17 +55,17 @@ class LoginRequest(BaseModel):
 # ─── Accounts ─────────────────────────────────────────────────────────────────
 
 class AccountCreate(BaseModel):
-    name: str
-    broker: Optional[str] = None
+    name: str = Field(max_length=200)
+    broker: Optional[str] = Field(None, max_length=200)
     account_type: AccountType = AccountType.real
-    currency: str = "USD"
+    currency: str = Field("USD", max_length=10)
     initial_balance: float = 0
-    prop_firm: Optional[str] = None
+    prop_firm: Optional[str] = Field(None, max_length=200)
     max_drawdown: Optional[float] = None
     profit_target: Optional[float] = None
     mt5_login: Optional[int] = None
     mt5_password: Optional[str] = None
-    mt5_server: Optional[str] = None
+    mt5_server: Optional[str] = Field(None, max_length=128)
     bybit_api_key: Optional[str] = None
     bybit_api_secret: Optional[str] = None
     bybit_testnet: bool = False
@@ -75,18 +78,18 @@ class AccountCreate(BaseModel):
     _v_tz = field_validator("timezone")(_validate_iana_tz)
 
 class AccountUpdate(BaseModel):
-    name: Optional[str] = None
-    broker: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=200)
+    broker: Optional[str] = Field(None, max_length=200)
     initial_balance: Optional[float] = None
     current_balance: Optional[float] = None
     current_equity: Optional[float] = None
     is_active: Optional[bool] = None
-    prop_firm: Optional[str] = None
+    prop_firm: Optional[str] = Field(None, max_length=200)
     max_drawdown: Optional[float] = None
     profit_target: Optional[float] = None
     mt5_login: Optional[int] = None
     mt5_password: Optional[str] = None
-    mt5_server: Optional[str] = None
+    mt5_server: Optional[str] = Field(None, max_length=128)
     bybit_api_key: Optional[str] = None
     bybit_api_secret: Optional[str] = None
     bybit_testnet: Optional[bool] = None
@@ -134,14 +137,14 @@ class AccountOut(BaseModel):
 # ─── Confluences ──────────────────────────────────────────────────────────────
 
 class ConfluenceCreate(BaseModel):
-    name: str
-    description: Optional[str] = None
-    color: str = "#3B82F6"
+    name: str = Field(max_length=100)
+    description: Optional[str] = Field(None, max_length=5_000)
+    color: str = Field("#3B82F6", max_length=32)
 
 class ConfluenceUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    color: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = Field(None, max_length=5_000)
+    color: Optional[str] = Field(None, max_length=32)
 
 class CheckItemOut(BaseModel):
     id: int
@@ -175,14 +178,14 @@ class TagOut(BaseModel):
 
 class TradeCreate(BaseModel):
     account_id: int
-    symbol: str
+    symbol: str = Field(max_length=50)
     direction: TradeDirection
     entry_price: float = Field(gt=0)
     exit_price: Optional[float] = Field(None, gt=0)
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
     lots: float = Field(gt=0)
-    currency: Optional[str] = None
+    currency: Optional[str] = Field(None, max_length=10)
     profit_loss: Optional[float] = None
     profit_loss_pips: Optional[float] = None
     commission: float = 0.0
@@ -191,13 +194,13 @@ class TradeCreate(BaseModel):
     open_time: datetime
     close_time: Optional[datetime] = None
     status: TradeStatus = TradeStatus.closed
-    notes: Optional[str] = None
-    setup: Optional[str] = None
-    emotion: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=20_000)
+    setup: Optional[str] = Field(None, max_length=200)
+    emotion: Optional[str] = Field(None, max_length=100)
     mt5_ticket: Optional[int] = None
-    external_id: Optional[str] = None
+    external_id: Optional[str] = Field(None, max_length=100)
     tag_ids: Optional[List[int]] = []
-    confluence_ids: Optional[List[int]] = []
+    confluence_ids: Optional[List[int]] = Field(default=[], max_length=50)
 
     @field_validator("stop_loss", "take_profit")
     @classmethod
@@ -210,7 +213,7 @@ class TradeUpdate(BaseModel):
     exit_price: Optional[float] = None
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
-    currency: Optional[str] = None
+    currency: Optional[str] = Field(None, max_length=10)
     profit_loss: Optional[float] = None
     profit_loss_pips: Optional[float] = None
     commission: Optional[float] = None
@@ -218,15 +221,15 @@ class TradeUpdate(BaseModel):
     mfe: Optional[float] = None
     close_time: Optional[datetime] = None
     status: Optional[TradeStatus] = None
-    notes: Optional[str] = None
-    setup: Optional[str] = None
-    emotion: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=20_000)
+    setup: Optional[str] = Field(None, max_length=200)
+    emotion: Optional[str] = Field(None, max_length=100)
     tag_ids: Optional[List[int]] = None
-    confluence_ids: Optional[List[int]] = None
+    confluence_ids: Optional[List[int]] = Field(default=None, max_length=50)
     is_missed: Optional[bool] = None
-    missed_distance: Optional[str] = None
-    missed_entry_zone: Optional[str] = None
-    missed_outcome: Optional[str] = None
+    missed_distance: Optional[str] = Field(None, max_length=500)
+    missed_entry_zone: Optional[str] = Field(None, max_length=500)
+    missed_outcome: Optional[str] = Field(None, max_length=500)
 
 class TradeImageOut(BaseModel):
     id: int
@@ -429,12 +432,12 @@ class SubscriptionUpdate(BaseModel):
 # ─── Support Tickets ─────────────────────────────────────────────────────────
 
 class TicketCreate(BaseModel):
-    subject: str = Field(min_length=1)
-    message: str = Field(min_length=1)
-    category: Optional[str] = "support"  # support | feature
+    subject: str = Field(min_length=1, max_length=300)
+    message: str = Field(min_length=1, max_length=20_000)
+    category: Optional[str] = Field("support", max_length=50)  # support | feature
 
 class TicketMessageCreate(BaseModel):
-    body: str = Field(min_length=1)
+    body: str = Field(min_length=1, max_length=20_000)
 
 class TicketMessageOut(BaseModel):
     id: int

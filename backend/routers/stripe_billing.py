@@ -28,6 +28,17 @@ PRICE_TO_PLAN = {
     settings.STRIPE_PRICE_PRO_PLUS_12: "pro",
 }
 
+# Subscriptions funded outside Stripe (crypto payments, admin grants) are the
+# source of truth for those users — Stripe-driven mutations (webhooks + sync)
+# must never touch them. Single source of truth for that rule.
+NON_STRIPE_SOURCES = ("crypto", "admin")
+
+
+def _externally_managed(sub) -> bool:
+    """True if the subscription was granted outside Stripe and must be immune to
+    Stripe webhook / sync mutations."""
+    return bool(sub and sub.payment_source in NON_STRIPE_SOURCES)
+
 
 def _extract_subscription_period(sd: dict) -> tuple[int | None, int | None]:
     """Return (start_ts, end_ts) unix timestamps for a Stripe Subscription dict.
@@ -112,9 +123,14 @@ def create_checkout(data: dict, user: User = Depends(get_current_user), db: Sess
 @router.post("/sync")
 def sync_subscription(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Check Stripe for active subscriptions and sync to DB."""
-    # Skip sync if no Stripe customer or manual override is set
+    # Skip sync if there's no Stripe customer, a manual override is set, or the
+    # plan was granted through a non-Stripe channel. Crypto/admin grants are the
+    # source of truth for those users — letting a Stripe sync run (e.g. when a
+    # stripe_customer_id lingers from an abandoned checkout) would otherwise
+    # silently downgrade a legitimately-paid Pro to free. This mirrors the
+    # payment_source guard already used in the webhook handlers.
     sub_db = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    if not user.stripe_customer_id or (sub_db and sub_db.manual_override):
+    if not user.stripe_customer_id or (sub_db and sub_db.manual_override) or _externally_managed(sub_db):
         return {"plan": sub_db.plan if sub_db else "free", "status": sub_db.status if sub_db else "active"}
 
     subs = stripe.Subscription.list(customer=user.stripe_customer_id, status="active", limit=1)
@@ -269,7 +285,7 @@ def _handle_subscription_updated(stripe_sub, db: Session):
         sub = Subscription(user_id=user.id)
         db.add(sub)
 
-    if sub.payment_source in ("crypto", "admin"):
+    if _externally_managed(sub):
         logger.info("Stripe subscription updated but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
         return
 
@@ -295,7 +311,7 @@ def _handle_subscription_deleted(stripe_sub, db: Session):
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if sub:
-        if sub.payment_source in ("crypto", "admin"):
+        if _externally_managed(sub):
             logger.info("Stripe subscription deleted but payment_source=%s, skipping downgrade for user=%s", sub.payment_source, user.id)
             return
         sub.plan = "free"
@@ -314,6 +330,9 @@ def _handle_payment_failed(invoice, db: Session):
 
     sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
     if sub:
+        if _externally_managed(sub):
+            logger.info("Stripe payment failed but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
+            return
         sub.status = "past_due"
         db.commit()
         logger.info("Payment failed: user=%s marked as past_due", user.id)

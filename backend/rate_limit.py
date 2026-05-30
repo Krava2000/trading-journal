@@ -59,6 +59,21 @@ class RateLimiter:
 trade_create_limiter = RateLimiter(max_attempts=60, window_seconds=60)
 trade_import_limiter = RateLimiter(max_attempts=10, window_seconds=3600)
 backup_import_limiter = RateLimiter(max_attempts=3, window_seconds=3600)
+# Image uploads (trade screenshots + journal images). Generous for a heavy
+# journaling session that pastes many screenshots, but stops an upload flood
+# that would fill the disk or hammer the synchronous PIL decode path.
+image_upload_limiter = RateLimiter(max_attempts=60, window_seconds=300)
+
+# Expensive read paths: /trades/analytics (recomputes over the full closed-trade
+# set every call) and large-page_size /trades/ bulk fetches. Normal paginated
+# browsing (small page_size) is NOT gated by this — only the heavy fetches that
+# a tight scripted loop could use to saturate DB/CPU. Keyed on the real
+# requester (not the mentor-viewed student) with the shared demo account exempt.
+# 200/min is deliberately generous: the analytics page alone fires ~4 heavy
+# requests per load (analytics + several page_size=5000 trade pulls), all
+# client-cached by TanStack Query, so even aggressive filter-switching stays
+# well under the cap while a scripted loop is still bounded.
+heavy_read_limiter = RateLimiter(max_attempts=200, window_seconds=60)
 
 
 def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:

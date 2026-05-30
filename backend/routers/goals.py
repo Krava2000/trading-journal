@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 from ..database import get_db
 from ..models import Goal, Trade, Account, User
@@ -11,10 +11,10 @@ router = APIRouter(prefix="/goals", tags=["goals"])
 
 
 class GoalIn(BaseModel):
-    title: str
-    period: str          # "2026-03" or "2026-W12"
-    period_type: str     # "monthly" | "weekly"
-    target_type: str     # "profit" | "winrate" | "trades" | "rr"
+    title: str = Field(max_length=200)
+    period: str = Field(max_length=50)          # "2026-03" or "2026-W12"
+    period_type: str = Field(max_length=50)     # "monthly" | "weekly"
+    target_type: str = Field(max_length=50)     # "profit" | "winrate" | "trades" | "rr"
     target_value: float
     account_id: Optional[int] = None
 

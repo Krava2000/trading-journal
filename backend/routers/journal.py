@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 from pathlib import Path
 import uuid
@@ -12,6 +12,7 @@ from ..database import get_db
 from sqlalchemy import func
 from ..models import DailyNote, JournalTemplate, User
 from ..auth import get_current_user, get_effective_user, check_not_demo
+from ..rate_limit import image_upload_limiter, enforce_rate_limit
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -47,8 +48,8 @@ def _note_dict(note: DailyNote) -> dict:
 
 
 class DailyNoteIn(BaseModel):
-    date: str          # "2026-03-18"
-    content: str
+    date: str = Field(max_length=20)          # "2026-03-18"
+    content: str = Field(max_length=1_000_000)
     mood: Optional[int] = None   # 1-5
 
 
@@ -171,6 +172,7 @@ async def upload_journal_image(
     user: User = Depends(get_current_user),
 ):
     check_not_demo(user)
+    enforce_rate_limit(image_upload_limiter, user.id)
     from ..config import settings
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
@@ -181,7 +183,7 @@ async def upload_journal_image(
         raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     from ..image_utils import compress_image
-    data, ext = compress_image(data)
+    data, ext = compress_image(data)  # ImageProcessingError → 400 via app handler
     name = f"journal_{user.id}_{uuid.uuid4().hex}{ext}"
     path = UPLOADS_DIR / name
     path.write_bytes(data)
@@ -191,8 +193,8 @@ async def upload_journal_image(
 # ── Journal Templates ────────────────────────────────────────────────────────
 
 class TemplateIn(BaseModel):
-    name: str
-    content: str
+    name: str = Field(max_length=200)
+    content: str = Field(max_length=1_000_000)
 
 class TemplateOut(BaseModel):
     id: int

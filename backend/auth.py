@@ -124,13 +124,15 @@ def get_current_user(
 
 
 def get_effective_user(
-    request: Request,
     student_id: Optional[int] = None,
-    token: Optional[str] = Depends(oauth2_scheme),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
-    """Returns student User if student_id provided and mentor has access, else returns authenticated user."""
-    user = get_current_user(request, token, db)
+    """Returns student User if student_id provided and mentor has access, else
+    returns the authenticated user. Takes the authenticated user via
+    Depends(get_current_user) so FastAPI resolves it once per request — an
+    endpoint that ALSO depends on get_current_user (e.g. for rate-limit keying)
+    shares the same cached user instead of running the lookup twice."""
     if student_id is None:
         return user
     from .models import MentorConnection
@@ -147,6 +149,13 @@ def get_effective_user(
 
 
 DEMO_USERNAMES = {"demo", "demo_en"}
+
+
+def is_demo_user(user: Optional[User]) -> bool:
+    """True if this is a shared demo account. All demo visitors share one user
+    row, so per-user rate limits keyed on it would let one visitor 429 everyone
+    — callers exempt the demo user from such limits."""
+    return user is not None and user.username in DEMO_USERNAMES
 
 
 def check_not_demo(user: User):

@@ -6,11 +6,11 @@ from ..database import get_db
 from ..models import Tag, User
 from ..schemas import TagOut
 from ..auth import get_current_user
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 class TagCreate(BaseModel):
-    name: str
-    color: str = "#3B82F6"
+    name: str = Field(max_length=100)
+    color: str = Field("#3B82F6", max_length=32)
 
 router = APIRouter(prefix="/tags", tags=["tags"])
 

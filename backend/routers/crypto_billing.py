@@ -19,7 +19,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..database import get_db
 from ..auth import get_current_user, require_admin, check_not_demo
@@ -63,7 +63,7 @@ def crypto_info(user: User = Depends(get_current_user)):
 
 
 class SubmitTxRequest(BaseModel):
-    tx_hash: str
+    tx_hash: str = Field(max_length=128)
 
 
 @router.post("/submit")
@@ -243,7 +243,7 @@ def admin_confirm(
 
 
 class RejectRequest(BaseModel):
-    note: str = ""
+    note: str = Field(default="", max_length=2000)
 
 
 @router.post("/admin/{payment_id}/reject")

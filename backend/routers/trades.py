@@ -16,12 +16,27 @@ from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence, ImportTemplate
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
 from ..sync_common import calc_session as _calc_session
-from ..auth import get_current_user, get_effective_user, check_not_demo
-from ..plan_utils import enforce_trade_limit, enforce_import_limits
-from ..rate_limit import trade_create_limiter, trade_import_limiter, enforce_rate_limit
+from ..auth import get_current_user, get_effective_user, check_not_demo, is_demo_user
+from ..plan_utils import enforce_trade_limit, enforce_import_limits, MAX_IMAGES_PER_TRADE
+from ..rate_limit import trade_create_limiter, trade_import_limiter, image_upload_limiter, heavy_read_limiter, enforce_rate_limit
+from ..image_utils import compress_image  # ImageProcessingError → 400 via app handler
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
+
+# MAX_IMAGES_PER_TRADE is imported from plan_utils (shared with backup restore).
+
+# Safety clamp for the setup-combination analytics below. The combo enumeration
+# is O(2^N) in the number of distinct confluences on a single trade; capping N
+# keeps a pathological trade (e.g. legacy rows, or before the ingest cap) from
+# detonating ~2^N combinations and pegging/OOM-ing the worker. 2^8 = 256 combos.
+_MAX_COMBO_CONFLUENCES = 8
+
+# GET /trades/ page_size above this counts as a "heavy" bulk fetch and is
+# rate-limited (see heavy_read_limiter). Normal paginated browsing (the trades
+# table defaults to 15) stays unthrottled; the analytics/calendar/export pages
+# that legitimately pull thousands of rows are bounded against scripted abuse.
+_HEAVY_READ_PAGE_SIZE = 500
 
 
 _tz_cache: dict[str, ZoneInfo] = {}
@@ -191,8 +206,15 @@ def get_trades(
     sort_dir: str = Query("desc"),
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
+    requester: User = Depends(get_current_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
+    # Throttle only heavy bulk fetches; normal small-page browsing is unaffected.
+    # Key on the REAL requester (not the effective/mentor-viewed user) and skip
+    # the shared demo account, so a mentor or demo visitor can't exhaust another
+    # user's bucket.
+    if page_size > _HEAVY_READ_PAGE_SIZE and not is_demo_user(requester):
+        enforce_rate_limit(heavy_read_limiter, requester.id)
     breakeven_threshold = max(0.0, breakeven_threshold)
 
     # Base filter query (no relations loaded — for count + ID pagination)
@@ -419,8 +441,15 @@ def get_analytics(
     max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
+    requester: User = Depends(get_current_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
+    # Recomputes over the full closed-trade set on every call — rate-limit so a
+    # tight scripted loop can't saturate DB/CPU. Key on the REAL requester (not
+    # the mentor-viewed student) and skip the shared demo account. Invisible to
+    # normal dashboard use.
+    if not is_demo_user(requester):
+        enforce_rate_limit(heavy_read_limiter, requester.id)
     from ..models import Confluence as ConfModel, TradeConfluence as TC
     from ..database import engine
 
@@ -757,9 +786,15 @@ def get_analytics(
         if not names:
             continue
         sorted_names = sorted(set(names))
-        # Add to each individual setup
+        # Add to each individual setup (every distinct confluence still counts
+        # toward its own single-setup stats — only the combo enumeration below
+        # is clamped).
         for name in sorted_names:
             setup_trades[name].append(pnl)
+        # Clamp before the O(2^N) sub-combo enumeration so a trade carrying many
+        # confluences can't blow up CPU/memory (see _MAX_COMBO_CONFLUENCES).
+        if len(sorted_names) > _MAX_COMBO_CONFLUENCES:
+            sorted_names = sorted_names[:_MAX_COMBO_CONFLUENCES]
         # Add to all pair+ sub-combos (pairs, triples, etc.)
         for r in range(2, len(sorted_names) + 1):
             for combo in combinations(sorted_names, r):
@@ -3757,7 +3792,29 @@ async def upload_trade_images(
     user: User = Depends(get_current_user),
 ):
     check_not_demo(user)
+    enforce_rate_limit(image_upload_limiter, user.id)
     _get_trade_for_user(trade_id, user, db)
+
+    # Cap images per trade. Enforced as "how many more may be added" against the
+    # current count, so a trade that already holds more than MAX_IMAGES_PER_TRADE
+    # (e.g. created before this cap) keeps its existing images — it just can't
+    # grow. This also bounds files-per-request, closing the unbounded-file-list
+    # disk-fill vector.
+    existing = db.query(TradeImage).filter(TradeImage.trade_id == trade_id).count()
+    remaining = MAX_IMAGES_PER_TRADE - existing
+    if remaining <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Maximum {MAX_IMAGES_PER_TRADE} images per trade reached",
+        )
+    if len(files) > remaining:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Can add only {remaining} more image(s) "
+                f"(max {MAX_IMAGES_PER_TRADE} per trade)"
+            ),
+        )
 
     from ..config import settings
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -3769,7 +3826,6 @@ async def upload_trade_images(
         data = await file.read()
         if len(data) > max_bytes:
             raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
-        from ..image_utils import compress_image
         data, ext = compress_image(data)
         filename = f"{trade_id}_{uuid.uuid4().hex}{ext}"
         dest = UPLOADS_DIR / filename

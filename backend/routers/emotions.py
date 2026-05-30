@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from ..database import get_db
 from ..models import CustomEmotion, User
 from ..auth import get_current_user, check_not_demo
@@ -10,7 +10,7 @@ router = APIRouter(prefix="/emotions", tags=["emotions"])
 
 
 class EmotionIn(BaseModel):
-    name: str
+    name: str = Field(max_length=100)
 
 
 class EmotionOut(BaseModel):
