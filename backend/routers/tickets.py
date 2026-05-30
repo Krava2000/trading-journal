@@ -1,9 +1,6 @@
 import html as html_mod
 import logging
-import smtplib
 from datetime import datetime, timezone
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -11,6 +8,7 @@ from typing import List
 
 from ..config import settings
 from ..database import get_db
+from ..email_service import send_email
 from ..models import SupportTicket, TicketMessage, User
 from ..schemas import TicketCreate, TicketMessageCreate, TicketOut, TicketListItem
 from ..auth import get_current_user, check_not_demo
@@ -22,33 +20,13 @@ router = APIRouter(prefix="/tickets", tags=["tickets"])
 MAX_OPEN_PER_CATEGORY = 3
 
 
-def _smtp_from() -> str:
-    """Branded From header — Gmail SMTP login stays internal, info@
-    domain address shows to recipients."""
-    return settings.SMTP_FROM or settings.SMTP_EMAIL
-
-
 def _send_mail(to: str, subject: str, html_body: str) -> None:
-    """Fire-and-forget SMTP send. Failures log a warning and swallow the
-    exception — ticket creation shouldn't roll back just because email is
-    down."""
-    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD or not to:
-        logger.info("Ticket email skipped — SMTP not configured or no recipient")
+    """Fire-and-forget send via the shared helper (Resend → Gmail fallback).
+    Ticket creation shouldn't roll back just because email is down."""
+    if not to:
+        logger.info("Ticket email skipped — no recipient")
         return
-    from_addr = _smtp_from()
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"DnevnikTrade <{from_addr}>"
-        msg["To"] = to
-        msg.attach(MIMEText(html_body, "html"))
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(from_addr, to, msg.as_string())
-        logger.info("Ticket email sent to %s", to)
-    except Exception as e:
-        logger.warning("Failed to send ticket email to %s: %s", to, e)
+    send_email(to, subject, html_body)
 
 
 def notify_admin_new_ticket(user: User, ticket: SupportTicket, first_message: str) -> None:

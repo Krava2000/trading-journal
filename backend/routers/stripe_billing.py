@@ -11,6 +11,7 @@ from ..database import get_db
 from ..models import User, Subscription, PartnerCommission
 from ..auth import get_current_user
 from ..ws_manager import notify_user_sync
+from ..email_service import send_email
 
 # Hold-период для комиссии партнёра — после этого pending → approved.
 # Совпадает со сроком, в течение которого Stripe принимает chargeback/dispute.
@@ -445,16 +446,12 @@ def _notify_admin_refund_on_paid(record: "PartnerCommission", charge_id: str) ->
     из следующей выплаты — принимает админ вручную.
     """
     notify_email = settings.CRYPTO_NOTIFY_EMAIL
-    if not notify_email or not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
+    if not notify_email:
         logger.warning(
-            "Refund-on-paid notification skipped — SMTP or CRYPTO_NOTIFY_EMAIL not configured "
+            "Refund-on-paid notification skipped — CRYPTO_NOTIFY_EMAIL not configured "
             "(commission_id=%s charge=%s)", record.id, charge_id
         )
         return
-
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
 
     subject = f"[ACTION REQUIRED] Refund on paid partner commission #{record.id}"
     html = f"""
@@ -477,21 +474,7 @@ def _notify_admin_refund_on_paid(record: "PartnerCommission", charge_id: str) ->
     </div>
     """
 
-    try:
-        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"DnevnikTrade <{from_addr}>"
-        msg["To"] = notify_email
-        msg.attach(MIMEText(html, "html"))
-
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(from_addr, notify_email, msg.as_string())
-        logger.info("Refund-on-paid notification sent to %s (commission_id=%s)", notify_email, record.id)
-    except Exception as e:
-        logger.exception("Failed to send refund-on-paid notification: %s", e)
+    send_email(notify_email, subject, html)
 
 
 def _handle_charge_refunded(charge, db: Session):

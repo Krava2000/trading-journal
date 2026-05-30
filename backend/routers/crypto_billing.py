@@ -25,6 +25,7 @@ from ..database import get_db
 from ..auth import get_current_user, require_admin, check_not_demo
 from ..models import User, CryptoPayment, Subscription
 from ..config import settings
+from ..email_service import send_email
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/crypto", tags=["crypto"])
@@ -270,13 +271,9 @@ def admin_reject(
 def _notify_admin(user: User, payment: CryptoPayment):
     """Send email to admin about new pending crypto payment."""
     notify_email = settings.CRYPTO_NOTIFY_EMAIL
-    if not notify_email or not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
-        logger.warning("Crypto payment notification skipped — SMTP or CRYPTO_NOTIFY_EMAIL not configured")
+    if not notify_email:
+        logger.warning("Crypto payment notification skipped — CRYPTO_NOTIFY_EMAIL not configured")
         return
-
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
 
     safe_name = html_mod.escape(user.username)
     safe_email = html_mod.escape(user.email)
@@ -300,23 +297,7 @@ def _notify_admin(user: User, payment: CryptoPayment):
     </div>
     """
 
-    try:
-        # From header uses SMTP_FROM (info@dnevnik.trade) if set; Gmail
-        # SMTP_EMAIL is just the login used for auth.
-        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"DnevnikTrade <{from_addr}>"
-        msg["To"] = notify_email
-        msg.attach(MIMEText(html, "html"))
-
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(from_addr, notify_email, msg.as_string())
-        logger.info("Crypto payment notification sent to %s", notify_email)
-    except Exception as e:
-        logger.warning("Failed to send crypto payment notification: %s", e)
+    send_email(notify_email, subject, html)
 
 
 def _cancel_stripe_subscription(customer_id: str) -> bool:
@@ -340,13 +321,6 @@ def _cancel_stripe_subscription(customer_id: str) -> bool:
 
 def _notify_user_confirmed(user: User, sub: Subscription, stripe_cancelled: bool):
     """Send email to user confirming their crypto payment was approved."""
-    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
-        return
-
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-
     end_date = sub.current_period_end.strftime("%d.%m.%Y") if sub.current_period_end else "—"
     stripe_note = ""
     if stripe_cancelled:
@@ -368,20 +342,4 @@ def _notify_user_confirmed(user: User, sub: Subscription, stripe_cancelled: bool
     </div>
     """
 
-    try:
-        # From header uses SMTP_FROM (info@dnevnik.trade) if set; Gmail
-        # SMTP_EMAIL is just the login used for auth.
-        from_addr = settings.SMTP_FROM or settings.SMTP_EMAIL
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"Payment confirmed — {sub.plan.upper()} until {end_date}"
-        msg["From"] = f"DnevnikTrade <{from_addr}>"
-        msg["To"] = user.email
-        msg.attach(MIMEText(html, "html"))
-
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.sendmail(from_addr, user.email, msg.as_string())
-        logger.info("Confirmation email sent to %s", user.email)
-    except Exception as e:
-        logger.warning("Failed to send confirmation email to %s: %s", user.email, e)
+    send_email(user.email, f"Payment confirmed — {sub.plan.upper()} until {end_date}", html)

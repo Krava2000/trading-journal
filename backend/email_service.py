@@ -2,22 +2,89 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import logging
+from typing import Optional
 from .config import settings
 
 logger = logging.getLogger(__name__)
 
-def send_verification_email(to_email: str, token: str):
-    """Send verification email with link."""
-    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
-        logger.warning("SMTP not configured, skipping verification email")
+
+def _send_via(host: str, port: int, login: str, password: str, msg: MIMEMultipart):
+    """Single SMTP delivery attempt. Raises only if the message was NOT accepted.
+
+    The connection is torn down in a finally so a failure on QUIT/close (which
+    happens AFTER the server already accepted the message with 250 OK) does not
+    propagate — otherwise the caller would treat an accepted send as a failure
+    and re-send via the fallback, delivering the same email twice.
+    """
+    server = smtplib.SMTP(host, port)
+    try:
+        server.starttls()
+        server.login(login, password)
+        server.send_message(msg)
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+
+def _primary_configured() -> bool:
+    return bool(settings.SMTP_EMAIL and settings.SMTP_PASSWORD)
+
+
+def _fallback_configured() -> bool:
+    return bool(settings.SMTP_FALLBACK_HOST and settings.SMTP_FALLBACK_EMAIL
+                and settings.SMTP_FALLBACK_PASSWORD)
+
+
+def send_email(to_email: str, subject: str, html: str, reply_to: Optional[str] = None) -> bool:
+    """Send one HTML email via the primary SMTP (Resend), falling back to the
+    secondary SMTP (Gmail) if the primary fails or isn't configured. Returns True
+    if either delivery succeeded. Never raises — failures are logged and swallowed.
+
+    From is always SMTP_FROM (info@dnevnik.trade); the fallback login is just an
+    auth credential, not the visible sender. Now that the domain SPF includes
+    Google, Gmail-sent mail still passes SPF for dnevnik.trade.
+    """
+    if not _primary_configured() and not _fallback_configured():
+        logger.warning("SMTP not configured, skipping email to %s", to_email)
         return False
 
-    verify_url = f"{settings.APP_URL}/verify-email?token={token}"
-
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "Verify your DnevnikTrade account"
+    msg["Subject"] = subject
     msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
     msg["To"] = to_email
+    if reply_to:
+        msg["Reply-To"] = reply_to
+    msg.attach(MIMEText(html, "html"))
+
+    if _primary_configured():
+        try:
+            _send_via(settings.SMTP_HOST, settings.SMTP_PORT,
+                      settings.SMTP_EMAIL, settings.SMTP_PASSWORD, msg)
+            return True
+        except Exception as e:
+            logger.warning("Primary SMTP (%s) failed for %s: %s",
+                           settings.SMTP_HOST, to_email, e)
+
+    if _fallback_configured():
+        try:
+            _send_via(settings.SMTP_FALLBACK_HOST, settings.SMTP_FALLBACK_PORT,
+                      settings.SMTP_FALLBACK_EMAIL, settings.SMTP_FALLBACK_PASSWORD, msg)
+            logger.info("Email to %s delivered via fallback SMTP (%s)",
+                        to_email, settings.SMTP_FALLBACK_HOST)
+            return True
+        except Exception as e:
+            logger.error("Both primary and fallback SMTP failed for %s: %s", to_email, e)
+            return False
+
+    logger.error("Email to %s failed and no fallback SMTP configured", to_email)
+    return False
+
+
+def send_verification_email(to_email: str, token: str):
+    """Send verification email with link."""
+    verify_url = f"{settings.APP_URL}/verify-email?token={token}"
 
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
@@ -45,32 +112,12 @@ def send_verification_email(to_email: str, token: str):
     </div>
     """
 
-    msg.attach(MIMEText(html, "html"))
-
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.send_message(msg)
-        logger.info(f"Verification email sent to {to_email}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send email to {to_email}: {e}")
-        return False
+    return send_email(to_email, "Verify your DnevnikTrade account", html)
 
 
 def send_reset_email(to_email: str, token: str):
     """Send password reset email with link."""
-    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
-        logger.warning("SMTP not configured, skipping reset email")
-        return False
-
     reset_url = f"{settings.APP_URL}/reset-password?token={token}"
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = "Reset your DnevnikTrade password"
-    msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
-    msg["To"] = to_email
 
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 40px 20px;">
@@ -98,32 +145,11 @@ def send_reset_email(to_email: str, token: str):
     </div>
     """
 
-    msg.attach(MIMEText(html, "html"))
-
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.send_message(msg)
-        logger.info(f"Reset email sent to {to_email}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send reset email to {to_email}: {e}")
-        return False
+    return send_email(to_email, "Reset your DnevnikTrade password", html)
 
 
 def send_feature_request(from_user: str, from_email: str, title: str, description: str):
     """Send feature request email to support."""
-    if not settings.SMTP_EMAIL or not settings.SMTP_PASSWORD:
-        logger.warning("SMTP not configured, skipping feature request email")
-        return False
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"[Feature Request] {title}"
-    msg["From"] = f"DnevnikTrade <{settings.SMTP_FROM or settings.SMTP_EMAIL}>"
-    msg["To"] = settings.SMTP_EMAIL
-    msg["Reply-To"] = from_email
-
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 30px;">
@@ -138,15 +164,10 @@ def send_feature_request(from_user: str, from_email: str, title: str, descriptio
     </div>
     """
 
-    msg.attach(MIMEText(html, "html"))
-
-    try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_EMAIL, settings.SMTP_PASSWORD)
-            server.send_message(msg)
-        logger.info(f"Feature request from {from_user}: {title}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send feature request: {e}")
+    # Goes to the support inbox. SMTP_EMAIL is no longer a real address (it's
+    # the Resend login "resend"), so route to the configured notify address.
+    to = settings.SUPPORT_NOTIFY_EMAIL or settings.CRYPTO_NOTIFY_EMAIL or settings.SMTP_FALLBACK_EMAIL
+    if not to:
+        logger.warning("Feature request not sent — no support/notify email configured")
         return False
+    return send_email(to, f"[Feature Request] {title}", html, reply_to=from_email)

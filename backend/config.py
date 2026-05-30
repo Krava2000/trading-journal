@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     SMTP_FROM: str = ""  # "From" address (if different from SMTP_EMAIL login)
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
+    # Fallback SMTP (e.g. Gmail) used when the primary (Resend) send fails for
+    # any reason — rate limit, outage, network. Leave blank to disable fallback;
+    # send_email() then behaves as primary-only. "From" is shared (SMTP_FROM).
+    SMTP_FALLBACK_HOST: str = ""
+    SMTP_FALLBACK_PORT: int = 587
+    SMTP_FALLBACK_EMAIL: str = ""
+    SMTP_FALLBACK_PASSWORD: str = ""
     APP_URL: str = "http://localhost:3000"
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
