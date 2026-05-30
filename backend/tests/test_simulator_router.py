@@ -144,6 +144,37 @@ def test_candles_returns_ohlcv(client, auth_headers):
     assert first["time"] == expected
 
 
+def test_candles_microsecond_resolution_df(client, auth_headers):
+    """Regression: the vectorized epoch conversion must be datetime-resolution
+    independent. pandas 2.x infers ``datetime64[us]`` from python ``datetime``
+    objects, so a hard ``astype("int64") // 1e9`` divisor was off by 1000x on a
+    us frame (CI caught this where the local build happened to produce ns).
+    Force a us-resolution tz-aware index and assert exact epoch seconds."""
+    idx_us = pd.to_datetime(
+        [datetime(2025, 4, 14, 8, 0, tzinfo=timezone.utc),
+         datetime(2025, 4, 14, 8, 15, tzinfo=timezone.utc)]
+    ).as_unit("us")
+    assert idx_us.dtype == "datetime64[us, UTC]"  # guard the test's own premise
+    df = pd.DataFrame(
+        {"open": [1.0, 2.0], "high": [1.0, 2.0], "low": [1.0, 2.0],
+         "close": [1.0, 2.0], "volume": [1.0, 2.0]},
+        index=idx_us,
+    )
+    with patch("backend.routers.simulator.ds.get_candles", return_value=df):
+        resp = client.get(
+            "/api/simulator/candles",
+            params={"symbol": "XAUUSD", "timeframe": "M15",
+                    "from": "2025-04-14T08:00:00", "to": "2025-04-14T10:00:00"},
+            headers=auth_headers,
+        )
+    assert resp.status_code == 200, resp.text
+    times = [c["time"] for c in resp.json()["candles"]]
+    assert times == [
+        int(datetime(2025, 4, 14, 8, 0, tzinfo=timezone.utc).timestamp()),
+        int(datetime(2025, 4, 14, 8, 15, tzinfo=timezone.utc).timestamp()),
+    ]
+
+
 def test_candles_resolves_broker_symbol(client, auth_headers):
     """``XAUUSDm`` should be served as ``XAUUSD`` data — frontend gets the
     canonical name back so it can label the chart correctly."""

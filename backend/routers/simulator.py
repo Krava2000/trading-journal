@@ -106,23 +106,24 @@ def _df_to_candles(df: pd.DataFrame) -> list[CandleOut]:
 
     ``iterrows()`` + a ``CandleOut()`` per row is 3-10x slower than pulling each
     column to a list once and zipping — for a 3-month M1 chunk (~130k rows) that
-    per-row overhead dominated response-build time. Time source is normalized to
-    tz-aware UTC upstream, so a single ``astype("int64")`` epoch conversion is
-    valid; a (defensive) naive source falls back to per-element ``.timestamp()``
-    to preserve the previous semantics. ``to_numpy(dtype=float)`` avoids an extra
-    copy when a column is already float64. Volume defaults to 0 when absent.
+    per-row overhead dominated response-build time. ``to_numpy(dtype=float)``
+    avoids an extra copy when a column is already float64. Volume defaults to 0
+    when absent.
     """
     if df.empty:
         return []
     time_src = df["time"] if "time" in df.columns else df.index
-    # DatetimeIndex exposes ``.tz`` directly; a Series exposes it via ``.dt``.
-    tz = getattr(time_src, "tz", None)
-    if tz is None:
-        tz = getattr(getattr(time_src, "dt", None), "tz", None)
-    if tz is not None:
-        times = (time_src.astype("int64") // 1_000_000_000).tolist()
-    else:
-        times = [int(ts.timestamp()) for ts in time_src]
+    # Resolution-independent epoch seconds. ``astype("int64")`` on a datetime is
+    # resolution-DEPENDENT (ns vs us vs s): pandas 2.x infers ``datetime64[us]``
+    # from python ``datetime`` objects, so a hard ``// 1_000_000_000`` divisor is
+    # off by 1000x on a us frame. Normalize to tz-naive UTC (epoch is tz-agnostic;
+    # a naive source is treated as UTC, matching the old per-element path), floor
+    # to second resolution via ``datetime64[s]``, then to int64. ``pd.DatetimeIndex``
+    # unifies the column (disk) and index (dukascopy) cases.
+    dti = pd.DatetimeIndex(time_src)
+    if dti.tz is not None:
+        dti = dti.tz_convert("UTC").tz_localize(None)
+    times = dti.to_numpy().astype("datetime64[s]").astype("int64").tolist()
     opens = df["open"].to_numpy(dtype=float).tolist()
     highs = df["high"].to_numpy(dtype=float).tolist()
     lows = df["low"].to_numpy(dtype=float).tolist()
