@@ -15,6 +15,7 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage, User, Confluence, ImportTemplate
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
+from ..text_budget import enforce_text_budget
 from ..sync_common import calc_session as _calc_session
 from ..auth import get_current_user, get_effective_user, check_not_demo, is_demo_user
 from ..plan_utils import enforce_trade_limit, enforce_import_limits, MAX_IMAGES_PER_TRADE
@@ -379,6 +380,9 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     # row — idempotent retries above must remain free-of-charge or a free
     # user near the cap would be unable to recover from Cloudflare 504s.
     enforce_trade_limit(db, user.id, adding=1)
+
+    if data.notes:
+        enforce_text_budget(db, user.id, 0, len(data.notes.encode("utf-8")))
 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
@@ -1386,6 +1390,10 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     # user can clear a notes/setup/emotion/… value. `exclude_none` would
     # silently drop those and the cleared value would re-appear on reload.
     update_data = data.model_dump(exclude_unset=True)
+    if "notes" in update_data:
+        old_bytes = len((trade.notes or "").encode("utf-8"))
+        new_bytes = len((update_data["notes"] or "").encode("utf-8"))
+        enforce_text_budget(db, user.id, old_bytes, new_bytes)
     tag_ids = update_data.pop("tag_ids", None)
     confluence_ids = update_data.pop("confluence_ids", None)
 

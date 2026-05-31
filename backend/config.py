@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
     MAX_UPLOAD_SIZE_MB: int = 5
+    # Cumulative cap on per-user free text (trade notes + daily-note content +
+    # journal templates), in MB. Defends against TEXT-flooding abuse. Generous
+    # enough that the heaviest legit user (~12 MB) never hits it.
+    USER_TEXT_BUDGET_MB: int = 50
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://dnevnik.trade"
     GOOGLE_CLIENT_ID: str = ""
     SMTP_EMAIL: str = ""

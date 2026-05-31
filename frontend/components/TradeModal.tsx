@@ -460,20 +460,33 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
       await api.put(`/confluences/setup-checks/${tradeId}`, setupChecksToSave);
       qc.invalidateQueries({ queryKey: ["setup-checks"] });
 
-      // Upload pending images
+      // Upload pending images. The trade itself is already saved at this point,
+      // so handle image failures separately — otherwise a reverse-proxy 413 on an
+      // oversized file would surface the text-budget message ("delete notes…").
       if (pendingFiles.length > 0) {
         const fd = new FormData();
         pendingFiles.forEach((f) => fd.append("files", f));
-        await api.post(`/trades/${tradeId}/images`, fd, {
-          headers: { "Content-Type": "multipart/form-data" },
-        });
+        try {
+          await api.post(`/trades/${tradeId}/images`, fd, {
+            headers: { "Content-Type": "multipart/form-data" },
+          });
+        } catch {
+          onSaved();  // trade saved; only images failed — refresh the list
+          setError(t("modal.imageUploadError"));
+          return;
+        }
       }
 
       onSaved();
       onClose();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(typeof msg === "string" ? msg : t("modal.saveError"));
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 413) {
+        setError(t("textBudget.exceeded"));
+      } else {
+        const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        setError(typeof msg === "string" ? msg : t("modal.saveError"));
+      }
     } finally {
       setLoading(false);
     }

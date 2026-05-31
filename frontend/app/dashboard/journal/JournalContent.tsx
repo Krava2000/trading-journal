@@ -263,6 +263,7 @@ function DayEditor({
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [editorEmpty, setEditorEmpty] = useState(true);
   const [showTemplateManager, setShowTemplateManager] = useState(false);
@@ -319,6 +320,7 @@ function DayEditor({
       setEditorEmpty(!html || html === "<p></p>");
       if (skipAutosave.current) return;
       setSaved(false);
+      setSaveError("");
       triggerAutosave();
     },
   });
@@ -339,7 +341,11 @@ function DayEditor({
     const content = html === "<p></p>" ? "" : html;
     upsert.mutateAsync({ date, content, mood }).then(() => {
       setSaved(true);
+      setSaveError("");
       setTimeout(() => setSaved(false), 2000);
+    }).catch((e) => {
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      setSaveError(status === 413 ? t("textBudget.exceeded") : t("modal.saveError"));
     });
   };
 
@@ -406,7 +412,14 @@ function DayEditor({
       autosaveTimer.current = null;
       const html = editor.getHTML();
       const content = html === "<p></p>" ? "" : html;
-      upsert.mutate({ date: prevDateRef.current, content, mood });
+      // Flush the previous day's buffer. The editor has already switched, so
+      // surface any failure (e.g. 413 over budget) instead of losing it silently.
+      upsert.mutate({ date: prevDateRef.current, content, mood }, {
+        onError: (e) => {
+          const status = (e as { response?: { status?: number } })?.response?.status;
+          setSaveError(status === 413 ? t("textBudget.exceeded") : t("modal.saveError"));
+        },
+      });
     }
     prevDateRef.current = date;
 
@@ -432,9 +445,15 @@ function DayEditor({
     if (!editor) return;
     const html = editor.getHTML();
     const content = html === "<p></p>" ? "" : html;
-    await upsert.mutateAsync({ date, content, mood });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    try {
+      await upsert.mutateAsync({ date, content, mood });
+      setSaved(true);
+      setSaveError("");
+      setTimeout(() => setSaved(false), 2000);
+    } catch (e) {
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      setSaveError(status === 413 ? t("textBudget.exceeded") : t("modal.saveError"));
+    }
   }
 
   return (
@@ -457,6 +476,7 @@ function DayEditor({
             {saved ? t("journal.saved") : upsert.isPending ? "..." : t("journal.save")}
           </Button>
           )}
+          {saveError && <span className="text-xs text-red-500">{saveError}</span>}
           {showClose && onClose && (
             <Button variant="ghost" size="icon-xs" onClick={onClose}>
               <X size={16} />

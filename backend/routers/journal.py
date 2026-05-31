@@ -13,6 +13,7 @@ from sqlalchemy import func
 from ..models import DailyNote, JournalTemplate, User
 from ..auth import get_current_user, get_effective_user, check_not_demo
 from ..rate_limit import image_upload_limiter, enforce_rate_limit
+from ..text_budget import enforce_text_budget, enforce_row_text_cap
 
 router = APIRouter(prefix="/journal", tags=["journal"])
 
@@ -49,6 +50,9 @@ def _note_dict(note: DailyNote) -> dict:
 
 class DailyNoteIn(BaseModel):
     date: str = Field(max_length=20)          # "2026-03-18"
+    # High cap = pure request-body DoS guard. The real ~256 KB per-row limit is
+    # enforced as a soft, growth-only check (enforce_row_text_cap) so legacy
+    # notes above 256 KB stay editable.
     content: str = Field(max_length=1_000_000)
     mood: Optional[int] = None   # 1-5
 
@@ -145,6 +149,10 @@ def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), use
     tags_json = _json.dumps(tags, ensure_ascii=False) if tags else None
 
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
+    old_bytes = len((note.content or "").encode("utf-8")) if note else 0
+    new_bytes = len(data.content.encode("utf-8"))
+    enforce_row_text_cap(old_bytes, new_bytes)
+    enforce_text_budget(db, user.id, old_bytes, new_bytes)
     if note:
         note.content = data.content
         note.mood = data.mood
@@ -194,7 +202,7 @@ async def upload_journal_image(
 
 class TemplateIn(BaseModel):
     name: str = Field(max_length=200)
-    content: str = Field(max_length=1_000_000)
+    content: str = Field(max_length=1_000_000)  # DoS guard; soft 256 KB via enforce_row_text_cap
 
 class TemplateOut(BaseModel):
     id: int
@@ -214,6 +222,9 @@ def create_template(data: TemplateIn, db: Session = Depends(get_db), user: User 
     count = db.query(JournalTemplate).filter(JournalTemplate.user_id == user.id).count()
     if count >= 10:
         raise HTTPException(status_code=400, detail="Maximum 10 templates")
+    new_bytes = len(data.content.encode("utf-8"))
+    enforce_row_text_cap(0, new_bytes)
+    enforce_text_budget(db, user.id, 0, new_bytes)
     tpl = JournalTemplate(user_id=user.id, name=data.name, content=data.content)
     db.add(tpl)
     db.commit()
@@ -227,6 +238,10 @@ def update_template(template_id: int, data: TemplateIn, db: Session = Depends(ge
     tpl = db.query(JournalTemplate).filter(JournalTemplate.id == template_id, JournalTemplate.user_id == user.id).first()
     if not tpl:
         raise HTTPException(status_code=404, detail="Template not found")
+    old_bytes = len((tpl.content or "").encode("utf-8"))
+    new_bytes = len(data.content.encode("utf-8"))
+    enforce_row_text_cap(old_bytes, new_bytes)
+    enforce_text_budget(db, user.id, old_bytes, new_bytes)
     tpl.name = data.name
     tpl.content = data.content
     db.commit()

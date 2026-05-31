@@ -1,7 +1,7 @@
 "use client";
 import { useAdminStorage } from "@/lib/queries";
 import { Card, CardContent } from "@/components/ui/card";
-import { HardDrive, Image, BookOpen } from "lucide-react";
+import { HardDrive, Image, BookOpen, FileText } from "lucide-react";
 
 interface StorageUser {
   user_id: number;
@@ -13,6 +13,8 @@ interface StorageUser {
   journal_images_bytes: number;
   journal_images_mb: number;
   journal_images_count: number;
+  text_bytes: number;
+  text_mb: number;
   total_bytes: number;
   total_mb: number;
 }
@@ -24,6 +26,9 @@ interface StorageData {
   journal_count: number;
   journal_untracked_bytes: number;
   journal_untracked_count: number;
+  text_total_bytes: number;
+  text_total_mb: number;
+  text_budget_mb: number;
 }
 
 function formatSize(mb: number) {
@@ -41,7 +46,7 @@ export default function StoragePage() {
   const totalTradeBytes = data.users.reduce((s, u) => s + u.trade_images_bytes, 0);
   const totalTradeMb = totalTradeBytes / (1024 * 1024);
   const totalTradeCount = data.users.reduce((s, u) => s + u.trade_images_count, 0);
-  const grandTotalMb = totalTradeMb + data.journal_total_mb;
+  const grandTotalMb = totalTradeMb + data.journal_total_mb + data.text_total_mb;
 
   const usersWithData = data.users.filter(u => u.total_bytes > 0);
 
@@ -50,7 +55,7 @@ export default function StoragePage() {
       <h1 className="text-2xl font-bold">Storage</h1>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardContent className="pt-6">
             <div className="flex items-center gap-3">
@@ -95,6 +100,20 @@ export default function StoragePage() {
             </div>
           </CardContent>
         </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center">
+                <FileText className="w-5 h-5 text-emerald-500" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Text</p>
+                <p className="text-2xl font-bold">{formatSize(data.text_total_mb)}</p>
+                <p className="text-xs text-muted-foreground">budget {data.text_budget_mb} MB/user</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Per-user table */}
@@ -112,6 +131,7 @@ export default function StoragePage() {
                     <th className="p-3">Email</th>
                     <th className="p-3 text-right">Trade Img</th>
                     <th className="p-3 text-right">Journal Img</th>
+                    <th className="p-3 text-right">Text</th>
                     <th className="p-3 text-right">Total</th>
                   </tr>
                 </thead>
@@ -130,6 +150,15 @@ export default function StoragePage() {
                           ? <span>{formatSize(u.journal_images_mb)} <span className="text-muted-foreground">({u.journal_images_count})</span></span>
                           : <span className="text-muted-foreground">—</span>}
                       </td>
+                      <td className="p-3 text-right">
+                        {(() => {
+                          const ratio = data.text_budget_mb ? u.text_mb / data.text_budget_mb : 0;
+                          const cls = ratio >= 1 ? "text-red-500 font-semibold" : ratio >= 0.8 ? "text-amber-500" : "";
+                          return u.text_bytes > 0
+                            ? <span className={cls}>{formatSize(u.text_mb)}</span>
+                            : <span className="text-muted-foreground">—</span>;
+                        })()}
+                      </td>
                       <td className="p-3 text-right font-semibold">{formatSize(u.total_mb)}</td>
                     </tr>
                   ))}
@@ -139,6 +168,7 @@ export default function StoragePage() {
                     <td className="p-3" colSpan={2}>Total</td>
                     <td className="p-3 text-right">{formatSize(totalTradeMb)}</td>
                     <td className="p-3 text-right">{formatSize(data.journal_total_mb)}</td>
+                    <td className="p-3 text-right">{formatSize(data.text_total_mb)}</td>
                     <td className="p-3 text-right">{formatSize(grandTotalMb)}</td>
                   </tr>
                 </tfoot>

@@ -123,3 +123,34 @@ def test_feature_request_normal_accepted(client, auth_headers):
         headers=auth_headers,
     )
     assert r.status_code == 200
+
+
+def test_journal_content_rejected_at_soft_row_cap(client, auth_headers):
+    # Just over the 256 KB soft per-row cap: passes Pydantic (1 MB DoS guard)
+    # but the growth-only row-cap check rejects with 413.
+    r = client.put(
+        "/api/journal/2026-03-19",
+        json={"date": "2026-03-19", "content": "x" * 262_145, "mood": 3},
+        headers=auth_headers,
+    )
+    assert r.status_code == 413
+
+
+def test_journal_content_rejected_at_dos_guard(client, auth_headers):
+    # Above the 1 MB Pydantic request-body guard → 422 before the handler.
+    r = client.put(
+        "/api/journal/2026-03-20",
+        json={"date": "2026-03-20", "content": "x" * 1_000_001, "mood": 3},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_journal_template_rejected_at_soft_row_cap(client, auth_headers):
+    # Over the 256 KB soft per-row cap (under the 1 MB Pydantic guard) → 413.
+    r = client.post(
+        "/api/journal/templates",
+        json={"name": "T", "content": "x" * 262_145},
+        headers=auth_headers,
+    )
+    assert r.status_code == 413

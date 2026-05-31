@@ -14,7 +14,7 @@ from ..database import get_db
 from ..models import (
     User, Account, Trade, TradeImage, FeatureRequest, Subscription,
     SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal,
-    PartnerCommission, PartnerPayout, UserActiveDay,
+    PartnerCommission, PartnerPayout, UserActiveDay, JournalTemplate,
 )
 from ..schemas import (
     UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate,
@@ -22,6 +22,7 @@ from ..schemas import (
 )
 from ..auth import require_admin, DEMO_USERNAMES
 from ..ws_manager import notify_user_sync
+from ..text_budget import text_bytes_by_user
 
 logger = logging.getLogger(__name__)
 
@@ -739,12 +740,22 @@ def _calc_storage(db: Session) -> dict:
             user_map[uid]["journal_images_bytes"] = jdata["bytes"]
             user_map[uid]["journal_images_count"] = jdata["count"]
 
+    # Per-user free-text bytes (trade notes + daily notes + journal templates)
+    text_map = text_bytes_by_user(db)
+    text_total = 0
+    for uid, u in user_map.items():
+        tb = text_map.get(uid, 0)
+        u["text_bytes"] = tb
+        text_total += tb
+
     for u in user_map.values():
         u.setdefault("journal_images_bytes", 0)
         u.setdefault("journal_images_count", 0)
+        u.setdefault("text_bytes", 0)
         u["trade_images_mb"] = round(u["trade_images_bytes"] / (1024 * 1024), 2)
         u["journal_images_mb"] = round(u["journal_images_bytes"] / (1024 * 1024), 2)
-        u["total_bytes"] = u["trade_images_bytes"] + u["journal_images_bytes"]
+        u["text_mb"] = round(u["text_bytes"] / (1024 * 1024), 2)
+        u["total_bytes"] = u["trade_images_bytes"] + u["journal_images_bytes"] + u["text_bytes"]
         u["total_mb"] = round(u["total_bytes"] / (1024 * 1024), 2)
 
     users = sorted(user_map.values(), key=lambda u: u["total_bytes"], reverse=True)
@@ -756,6 +767,9 @@ def _calc_storage(db: Session) -> dict:
         "journal_count": journal_count,
         "journal_untracked_bytes": journal_untracked_bytes,
         "journal_untracked_count": journal_untracked_count,
+        "text_total_bytes": text_total,
+        "text_total_mb": round(text_total / (1024 * 1024), 2),
+        "text_budget_mb": settings.USER_TEXT_BUDGET_MB,
     }
     _storage_cache = result
     _storage_cache_time = time.time()

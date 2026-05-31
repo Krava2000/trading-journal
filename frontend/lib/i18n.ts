@@ -1049,7 +1049,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.selectFiles": "выберите файлы",
     "modal.pasteHint": "или вставьте из буфера обмена (Ctrl+V)",
     "modal.deleteImageError": "Не удалось удалить изображение",
+    "modal.imageUploadError": "Сделка сохранена, но изображение загрузить не удалось (слишком большой файл?).",
     "modal.saveError": "Ошибка сохранения",
+    "textBudget.exceeded": "Достигнут лимит текста. Удалите часть записей или комментариев к трейдам, чтобы продолжить.",
 
     // Support
     "support.subtitle": "Нужна помощь? Свяжитесь с нами.",
@@ -2837,7 +2839,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "modal.selectFiles": "select files",
     "modal.pasteHint": "or paste from clipboard (Ctrl+V)",
     "modal.deleteImageError": "Failed to delete image",
+    "modal.imageUploadError": "Trade saved, but image upload failed (file too large?).",
     "modal.saveError": "Save error",
+    "textBudget.exceeded": "Text storage limit reached. Delete some notes or trade comments to continue.",
 
     // Support
     "support.subtitle": "Need help? Get in touch with us.",
