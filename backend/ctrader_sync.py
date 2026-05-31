@@ -33,6 +33,14 @@ logger = logging.getLogger(__name__)
 # our internal ``Account.id`` so multi-account sync cycles stay independent.
 _LAST_SYNC: dict[int, datetime] = {}
 
+# Earliest opening-deal timestamp (ms) per ``(account_id, position_id)`` seen
+# across cycles. A position held across a sync boundary closes in a later window
+# than its open deal, so without this its open_time would collapse to the close
+# time. Keyed by account because Spotware position_ids are per-trading-account
+# (two accounts can share id "1"), mirroring ``_LAST_SYNC``'s scoping. Lives for
+# the process lifetime; on restart the initial 90-day backfill repopulates it.
+_OPEN_TIMES: dict[tuple[int, str], int] = {}
+
 # Status snapshot exposed via /accounts/sync-status so the UI's poll loop
 # knows when a manually-triggered cTrader sync is in flight.
 _status_lock = threading.Lock()
@@ -81,6 +89,7 @@ def _group_deals_into_trades(
     currency: str,
     sl_tp_map: dict[str, tuple[float | None, float | None]] | None = None,
     symbol_details: dict[int, dict] | None = None,
+    known_open_times: dict[str, int] | None = None,
 ) -> list[dict]:
     """Build DB-ready Trade dicts from a list of ``DealRecord``.
 
@@ -114,7 +123,13 @@ def _group_deals_into_trades(
         raw_vol = d.close_position_lots or d.filled_volume or d.volume or 0
         lots = raw_vol / lot_size if lot_size else raw_vol / 100.0
 
-        open_ms = opens_by_position.get(d.position_id, d.created_timestamp_ms)
+        # Prefer the open deal in this window; else a remembered open from an
+        # earlier cycle; else (genuinely unknown) the close time as last resort.
+        open_ms = (
+            opens_by_position.get(d.position_id)
+            or (known_open_times or {}).get(d.position_id)
+            or d.created_timestamp_ms
+        )
         open_dt = datetime.fromtimestamp(open_ms / 1000, tz=timezone.utc)
         close_dt = datetime.fromtimestamp(d.created_timestamp_ms / 1000, tz=timezone.utc)
 
@@ -332,12 +347,26 @@ def _sync_one(db: Session, account: Account) -> int:
         logger.warning("cTrader sync failed for acc=%s: %s", account.id, e)
         return 0
 
+    # Remember opening-deal times so a closing deal arriving in a later window
+    # (after the watermark advanced past the open) can still recover open_time.
+    # Scoped by account.id — position_ids are not unique across accounts.
+    for d in deals:
+        if d.close_position_entry_price is None:
+            key = (account.id, d.position_id)
+            prev = _OPEN_TIMES.get(key)
+            if prev is None or d.created_timestamp_ms < prev:
+                _OPEN_TIMES[key] = d.created_timestamp_ms
+
+    known_open_times = {
+        pid: ts for (aid, pid), ts in _OPEN_TIMES.items() if aid == account.id
+    }
     rows = _group_deals_into_trades(
         deals, symbols,
         account_id=account.id, user_id=account.user_id,
         currency=account.currency or "USD",
         sl_tp_map=sl_tp_map,
         symbol_details=details,
+        known_open_times=known_open_times,
     )
     # Opening-deal entry price per position, used to anchor cancelled SL/TP
     # brackets (those have no submitted price of their own).

@@ -32,6 +32,11 @@ _sync_queue_lock   = threading.Lock()    # protects _sync_queue read/write
 _main_loop: asyncio.AbstractEventLoop | None = None
 _thread: threading.Thread | None = None
 _status_lock       = threading.Lock()
+# The MetaTrader5 module drives ONE process-wide terminal whose active login is
+# switched per account. All sync work (background loop + on-demand triggers)
+# must hold this lock so two runs can't drive the terminal at once — otherwise
+# one run's login switch / shutdown corrupts another run's deal fetch.
+_terminal_lock     = threading.Lock()
 
 sync_status: dict = {
     "state": "idle",          # idle | syncing | error
@@ -70,71 +75,86 @@ def _group_deals(deals) -> tuple:
     close_updates — позиции только с ENTRY_OUT (обновляем существующий "open" трейд в БД).
     """
     import MetaTrader5 as mt5
+    # Sort by time so open_time/close_time and the SL/TP "latest wins" below are
+    # deterministic regardless of the order history_deals_get returns them in.
+    sorted_deals = sorted(
+        (d for d in deals if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL)),
+        key=lambda d: d.time,
+    )
     positions: dict = {}
-    for deal in deals:
-        if deal.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
-            continue
-        pid = deal.position_id
-        if pid not in positions:
-            positions[pid] = {"open": None, "close": None}
+    for deal in sorted_deals:
+        pos = positions.setdefault(deal.position_id, {"opens": [], "closes": []})
         if deal.entry == mt5.DEAL_ENTRY_IN:
-            positions[pid]["open"] = deal
+            pos["opens"].append(deal)
         elif deal.entry == mt5.DEAL_ENTRY_OUT:
-            positions[pid]["close"] = deal
+            pos["closes"].append(deal)
 
-    # Build order map for SL/TP (deals don't have sl/tp, orders do)
-    order_map = {}  # order_ticket -> (sl, tp)
-    for deal in deals:
-        if hasattr(deal, 'order') and deal.order:
-            # We'll populate this from history_orders later
-            pass
+    def _vwap(fills):
+        vol = sum(f.volume for f in fills)
+        return (sum(f.price * f.volume for f in fills) / vol) if vol else fills[-1].price
 
     new_trades = []
     close_updates = []
     for pid, pos in positions.items():
-        if pos["open"]:
-            o, c = pos["open"], pos["close"]
-            # Try to get SL/TP from the deal's order
-            sl = None
-            tp = None
-            # Check if deal has sl/tp attributes (some brokers include them)
-            if hasattr(o, 'sl') and o.sl:
-                sl = o.sl
-            if hasattr(o, 'tp') and o.tp:
-                tp = o.tp
-            # If close deal has sl/tp, prefer those (more recent)
-            if c:
-                if hasattr(c, 'sl') and c.sl:
-                    sl = c.sl
-                if hasattr(c, 'tp') and c.tp:
-                    tp = c.tp
+        opens, closes = pos["opens"], pos["closes"]
+        if opens:
+            o0 = opens[0]
+            total_open_vol = sum(o.volume for o in opens)
+            total_close_vol = sum(c.volume for c in closes)
+            # Fully closed only once the closes cover the opened volume. A
+            # partial close (still net long/short) stays "open" until the rest
+            # of the position is closed on a later sync — the 365-day re-pull
+            # then regroups all fills and reports the full close.
+            fully_closed = bool(closes) and total_close_vol >= total_open_vol - 1e-9
+
+            # SL/TP: take the last (most recent) fill that carries one; some
+            # brokers attach sl/tp to deals, most don't (filled from orders).
+            sl = tp = None
+            for d in (*opens, *closes):
+                if getattr(d, "sl", None):
+                    sl = d.sl
+                if getattr(d, "tp", None):
+                    tp = d.tp
+
+            if fully_closed:
+                exit_price = _vwap(closes)
+                profit_loss = sum(c.profit for c in closes)
+                close_time = datetime.fromtimestamp(max(c.time for c in closes), tz=timezone.utc)
+                commission = sum(o.commission or 0 for o in opens) + sum(c.commission or 0 for c in closes)
+                swap = sum(o.swap or 0 for o in opens) + sum(c.swap or 0 for c in closes)
+            else:
+                exit_price = None
+                profit_loss = None
+                close_time = None
+                commission = sum(o.commission or 0 for o in opens)
+                swap = sum(o.swap or 0 for o in opens)
 
             new_trades.append({
-                "symbol": o.symbol,
-                "direction": "buy" if o.type == mt5.DEAL_TYPE_BUY else "sell",
-                "status": "closed" if c else "open",
-                "entry_price": o.price,
-                "exit_price": c.price if c else None,
+                "symbol": o0.symbol,
+                "direction": "buy" if o0.type == mt5.DEAL_TYPE_BUY else "sell",
+                "status": "closed" if fully_closed else "open",
+                "entry_price": _vwap(opens),
+                "exit_price": exit_price,
                 "stop_loss": sl,
                 "take_profit": tp,
-                "lots": o.volume,
-                "profit_loss": c.profit if c else None,
-                "commission": (o.commission or 0) + (c.commission if c else 0),
-                "swap": c.swap if c else 0,
-                "open_time": datetime.fromtimestamp(o.time, tz=timezone.utc),
-                "close_time": datetime.fromtimestamp(c.time, tz=timezone.utc) if c else None,
+                "lots": total_open_vol,
+                "profit_loss": profit_loss,
+                "commission": commission,
+                "swap": swap,
+                "open_time": datetime.fromtimestamp(min(o.time for o in opens), tz=timezone.utc),
+                "close_time": close_time,
                 "mt5_ticket": pid,
             })
-        elif pos["close"]:
-            # Только закрывающий дил — нужно обновить существующий "open" трейд
-            c = pos["close"]
+        elif closes:
+            # Только закрывающие дилы — нужно обновить существующий "open" трейд.
+            # Суммируем все закрытия позиции в одно обновление.
             close_updates.append({
                 "mt5_ticket": pid,
-                "exit_price": c.price,
-                "close_time": datetime.fromtimestamp(c.time, tz=timezone.utc),
-                "profit_loss": c.profit,
-                "commission_extra": c.commission or 0,
-                "swap": c.swap,
+                "exit_price": _vwap(closes),
+                "close_time": datetime.fromtimestamp(max(c.time for c in closes), tz=timezone.utc),
+                "profit_loss": sum(c.profit for c in closes),
+                "commission_extra": sum(c.commission or 0 for c in closes),
+                "swap": sum(c.swap or 0 for c in closes),
             })
     return new_trades, close_updates
 
@@ -249,8 +269,9 @@ def _backfill_close_data(mt5, db, account_id: int, name: str):
     if not deals:
         return
 
-    # Build map: position_id → latest closing deal (any non-IN entry type)
-    close_map: dict = {}
+    # Aggregate ALL closing deals per position (any non-IN entry type), so a
+    # position closed in several fills is summed rather than reduced to one.
+    close_agg: dict = {}
     for d in sorted(deals, key=lambda x: x.time):
         if d.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
             continue
@@ -258,20 +279,33 @@ def _backfill_close_data(mt5, db, account_id: int, name: str):
             continue  # skip opening deals
         if not d.position_id:
             continue
-        # Closing deal (OUT, INOUT, OUT_BY, or any non-IN type)
-        close_map[d.position_id] = d
+        a = close_agg.setdefault(d.position_id, {
+            "vol": 0.0, "profit": 0.0, "commission": 0.0, "swap": 0.0,
+            "exit_num": 0.0, "last_time": d.time,
+        })
+        a["vol"] += d.volume
+        a["profit"] += d.profit
+        a["commission"] += d.commission or 0
+        a["swap"] += d.swap or 0
+        a["exit_num"] += d.price * d.volume     # for volume-weighted exit
+        a["last_time"] = max(a["last_time"], d.time)
 
     fixed = 0
     for trade in open_trades:
-        c = close_map.get(trade.mt5_ticket)
-        if not c:
+        a = close_agg.get(trade.mt5_ticket)
+        if not a:
+            continue
+        # Don't close a position whose closing deals don't cover the opened
+        # volume — it's a genuine partial close, still net open (matches
+        # _group_deals). Only enforce when we know the opened volume.
+        if (trade.lots or 0) > 0 and a["vol"] < (trade.lots or 0) - 1e-9:
             continue
         trade.status = TradeStatus.closed
-        trade.exit_price = c.price
-        trade.close_time = datetime.fromtimestamp(c.time, tz=timezone.utc)
-        trade.profit_loss = c.profit
-        trade.commission = (trade.commission or 0) + (c.commission or 0)
-        trade.swap = c.swap or 0
+        trade.exit_price = (a["exit_num"] / a["vol"]) if a["vol"] else trade.exit_price
+        trade.close_time = datetime.fromtimestamp(a["last_time"], tz=timezone.utc)
+        trade.profit_loss = a["profit"]
+        trade.commission = (trade.commission or 0) + a["commission"]
+        trade.swap = a["swap"]
         fixed += 1
 
     if fixed:
@@ -800,35 +834,40 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
 
     last_synced: dict = {}
 
-    logger.info(f"[sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
-    _update_status(state="syncing", current_account="starting...", accounts_done=0, accounts_total=len(account_ids), account_errors={})
+    # Serialize over the single shared MT5 terminal: block until any in-flight
+    # sync (another user, a double-click, or sync-all overlapping a connect)
+    # releases it. Without this two runs switch the terminal login under each
+    # other and cross-attribute deals to the wrong account.
+    with _terminal_lock:
+        logger.info(f"[sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
+        _update_status(state="syncing", current_account="starting...", accounts_done=0, accounts_total=len(account_ids), account_errors={})
 
-    for i, aid in enumerate(account_ids):
-        db = SessionLocal()
+        for i, aid in enumerate(account_ids):
+            db = SessionLocal()
+            try:
+                account = db.query(Account).filter(Account.id == aid).first()
+                if not account:
+                    logger.warning(f"[sync] Account id={aid} not found, skipping")
+                    continue
+                _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids))
+                _sync_one(mt5, db, account, last_synced)
+                _notify(user_id or account.user_id, "all")
+            except Exception as e:
+                logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
+                sentry_sdk.capture_exception(e)
+                with _status_lock:
+                    sync_status["account_errors"][aid] = str(e)
+                _notify(user_id or (account.user_id if account else 0), "accounts")
+            finally:
+                db.close()
+
         try:
-            account = db.query(Account).filter(Account.id == aid).first()
-            if not account:
-                logger.warning(f"[sync] Account id={aid} not found, skipping")
-                continue
-            _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids))
-            _sync_one(mt5, db, account, last_synced)
-            _notify(user_id or account.user_id, "all")
-        except Exception as e:
-            logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
-            sentry_sdk.capture_exception(e)
-            with _status_lock:
-                sync_status["account_errors"][aid] = str(e)
-            _notify(user_id or (account.user_id if account else 0), "accounts")
-        finally:
-            db.close()
+            mt5.shutdown()
+        except Exception:
+            pass
 
-    try:
-        mt5.shutdown()
-    except Exception:
-        pass
-
-    logger.info(f"[sync] Finished")
-    _update_status(state="idle", current_account=None)
+        logger.info(f"[sync] Finished")
+        _update_status(state="idle", current_account=None)
 
 
 def force_sync():
