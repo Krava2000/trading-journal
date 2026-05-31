@@ -460,13 +460,26 @@ def _kill_mt5():
         pass
 
 
+def _verify_account(mt5, login: int, name: str) -> bool:
+    """Confirm the terminal is actually logged into the requested account.
+    ``login()`` can report success without switching (stale attach / broker
+    hiccup); ``terminal_info().connected`` only proves broker connectivity, not
+    account identity. Without this guard the sync could fetch another account's
+    deal history and cross-attribute it."""
+    ai = mt5.account_info()
+    if not ai or ai.login != login:
+        logger.error(f"[{name}] Wrong account after login: got {getattr(ai, 'login', None)}, want {login}")
+        return False
+    return True
+
+
 def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) -> bool:
     """Ensure MT5 terminal is running, connected, and logged into the right account.
     Uses native timeout parameters. Kills and restarts terminal if stuck."""
     import time
 
-    INIT_TIMEOUT = 3000    # ms
-    LOGIN_TIMEOUT = 3000   # ms
+    INIT_TIMEOUT = 10000   # ms — attaching to a running terminal; 3s was too
+    LOGIN_TIMEOUT = 10000  # ms   tight and forced needless force-kill restarts
 
     # Attempt 1: connect to running terminal
     logger.info(f"[{name}] Connecting to MT5 terminal...")
@@ -479,13 +492,16 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
             # Terminal is live — just login to switch account
             logger.info(f"[{name}] Terminal connected, logging in...")
             if mt5.login(login, password=password, server=server, timeout=LOGIN_TIMEOUT):
-                logger.info(f"[{name}] Login OK")
-                return True
-            logger.warning(f"[{name}] Login failed: {mt5.last_error()}")
+                if _verify_account(mt5, login, name):
+                    logger.info(f"[{name}] Login OK")
+                    return True
+                logger.warning(f"[{name}] Login reported success but wrong account, will restart")
+            else:
+                logger.warning(f"[{name}] Login failed: {mt5.last_error()}")
         else:
             logger.warning(f"[{name}] Terminal not connected (dialog?), will restart")
 
-    # Attempt 2: kill terminal and restart with credentials
+    # Attempt 2: kill terminal and restart, then switch account.
     logger.info(f"[{name}] Killing MT5 terminal for clean restart...")
     try:
         mt5.shutdown()
@@ -494,21 +510,40 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
     _kill_mt5()
     time.sleep(2)
 
-    logger.info(f"[{name}] Starting MT5 with credentials (login={login}, server={server})...")
-    ok = mt5.initialize(login=login, password=password, server=server, timeout=5000)
+    # Boot the terminal FIRST with a generous timeout, THEN login. A cold launch
+    # after a force-kill routinely needs >5s just to spin up the process and open
+    # the IPC pipe; cramming boot+connect+login into one short initialize() call
+    # is what produced the (-10005, 'IPC timeout') failures — it timed out before
+    # the password was ever checked. Splitting the stages also keeps the logs
+    # unambiguous: a boot problem fails here, a bad password fails at Login below.
+    logger.info(f"[{name}] Starting MT5 terminal...")
+    ok = False
+    for attempt in range(2):
+        ok = mt5.initialize(timeout=30000)
+        if ok:
+            break
+        logger.warning(f"[{name}] initialize() attempt {attempt + 1} failed: {mt5.last_error()}, retrying...")
+        time.sleep(3)
     if not ok:
         logger.error(f"[{name}] MT5 initialize failed after restart: {mt5.last_error()}")
         return False
 
-    # Verify connection
+    logger.info(f"[{name}] Logging in (login={login}, server={server})...")
+    if not mt5.login(login, password=password, server=server, timeout=15000):
+        logger.error(f"[{name}] Login failed after restart: {mt5.last_error()}")
+        return False
+
+    # Verify the terminal actually connected to the broker for this account.
     ti = mt5.terminal_info()
     if not ti or not ti.connected:
-        logger.warning(f"[{name}] Terminal started but not connected, waiting...")
+        logger.warning(f"[{name}] Logged in but not connected yet, waiting...")
         time.sleep(3)
         ti = mt5.terminal_info()
-
     if not ti or not ti.connected:
         logger.error(f"[{name}] Terminal still not connected after restart")
+        return False
+
+    if not _verify_account(mt5, login, name):
         return False
 
     logger.info(f"[{name}] Terminal ready after restart")

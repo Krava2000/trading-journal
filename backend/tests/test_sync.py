@@ -226,7 +226,9 @@ def test_sync_one_succeeds_on_good_login():
     mock_mt5.initialize.return_value = True
     mock_mt5.terminal_info.return_value = MagicMock(connected=True)
     mock_mt5.login.return_value = True
-    mock_mt5.account_info.return_value = MagicMock(balance=10000, equity=10000)
+    # account_info().login must match the requested login — _ensure_mt5_ready now
+    # asserts the terminal is on the right account after login.
+    mock_mt5.account_info.return_value = MagicMock(balance=10000, equity=10000, login=12345)
     mock_mt5.history_deals_get.return_value = []
 
     mock_account = MagicMock()
@@ -247,7 +249,7 @@ def test_sync_one_succeeds_on_good_login():
                 with patch("backend.mt5_sync._upload_cancelled", return_value=0):
                     result = _sync_one(mock_mt5, mock_db, mock_account, {})
     assert result == 0
-    mock_mt5.login.assert_called_once_with(12345, password="decrypted_pwd", server="TestServer", timeout=3000)
+    mock_mt5.login.assert_called_once_with(12345, password="decrypted_pwd", server="TestServer", timeout=10000)
 
 
 # ── Feature request endpoint ────────────────────────────────────────────────
