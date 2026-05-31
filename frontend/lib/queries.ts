@@ -821,7 +821,8 @@ export function useAdminUpdateTicketStatus() {
 export function useSubmitCryptoPayment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (tx_hash: string) => api.post("/crypto/submit", { tx_hash }).then((r) => r.data),
+    mutationFn: ({ tx_hash, period }: { tx_hash: string; period: string }) =>
+      api.post("/crypto/submit", { tx_hash, period }).then((r) => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["crypto", "my-payments"] }); },
   });
 }
@@ -829,7 +830,7 @@ export function useSubmitCryptoPayment() {
 export function useAdminPendingCrypto() {
   return useQuery({
     queryKey: ["admin", "crypto", "pending"],
-    queryFn: () => api.get("/crypto/admin/pending").then((r) => r.data as { id: number; user_id: number; username: string; email: string; amount: number; currency: string; network: string; tx_hash: string; plan: string; plan_duration_days: number; created_at: string }[]),
+    queryFn: () => api.get("/crypto/admin/pending").then((r) => r.data as { id: number; user_id: number; username: string; email: string; amount: number; currency: string; network: string; tx_hash: string; plan: string; plan_duration_days: number; duration_label: string; created_at: string }[]),
   });
 }
 

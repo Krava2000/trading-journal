@@ -30,8 +30,16 @@ from ..email_service import send_email
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/crypto", tags=["crypto"])
 
-ANNUAL_PRICE_USDT = 129.0
-ANNUAL_DURATION_DAYS = 365
+# Crypto plan catalogue: billing period → price (USDT) + duration + human label.
+# Prices mirror the landing page; durations are fixed-day one-off grants (no auto-renew).
+# Plan is always "pro" — only the duration differs (same model as Stripe, where all three
+# prices map to "pro").
+CRYPTO_PLANS = {
+    "month": {"amount": 15.0,  "days": 30,  "label": "1 month"},
+    "6mo":   {"amount": 79.0,  "days": 182, "label": "6 months"},
+    "12mo":  {"amount": 129.0, "days": 365, "label": "12 months"},
+}
+DEFAULT_CRYPTO_PERIOD = "12mo"
 
 # ─── Validation ────────────────────────────────────────────────────────────
 
@@ -45,25 +53,50 @@ def _validate_tx_hash(tx_hash: str) -> str:
     return tx_hash
 
 
+def _resolve_plan(period: str) -> dict:
+    """Look up a crypto plan by period key, or raise 400 for an unknown period."""
+    plan = CRYPTO_PLANS.get(period)
+    if not plan:
+        raise HTTPException(status_code=400, detail="Invalid plan period")
+    return plan
+
+
+def _duration_label(days: int) -> str:
+    """Human label for a stored duration (e.g. 365 → '12 months')."""
+    for plan in CRYPTO_PLANS.values():
+        if plan["days"] == days:
+            return plan["label"]
+    return f"{days} days"
+
+
 # ─── User endpoints ───────────────────────────────────────────────────────
 
 @router.get("/info")
-def crypto_info(user: User = Depends(get_current_user)):
-    """Return wallet address and amount for USDT payment."""
+def crypto_info(period: str = DEFAULT_CRYPTO_PERIOD, user: User = Depends(get_current_user)):
+    """Return wallet address and amount for USDT payment for the requested period."""
     if not settings.CRYPTO_WALLET_ADDRESS:
         raise HTTPException(status_code=503, detail="Crypto payments not configured")
+    plan = _resolve_plan(period)
     return {
         "wallet_address": settings.CRYPTO_WALLET_ADDRESS,
-        "amount": ANNUAL_PRICE_USDT,
+        "amount": plan["amount"],
         "currency": "USDT",
         "network": "TRC-20",
         "plan": "pro",
-        "duration": "12 months",
+        "period": period,
+        "duration": plan["label"],
+        "duration_days": plan["days"],
+        # Full catalogue so the UI can show every period's price without extra round-trips.
+        "plans": {
+            key: {"amount": p["amount"], "duration": p["label"], "duration_days": p["days"]}
+            for key, p in CRYPTO_PLANS.items()
+        },
     }
 
 
 class SubmitTxRequest(BaseModel):
     tx_hash: str = Field(max_length=128)
+    period: str = Field(default=DEFAULT_CRYPTO_PERIOD)
 
 
 @router.post("/submit")
@@ -76,6 +109,7 @@ def submit_payment(
     check_not_demo(user)
 
     tx_hash = _validate_tx_hash(body.tx_hash)
+    plan = _resolve_plan(body.period)
 
     # Rate limit: max 3 submissions per hour
     one_hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -93,12 +127,12 @@ def submit_payment(
 
     payment = CryptoPayment(
         user_id=user.id,
-        amount=ANNUAL_PRICE_USDT,
+        amount=plan["amount"],
         currency="USDT",
         network="TRC-20",
         tx_hash=tx_hash,
         plan="pro",
-        plan_duration_days=ANNUAL_DURATION_DAYS,
+        plan_duration_days=plan["days"],
     )
     db.add(payment)
     try:
@@ -128,6 +162,7 @@ def my_payments(
             "id": p.id,
             "amount": p.amount,
             "currency": p.currency,
+            "duration_label": _duration_label(p.plan_duration_days),
             "tx_hash": p.tx_hash,
             "status": p.status,
             "admin_note": p.admin_note if p.status == "rejected" else None,
@@ -161,6 +196,7 @@ def admin_pending(
             "tx_hash": p.tx_hash,
             "plan": p.plan,
             "plan_duration_days": p.plan_duration_days,
+            "duration_label": _duration_label(p.plan_duration_days),
             "created_at": p.created_at.isoformat() if p.created_at else None,
         }
         for p in payments
@@ -277,15 +313,20 @@ def _notify_admin(user: User, payment: CryptoPayment):
 
     safe_name = html_mod.escape(user.username)
     safe_email = html_mod.escape(user.email)
-    subject = f"New USDT payment — @{user.username} ({payment.amount} USDT)"
+    duration_label = _duration_label(payment.plan_duration_days)
+    subject = f"New USDT payment — @{user.username} ({payment.amount} USDT, {duration_label})"
     html = f"""
     <div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">
       <h2 style="color:#8b5cf6">New Crypto Payment</h2>
+      <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:14px 16px;margin:8px 0 16px">
+        <p style="margin:0;color:#6b7280;font-size:12px">Requested plan — verify the on-chain amount matches before confirming</p>
+        <p style="margin:4px 0 0;font-size:18px"><strong>{payment.plan.upper()} · {duration_label} · {payment.amount} {payment.currency}</strong></p>
+      </div>
       <table style="width:100%;border-collapse:collapse">
         <tr><td style="padding:6px 0;color:#888">User</td><td style="padding:6px 0"><strong>@{safe_name}</strong> ({safe_email})</td></tr>
-        <tr><td style="padding:6px 0;color:#888">Amount</td><td style="padding:6px 0"><strong>{payment.amount} {payment.currency}</strong> ({payment.network})</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Requested amount</td><td style="padding:6px 0"><strong>{payment.amount} {payment.currency}</strong> ({payment.network})</td></tr>
         <tr><td style="padding:6px 0;color:#888">TX Hash</td><td style="padding:6px 0;word-break:break-all"><code>{payment.tx_hash}</code></td></tr>
-        <tr><td style="padding:6px 0;color:#888">Plan</td><td style="padding:6px 0">{payment.plan} ({payment.plan_duration_days} days)</td></tr>
+        <tr><td style="padding:6px 0;color:#888">Plan</td><td style="padding:6px 0">{payment.plan} · {duration_label} ({payment.plan_duration_days} days)</td></tr>
       </table>
       <p style="margin-top:16px">
         <a href="https://tronscan.org/#/transaction/{payment.tx_hash}"

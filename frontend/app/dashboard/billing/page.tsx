@@ -27,13 +27,14 @@ export default function BillingPage() {
   // and manual confirmation is pending — instead of silently closing the modal.
   const [cryptoSubmittedModal, setCryptoSubmittedModal] = useState(false);
   const [cryptoInfo, setCryptoInfo] = useState<{ wallet_address: string; amount: number } | null>(null);
-  const [myPayments, setMyPayments] = useState<{ id: number; tx_hash: string; status: string; admin_note?: string }[]>([]);
+  const [myPayments, setMyPayments] = useState<{ id: number; tx_hash: string; status: string; admin_note?: string; amount?: number; currency?: string; duration_label?: string }[]>([]);
   const submitCrypto = useSubmitCryptoPayment();
 
-  // Fetch crypto info only when user clicks upgrade — returns true if crypto available
+  // Fetch crypto info only when user clicks upgrade — returns true if crypto available.
+  // The amount is period-specific, so pass the currently selected billing period.
   const loadCryptoInfo = async (): Promise<boolean> => {
     try {
-      const res = await api.get("/crypto/info");
+      const res = await api.get("/crypto/info", { params: { period: billingPeriod } });
       setCryptoInfo(res.data);
       const payments = await api.get("/crypto/my-payments");
       setMyPayments(payments.data);
@@ -43,6 +44,14 @@ export default function BillingPage() {
       return false;
     }
   };
+
+  // Human label for the selected period, used in the crypto pay step + confirmations
+  // so the user (and the recorded payment) clearly reflect what was requested.
+  const cryptoPeriodLabel = billingPeriod === "month"
+    ? t("billing.cryptoPeriodMonth")
+    : billingPeriod === "6mo"
+    ? t("billing.cryptoPeriod6mo")
+    : t("billing.cryptoPeriod12mo");
 
   useEffect(() => {
     api.post("/billing/sync").then(() => {
@@ -264,35 +273,21 @@ export default function BillingPage() {
                   </div>
                 </button>
 
-                {/* Crypto option */}
-                {billingPeriod === "12mo" ? (
-                  <button
-                    onClick={() => setCryptoStep("pay")}
-                    className="w-full text-left p-4 rounded-xl border border-border hover:border-violet-500/50 hover:bg-violet-500/5 transition-colors group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
-                        <span className="text-violet-400 font-bold text-sm">₮</span>
-                      </div>
-                      <div>
-                        <p className="font-medium group-hover:text-violet-400 transition-colors">{t("billing.payCrypto")}</p>
-                        <p className="text-xs text-muted-foreground">{t("billing.payCryptoDesc")}</p>
-                      </div>
+                {/* Crypto option — available for every billing period */}
+                <button
+                  onClick={() => setCryptoStep("pay")}
+                  className="w-full text-left p-4 rounded-xl border border-border hover:border-violet-500/50 hover:bg-violet-500/5 transition-colors group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
+                      <span className="text-violet-400 font-bold text-sm">₮</span>
                     </div>
-                  </button>
-                ) : (
-                  <div className="w-full p-4 rounded-xl border border-border opacity-40">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                        <span className="text-muted-foreground font-bold text-sm">₮</span>
-                      </div>
-                      <div>
-                        <p className="font-medium">{t("billing.payCrypto")}</p>
-                        <p className="text-xs text-muted-foreground">{t("billing.payCryptoAnnual")}</p>
-                      </div>
+                    <div>
+                      <p className="font-medium group-hover:text-violet-400 transition-colors">{t("billing.payCrypto")}</p>
+                      <p className="text-xs text-muted-foreground">{t("billing.payCryptoDesc")}</p>
                     </div>
                   </div>
-                )}
+                </button>
               </div>
             ) : (
               /* Crypto pay step */
@@ -304,7 +299,14 @@ export default function BillingPage() {
                   </button>
                 </div>
 
-                <p className="text-sm text-muted-foreground">{t("billing.cryptoDesc", { amount: String(cryptoInfo?.amount ?? 129) })}</p>
+                {/* Requested plan — kept explicit so the user pays the right amount for
+                    the period they chose, and so the recorded payment matches it. */}
+                <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 px-3 py-2.5">
+                  <p className="text-xs text-muted-foreground">{t("billing.cryptoRequested")}</p>
+                  <p className="font-semibold mt-0.5">{t("landing.planPremium")} · {cryptoPeriodLabel} · <span className="text-violet-400">{cryptoInfo?.amount ?? 129} USDT</span></p>
+                </div>
+
+                <p className="text-sm text-muted-foreground">{t("billing.cryptoDesc", { amount: String(cryptoInfo?.amount ?? 129), period: cryptoPeriodLabel })}</p>
 
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">{t("billing.cryptoWallet")}</p>
@@ -335,7 +337,7 @@ export default function BillingPage() {
                         const hash = txHash.trim();
                         if (!/^[a-fA-F0-9]{64}$/.test(hash)) { setTxError(t("billing.cryptoInvalidHash")); return; }
                         setTxError("");
-                        submitCrypto.mutate(hash, {
+                        submitCrypto.mutate({ tx_hash: hash, period: billingPeriod }, {
                           onSuccess: () => {
                             setTxHash("");
                             setShowPaymentModal(false);
@@ -357,9 +359,14 @@ export default function BillingPage() {
                 {myPayments.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-border">
                     {myPayments.map((p) => (
-                      <div key={p.id} className="flex items-center justify-between text-sm">
-                        <span className="font-mono text-xs text-muted-foreground">{p.tx_hash.slice(0, 12)}...{p.tx_hash.slice(-8)}</span>
-                        <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${
+                      <div key={p.id} className="flex items-center justify-between text-sm gap-2">
+                        <div className="min-w-0">
+                          <span className="font-mono text-xs text-muted-foreground">{p.tx_hash.slice(0, 12)}...{p.tx_hash.slice(-8)}</span>
+                          {p.amount != null && (
+                            <span className="block text-[11px] text-muted-foreground">{p.amount} {p.currency || "USDT"}{p.duration_label ? ` · ${p.duration_label}` : ""}</span>
+                          )}
+                        </div>
+                        <span className={`shrink-0 text-xs font-bold px-1.5 py-0.5 rounded ${
                           p.status === "confirmed" ? "bg-green-500/20 text-green-400" :
                           p.status === "rejected" ? "bg-red-500/20 text-red-400" :
                           "bg-yellow-500/20 text-yellow-400"
@@ -389,6 +396,9 @@ export default function BillingPage() {
             <div className="flex flex-col items-center text-center space-y-3">
               <CheckCircle size={48} className="text-green-400" />
               <h3 className="font-semibold text-lg">{t("billing.cryptoSubmittedTitle")}</h3>
+              <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 px-3 py-1.5 text-sm font-medium">
+                {t("landing.planPremium")} · {cryptoPeriodLabel} · <span className="text-violet-400">{cryptoInfo?.amount ?? 129} USDT</span>
+              </div>
               <p className="text-sm text-muted-foreground">{t("billing.cryptoSubmittedDesc")}</p>
               <Button onClick={() => setCryptoSubmittedModal(false)} className="w-full mt-2">
                 {t("billing.cryptoSubmittedClose")}

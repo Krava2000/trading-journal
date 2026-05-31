@@ -46,6 +46,27 @@ class TestCryptoInfo:
         resp = client.get("/api/crypto/info", headers=auth_headers)
         assert resp.status_code == 503
 
+    @patch("backend.config.settings.CRYPTO_WALLET_ADDRESS", "TTestWalletAddress123")
+    @pytest.mark.parametrize("period,amount,days", [
+        ("month", 15.0, 30),
+        ("6mo", 79.0, 182),
+        ("12mo", 129.0, 365),
+    ])
+    def test_info_per_period(self, client, auth_headers, period, amount, days):
+        resp = client.get(f"/api/crypto/info?period={period}", headers=auth_headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["amount"] == amount
+        assert data["duration_days"] == days
+        assert data["period"] == period
+        # Full catalogue is always returned so the UI can show every period's price.
+        assert set(data["plans"].keys()) == {"month", "6mo", "12mo"}
+
+    @patch("backend.config.settings.CRYPTO_WALLET_ADDRESS", "TTestWalletAddress123")
+    def test_info_invalid_period(self, client, auth_headers):
+        resp = client.get("/api/crypto/info?period=lifetime", headers=auth_headers)
+        assert resp.status_code == 400
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Submit payment
@@ -83,6 +104,38 @@ class TestSubmitPayment:
             assert resp.status_code == 200
         resp = client.post("/api/crypto/submit", json={"tx_hash": "f" * 64}, headers=auth_headers)
         assert resp.status_code == 429
+
+    @patch("backend.routers.crypto_billing._notify_admin")
+    @pytest.mark.parametrize("period,amount,days", [
+        ("month", 15.0, 30),
+        ("6mo", 79.0, 182),
+        ("12mo", 129.0, 365),
+    ])
+    def test_submit_records_requested_period(self, mock_notify, client, auth_headers, period, amount, days):
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX, "period": period}, headers=auth_headers)
+        assert resp.status_code == 200
+        db = TestSession()
+        from backend.models import CryptoPayment
+        p = db.query(CryptoPayment).filter(CryptoPayment.tx_hash == VALID_TX).first()
+        assert p.amount == amount
+        assert p.plan_duration_days == days
+        assert p.plan == "pro"
+        db.close()
+
+    @patch("backend.routers.crypto_billing._notify_admin")
+    def test_submit_defaults_to_annual(self, mock_notify, client, auth_headers):
+        # No period ⇒ backward-compatible annual plan.
+        client.post("/api/crypto/submit", json={"tx_hash": VALID_TX}, headers=auth_headers)
+        db = TestSession()
+        from backend.models import CryptoPayment
+        p = db.query(CryptoPayment).filter(CryptoPayment.tx_hash == VALID_TX).first()
+        assert p.amount == 129.0
+        assert p.plan_duration_days == 365
+        db.close()
+
+    def test_submit_invalid_period(self, client, auth_headers):
+        resp = client.post("/api/crypto/submit", json={"tx_hash": VALID_TX, "period": "lifetime"}, headers=auth_headers)
+        assert resp.status_code == 400
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -166,6 +219,30 @@ class TestAdminConfirm:
         from backend.models import Subscription
         sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
         expected_end = before + timedelta(days=365)
+        assert abs((sub.current_period_end.replace(tzinfo=timezone.utc) - expected_end).total_seconds()) < 10
+        db.close()
+
+    @patch("backend.routers.crypto_billing._notify_admin")
+    def test_confirm_uses_requested_duration(self, mock_notify, client, admin_headers):
+        """A 6-month payment must activate the subscription for ~182 days, not the annual default."""
+        db = TestSession()
+        from backend.models import CryptoPayment, User
+        user = db.query(User).filter(User.username == "admin").first()
+        user_id = user.id
+        payment = CryptoPayment(user_id=user_id, amount=79.0, currency="USDT", network="TRC-20",
+                                tx_hash=VALID_TX, plan="pro", plan_duration_days=182)
+        db.add(payment)
+        db.commit()
+        payment_id = payment.id
+        db.close()
+
+        before = datetime.now(timezone.utc)
+        client.post(f"/api/crypto/admin/{payment_id}/confirm", headers=admin_headers)
+
+        db = TestSession()
+        from backend.models import Subscription
+        sub = db.query(Subscription).filter(Subscription.user_id == user_id).first()
+        expected_end = before + timedelta(days=182)
         assert abs((sub.current_period_end.replace(tzinfo=timezone.utc) - expected_end).total_seconds()) < 10
         db.close()
 

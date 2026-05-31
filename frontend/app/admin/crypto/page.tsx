@@ -32,12 +32,9 @@ export default function AdminCryptoPage() {
           {payments.map((p) => (
             <Card key={p.id}>
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-medium">@{p.username} <span className="text-muted-foreground font-normal">({p.email})</span></p>
-                    <p className="text-sm text-muted-foreground mt-0.5">
-                      {p.amount} {p.currency} ({p.network}) &middot; {p.plan} &middot; {p.plan_duration_days} days
-                    </p>
                     <p className="text-xs text-muted-foreground mt-1">
                       {new Date(p.created_at).toLocaleString()}
                     </p>
@@ -50,6 +47,17 @@ export default function AdminCryptoPage() {
                   >
                     TRONSCAN <ExternalLink size={12} />
                   </a>
+                </div>
+
+                {/* Requested plan — verify the on-chain amount on TRONSCAN matches this
+                    before confirming (a user could request 12mo but only send 1mo's worth). */}
+                <div className="rounded-lg border border-violet-500/30 bg-violet-500/5 px-3 py-2">
+                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Requested — verify amount on-chain</p>
+                  <p className="font-semibold mt-0.5">
+                    {p.plan.toUpperCase()} &middot; {p.duration_label || `${p.plan_duration_days} days`} &middot;{" "}
+                    <span className="text-violet-400">{p.amount} {p.currency}</span>
+                    <span className="text-muted-foreground font-normal"> ({p.network})</span>
+                  </p>
                 </div>
 
                 <div className="bg-muted/50 rounded-lg px-3 py-2">
