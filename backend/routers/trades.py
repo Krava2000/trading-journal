@@ -1392,6 +1392,11 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     # user can clear a notes/setup/emotion/… value. `exclude_none` would
     # silently drop those and the cleared value would re-appear on reload.
     update_data = data.model_dump(exclude_unset=True)
+    # Reassigning a trade to a different account is allowed from the edit
+    # modal, but only to an account the caller owns — otherwise a user could
+    # move a trade onto someone else's book.
+    if "account_id" in update_data and update_data["account_id"] not in user_account_ids:
+        raise HTTPException(status_code=404, detail="Account not found")
     if "notes" in update_data:
         old_bytes = len((trade.notes or "").encode("utf-8"))
         new_bytes = len((update_data["notes"] or "").encode("utf-8"))

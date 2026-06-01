@@ -210,6 +210,17 @@ class TradeCreate(BaseModel):
         return v
 
 class TradeUpdate(BaseModel):
+    # The edit modal lets the user change every core field, not just the
+    # outcome columns. These were historically absent here, so Pydantic
+    # silently dropped them and edits to account/symbol/direction/entry/
+    # lots/open_time never persisted (the close_time edit worked because it
+    # was the one field that happened to be declared).
+    account_id: Optional[int] = None
+    symbol: Optional[str] = Field(None, max_length=50)
+    direction: Optional[TradeDirection] = None
+    entry_price: Optional[float] = Field(None, gt=0)
+    lots: Optional[float] = Field(None, gt=0)
+    open_time: Optional[datetime] = None
     exit_price: Optional[float] = None
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None

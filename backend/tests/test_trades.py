@@ -93,6 +93,64 @@ def test_update_trade_omitted_field_is_preserved(client, auth_headers, trade):
     assert r.json()["profit_loss"] == 42.0
 
 
+def test_update_trade_open_time_persists(client, auth_headers, trade):
+    """Regression: editing a trade's open_time via PATCH must persist.
+    TradeUpdate originally omitted open_time, so Pydantic silently dropped
+    the field and the edit modal's time change never reached the DB."""
+    r = client.patch(
+        f"/api/trades/{trade['id']}",
+        json={"open_time": "2026-02-20T08:30:00", "close_time": "2026-02-20T09:45:00"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    # Reload confirms the DB, not just the response object.
+    body = client.get(f"/api/trades/{trade['id']}", headers=auth_headers).json()
+    assert body["open_time"][:16] == "2026-02-20T08:30"
+    assert body["close_time"][:16] == "2026-02-20T09:45"
+
+
+def test_update_trade_core_fields_persist(client, auth_headers, trade):
+    """The edit modal sends symbol/direction/entry_price/lots on every save —
+    all were missing from TradeUpdate and silently dropped."""
+    r = client.patch(
+        f"/api/trades/{trade['id']}",
+        json={"symbol": "XAUUSD", "direction": "sell", "entry_price": 1950.5, "lots": 2.5},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    body = client.get(f"/api/trades/{trade['id']}", headers=auth_headers).json()
+    assert body["symbol"] == "XAUUSD"
+    assert body["direction"] == "sell"
+    assert body["entry_price"] == 1950.5
+    assert body["lots"] == 2.5
+
+
+def test_update_trade_reassign_account(client, auth_headers, account, trade):
+    """Editing the account selector must move the trade to the chosen account."""
+    second = client.post(
+        "/api/accounts/",
+        json={"name": "Second", "initial_balance": 5000.0, "account_type": "real", "currency": "USD"},
+        headers=auth_headers,
+    ).json()
+    r = client.patch(f"/api/trades/{trade['id']}", json={"account_id": second["id"]}, headers=auth_headers)
+    assert r.status_code == 200
+    body = client.get(f"/api/trades/{trade['id']}", headers=auth_headers).json()
+    assert body["account_id"] == second["id"]
+
+
+def test_update_trade_rejects_unowned_account(client, auth_headers, trade):
+    """A trade may not be reassigned to an account the caller doesn't own —
+    that would be an IDOR letting a user dump a trade onto someone else's book."""
+    r = client.patch(f"/api/trades/{trade['id']}", json={"account_id": 999999}, headers=auth_headers)
+    assert r.status_code == 404
+
+
+def test_update_trade_rejects_nonpositive_entry(client, auth_headers, trade):
+    """entry_price/lots keep the same gt=0 guard as create."""
+    r = client.patch(f"/api/trades/{trade['id']}", json={"entry_price": 0}, headers=auth_headers)
+    assert r.status_code == 422
+
+
 def test_delete_trade(client, auth_headers, trade):
     resp = client.delete(f"/api/trades/{trade['id']}", headers=auth_headers)
     assert resp.status_code == 204
