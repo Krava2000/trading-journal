@@ -58,7 +58,6 @@ class RateLimiter:
 #     multiple broker statements rarely runs more than a handful per hour.
 trade_create_limiter = RateLimiter(max_attempts=60, window_seconds=60)
 trade_import_limiter = RateLimiter(max_attempts=10, window_seconds=3600)
-backup_import_limiter = RateLimiter(max_attempts=3, window_seconds=3600)
 # Image uploads (trade screenshots + journal images). Generous for a heavy
 # journaling session that pastes many screenshots, but stops an upload flood
 # that would fill the disk or hammer the synchronous PIL decode path.

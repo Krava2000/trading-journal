@@ -2,9 +2,8 @@
 
 Covers:
   - Free-plan trade-count cap (FREE_TRADE_LIMIT) on POST /trades/ + imports.
-  - Per-user rate limits on POST /trades/, /trades/import-csv, /backup/import.
+  - Per-user rate limits on POST /trades/, /trades/import-csv.
   - Per-import row cap (MAX_ROWS_PER_IMPORT).
-  - Demo-user 403 on /backup/import (newly added gate).
   - Idempotent retry behavior when cap is full (must still succeed).
 
 These exercise security-contract surfaces — without them, a future refactor
@@ -13,9 +12,7 @@ it.
 """
 from __future__ import annotations
 
-import io
 import json
-import zipfile
 from datetime import datetime, timezone
 
 import pytest
@@ -273,50 +270,3 @@ def test_import_mapped_rejects_oversized_csv(client, free_auth):
     if resp.status_code == 400:
         # When it's our row-cap that fires, the message mentions the limit.
         assert "too large" in resp.json()["detail"].lower() or str(MAX_ROWS_PER_IMPORT) in resp.json()["detail"]
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Demo-user backup gate
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-def test_demo_user_cannot_import_backup(client, monkeypatch):
-    """The demo account is read-only. /backup/import didn't have a
-    check_not_demo guard until this diff — this test pins the new gate.
-
-    Can't register as ``demo`` directly (reserved at /auth/register to
-    protect the demo-seed slot), so we register normally and widen
-    ``DEMO_USERNAMES`` for this one test."""
-    resp = client.post(
-        "/api/auth/register",
-        json={"email": "demo@test.com", "username": "demouser", "password": "secret1234"},
-    )
-    assert resp.status_code == 201, resp.text
-    resp = client.post(
-        "/api/auth/login",
-        json={"username": "demouser", "password": "secret1234"},
-    )
-    assert resp.status_code == 200, resp.text
-    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
-
-    # Temporarily mark ``demouser`` as a demo account. ``check_not_demo``
-    # reads ``DEMO_USERNAMES`` (module-level set) each call, so the
-    # monkeypatched value applies immediately.
-    from backend import auth as auth_module
-
-    monkeypatch.setattr(auth_module, "DEMO_USERNAMES", {"demo", "demo_en", "demouser"})
-
-    # Minimal valid ZIP so we get past structural checks and reach the
-    # auth/demo gate.
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("data.json", json.dumps({"accounts": [], "trades": []}))
-    buf.seek(0)
-
-    resp = client.post(
-        "/api/backup/import",
-        files={"file": ("backup.zip", buf.read(), "application/zip")},
-        headers=headers,
-    )
-    assert resp.status_code == 403
-    assert "demo" in resp.json()["detail"].lower()

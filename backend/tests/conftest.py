@@ -82,7 +82,6 @@ def reset_rate_limiters():
     from backend.rate_limit import (
         trade_create_limiter,
         trade_import_limiter,
-        backup_import_limiter,
         image_upload_limiter,
         heavy_read_limiter,
     )
@@ -91,7 +90,6 @@ def reset_rate_limiters():
         register_limiter,
         trade_create_limiter,
         trade_import_limiter,
-        backup_import_limiter,
         image_upload_limiter,
         heavy_read_limiter,
     ):

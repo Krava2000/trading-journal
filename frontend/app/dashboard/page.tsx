@@ -18,18 +18,16 @@ import { fmtTradeTime } from "@/lib/tradeTime";
 import {
   TrendingUp, TrendingDown, BarChart3,
   Target, Trophy, Flame, Zap, ArrowUpRight, ArrowDownRight,
-  Download, Upload, Maximize2, Info, X,
+  Maximize2, Info, X,
 } from "lucide-react";
 import { useCurrency } from "@/lib/useCurrency";
 import { useDateAccountFilter } from "@/lib/useDateAccountFilter";
 import { AccountMultiSelect } from "@/components/AccountMultiSelect";
 import { chartDateFormatters } from "@/lib/utils";
-import api from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useT } from "@/lib/useT";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 
 const tt = {
   contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
@@ -54,7 +52,6 @@ export default function DashboardPage() {
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const qc = useQueryClient();
   const t = useT();
-  const confirmDialog = useConfirm();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
 
   const a = analytics;
@@ -204,47 +201,6 @@ export default function DashboardPage() {
             </Button>
           )}
         </div>
-        {/* Export/Import temporarily disabled
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={async () => {
-            try {
-              const res = await api.get("/backup/export", { responseType: "blob" });
-              const url = URL.createObjectURL(res.data);
-              const link = document.createElement("a");
-              link.href = url;
-              link.download = `trading-journal-backup-${format(new Date(), "yyyy-MM-dd")}.zip`;
-              link.click();
-              URL.revokeObjectURL(url);
-            } catch { alert("Export failed"); }
-          }}>
-            <Download size={14} className="mr-1.5" />
-            {t("overview.exportBackup")}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => {
-            const input = document.createElement("input");
-            input.type = "file";
-            input.accept = ".zip";
-            input.onchange = async () => {
-              const file = input.files?.[0];
-              if (!file) return;
-              const ok = await confirmDialog({ description: t("overview.importConfirm") });
-              if (!ok) return;
-              try {
-                const form = new FormData();
-                form.append("file", file);
-                const res = await api.post("/backup/import", form);
-                const d = res.data;
-                alert(`${t("overview.importSuccess")}\n${t("overview.importAccounts")}: ${d.accounts}\n${t("overview.importTrades")}: ${d.trades}\n${t("overview.importImages")}: ${d.images}`);
-                qc.invalidateQueries();
-              } catch { alert("Import failed"); }
-            };
-            input.click();
-          }}>
-            <Upload size={14} className="mr-1.5" />
-            {t("overview.importBackup")}
-          </Button>
-        </div>
-        */}
       </div>
 
       {/* ── Row 1: Key Stats (TradeZilla-style top cards) ──────────────────── */}
