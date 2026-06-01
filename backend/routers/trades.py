@@ -558,7 +558,9 @@ def get_analytics(
     winners_sum = float(row.winners_sum or 0)
     losers_sum = float(row.losers_sum or 0)
     win_rate = round(wins / total * 100, 2)
-    pf = round(winners_sum / losers_sum, 2) if losers_sum > 0 else 0
+    # No gross loss but real gross profit → infinitely good; report the 99.0
+    # sentinel used by the combo path (line ~817) instead of 0 (the worst value).
+    pf = round(winners_sum / losers_sum, 2) if losers_sum > 0 else (99.0 if winners_sum > 0 else 0)
     avg_profit = round(float(row.avg_profit or 0), 2)
     avg_loss = round(float(row.avg_loss or 0), 2)
     best = float(row.best or 0)
@@ -759,7 +761,7 @@ def get_analytics(
         "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
         "total_pnl": round(float(r.pnl or 0), 2),
         "avg_pnl": round(float(r.avg_pnl or 0), 2),
-        "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else 0,
+        "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else (99.0 if float(r.gp or 0) > 0 else 0),
     } for r in conf_rows]
 
     # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
@@ -2517,6 +2519,23 @@ def _fuzzy_match_exists(db, user_id: int, trade: dict) -> bool:
     return False
 
 
+def _dedup_by_external_id(trades: list[dict]) -> list[dict]:
+    """Collapse rows that share an ``external_id``, keeping the last occurrence.
+
+    ``upsert`` emits a single ``INSERT ... ON CONFLICT DO UPDATE``; PostgreSQL
+    refuses when one statement proposes two rows for the same conflict target
+    (cardinality violation) and aborts the whole import — a file with a repeated
+    or mis-mapped ID would 500 and save nothing. SQLite silently merges but then
+    over-counts inserts. Deduping up front makes both backends behave the same.
+    Insertion order is preserved (dict keeps the first position; the value is
+    overwritten by the latest fill state).
+    """
+    deduped: dict = {}
+    for t in trades:
+        deduped[t["external_id"]] = t
+    return list(deduped.values())
+
+
 def _build_fuzzy_matcher(db, user_id: int, trades: list[dict]):
     """Prefetch existing candidates once and return a matcher(trade) -> bool.
 
@@ -3152,7 +3171,7 @@ def _import_tv_analytics_csv(db, content: bytes, account_id: int, import_currenc
         t["user_id"] = user_id
         t["session"] = _calc_session(t.get("open_time"))
 
-    with_ext = [t for t in trades if t.get("external_id")]
+    with_ext = _dedup_by_external_id([t for t in trades if t.get("external_id")])
     without_ext = [t for t in trades if not t.get("external_id")]
 
     inserted = 0
@@ -3746,7 +3765,7 @@ async def import_mapped(
     from ..db_utils import upsert as _upsert
     from sqlalchemy import and_
 
-    with_ext = [t for t in trades if t.get("external_id")]
+    with_ext = _dedup_by_external_id([t for t in trades if t.get("external_id")])
     without_ext = [t for t in trades if not t.get("external_id")]
 
     imported = 0

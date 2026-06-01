@@ -90,6 +90,22 @@ def test_mixed_profit_factor(mixed_trades):
     assert data["profit_factor"] == pytest.approx(3.0, abs=0.01)
 
 
+def test_all_wins_profit_factor_is_high_sentinel(client, auth_headers, account):
+    """A strategy with only winning trades has zero gross loss; profit_factor must
+    report the high sentinel (99.0, matching the combo/confluence convention), not
+    0 — 0 is the worst possible value and renders a perfect account as failing."""
+    aid = account["id"]
+    trades = [
+        make_trade(aid, "XAUUSD", "buy", 1900.0, 1920.0, 1.0, 200.0, "2026-03-06T10:00:00"),
+        make_trade(aid, "EURUSD", "buy", 1.0800, 1.0850, 2.0, 100.0, "2026-03-09T09:00:00"),
+    ]
+    _create_trades(client, auth_headers, trades)
+    data = client.get("/api/trades/analytics", headers=auth_headers).json()
+    assert data["winning_trades"] == 2
+    assert data["losing_trades"] == 0
+    assert data["profit_factor"] == pytest.approx(99.0, abs=0.01)
+
+
 def test_mixed_total_pnl(mixed_trades):
     client, headers, _ = mixed_trades
     data = client.get("/api/trades/analytics", headers=headers).json()
