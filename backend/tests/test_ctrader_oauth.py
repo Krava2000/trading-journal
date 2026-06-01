@@ -151,6 +151,10 @@ class _FakeDB:
         self.committed = 0
     def commit(self):
         self.committed += 1
+    def refresh(self, obj):
+        # Real Session.refresh re-reads the row; the no-op here means the fake
+        # account keeps its in-memory state (no parallel writer in these tests).
+        pass
 
 
 class TestRefreshIfNeeded:
@@ -212,3 +216,52 @@ class TestRefreshIfNeeded:
         db = _FakeDB()
         with pytest.raises(ctrader_oauth.NeedsReauthError):
             ctrader_oauth.refresh_if_needed(db, acc)
+
+    def test_refresh_survives_db_refresh_failure(self):
+        """db.refresh can raise (account deleted mid-cycle / detached / transient
+        DB error). That must NOT escape refresh_if_needed uncaught — we proceed
+        with the in-memory token state instead of crashing the sync."""
+        soon = datetime.now(timezone.utc) + timedelta(seconds=30)  # stale → refresh
+        acc = _FakeAccount("old_atk", "old_rtk", soon)
+
+        class _RaisingDB:
+            def __init__(self):
+                self.committed = 0
+            def commit(self):
+                self.committed += 1
+            def refresh(self, obj):
+                raise RuntimeError("instance is not persistent")
+
+        db = _RaisingDB()
+        with patch.object(ctrader_oauth, "refresh_token", return_value=ctrader_oauth.TokenBundle(
+            access_token="new_atk", refresh_token="new_rtk",
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )):
+            token = ctrader_oauth.refresh_if_needed(db, acc)
+        assert token == "new_atk"
+
+    def test_reread_under_lock_skips_refresh_when_parallel_worker_already_rotated(self):
+        """Concurrent-refresh guard: Spotware rotates the refresh token on every
+        use, so two parallel syncs both POSTing it would invalidate each other
+        (loser → 400 → needs_reauth). After taking the per-account lock,
+        refresh_if_needed must RE-READ the row and, if a parallel worker already
+        rotated the token, use the fresh one without POSTing again."""
+        soon = datetime.now(timezone.utc) + timedelta(seconds=30)  # stale → would refresh
+        acc = _FakeAccount("old_atk", "old_rtk", soon)
+
+        class _RefreshingDB:
+            def __init__(self):
+                self.committed = 0
+            def commit(self):
+                self.committed += 1
+            def refresh(self, obj):
+                # Simulate the winning parallel worker having rotated + committed.
+                obj.ctrader_access_token = "winner_atk"
+                obj.ctrader_refresh_token = "winner_rtk"
+                obj.ctrader_token_expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+
+        db = _RefreshingDB()
+        with patch.object(ctrader_oauth, "refresh_token") as mock_refresh:
+            token = ctrader_oauth.refresh_if_needed(db, acc)
+        mock_refresh.assert_not_called()
+        assert token == "winner_atk"

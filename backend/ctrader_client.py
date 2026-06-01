@@ -145,6 +145,11 @@ class DealRecord:
     created_timestamp_ms: int
     close_position_entry_price: Optional[float]  # None on opening deals
     close_position_lots: Optional[int]
+    # Monetary exponent: real value = protocol value / 10**moneyDigits. cTrader
+    # scales commission by the deal's moneyDigits and grossProfit/swap/balance by
+    # the closePositionDetail's. Default 2 (cents) preserves the legacy /100.
+    money_digits: int = 2
+    close_money_digits: int = 2
 
 
 # ── Client ────────────────────────────────────────────────────────────────────
@@ -424,8 +429,11 @@ class CTraderClient:
         resp = pb.ProtoOATraderRes()
         resp.ParseFromString(_payload_bytes(resp_bytes))
         tr = resp.trader
+        # balance is scaled by the trader's moneyDigits (real = balance / 10**digits);
+        # leverageInCents is always hundredths regardless.
+        money_digits = _money_digits(tr, 2)
         return {
-            "balance": tr.balance / 100,   # Spotware stores cents
+            "balance": tr.balance / (10 ** money_digits),
             "leverage": tr.leverageInCents / 100,
             "currency": tr.depositAssetId,
             "broker": getattr(tr, "brokerName", None),
@@ -492,6 +500,27 @@ def _order_to_record(o, _type_names: dict, _status_names: dict) -> OrderRecord:
     )
 
 
+def _money_digits(obj, default: int) -> int:
+    """Return the monetary exponent for a Spotware message (real = value / 10**n).
+
+    moneyDigits is a proto3 field that reads 0 when unset, so a plain truthiness
+    fallback (``x or default``) would coerce a LEGITIMATE 0 — whole-unit deposit
+    currencies like JPY/HUF/KRW — to the default and divide P&L by 100 instead of
+    1. Use proto presence (``HasField``) to tell 'unset → default' from 'really 0'.
+    Objects without HasField (test fakes / non-proto) trust the value as-is.
+    """
+    val = getattr(obj, "moneyDigits", None)
+    if val is None:
+        return default
+    has_field = getattr(obj, "HasField", None)
+    if callable(has_field):
+        try:
+            return int(val) if has_field("moneyDigits") else default
+        except (ValueError, TypeError):
+            pass
+    return int(val)
+
+
 def _to_record(d) -> DealRecord:
     """Flatten a Spotware ``ProtoOADeal`` into our ``DealRecord``.
 
@@ -502,6 +531,10 @@ def _to_record(d) -> DealRecord:
     cpd = getattr(d, "closePositionDetail", None)
     has_close = cpd is not None and d.HasField("closePositionDetail") if hasattr(d, "HasField") else cpd is not None
     side = "BUY" if int(getattr(d, "tradeSide", 1)) == 1 else "SELL"
+    money_digits = _money_digits(d, 2)
+    # closePositionDetail carries its own moneyDigits for grossProfit/swap/balance;
+    # fall back to the deal's when absent.
+    close_money_digits = _money_digits(cpd, money_digits) if has_close else money_digits
     return DealRecord(
         deal_id=str(d.dealId),
         position_id=str(d.positionId),
@@ -518,4 +551,6 @@ def _to_record(d) -> DealRecord:
         created_timestamp_ms=int(getattr(d, "createTimestamp", 0) or 0),
         close_position_entry_price=float(getattr(cpd, "entryPrice", 0.0)) if has_close else None,
         close_position_lots=int(getattr(cpd, "closedVolume", 0)) if has_close else None,
+        money_digits=money_digits,
+        close_money_digits=close_money_digits,
     )

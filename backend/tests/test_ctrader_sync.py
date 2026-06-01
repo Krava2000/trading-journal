@@ -28,6 +28,7 @@ def _deal(
     swap: float = 0.0, balance_after: float = 110000.0,
     created_ms: int = 1_700_000_000_000,
     entry_price: float | None = 100.0, closed_lots: int | None = 10_000,
+    money_digits: int = 2, close_money_digits: int | None = None,
 ) -> DealRecord:
     return DealRecord(
         deal_id=deal_id,
@@ -45,6 +46,8 @@ def _deal(
         created_timestamp_ms=created_ms,
         close_position_entry_price=entry_price,
         close_position_lots=closed_lots,
+        money_digits=money_digits,
+        close_money_digits=close_money_digits if close_money_digits is not None else money_digits,
     )
 
 
@@ -83,6 +86,60 @@ class TestGroupDealsIntoTrades:
         assert r["source"] == "sync"
         assert r["user_id"] == 7
         assert r["account_id"] == 10
+
+    def test_money_digits_helper_present_zero_not_coerced(self):
+        """moneyDigits=0 (JPY/HUF/KRW whole-unit accounts) is a legitimate value;
+        it must NOT be coerced to the default 2, or P&L is divided by 100 instead
+        of 1 (100x too small)."""
+        from backend.ctrader_client import _money_digits
+
+        class _Present:
+            moneyDigits = 0
+            def HasField(self, name): return True
+        assert _money_digits(_Present(), 2) == 0
+
+    def test_money_digits_helper_unset_uses_default(self):
+        from backend.ctrader_client import _money_digits
+
+        class _Unset:
+            moneyDigits = 0           # proto3 scalar reads 0 when unset
+            def HasField(self, name): return False
+        assert _money_digits(_Unset(), 2) == 2
+
+    def test_money_digits_helper_no_presence_trusts_value(self):
+        """Objects without HasField (test fakes / non-proto) trust the value."""
+        from backend.ctrader_client import _money_digits
+
+        class _Plain:
+            moneyDigits = 3
+        assert _money_digits(_Plain(), 2) == 3
+
+    def test_money_digits_helper_absent_attr_default(self):
+        from backend.ctrader_client import _money_digits
+
+        class _Empty:
+            pass
+        assert _money_digits(_Empty(), 2) == 2
+
+    def test_money_digits_scales_monetary_values(self):
+        """ProtoOADeal/closePositionDetail.moneyDigits is the monetary exponent;
+        the engine must divide by 10**moneyDigits, not a hardcoded /100, or
+        accounts whose moneyDigits != 2 get wrong P&L/commission/swap."""
+        deals = [
+            _deal(deal_id="o", position_id="p", trade_side="BUY",
+                  entry_price=None, closed_lots=None),
+            _deal(deal_id="c", position_id="p", trade_side="SELL",
+                  entry_price=100.0, execution_price=101.0,
+                  gross_profit=10000, commission=-300, swap=200,
+                  money_digits=3, close_money_digits=3),  # divide by 10^3
+        ]
+        rows = ctrader_sync._group_deals_into_trades(
+            deals, {1: "EURUSD"}, account_id=1, user_id=1, currency="USD"
+        )
+        r = rows[0]
+        assert r["profit_loss"] == pytest.approx(10.0)   # 10000 / 10^3
+        assert r["commission"] == pytest.approx(-0.3)    # -300 / 10^3
+        assert r["swap"] == pytest.approx(0.2)           # 200 / 10^3
 
     def test_close_of_short_position_produces_sell_direction(self):
         deals = [

@@ -137,12 +137,13 @@ def _group_deals_into_trades(
         # direction: a SELL deal closes a BUY position, and vice versa.
         direction = "sell" if d.trade_side == "BUY" else "buy"
 
-        # Spotware stores monetary amounts as cents-of-quote-currency for
-        # commission/profit/swap. Account-currency values are already in the
-        # deposit currency so we divide by 100 once.
-        commission = d.commission / 100.0
-        swap = d.swap / 100.0
-        profit_loss = d.gross_profit / 100.0
+        # Spotware scales monetary amounts by a per-message moneyDigits exponent
+        # (real = protocol / 10**moneyDigits). commission rides the deal's digits;
+        # grossProfit/swap come from closePositionDetail with its own. Hardcoding
+        # /100 corrupted P&L for accounts whose moneyDigits != 2.
+        commission = d.commission / (10 ** d.money_digits)
+        swap = d.swap / (10 ** d.close_money_digits)
+        profit_loss = d.gross_profit / (10 ** d.close_money_digits)
 
         symbol = symbols.get(d.symbol_id) or f"symbol#{d.symbol_id}"
         sl, tp = (sl_tp_map or {}).get(d.position_id, (None, None))

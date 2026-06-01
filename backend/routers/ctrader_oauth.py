@@ -289,11 +289,14 @@ def link_accounts(
         ).strip()
         broker = info.get("brokerTitle") or info.get("brokerName") or info.get("broker")
         currency = info.get("depositCurrency") or info.get("currency") or "USD"
-        # Spotware's /connect/tradingaccounts returns balance in minor units
-        # of the deposit asset (cents for USD/EUR). Divide unconditionally.
+        # Spotware's /connect/tradingaccounts returns balance scaled by the
+        # account's moneyDigits exponent (real = balance / 10**moneyDigits).
+        # Defaults to 2 (cents) when the field is absent.
         balance = info.get("balance")
         if isinstance(balance, (int, float)):
-            balance = balance / 100
+            _bal_digits = info.get("moneyDigits")
+            _bal_digits = int(_bal_digits) if isinstance(_bal_digits, (int, float)) else 2
+            balance = balance / (10 ** _bal_digits)
 
         is_live = bool(info.get("live"))
         if existing:

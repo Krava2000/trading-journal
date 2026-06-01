@@ -211,45 +211,78 @@ def list_trading_accounts(access_token: str) -> list[dict]:
 
 # ── DB-aware refresh helper for the sync loop ─────────────────────────────────
 
+# Per-account refresh serialization. Spotware rotates the refresh token on
+# every use — two threads (the sync loop + a manual connect-ctrader/sync-all
+# trigger) refreshing the same account concurrently would each POST the same
+# refresh token; whoever lands second sends an already-invalidated token, gets
+# 400, and the account is wrongly flagged needs_reauth. A process-local lock per
+# account_id makes the read-token/refresh/persist block atomic.
+_refresh_locks: dict[int, threading.Lock] = {}
+_refresh_locks_guard = threading.Lock()
+
+
+def _account_refresh_lock(account_id: int) -> threading.Lock:
+    with _refresh_locks_guard:
+        lock = _refresh_locks.get(account_id)
+        if lock is None:
+            lock = threading.Lock()
+            _refresh_locks[account_id] = lock
+        return lock
+
+
 def refresh_if_needed(db: Session, account) -> str:
     """Return a currently-valid access token for ``account``, refreshing and
     persisting new tokens if the stored one is close to expiry or already gone.
 
-    Raises :class:`NeedsReauthError` and flips ``account.ctrader_needs_reauth``
-    if the refresh itself fails — the sync loop skips that account until the
-    user reconnects via the UI.
+    Serializes per account so concurrent syncs never both spend the rotating
+    refresh token. Raises :class:`NeedsReauthError` and flips
+    ``account.ctrader_needs_reauth`` if the refresh itself fails — the sync loop
+    skips that account until the user reconnects via the UI.
     """
     if not account.ctrader_refresh_token:
         raise NeedsReauthError("No refresh token on file")
 
-    # Tokens auto-decrypted by EncryptedString on load.
-    current_access = account.ctrader_access_token
-    current_refresh = account.ctrader_refresh_token
+    def _still_valid() -> bool:
+        # Tokens auto-decrypted by EncryptedString on load.
+        access = account.ctrader_access_token
+        expires_at = account.ctrader_token_expires_at
+        # Normalize naive timestamps (SQLite) to UTC.
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return bool(
+            access
+            and expires_at is not None
+            and expires_at - datetime.now(timezone.utc) > _REFRESH_MARGIN
+        )
 
-    expires_at = account.ctrader_token_expires_at
-    # Normalize naive timestamps (SQLite) to UTC
-    if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    # Fast path: skip the lock entirely when the cached token is clearly good.
+    if _still_valid():
+        return account.ctrader_access_token
 
-    still_valid = (
-        current_access
-        and expires_at is not None
-        and expires_at - datetime.now(timezone.utc) > _REFRESH_MARGIN
-    )
-    if still_valid:
-        return current_access
+    with _account_refresh_lock(account.id):
+        # Re-read under the lock: a parallel worker may have rotated the token
+        # while we waited. Re-using its fresh token avoids POSTing a refresh
+        # token it already invalidated. Tolerate a failed re-read (account deleted
+        # mid-cycle / detached / transient DB error) — proceed with in-memory state
+        # rather than letting it crash the sync.
+        try:
+            db.refresh(account)
+        except Exception:
+            logger.warning("Could not re-read cTrader account %s before token refresh", getattr(account, "id", "?"))
+        if _still_valid():
+            return account.ctrader_access_token
 
-    logger.info("Refreshing cTrader token for account_id=%s", account.id)
-    try:
-        bundle = refresh_token(current_refresh)
-    except NeedsReauthError:
-        account.ctrader_needs_reauth = True
+        logger.info("Refreshing cTrader token for account_id=%s", account.id)
+        try:
+            bundle = refresh_token(account.ctrader_refresh_token)
+        except NeedsReauthError:
+            account.ctrader_needs_reauth = True
+            db.commit()
+            raise
+        # EncryptedString encrypts these on commit.
+        account.ctrader_access_token = bundle.access_token
+        account.ctrader_refresh_token = bundle.refresh_token
+        account.ctrader_token_expires_at = bundle.expires_at
+        account.ctrader_needs_reauth = False
         db.commit()
-        raise
-    # EncryptedString encrypts these on commit.
-    account.ctrader_access_token = bundle.access_token
-    account.ctrader_refresh_token = bundle.refresh_token
-    account.ctrader_token_expires_at = bundle.expires_at
-    account.ctrader_needs_reauth = False
-    db.commit()
-    return bundle.access_token
+        return bundle.access_token
