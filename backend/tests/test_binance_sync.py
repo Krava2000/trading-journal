@@ -445,6 +445,55 @@ def test_fetch_futures_trades_builds_trades():
     assert t["take_profit"] == 75000.0
 
 
+def test_fetch_futures_trades_subdollar_entry_precision():
+    """Sub-dollar instruments (DOGE/XRP/SHIB...) must not have entry_price rounded
+    to 2 decimals — that destroys the price. Reconstructed entry must keep full
+    precision, matching the un-rounded exit_price."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    ts_close = int((datetime.now(timezone.utc) - timedelta(hours=1)).timestamp() * 1000)
+    date_from = datetime.now(timezone.utc) - timedelta(days=1)
+
+    # Long DOGE: bought ~0.07234, sold 0.08000, qty 10000 → pnl = 0.00766*10000 = 76.6
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "DOGEUSDT", "income": "76.6", "time": ts_close, "tranId": "3001"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    calls = {"t": 0}
+    def mock_user_trades(**kw):
+        calls["t"] += 1
+        if calls["t"] == 1:
+            return [{
+                "symbol": "DOGEUSDT", "realizedPnl": "76.6", "time": ts_close,
+                "price": "0.08000", "qty": "10000.0", "side": "SELL",
+            }]
+        return []
+    mock_client.futures_account_trades.side_effect = mock_user_trades
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["exit_price"] == 0.08000
+    # entry = 0.08 - 76.6/10000 = 0.07234 — must NOT be rounded to 0.07
+    assert t["entry_price"] == pytest.approx(0.07234, abs=1e-6)
+
+
+def test_notify_dispatches_via_main_loop_without_running_loop():
+    """_notify runs in a worker thread with no running asyncio loop; it must
+    dispatch through ws_manager.notify_user_sync (the persisted main loop), not
+    silently drop the cache-invalidation message via asyncio.get_running_loop()."""
+    from backend import binance_sync
+    with patch("backend.ws_manager.notify_user_sync") as mock_notify:
+        binance_sync._notify(42, "all")
+    mock_notify.assert_called_once_with(42, {"type": "update", "resource": "all"})
+
+
 def test_fetch_futures_trades_no_sl_tp():
     """Trades without SL/TP orders should have None values."""
     from backend.binance_sync import _fetch_futures_trades

@@ -4,7 +4,6 @@ Syncs accounts with Binance API credentials.
 Supports USDM futures (linear perpetuals) — same as Bybit sync scope.
 """
 
-import asyncio
 import logging
 import time
 import threading
@@ -41,15 +40,12 @@ def get_status() -> dict:
 
 
 def _notify(user_id: int, resource: str = "all"):
-    from .ws_manager import manager
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        return
-    asyncio.run_coroutine_threadsafe(
-        manager.notify_user(user_id, {"type": "update", "resource": resource}),
-        loop,
-    )
+    # Runs in a worker thread with no running event loop, so asyncio.get_running_loop()
+    # would raise and the notify would be dropped — frontend cache never invalidates.
+    # Delegate to notify_user_sync, which dispatches onto the persisted main loop
+    # (set in main.lifespan), matching bybit_sync/mt5_sync.
+    from .ws_manager import notify_user_sync
+    notify_user_sync(user_id, {"type": "update", "resource": resource})
 
 
 def _match_sl_tp(symbol: str, close_ts_ms: int, direction: str, orders: list):
@@ -307,7 +303,9 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                         entry_price = exit_price - (g["pnl"] / lots)
                     else:
                         entry_price = exit_price + (g["pnl"] / lots)
-                    entry_price = round(entry_price, 2)
+                    # 8 dp, not 2: sub-dollar coins (DOGE/XRP/SHIB...) lose all
+                    # precision at 2 decimals. exit_price is unrounded — match it.
+                    entry_price = round(entry_price, 8)
                 else:
                     entry_price = 0
             else:
