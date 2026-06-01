@@ -501,9 +501,14 @@ def update_payout(
         notify_user_sync(payout.partner_user_id, {"type": "update", "resource": "partner"})
         return {"id": payout.id, "status": payout.status}
 
-    # status == "paid": набираем approved комиссии до payout.amount
+    # status == "paid": списываем approved-комиссии ровно на payout.amount.
+    # Целые комиссии берём FIFO, пока очередная не превысит цель; такую граничную
+    # комиссию СПЛИТим (платим остаток до цели, переплату оставляем approved-
+    # комиссией). Раньше граничная комиссия списывалась целиком — переплата сверх
+    # суммы выплаты молча сгорала, партнёр терял заработанное.
     target = round(payout.amount, 2)
     tolerance = 0.01
+    eps = tolerance / 2
     approved = (
         db.query(PartnerCommission)
         .filter(
@@ -514,30 +519,58 @@ def update_payout(
         .order_by(PartnerCommission.created_at.asc())
         .all()
     )
-    accumulated = 0.0
-    chosen: list[PartnerCommission] = []
-    for c in approved:
-        chosen.append(c)
-        accumulated += c.commission_amount
-        if accumulated + tolerance >= target:
-            break
-    if accumulated + tolerance < target:
+    available = round(sum(c.commission_amount for c in approved), 2)
+    if available + tolerance < target:
         raise HTTPException(
             status_code=400,
-            detail=f"Insufficient approved balance: {accumulated:.2f} < {target:.2f}",
+            detail=f"Insufficient approved balance: {available:.2f} < {target:.2f}",
         )
 
     now = datetime.now(timezone.utc)
-    for c in chosen:
-        c.status = "paid"
-        c.paid_at = now
-        c.payout_id = payout.id
+    accumulated = 0.0
+    covered = 0
+    for c in approved:
+        remaining = round(target - accumulated, 2)
+        if remaining <= eps:
+            break
+        if c.commission_amount <= remaining + eps:
+            # целая комиссия укладывается в остаток выплаты
+            c.status = "paid"
+            c.paid_at = now
+            c.payout_id = payout.id
+            accumulated += c.commission_amount
+            covered += 1
+        else:
+            # граничная комиссия превышает остаток — сплитим: платим `remaining`,
+            # переплату оставляем новой approved-комиссией для следующей выплаты.
+            portion = round(remaining, 2)
+            overshoot = round(c.commission_amount - portion, 2)
+            db.add(PartnerCommission(
+                partner_user_id=c.partner_user_id,
+                referral_user_id=c.referral_user_id,
+                stripe_charge_id=f"{c.stripe_charge_id}:split:{payout.id}",
+                payment_type=c.payment_type,
+                amount_paid=c.amount_paid,
+                commission_amount=overshoot,
+                commission_percent_snapshot=c.commission_percent_snapshot,
+                status="approved",
+                created_at=c.created_at,
+                approve_at=c.approve_at,
+            ))
+            c.commission_amount = portion
+            c.status = "paid"
+            c.paid_at = now
+            c.payout_id = payout.id
+            accumulated += portion
+            covered += 1
+            break
+
     payout.status = "paid"
     payout.processed_at = now
     payout.admin_note = data.admin_note
     db.commit()
     notify_user_sync(payout.partner_user_id, {"type": "update", "resource": "partner"})
-    return {"id": payout.id, "status": payout.status, "covered_commissions": len(chosen)}
+    return {"id": payout.id, "status": payout.status, "covered_commissions": covered}
 
 
 # ─── Support Tickets (Admin) ────────────────────────────────────────────────

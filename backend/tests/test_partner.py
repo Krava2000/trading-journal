@@ -436,6 +436,95 @@ def test_charge_refunded_cancels_pending_commission(client):
     db.close()
 
 
+def test_charge_refunded_cancels_split_remainder(client, admin_headers):
+    """Regression: when a payout split a boundary commission, refunding the
+    original charge must also cancel the still-approved split remainder —
+    otherwise the partner keeps withdrawable commission on a refunded charge."""
+    from sqlalchemy import func
+    partner_id = _make_partner("splitrf", code="SPLITRF1")
+    db = TestSession()
+    from backend.auth import hash_password
+    ref = User(email="splitrfref@test.com", username="splitrfref",
+               hashed_password=hash_password("any12345"), referrer_id=partner_id)
+    db.add(ref); db.commit(); ref_id = ref.id
+    db.close()
+
+    # $30 approved commission on one charge; pay out $25 → split (orig $25 paid,
+    # $5 remainder approved under "ch_split_rf:split:<payout>").
+    _create_commission(partner_id, ref_id, amount=100.0, percent=30.0,
+                       status="approved", charge_id="ch_split_rf")
+    db = TestSession()
+    p = PartnerPayout(partner_user_id=partner_id, amount=25.0, method="usdt_trc20",
+                      payout_details="TX_splitrf", status="pending")
+    db.add(p); db.commit(); pid = p.id
+    db.close()
+
+    client.cookies.clear()
+    r = client.patch(f"/api/admin/payouts/{pid}", json={"status": "paid"}, headers=admin_headers)
+    assert r.status_code == 200, r.text
+
+    def _available():
+        s = TestSession()
+        v = s.query(func.coalesce(func.sum(PartnerCommission.commission_amount), 0.0)).filter(
+            PartnerCommission.partner_user_id == partner_id,
+            PartnerCommission.status == "approved",
+            PartnerCommission.payout_id.is_(None),
+        ).scalar()
+        s.close()
+        return round(float(v), 2)
+
+    assert _available() == 5.00  # remainder exists pre-refund
+
+    from backend.routers.stripe_billing import _handle_charge_refunded
+    db = TestSession()
+    _handle_charge_refunded({"id": "ch_split_rf"}, db)
+    db.close()
+
+    # Refunded charge → no withdrawable commission left.
+    assert _available() == 0.00
+
+
+def test_charge_refunded_split_match_is_case_sensitive(client, admin_headers):
+    """SQL LIKE is case-INSENSITIVE on SQLite; the split-remainder match must not
+    cancel a remainder belonging to a different-case charge id. A refund for
+    'CH_CASE' must leave 'ch_case:split:N' (a different charge) untouched."""
+    from sqlalchemy import func
+    partner_id = _make_partner("casep", code="CASECOD1")
+    db = TestSession()
+    from backend.auth import hash_password
+    ref = User(email="caseref@test.com", username="caseref",
+               hashed_password=hash_password("any12345"), referrer_id=partner_id)
+    db.add(ref); db.commit(); ref_id = ref.id
+    db.close()
+
+    _create_commission(partner_id, ref_id, amount=100.0, percent=30.0,
+                       status="approved", charge_id="ch_case")
+    db = TestSession()
+    p = PartnerPayout(partner_user_id=partner_id, amount=25.0, method="usdt_trc20",
+                      payout_details="TX_case", status="pending")
+    db.add(p); db.commit(); pid = p.id
+    db.close()
+    client.cookies.clear()
+    r = client.patch(f"/api/admin/payouts/{pid}", json={"status": "paid"}, headers=admin_headers)
+    assert r.status_code == 200, r.text
+
+    # Refund a DIFFERENT charge whose id differs only in case.
+    from backend.routers.stripe_billing import _handle_charge_refunded
+    db = TestSession()
+    _handle_charge_refunded({"id": "CH_CASE"}, db)
+    db.close()
+
+    db = TestSession()
+    avail = db.query(func.coalesce(func.sum(PartnerCommission.commission_amount), 0.0)).filter(
+        PartnerCommission.partner_user_id == partner_id,
+        PartnerCommission.status == "approved",
+        PartnerCommission.payout_id.is_(None),
+    ).scalar()
+    db.close()
+    # The lowercase remainder must survive — the uppercase refund is a different charge.
+    assert round(float(avail), 2) == 5.00
+
+
 def test_charge_refunded_on_paid_commission_keeps_paid_and_logs(client, caplog):
     """Refund для уже paid комиссии — статус не трогаем, но шлём admin alert."""
     partner_id = _make_partner("paidp", code="PAID1234")
@@ -663,9 +752,8 @@ def test_admin_mark_paid_consumes_multiple_commissions_fifo(client, admin_header
     db.add(ref); db.commit(); ref_id = ref.id
     db.close()
 
-    # 3 approved-комиссии по $10 каждая. Запрашиваем выплату на $25.
-    # Должны быть взяты c1 + c2 + c3 = $30 (последняя — overshoot tolerance).
-    # Альтернатива (c1 + c2 = $20 < $25) недостаточна, поэтому идём дальше.
+    # 3 approved-комиссии по $10 каждая. Запрашиваем выплату ровно на $30
+    # (= сумма всех трёх) — чистый FIFO без сплита, все три уходят в paid.
     cids = []
     for i in range(3):
         cids.append(_create_commission(
@@ -678,7 +766,7 @@ def test_admin_mark_paid_consumes_multiple_commissions_fifo(client, admin_header
     # но админский путь должен корректно отработать на fractional случаях.
     db = TestSession()
     p = PartnerPayout(
-        partner_user_id=partner_id, amount=25.0, method="usdt_trc20",
+        partner_user_id=partner_id, amount=30.0, method="usdt_trc20",
         payout_details="TX_multi", status="pending",
     )
     db.add(p); db.commit(); pid = p.id
@@ -688,7 +776,7 @@ def test_admin_mark_paid_consumes_multiple_commissions_fifo(client, admin_header
     resp = client.patch(f"/api/admin/payouts/{pid}",
                        json={"status": "paid"}, headers=admin_headers)
     assert resp.status_code == 200, resp.text
-    # Должны быть consumed 3 комиссии (c1+c2 = $20 < $25, доходит до c3)
+    # $30 = c1+c2+c3, все три потреблены целиком
     assert resp.json()["covered_commissions"] == 3
 
     db = TestSession()
@@ -702,6 +790,52 @@ def test_admin_mark_paid_consumes_multiple_commissions_fifo(client, admin_header
         PartnerCommission.partner_user_id == partner_id).all()}
     assert payout_ids == {pid}
     db.close()
+
+
+def test_admin_mark_paid_splits_boundary_commission(client, admin_headers):
+    """A payout amount that lands mid-commission must SPLIT the boundary
+    commission: mark exactly the payout amount paid and keep the overshoot as
+    approved balance. Consuming the whole boundary commission destroyed the
+    partner's remaining earnings."""
+    from sqlalchemy import func
+    partner_id = _make_partner("splitp", code="SPLITCD1")
+    db = TestSession()
+    from backend.auth import hash_password
+    ref = User(email="splitref@test.com", username="splitref",
+              hashed_password=hash_password("any12345"), referrer_id=partner_id)
+    db.add(ref); db.commit(); ref_id = ref.id
+    db.close()
+
+    # 3 approved commissions of $10 each ($30 total). Partner requests $25.
+    for i in range(3):
+        _create_commission(partner_id, ref_id, amount=33.34, percent=30.0,
+                           status="approved", charge_id=f"ch_split_{i}")
+
+    db = TestSession()
+    p = PartnerPayout(partner_user_id=partner_id, amount=25.0, method="usdt_trc20",
+                      payout_details="TX_split", status="pending")
+    db.add(p); db.commit(); pid = p.id
+    db.close()
+
+    client.cookies.clear()
+    resp = client.patch(f"/api/admin/payouts/{pid}",
+                       json={"status": "paid"}, headers=admin_headers)
+    assert resp.status_code == 200, resp.text
+
+    db = TestSession()
+    paid_sum = db.query(func.coalesce(func.sum(PartnerCommission.commission_amount), 0.0)).filter(
+        PartnerCommission.partner_user_id == partner_id,
+        PartnerCommission.status == "paid",
+    ).scalar()
+    approved_left = db.query(func.coalesce(func.sum(PartnerCommission.commission_amount), 0.0)).filter(
+        PartnerCommission.partner_user_id == partner_id,
+        PartnerCommission.status == "approved",
+        PartnerCommission.payout_id.is_(None),
+    ).scalar()
+    db.close()
+    # Exactly the payout amount is marked paid; the $5 overshoot stays approved.
+    assert round(float(paid_sum), 2) == 25.00
+    assert round(float(approved_left), 2) == 5.00
 
 
 def test_admin_mark_paid_tolerance_close_match(client, admin_headers):
