@@ -24,6 +24,7 @@ export interface FaqItem {
 
 // Controls display order (newest concept first). Add new slugs at the top.
 const POST_ORDER: string[] = [
+  "dnevnik-na-zolote-xauusd",
   "ai-mentor",
   "simulyator-torgovli",
   "oshibki-na-prop-chellendzhe",
