@@ -1434,8 +1434,11 @@ def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depe
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
         raise HTTPException(status_code=404, detail="Trade not found")
+    from .. import upload_cleanup
+    image_files = upload_cleanup.trade_image_paths(db, [trade_id])
     db.delete(trade)
     db.commit()
+    upload_cleanup.remove_files(image_files)
 
 
 # ── CSV Import ─────────────────────────────────────────────────────────────────

@@ -682,11 +682,15 @@ _BACKTEST_TRADES = [
 
 def _wipe_demo_user(db: Session, user_id: int):
     """Remove all data belonging to the demo user so it can be re-seeded."""
-    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage
+    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage, JournalTemplate
+    from . import upload_cleanup
+    trade_image_files = []
     account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user_id)]
     if account_ids:
         trade_ids = [t.id for t in db.query(Trade.id).filter(Trade.account_id.in_(account_ids))]
         if trade_ids:
+            # Capture screenshot file paths before the rows are deleted; unlink post-commit.
+            trade_image_files = upload_cleanup.trade_image_paths(db, trade_ids)
             db.query(TradeTag).filter(TradeTag.trade_id.in_(trade_ids)).delete(synchronize_session=False)
             db.query(TradeConfluence).filter(TradeConfluence.trade_id.in_(trade_ids)).delete(synchronize_session=False)
             db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(trade_ids)).delete(synchronize_session=False)
@@ -698,6 +702,7 @@ def _wipe_demo_user(db: Session, user_id: int):
     db.query(Rule).filter(Rule.user_id == user_id).delete(synchronize_session=False)
     db.query(Tag).filter(Tag.user_id == user_id).delete(synchronize_session=False)
     db.query(DailyNote).filter(DailyNote.user_id == user_id).delete(synchronize_session=False)
+    db.query(JournalTemplate).filter(JournalTemplate.user_id == user_id).delete(synchronize_session=False)
     db.query(Subscription).filter(Subscription.user_id == user_id).delete(synchronize_session=False)
     db.query(MentorConnection).filter((MentorConnection.mentor_user_id == user_id) | (MentorConnection.student_user_id == user_id)).delete(synchronize_session=False)
     db.query(MentorLink).filter(MentorLink.user_id == user_id).delete(synchronize_session=False)
@@ -710,6 +715,8 @@ def _wipe_demo_user(db: Session, user_id: int):
     db.query(AIMentorMessage).filter(AIMentorMessage.user_id == user_id).delete(synchronize_session=False)
     db.query(User).filter(User.id == user_id).delete(synchronize_session=False)
     db.commit()
+    upload_cleanup.remove_files(trade_image_files)
+    upload_cleanup.purge_user_journal_images(user_id)
 
 
 def seed_demo_user(db: Session, lang: str = "ru"):

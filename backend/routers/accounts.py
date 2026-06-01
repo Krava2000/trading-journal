@@ -192,6 +192,10 @@ def delete_all_trades(
     # the end stays one statement (the hot path); the few child-deletes are
     # cheap (indexed on trade_id, scoped to a single account's trades).
     from sqlalchemy import select
+    from .. import upload_cleanup
+    # Screenshot files are not removed by the row deletes below — collect their
+    # paths first, then unlink after the rows are gone (post-commit).
+    image_files = upload_cleanup.trade_image_paths_for_accounts(db, [account_id])
     trade_ids_select = select(Trade.id).where(Trade.account_id == account_id)
     for child in (TradeTag, TradeConfluence, TradeImage, TradeRuleCheck, TradeSetupCheck):
         db.query(child).filter(child.trade_id.in_(trade_ids_select)).delete(
@@ -199,6 +203,7 @@ def delete_all_trades(
         )
     db.query(Trade).filter(Trade.account_id == account_id).delete(synchronize_session=False)
     db.commit()
+    upload_cleanup.remove_files(image_files)
 
 
 @router.delete("/{account_id}", status_code=204)
@@ -209,9 +214,13 @@ def delete_account(account_id: int, db: Session = Depends(get_db), user: User = 
         account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
         if not account:
             raise HTTPException(status_code=404, detail="Account not found")
+        from .. import upload_cleanup
         # ORM delete cascades to trades → trade_tags / trade_confluences / trade_rule_checks / trade_images
+        # rows, but not the screenshot files — collect them first, unlink after commit.
+        image_files = upload_cleanup.trade_image_paths_for_accounts(db, [account_id])
         db.delete(account)
         db.commit()
+        upload_cleanup.remove_files(image_files)
     except HTTPException:
         raise
     except Exception:
