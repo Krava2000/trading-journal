@@ -516,19 +516,52 @@ from backend.auth import COOKIE_NAME, _decode_token, create_access_token
 from jose import jwt as _jwt
 from datetime import datetime, timezone
 
+def _sliding_refresh_allowed(payload: dict) -> bool:
+    """Guard the sliding-session refresh against resurrecting a killed session.
+
+    A password change/reset stamps ``User.password_changed_at`` and get_current_user
+    rejects any token issued before it. Without this check the middleware would
+    mint a fresh token (iat=now) from the rejected one, which then *passes* that
+    check — undoing the invalidation. Re-validate against the DB here, normalizing
+    SQLite's naive datetimes before comparing.
+    """
+    sub = payload.get("sub")
+    iat = payload.get("iat")
+    if not sub or not iat:
+        return False
+    from .database import SessionLocal
+    from .models import User
+    from .auth import token_invalidated_by_password_change
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.username == sub).first()
+        if user is None:
+            return False
+        # Same rule get_current_user enforces — shared helper so they never drift.
+        return not token_invalidated_by_password_change(user, iat)
+    finally:
+        db.close()
+
+
 class SlidingSessionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         response = await call_next(request)
         token = request.cookies.get(COOKIE_NAME)
         if token:
             try:
+                # A handler that already set/cleared the auth cookie (login,
+                # logout) is authoritative — re-issuing here would resurrect a
+                # just-deleted session (logout) or clobber a freshly minted one.
+                if any(c.startswith(f"{COOKIE_NAME}=") for c in response.headers.getlist("set-cookie")):
+                    return response
                 payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
                 exp = payload.get("exp", 0)
                 iat = payload.get("iat", exp - settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
                 now = datetime.now(timezone.utc).timestamp()
                 half = (exp - iat) / 2
-                # Refresh if past half lifetime
-                if now > iat + half:
+                # Refresh if past half lifetime — but never re-mint a token that a
+                # password change has already invalidated.
+                if now > iat + half and _sliding_refresh_allowed(payload):
                     new_token = create_access_token({"sub": payload["sub"]})
                     response.set_cookie(
                         key=COOKIE_NAME, value=new_token,

@@ -44,6 +44,24 @@ def _decode_token_full(token: str) -> Optional[dict]:
     except JWTError:
         return None
 
+def token_invalidated_by_password_change(user: User, iat_ts: Optional[int]) -> bool:
+    """True if a token issued at ``iat_ts`` (unix seconds) predates the user's
+    last password change — i.e. the session was invalidated and must be rejected.
+
+    Single source of truth for the password-change session-invalidation rule,
+    shared by ``get_current_user`` and the sliding-session middleware so the two
+    can never drift. SQLite returns ``DateTime(timezone=True)`` as naive UTC, so
+    normalize before comparing to the tz-aware token iat.
+    """
+    if not user.password_changed_at or not iat_ts:
+        return False
+    token_iat = datetime.fromtimestamp(iat_ts, tz=timezone.utc)
+    pwd_changed = user.password_changed_at
+    if pwd_changed.tzinfo is None:
+        pwd_changed = pwd_changed.replace(tzinfo=timezone.utc)
+    return token_iat < pwd_changed
+
+
 def get_user_from_token(token: str) -> Optional[User]:
     """Used for WebSocket (no Depends)."""
     from .database import SessionLocal
@@ -87,11 +105,9 @@ def get_current_user(
     if user is None:
         raise credentials_exception
 
-    # Reject tokens issued before password was changed
-    if user.password_changed_at and payload.get("iat"):
-        token_iat = datetime.fromtimestamp(payload["iat"], tz=timezone.utc)
-        if token_iat < user.password_changed_at:
-            raise credentials_exception
+    # Reject tokens issued before the password was changed (session invalidation).
+    if token_invalidated_by_password_change(user, payload.get("iat")):
+        raise credentials_exception
 
     # Throttled activity stamp: at most one UPDATE per user per 60s.
     # Drives the "Last activity" column in the admin panel. Swallow errors so
