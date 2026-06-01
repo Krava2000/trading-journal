@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -527,22 +528,44 @@ def _handle_charge_refunded(charge, db: Session):
     if not charge_id:
         return
 
-    record = db.query(PartnerCommission).filter(
-        PartnerCommission.stripe_charge_id == str(charge_id)
-    ).first()
-    if not record:
+    cid = str(charge_id)
+    # Match the original commission AND any split remainders. update_payout splits
+    # a boundary commission into a new approved row keyed "<charge>:split:<payout>"
+    # (possibly nested on re-splits); a refund must cancel every still-unpaid piece
+    # or the partner keeps withdrawable commission on a refunded charge. Escape LIKE
+    # metacharacters in the charge id so "_" in "ch_..." stays literal.
+    like_prefix = cid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    candidates = db.query(PartnerCommission).filter(
+        or_(
+            PartnerCommission.stripe_charge_id == cid,
+            PartnerCommission.stripe_charge_id.like(like_prefix + ":split:%", escape="\\"),
+        )
+    ).all()
+    # SQL LIKE is case-INSENSITIVE on SQLite (case-sensitive on Postgres). Re-filter
+    # in Python (case-sensitive) so a refund never claws back a remainder belonging
+    # to a different charge that differs only in letter case.
+    records = [
+        r for r in candidates
+        if r.stripe_charge_id == cid or r.stripe_charge_id.startswith(cid + ":split:")
+    ]
+    if not records:
         return
 
-    if record.status in ("pending", "approved"):
-        record.status = "cancelled"
-        record.refunded_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    cancelled_any = False
+    for record in records:
+        if record.status in ("pending", "approved"):
+            record.status = "cancelled"
+            record.refunded_at = now
+            cancelled_any = True
+            logger.info("Partner commission cancelled (refund): id=%s charge=%s", record.id, record.stripe_charge_id)
+        elif record.status == "paid":
+            # Уже выплачено — баланс не трогаем, но шлём admin alert для ручной сверки.
+            logger.warning(
+                "Refund for already-paid commission: id=%s charge=%s — manual reconciliation needed",
+                record.id, record.stripe_charge_id,
+            )
+            _notify_admin_refund_on_paid(record, cid)
+    if cancelled_any:
         db.commit()
-        logger.info("Partner commission cancelled (refund): id=%s charge=%s", record.id, charge_id)
-        notify_user_sync(record.partner_user_id, {"type": "update", "resource": "partner"})
-    elif record.status == "paid":
-        # Уже выплачено — баланс не трогаем, но шлём admin alert для ручной сверки
-        logger.warning(
-            "Refund for already-paid commission: id=%s charge=%s — manual reconciliation needed",
-            record.id, charge_id,
-        )
-        _notify_admin_refund_on_paid(record, str(charge_id))
+        notify_user_sync(records[0].partner_user_id, {"type": "update", "resource": "partner"})

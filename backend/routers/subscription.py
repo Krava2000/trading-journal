@@ -25,7 +25,8 @@ def get_my_subscription(user: User = Depends(get_effective_user), db: Session = 
         if end < datetime.now(timezone.utc):
             sub.plan = "free"
             sub.status = "expired"
-            sub.payment_source = None  # reset so next payment source takes effect
+            # Preserve payment_source — see subscription_expiry.expire_stale_subscriptions:
+            # wiping it lets a stale Stripe webhook reactivate a crypto/admin user.
             db.commit()
             db.refresh(sub)
     return sub

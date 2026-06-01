@@ -51,7 +51,35 @@ def test_expires_past_pro_subscription(patch_session):
     sub = db.query(Subscription).filter(Subscription.id == sub_id).first()
     assert sub.plan == "free"
     assert sub.status == "expired"
-    assert sub.payment_source is None
+    # payment_source must be preserved on expiry — wiping it to None drops the
+    # crypto/admin Stripe-immunity guard and lets a stale Stripe webhook
+    # reactivate (double-bill) the user. Only plan/status change.
+    assert sub.payment_source == "stripe"
+    db.close()
+
+
+def test_expiry_preserves_crypto_payment_source(patch_session):
+    """A crypto-funded sub that expires must keep payment_source="crypto" so the
+    Stripe webhook immunity guard (_externally_managed) still holds."""
+    from backend.subscription_expiry import expire_stale_subscriptions
+
+    db = TestSession()
+    user = _mk_user(db, "expired_crypto")
+    sub_id = _mk_sub(
+        db, user.id, "pro",
+        datetime.now(timezone.utc) - timedelta(hours=1),
+        payment_source="crypto",
+    ).id
+    db.commit()
+    db.close()
+
+    assert expire_stale_subscriptions() == 1
+
+    db = TestSession()
+    sub = db.query(Subscription).filter(Subscription.id == sub_id).first()
+    assert sub.plan == "free"
+    assert sub.status == "expired"
+    assert sub.payment_source == "crypto"
     db.close()
 
 

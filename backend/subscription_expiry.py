@@ -43,7 +43,10 @@ def expire_stale_subscriptions() -> int:
                 Subscription.current_period_end.isnot(None),
                 Subscription.current_period_end < now,
             )
-            .values(plan="free", status="expired", payment_source=None)
+            # Preserve payment_source: wiping it drops the crypto/admin
+            # Stripe-immunity guard (_externally_managed), letting a stale Stripe
+            # webhook reactivate (double-bill) the user. Only plan/status change.
+            .values(plan="free", status="expired")
         )
         result = db.execute(stmt)
         db.commit()
