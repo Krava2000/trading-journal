@@ -61,8 +61,19 @@ export default function DashboardPage() {
   const todayCount = a?.today_stats?.count ?? 0;
   const weekPnl = a?.week_stats?.pnl ?? 0;
   const weekCount = a?.week_stats?.count ?? 0;
-  const dailyPnl = a?.daily_pnl ?? [];
-  const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: d.equity })), [a?.equity_curve]);
+  // Analytics aggregates are summed server-side in each trade's native currency;
+  // convert to the user's display currency so the charts match the (converted)
+  // scalar cards and the currSym axis. When all accounts share one currency we
+  // convert from it; mixed-currency falls back to USD (the unavoidable server-
+  // aggregation limitation), matching the calendar page.
+  const acctCurrency = useMemo(() => {
+    const curs = new Set(accounts.map((acc) => acc.currency));
+    return curs.size === 1 ? [...curs][0] : null;
+  }, [accounts]);
+  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d: { date: string; pnl: number }) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency) })), [a?.daily_pnl, convert, acctCurrency]);
+  const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: convert(d.equity, acctCurrency) })), [a?.equity_curve, convert, acctCurrency]);
+  // dd is a PERCENT (server: (peak-eq)/peak*100), not a money amount — never run
+  // it through convert() or it gets scaled by the FX rate. Axis/tooltip use "%".
   const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
   const equityDateFmt = useMemo(() => chartDateFormatters(equityCurve.map((d) => d.date)), [equityCurve]);
   const drawdownDateFmt = useMemo(() => chartDateFormatters(drawdownData.map((d) => d.date)), [drawdownData]);

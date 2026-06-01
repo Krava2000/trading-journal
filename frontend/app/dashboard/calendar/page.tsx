@@ -218,18 +218,34 @@ export default function CalendarPage() {
     [accounts, convert]
   );
 
-  const equityCurve = useMemo(() => {
-    let equity = totalInitialBalance;
-    return closedTrades.map((t) => {
-      equity += convert(tradePnL(t)!, t.currency);
-      return { date: fmtTradeTime(t, "MM/dd/yy", "close"), balance: parseFloat(equity.toFixed(2)) };
-    });
-  }, [closedTrades, totalInitialBalance, convert]);
+  // The server equity series sums P&L in each trade's native currency without
+  // conversion. When all accounts share one currency we can convert it correctly
+  // (matching the per-trade daily-P&L bars); mixed-currency falls back to USD —
+  // the same unavoidable limitation as the server-side aggregation itself.
+  const acctCurrency = useMemo(() => {
+    const curs = new Set(accounts.map((a) => a.currency));
+    return curs.size === 1 ? [...curs][0] : null;
+  }, [accounts]);
+
+  // Equity curve from the server-computed series so the running balance reflects
+  // the FULL trade history, not just the ±10-day window the calendar loads for
+  // its grid (accumulating from totalInitialBalance over only the month-scoped
+  // trades dropped everything before the visible month). analytics.equity_curve
+  // is cumulative P&L (from 0) in trade currency; add the converted initial
+  // balance to show absolute account balance, mirroring drawdownData below.
+  const { data: analytics } = useAnalytics();
+  const equityCurve = useMemo(
+    () => (analytics?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({
+      date: d.date,
+      balance: parseFloat((totalInitialBalance + convert(d.equity, acctCurrency)).toFixed(2)),
+    })),
+    [analytics?.equity_curve, totalInitialBalance, convert, acctCurrency],
+  );
+  const equityDateFmt = useMemo(() => chartDateFormatters(equityCurve.map((d) => d.date)), [equityCurve]);
 
   // Drawdown: % decline from historical equity peak. Uses the server-computed
   // series so the peak walks the full trade history, not just the month
   // window the calendar loads for its grid. Negated so the area dips below 0.
-  const { data: analytics } = useAnalytics();
   const drawdownData = useMemo(
     () => (analytics?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({
       date: d.date,
@@ -281,10 +297,10 @@ export default function CalendarPage() {
       <ResponsiveContainer width="100%" height={height}>
         <LineChart data={equityCurve}>
           <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
+          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={equityDateFmt.tick} />
           <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
             tickFormatter={(v) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
-          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} />
+          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} labelFormatter={equityDateFmt.label} />
           <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} dot={false} />
         </LineChart>
       </ResponsiveContainer>
