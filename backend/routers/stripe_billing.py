@@ -40,6 +40,25 @@ def _externally_managed(sub) -> bool:
     return bool(sub and sub.payment_source in NON_STRIPE_SOURCES)
 
 
+def _plan_for_status(stripe_status: str, price_plan: str) -> tuple[str, str]:
+    """Map a Stripe subscription status to the (plan, local_status) we persist.
+
+    Plan MUST be driven by status, not by the price alone: access gating reads
+    ``Subscription.plan`` only (plan_utils.is_pro), so a cancelled/unpaid sub that
+    kept ``plan="pro"`` would grant paid access to a non-paying user.
+
+    ``active``/``trialing`` are fully entitled; ``past_due`` keeps access during
+    Stripe's dunning grace period while it retries the charge. Every other status
+    (``canceled``, ``unpaid``, ``incomplete``, ``incomplete_expired``, ``paused``)
+    is non-paying → downgrade to free.
+    """
+    if stripe_status in ("active", "trialing"):
+        return price_plan, "active"
+    if stripe_status == "past_due":
+        return price_plan, "past_due"
+    return "free", "cancelled"
+
+
 def _extract_subscription_period(sd: dict) -> tuple[int | None, int | None]:
     """Return (start_ts, end_ts) unix timestamps for a Stripe Subscription dict.
 
@@ -153,8 +172,14 @@ def sync_subscription(user: User = Depends(get_current_user), db: Session = Depe
             sub_db.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
     else:
         all_subs = stripe.Subscription.list(customer=user.stripe_customer_id, limit=1)
-        if all_subs.data and all_subs.data[0].to_dict().get("status") in ("past_due", "unpaid"):
-            sub_db.status = "past_due"
+        if all_subs.data:
+            latest_status = all_subs.data[0].to_dict().get("status", "")
+            # Drive plan from status: past_due keeps the existing plan (grace
+            # period), but a terminal status (unpaid/canceled/incomplete_expired/
+            # paused) must downgrade to free — leaving plan="pro" grants unpaid
+            # access. Pass the current plan as the entitlement: no need to index
+            # into the Stripe items array (which may be empty/absent here).
+            sub_db.plan, sub_db.status = _plan_for_status(latest_status, sub_db.plan)
         elif sub_db.plan != "free":
             sub_db.plan = "free"
             sub_db.status = "cancelled"
@@ -289,8 +314,7 @@ def _handle_subscription_updated(stripe_sub, db: Session):
         logger.info("Stripe subscription updated but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
         return
 
-    sub.plan = plan
-    sub.status = "active" if status == "active" else ("past_due" if status == "past_due" else "cancelled")
+    sub.plan, sub.status = _plan_for_status(status, plan)
     sub.payment_source = "stripe"
     start_ts, end_ts = _extract_subscription_period(sd)
     if start_ts:
