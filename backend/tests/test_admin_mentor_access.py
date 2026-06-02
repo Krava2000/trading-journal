@@ -44,6 +44,11 @@ def _user_id(username: str) -> int:
 
 def _actor(username: str, email: str, password: str = "secret123", *, is_admin: bool = False):
     """Return a fresh TestClient logged in (via cookie) as a brand-new user."""
+    # Clear the auth limiters first — a test may spin up several actors from the
+    # same TestClient IP and would otherwise trip the per-IP register/login cap.
+    from backend.routers.auth import login_limiter, register_limiter
+    register_limiter._attempts.clear()
+    login_limiter._attempts.clear()
     c = TestClient(app)
     c.cookies.clear()
     r = c.post("/api/auth/register", json={"email": email, "username": username, "password": password})
@@ -107,3 +112,32 @@ def test_admin_view_is_read_only():
     assert r.status_code == 404, r.text
 
     assert trader.get("/api/trades/").json()["total"] == base_total
+
+
+def test_two_admins_view_independently():
+    """Two admins viewing different (or the same) users must not interfere.
+
+    Viewing state is per-client (frontend store) and resolved per-request on the
+    backend via the student_id query param against the requesting admin — there
+    is no shared server-side "who is viewing whom" state. This interleaves two
+    admin clients to prove each only ever sees the user it asked for.
+    """
+    sx, sx_id = _actor("studentx", "sx@test.com")
+    sy, sy_id = _actor("studenty", "sy@test.com")
+    a1, _ = _actor("admin1", "a1@test.com", "admin1234", is_admin=True)
+    a2, _ = _actor("admin2", "a2@test.com", "admin1234", is_admin=True)
+
+    ax = sx.post("/api/accounts/", json={**ACCOUNT_PAYLOAD, "name": "AcctX"}).json()
+    sx.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": ax["id"], "symbol": "EURUSD"})
+    ay = sy.post("/api/accounts/", json={**ACCOUNT_PAYLOAD, "name": "AcctY"}).json()
+    sy.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": ay["id"], "symbol": "GBPJPY"})
+
+    # admin1 views X while admin2 views Y — interleaved, each sees only its target
+    assert [a["name"] for a in a1.get(f"/api/accounts/?student_id={sx_id}").json()] == ["AcctX"]
+    assert [a["name"] for a in a2.get(f"/api/accounts/?student_id={sy_id}").json()] == ["AcctY"]
+    assert {t["symbol"] for t in a1.get(f"/api/trades/?student_id={sx_id}").json()["items"]} == {"EURUSD"}
+    assert {t["symbol"] for t in a2.get(f"/api/trades/?student_id={sy_id}").json()["items"]} == {"GBPJPY"}
+
+    # both admins view the SAME user X — both correctly get X's data, no bleed
+    assert {t["symbol"] for t in a1.get(f"/api/trades/?student_id={sx_id}").json()["items"]} == {"EURUSD"}
+    assert {t["symbol"] for t in a2.get(f"/api/trades/?student_id={sx_id}").json()["items"]} == {"EURUSD"}
