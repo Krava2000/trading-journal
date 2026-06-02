@@ -82,7 +82,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [dismissBanner, setDismissBanner] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { viewingStudentId, viewingStudentName, clearViewing } = useMentorStore();
+  const { viewingStudentId, viewingStudentName, clearViewing, isAdminView } = useMentorStore();
   const qc = useQueryClient();
 
   // Close mobile sidebar on route change
@@ -90,7 +90,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     setMobileOpen(false);
   }, [pathname]);
 
-  const isPro = plan === "pro" || plan === "gold" || plan === "max";
+  // Admin "View data" sessions unlock every PRO-gated nav item / screen, so the
+  // admin can reach analytics, backtest, etc. regardless of the viewed user's plan.
+  const isPro = plan === "pro" || plan === "gold" || plan === "max" || isAdminView;
 
   // Group 1: Trading (with section label)
   const tradingItems = [
@@ -380,8 +382,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <p className="text-sm">
                 {t("mentor.viewing").replace("{username}", viewingStudentName || "")}
               </p>
-              <Button variant="outline" size="sm" onClick={() => { clearViewing(); qc.invalidateQueries(); }}>
-                {t("mentor.backToMyData")}
+              <Button variant="outline" size="sm" onClick={() => {
+                const sid = viewingStudentId;
+                const wasAdmin = isAdminView;
+                clearViewing();
+                qc.invalidateQueries();
+                // Admin sessions came from the admin panel — send them back there.
+                if (wasAdmin) router.push(`/admin/users/${sid}`);
+              }}>
+                {isAdminView ? t("mentor.backToAdmin") : t("mentor.backToMyData")}
               </Button>
             </div>
           )}

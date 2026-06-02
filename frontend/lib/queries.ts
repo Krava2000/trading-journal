@@ -38,6 +38,7 @@ export const KEYS = {
   aiDiary: () => ["ai-diary", _sid()],
   aiMentor: () => ["ai-mentor", _sid()],
   aiMentorRemaining: () => ["ai-mentor-remaining", _sid()],
+  subscription: () => ["subscription", _sid()],
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
@@ -653,7 +654,10 @@ export function useAdminUsers(
 
 export function useMySubscription() {
   return useQuery({
-    queryKey: ["subscription"],
+    // Namespaced by student_id like every other query — without _sid() a
+    // mentor/admin viewing a user would cache the viewed user's plan under the
+    // same key as their own, mixing the two. (See _sid note above.)
+    queryKey: KEYS.subscription(),
     queryFn: () => api.get<SubscriptionOut>("/subscription/").then((r) => r.data),
     staleTime: 1000 * 60 * 5,
   });

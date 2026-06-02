@@ -4,6 +4,7 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
+import { useMentorStore } from "@/store/mentor";
 import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive, Menu, X, Handshake } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -22,7 +23,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { theme } = useThemeStore();
   const router = useRouter();
   const pathname = usePathname();
+  const clearViewing = useMentorStore((s) => s.clearViewing);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  // An admin landing in the admin section always ends any "View data" session,
+  // so admin pages never run with a lingering student_id if the admin navigated
+  // here (URL / Back to Dashboard) instead of using the banner's exit button.
+  // Gated on is_admin so a non-admin who transiently hits /admin (and is bounced
+  // to /dashboard below) keeps their own mentor viewing session intact.
+  useEffect(() => { if (user?.is_admin) clearViewing(); }, [clearViewing, user?.is_admin]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");

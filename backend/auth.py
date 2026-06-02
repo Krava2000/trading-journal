@@ -156,7 +156,11 @@ def get_effective_user(
         MentorConnection.mentor_user_id == user.id,
         MentorConnection.student_user_id == student_id,
     ).first()
-    if not conn:
+    # Admins get read-only access to any user (support/diagnostics) without a
+    # mentor link. Safe by construction: get_effective_user is wired ONLY into
+    # GET endpoints — every write goes through get_current_user, so this can
+    # never grant write access to another user's data.
+    if not conn and not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No mentor access to this student")
     student = db.query(User).filter(User.id == student_id).first()
     if not student:

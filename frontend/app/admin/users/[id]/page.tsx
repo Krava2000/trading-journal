@@ -7,10 +7,11 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Trash2, Shield, ShieldOff, CheckCircle, XCircle, Handshake, Copy, Check } from "lucide-react";
+import { ArrowLeft, Trash2, Shield, ShieldOff, CheckCircle, XCircle, Handshake, Copy, Check, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
 import { useT } from "@/lib/useT";
+import { useMentorStore } from "@/store/mentor";
 
 export default function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -19,6 +20,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
   const [loading, setLoading] = useState("");
   const confirm = useConfirm();
   const t = useT();
+  const setViewingStudent = useMentorStore((s) => s.setViewingStudent);
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["admin", "user", id],
@@ -162,6 +164,17 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
                 <Handshake size={14} className="mr-1.5" /> Remove Partner
               </Button>
             )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setViewingStudent(user.id, user.username, user.subscription?.plan || "free", true);
+                router.push("/dashboard");
+              }}
+              disabled={!!loading}
+            >
+              <Eye size={14} className="mr-1.5" /> {t("admin.users.viewData")}
+            </Button>
             <Button variant="destructive" size="sm" onClick={() => action("delete")} disabled={!!loading}>
               <Trash2 size={14} className="mr-1.5" /> Delete User
             </Button>
