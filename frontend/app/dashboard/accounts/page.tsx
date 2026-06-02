@@ -1197,6 +1197,9 @@ export default function AccountsPage() {
               <p className="text-sm text-muted-foreground">
                 {t("accounts.deleteWarning", { name: deleteTarget.name, count: String(deleteTarget.trade_count) })}
               </p>
+              <p className="text-sm font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded-md px-3 py-2">
+                {t("accounts.deleteWarningDanger")}
+              </p>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs text-muted-foreground">{t("accounts.deleteTypeYes")}</label>
@@ -1217,7 +1220,7 @@ export default function AccountsPage() {
               </button>
               <button
                 onClick={deleteAccount}
-                disabled={deleteConfirmText !== (useLangStore.getState().lang === "ru" ? "ДА" : "YES")}
+                disabled={deleteConfirmText !== (useLangStore.getState().lang === "ru" ? "УДАЛИТЬ" : "DELETE")}
                 className="px-4 py-2 rounded-lg text-sm font-medium bg-destructive text-destructive-foreground hover:opacity-90 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
               >
                 {t("accounts.deleteBtn")}

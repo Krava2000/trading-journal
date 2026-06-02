@@ -650,8 +650,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.sync": "Синхронизировать",
     "accounts.syncError": "Ошибка синка",
     "accounts.deleteTitle": "Удаление счёта",
-    "accounts.deleteWarning": "Вы уверены, что хотите удалить счёт «{name}» с {count} сделками? Все данные будут потеряны безвозвратно.",
-    "accounts.deleteTypeYes": "Введите ДА для подтверждения:",
+    "accounts.deleteWarning": "Вы уверены, что хотите удалить счёт «{name}» с {count} сделками?",
+    "accounts.deleteWarningDanger": "Все данные этого счёта (сделки, заметки, статистика) будут удалены безвозвратно — восстановить их будет невозможно.",
+    "accounts.deleteTypeYes": "Введите УДАЛИТЬ для подтверждения:",
     "accounts.deleteBtn": "Удалить счёт",
     "accounts.connectError": "Ошибка подключения",
 
@@ -2434,8 +2435,9 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.sync": "Sync",
     "accounts.syncError": "Sync error",
     "accounts.deleteTitle": "Delete Account",
-    "accounts.deleteWarning": "Are you sure you want to delete account \"{name}\" with {count} trades? All data will be permanently lost.",
-    "accounts.deleteTypeYes": "Type YES to confirm:",
+    "accounts.deleteWarning": "Are you sure you want to delete account \"{name}\" with {count} trades?",
+    "accounts.deleteWarningDanger": "All data on this account (trades, notes, stats) will be permanently deleted — there is no way to restore it.",
+    "accounts.deleteTypeYes": "Type DELETE to confirm:",
     "accounts.deleteBtn": "Delete Account",
     "accounts.connectError": "Connection error",
 
