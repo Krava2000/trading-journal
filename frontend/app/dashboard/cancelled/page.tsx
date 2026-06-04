@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { fmtTradeTime } from "@/lib/tradeTime";
+import { fmtPrice, fmtQty } from "@/lib/utils";
 import { Search, XCircle } from "lucide-react";
 import { useTrades, useAccounts } from "@/lib/queries";
 import { Input } from "@/components/ui/input";
@@ -99,13 +100,13 @@ export default function CancelledPage() {
                   <TableCell className="text-muted-foreground text-xs">
                     {t.setup || "\u2014"}
                   </TableCell>
-                  <TableCell className="text-right">{t.entry_price}</TableCell>
-                  <TableCell className="text-right">{t.lots}</TableCell>
+                  <TableCell className="text-right">{fmtPrice(t.entry_price)}</TableCell>
+                  <TableCell className="text-right">{fmtQty(t.lots)}</TableCell>
                   <TableCell className="text-right text-muted-foreground text-xs">
-                    {t.stop_loss ?? "\u2014"}
+                    {fmtPrice(t.stop_loss)}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground text-xs">
-                    {t.take_profit ?? "\u2014"}
+                    {fmtPrice(t.take_profit)}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs">
                     {fmtTradeTime(t, "dd.MM.yy HH:mm")}

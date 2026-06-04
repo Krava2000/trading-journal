@@ -20,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { utcIsoToWallClock, wallClockToUtcIso } from "@/lib/tradeTime";
+import { denoiseStr } from "@/lib/utils";
 
 interface Props {
   trade: Trade | null;
@@ -59,14 +60,14 @@ function toFormValues(t: Trade) {
     account_id: String(t.account_id),
     symbol: t.symbol,
     direction: t.direction,
-    entry_price: String(t.entry_price),
-    exit_price: t.exit_price != null ? String(t.exit_price) : "",
-    stop_loss: t.stop_loss != null ? String(t.stop_loss) : "",
-    take_profit: t.take_profit != null ? String(t.take_profit) : "",
-    lots: String(t.lots),
+    entry_price: denoiseStr(t.entry_price),
+    exit_price: t.exit_price != null ? denoiseStr(t.exit_price) : "",
+    stop_loss: t.stop_loss != null ? denoiseStr(t.stop_loss) : "",
+    take_profit: t.take_profit != null ? denoiseStr(t.take_profit) : "",
+    lots: denoiseStr(t.lots),
     currency: t.currency || "",
-    profit_loss: t.profit_loss != null ? String(t.profit_loss) : "",
-    mfe: t.mfe != null ? String(t.mfe) : "",
+    profit_loss: t.profit_loss != null ? denoiseStr(t.profit_loss) : "",
+    mfe: t.mfe != null ? denoiseStr(t.mfe) : "",
     open_time: utcIsoToWallClock(t.open_time, t.account_timezone),
     close_time: t.close_time ? utcIsoToWallClock(t.close_time, t.account_timezone) : "",
     notes: t.notes || "",

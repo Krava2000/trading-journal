@@ -26,7 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useCurrency } from "@/lib/useCurrency";
-import { fmtPrice } from "@/lib/utils";
+import { fmtPrice, fmtQty } from "@/lib/utils";
 import { useMentorStore } from "@/store/mentor";
 import { PnLBadge } from "@/components/PnLBadge";
 
@@ -1342,7 +1342,7 @@ function TradesPageContent() {
       header: t("trades.lots"),
       enableSorting: true,
       cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.lots}</span>
+        <span className="text-muted-foreground">{fmtQty(row.original.lots)}</span>
       ),
       meta: { align: "right" },
     },

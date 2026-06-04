@@ -91,7 +91,11 @@ def _group_deals(deals) -> tuple:
 
     def _vwap(fills):
         vol = sum(f.volume for f in fills)
-        return (sum(f.price * f.volume for f in fills) / vol) if vol else fills[-1].price
+        price = (sum(f.price * f.volume for f in fills) / vol) if vol else fills[-1].price
+        # The division leaves binary floating-point noise (e.g. 30297.69 stored
+        # as 30297.689999999995). Round it off before persisting; 8 dp keeps full
+        # precision for FX/indices/metals/crypto while stripping the artifact.
+        return round(price, 8)
 
     new_trades = []
     close_updates = []

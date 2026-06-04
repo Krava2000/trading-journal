@@ -9,6 +9,7 @@ import {
 import { ru, enUS } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { fmtTradeTime } from "@/lib/tradeTime";
+import { fmtPrice, fmtQty } from "@/lib/utils";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
@@ -333,9 +334,9 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                         {t.direction.toUpperCase()}
                       </Badge>
                     </td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.entry_price}</td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.exit_price ?? "—"}</td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.lots}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtPrice(t.entry_price)}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtPrice(t.exit_price)}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtQty(t.lots)}</td>
                     <td className={`px-4 py-2 text-right font-semibold ${
                       t.net_pnl == null ? "text-muted-foreground"
                         : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"
@@ -402,9 +403,9 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                         {t.direction.toUpperCase()}
                       </Badge>
                     </td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.entry_price}</td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.exit_price ?? "—"}</td>
-                    <td className="px-4 py-2 text-right text-muted-foreground">{t.lots}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtPrice(t.entry_price)}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtPrice(t.exit_price)}</td>
+                    <td className="px-4 py-2 text-right text-muted-foreground">{fmtQty(t.lots)}</td>
                     <td className={`px-4 py-2 text-right font-semibold ${
                       t.net_pnl == null ? "text-muted-foreground"
                         : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"

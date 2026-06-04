@@ -14,6 +14,7 @@ import {
 } from "recharts";
 import { format } from "date-fns";
 import { fmtTradeTime, tradeLocalParts } from "@/lib/tradeTime";
+import { fmtPrice, fmtQty } from "@/lib/utils";
 import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
@@ -356,9 +357,9 @@ function TradesListModal({
                         {t.direction === "buy" ? buyLabel : sellLabel}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right font-mono text-xs">{t.entry_price}</TableCell>
-                    <TableCell className="text-right font-mono text-xs">{t.exit_price ?? "—"}</TableCell>
-                    <TableCell className="text-right">{t.lots}</TableCell>
+                    <TableCell className="text-right font-mono text-xs">{fmtPrice(t.entry_price)}</TableCell>
+                    <TableCell className="text-right font-mono text-xs">{fmtPrice(t.exit_price)}</TableCell>
+                    <TableCell className="text-right">{fmtQty(t.lots)}</TableCell>
                     <TableCell className={`text-right font-medium ${
                       t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                     }`}>
