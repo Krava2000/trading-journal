@@ -2620,6 +2620,106 @@ def _build_fuzzy_matcher(db, user_id: int, trades: list[dict]):
     return matcher
 
 
+def _build_ticketless_dupe_matcher(db, user_id: int, trades: list[dict]):
+    """Stricter duplicate matcher for ticketless MT5 rows, which have no broker id
+    to dedup on. Like _build_fuzzy_matcher (symbol + close_time±120s + pnl±5%) but
+    ALSO requires direction and lot size to agree, so two genuinely distinct
+    trades that merely close near each other with similar P&L are NOT collapsed
+    (that would silently drop a real trade). A re-imported identical report —
+    where direction, lots, close_time and pnl all match — still dedups."""
+    from collections import defaultdict as _dd
+
+    def _naive(dt):
+        if dt is None:
+            return None
+        return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
+
+    def _dirval(v):
+        return getattr(v, "value", v)
+
+    window = timedelta(seconds=120)
+    symbols: set = set()
+    min_ct = max_ct = None
+    for t in trades:
+        ct = _naive(t.get("close_time"))
+        if not ct:
+            continue
+        symbols.add(t["symbol"])
+        min_ct = ct if min_ct is None or ct < min_ct else min_ct
+        max_ct = ct if max_ct is None or ct > max_ct else max_ct
+    if not symbols or min_ct is None:
+        return lambda _t: False
+
+    rows = (
+        db.query(Trade.symbol, Trade.close_time, Trade.profit_loss, Trade.direction, Trade.lots)
+        .filter(
+            Trade.user_id == user_id,
+            Trade.symbol.in_(symbols),
+            Trade.close_time >= min_ct - window,
+            Trade.close_time <= max_ct + window,
+        )
+        .all()
+    )
+    by_symbol: dict[str, list] = _dd(list)
+    for r in rows:
+        if r.profit_loss is None or r.close_time is None:
+            continue
+        by_symbol[r.symbol].append(
+            (_naive(r.close_time), float(r.profit_loss), _dirval(r.direction), r.lots)
+        )
+
+    def matcher(trade: dict) -> bool:
+        ct = _naive(trade.get("close_time"))
+        if not ct:
+            return False
+        candidates = by_symbol.get(trade["symbol"])
+        if not candidates:
+            return False
+        pnl = trade["profit_loss"]
+        t_dir = _dirval(trade.get("direction"))
+        t_lots = trade.get("lots")
+        lo, hi = ct - window, ct + window
+        for ex_ct, ex_pnl, ex_dir, ex_lots in candidates:
+            if ex_ct < lo or ex_ct > hi:
+                continue
+            if ex_dir != t_dir:
+                continue
+            if t_lots is not None and ex_lots is not None and abs(float(ex_lots) - float(t_lots)) > 1e-6:
+                continue
+            threshold = max(1.0, max(abs(pnl), abs(ex_pnl)) * 0.05)
+            if abs(ex_pnl - pnl) <= threshold:
+                return True
+        return False
+
+    return matcher
+
+
+def _insert_ticketless_dedup(db, user_id: int, without_ticket: list[dict]) -> int:
+    """Insert MT5 rows that carry no broker ticket, skipping duplicates of
+    already-persisted trades so re-importing the same report is idempotent. The
+    ticket-based upsert can't cover these rows because mt5_ticket is None, so a
+    stricter fuzzy match (symbol + direction + lots + close_time±120s + pnl±5%)
+    stands in. Returns the number of rows actually inserted.
+
+    Caveat: rows without a close_time AND P&L can't be fuzzy-matched and are
+    always inserted, so a ticketless *cancelled* order (both None) still
+    duplicates on re-import — rare, since real cancelled orders carry an order
+    ticket and go through the upsert path instead."""
+    if not without_ticket:
+        return 0
+    from ..models import Trade as TradeModel
+    match = _build_ticketless_dupe_matcher(db, user_id, without_ticket)
+    inserted = 0
+    for t in without_ticket:
+        # The matcher needs both close_time and a numeric pnl; rows lacking
+        # either can't be matched and are always inserted.
+        if t.get("close_time") and t.get("profit_loss") is not None and match(t):
+            continue
+        db.add(TradeModel(**t))
+        inserted += 1
+    return inserted
+
+
 @router.post("/import-csv")
 async def import_csv(
     account_id: int,
@@ -2710,9 +2810,7 @@ async def import_csv(
             upsert(db, TradeModel, with_ticket, ["user_id", "mt5_ticket"],
                    ["exit_price", "close_time", "profit_loss", "commission", "swap", "status"])
             inserted += len(with_ticket) - existing
-        for t in without_ticket:
-            db.add(TradeModel(**t))
-            inserted += 1
+        inserted += _insert_ticketless_dedup(db, user_id, without_ticket)
         db.commit()
         return {"ok": True, "imported": inserted, "total": len(trades)}
 
@@ -2794,10 +2892,7 @@ async def import_csv(
                ["exit_price", "close_time", "profit_loss", "commission", "swap", "status"])
         inserted += len(with_ticket) - existing
 
-    for t in without_ticket:
-        obj = TradeModel(**t)
-        db.add(obj)
-        inserted += 1
+    inserted += _insert_ticketless_dedup(db, user_id, without_ticket)
 
     db.commit()
     return {"ok": True, "imported": inserted, "total": len(trades)}

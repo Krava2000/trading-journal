@@ -333,7 +333,9 @@ class TradeImage(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     trade_id = Column(Integer, ForeignKey("trades.id", ondelete="CASCADE"), nullable=False, index=True)
-    file_path = Column(String, nullable=False)
+    # Indexed: the /api/uploads file-serving endpoint looks an image up by
+    # file_path to authorize each screenshot request (one lookup per <img>).
+    file_path = Column(String, nullable=False, index=True)
     caption = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -456,6 +456,7 @@ _indexes = [
     ("ix_trade_confluences_trade_id",    "trade_confluences",  "trade_id"),
     ("ix_trade_confluences_confluence_id", "trade_confluences", "confluence_id"),
     ("ix_trade_images_trade_id",   "trade_images",     "trade_id"),
+    ("ix_trade_images_file_path",  "trade_images",     "file_path"),
     ("ix_trade_rule_checks_trade_id", "trade_rule_checks", "trade_id"),
     ("ix_trade_rule_checks_rule_id",  "trade_rule_checks", "rule_id"),
     ("ix_daily_notes_user_id",     "daily_notes",      "user_id"),
@@ -629,32 +630,80 @@ app.include_router(ws.router)
 from .routers import health as health_router
 app.include_router(health_router.router)
 
-# Serve uploaded files through an authenticated endpoint (not StaticFiles)
-# to prevent unauthenticated access to user images.
+# Serve uploaded files through an authenticated, ownership-checked endpoint
+# (not StaticFiles). A logged-in user may only read a file belonging to data
+# they are allowed to see: their own, an admin's read-only diagnostics, or a
+# mentor connected to the owner — the same access set as auth.get_effective_user.
+# A high-entropy UUID filename is defense-in-depth, never the access control.
 from fastapi.responses import FileResponse
 from .auth import get_current_user as _get_user
 from .database import get_db as _get_db
 
+# Journal images are named uploads/journal/journal_{user_id}_{uuid}.ext — the
+# trailing underscore keeps the prefix unambiguous (journal_1_ ≠ journal_11_).
+_JOURNAL_OWNER_RE = re.compile(r"^journal_(\d+)_")
+
+
+def _can_view_user_data(db, viewer: models.User, owner_id: int) -> bool:
+    """Owner, any admin (read-only diagnostics), or a mentor connected to the
+    owner — mirrors auth.get_effective_user's access rule."""
+    if owner_id == viewer.id or viewer.is_admin:
+        return True
+    return db.query(models.MentorConnection).filter(
+        models.MentorConnection.mentor_user_id == viewer.id,
+        models.MentorConnection.student_user_id == owner_id,
+    ).first() is not None
+
+
+def _may_read_upload(db, viewer: models.User, file_path: str) -> bool:
+    """Authorize a read of uploads/<file_path>. Unknown/orphan files are denied."""
+    rel = file_path.replace("\\", "/")
+    if rel.startswith("journal/"):
+        name = rel[len("journal/"):]
+        if name.startswith("demo_"):
+            return True  # shipped demo-seed asset shown on the public /demo page
+        m = _JOURNAL_OWNER_RE.match(name)
+        if not m:
+            return False
+        return _can_view_user_data(db, viewer, int(m.group(1)))
+    # Trade screenshot: a flat filename tracked as a TradeImage row. Resolve the
+    # owner through Account.user_id (authoritative; Trade.user_id is a nullable
+    # denormalized copy).
+    row = (
+        db.query(models.Account.user_id)
+        .select_from(models.TradeImage)
+        .join(models.Trade, models.Trade.id == models.TradeImage.trade_id)
+        .join(models.Account, models.Account.id == models.Trade.account_id)
+        .filter(models.TradeImage.file_path == file_path)
+        .first()
+    )
+    if row is None:
+        return False
+    return _can_view_user_data(db, viewer, row[0])
+
+
 @app.get("/api/uploads/{file_path:path}")
 def serve_upload(
     file_path: str,
-    request: Request,
+    user: models.User = Depends(_get_user),
     db = Depends(_get_db),
 ):
-    # Authenticate: require valid session cookie / bearer token
-    from .auth import oauth2_scheme, _decode_token, COOKIE_NAME
-    jwt_token = request.cookies.get(COOKIE_NAME)
-    if not jwt_token:
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.startswith("Bearer "):
-            jwt_token = auth_header[7:]
-    if not jwt_token or not _decode_token(jwt_token):
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    # Prevent path traversal
-    safe_path = (UPLOADS_DIR / file_path).resolve()
-    if not safe_path.is_relative_to(UPLOADS_DIR.resolve()):
+    # Resolve and confine to UPLOADS_DIR — blocks path traversal that escapes it.
+    uploads_root = UPLOADS_DIR.resolve()
+    safe_path = (uploads_root / file_path).resolve()
+    if not safe_path.is_relative_to(uploads_root):
         raise HTTPException(status_code=400, detail="Invalid path")
+
+    # Authorize on the NORMALIZED relative path that will actually be served, not
+    # the raw request string. A `..` segment that stays inside uploads/ (e.g.
+    # journal/demo_x/../../1_abc.png) must not be classified differently from the
+    # file it resolves to — otherwise the demo_/journal_ rules could be tricked
+    # into serving someone else's file. 404 (not 403) on denial so we never
+    # confirm the existence of another user's file.
+    rel = safe_path.relative_to(uploads_root).as_posix()
+    if not _may_read_upload(db, user, rel):
+        raise HTTPException(status_code=404, detail="File not found")
+
     if not safe_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(safe_path)
