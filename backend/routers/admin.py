@@ -13,8 +13,8 @@ from ..config import settings
 from ..database import get_db
 from ..models import (
     User, Account, Trade, TradeImage, FeatureRequest, Subscription,
-    SupportTicket, TicketMessage, Tag, Confluence, Rule, DailyNote, Goal,
-    PartnerCommission, PartnerPayout, UserActiveDay, JournalTemplate,
+    SupportTicket, TicketMessage,
+    PartnerCommission, PartnerPayout, UserActiveDay,
 )
 from ..schemas import (
     UserAdminOut, UserAdminUpdate, SubscriptionUpdate, TicketMessageCreate,
@@ -341,24 +341,10 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    from ..models import JournalTemplate
     from .. import upload_cleanup
+    from ..user_deletion import purge_user
     user_id = user.id
-    # Collect uploaded-file paths before the rows are deleted; unlink after commit.
-    accounts = db.query(Account).filter(Account.user_id == user_id).all()
-    trade_image_files = upload_cleanup.trade_image_paths_for_accounts(db, [a.id for a in accounts])
-    # Delete all user-owned data that doesn't cascade from Account. JournalTemplate
-    # has no ON DELETE CASCADE, so it must be removed or the User delete hits the FK.
-    db.query(Tag).filter(Tag.user_id == user_id).delete()
-    db.query(Confluence).filter(Confluence.user_id == user_id).delete()
-    db.query(Rule).filter(Rule.user_id == user_id).delete()
-    db.query(DailyNote).filter(DailyNote.user_id == user_id).delete()
-    db.query(JournalTemplate).filter(JournalTemplate.user_id == user_id).delete()
-    db.query(Goal).filter(Goal.user_id == user_id).delete()
-    # Accounts cascade to trades, trade_tags, trade_confluences, trade_rule_checks, trade_images
-    for acc in accounts:
-        db.delete(acc)
-    db.delete(user)
+    trade_image_files = purge_user(db, user)
     db.commit()
     upload_cleanup.remove_files(trade_image_files)
     upload_cleanup.purge_user_journal_images(user_id)
