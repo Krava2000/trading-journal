@@ -259,7 +259,9 @@ class Tag(Base):
     color = Column(String, default="#3B82F6")
 
     user = relationship("User")
-    trades = relationship("TradeTag", back_populates="tag")
+    # delete-orphan: deleting a tag must remove its trade_tags link rows, not try
+    # to NULL the NOT-NULL tag_id. Same fix/rationale as Confluence.trade_links.
+    trades = relationship("TradeTag", back_populates="tag", cascade="all, delete-orphan")
 
 
 class TradeTag(Base):
@@ -286,7 +288,12 @@ class Confluence(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
-    trade_links = relationship("TradeConfluence", back_populates="confluence")
+    # delete-orphan so deleting a confluence makes the ORM emit explicit DELETEs
+    # for its trade_confluences link rows instead of trying to NULL the NOT-NULL
+    # confluence_id. NB: no passive_deletes — older prod DBs were created before
+    # the model gained ondelete="CASCADE" and there is no FK migration, so we must
+    # NOT rely on a DB-level cascade. Mirrors the proven check_items pattern below.
+    trade_links = relationship("TradeConfluence", back_populates="confluence", cascade="all, delete-orphan")
     check_items = relationship("ConfluenceCheckItem", back_populates="confluence", cascade="all, delete-orphan", order_by="ConfluenceCheckItem.order_index")
 
 
@@ -395,7 +402,10 @@ class Rule(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
-    trade_checks = relationship("TradeRuleCheck", back_populates="rule")
+    # Same cascade rationale as Confluence.trade_links: the ORM deletes the link
+    # rows rather than NULL the NOT-NULL rule_id when a rule is removed. No
+    # passive_deletes — must not depend on a DB-level cascade that prod may lack.
+    trade_checks = relationship("TradeRuleCheck", back_populates="rule", cascade="all, delete-orphan")
 
 
 class TradeRuleCheck(Base):

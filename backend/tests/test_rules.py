@@ -84,6 +84,31 @@ class TestRulesCRUD:
         resp = client.delete("/api/rules/9999", headers=auth_headers)
         assert resp.status_code == 404
 
+    def test_delete_rule_checked_on_trade(self, client, auth_headers, account):
+        """Deleting a rule that's been checked on a trade must cascade-remove the
+        trade_rule_checks rows rather than NULL the NOT-NULL rule_id (same class
+        of bug as the confluence-delete IntegrityError crash)."""
+        rule_id = _create_rule(client, auth_headers).json()["id"]
+        trade = client.post("/api/trades/", json={
+            "account_id": account["id"],
+            "symbol": "EURUSD",
+            "direction": "buy",
+            "entry_price": 1.1000,
+            "exit_price": 1.1050,
+            "lots": 1.0,
+            "profit_loss": 50.0,
+            "status": "closed",
+            "open_time": "2026-03-15T10:00:00",
+            "close_time": "2026-03-15T14:00:00",
+        }, headers=auth_headers).json()
+        client.put(f"/api/rules/checks/{trade['id']}", json=[
+            {"rule_id": rule_id, "followed": True},
+        ], headers=auth_headers)
+
+        resp = client.delete(f"/api/rules/{rule_id}", headers=auth_headers)
+        assert resp.status_code == 204
+        assert client.get(f"/api/rules/checks/{trade['id']}", headers=auth_headers).json() == []
+
 
 class TestRuleChecks:
 

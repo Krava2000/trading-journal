@@ -37,6 +37,30 @@ def test_delete_tag(client, auth_headers):
     assert all(t["id"] != tag_id for t in resp.json())
 
 
+def test_delete_tag_linked_to_trade(client, auth_headers, account):
+    """Deleting a tag attached to a trade must cascade-remove the trade_tags link
+    rows rather than NULL the NOT-NULL tag_id (same class of bug as the confluence
+    delete IntegrityError crash)."""
+    tag_id = client.post("/api/tags/", json={"name": "Linked", "color": "#000"}, headers=auth_headers).json()["id"]
+    trade = client.post("/api/trades/", json={
+        "account_id": account["id"],
+        "symbol": "EURUSD",
+        "direction": "buy",
+        "entry_price": 1.1000,
+        "lots": 0.1,
+        "open_time": "2026-03-01T10:00:00",
+        "tag_ids": [tag_id],
+    }, headers=auth_headers).json()
+    assert len(trade["tags"]) == 1
+
+    resp = client.delete(f"/api/tags/{tag_id}", headers=auth_headers)
+    assert resp.status_code == 204
+
+    assert all(t["id"] != tag_id for t in client.get("/api/tags/", headers=auth_headers).json())
+    refreshed = client.get(f"/api/trades/{trade['id']}", headers=auth_headers).json()
+    assert refreshed["tags"] == []
+
+
 def test_duplicate_tag_name_fails(client, auth_headers):
     client.post("/api/tags/", json={"name": "Unique", "color": "#AAA"}, headers=auth_headers)
     resp = client.post("/api/tags/", json={"name": "Unique", "color": "#BBB"}, headers=auth_headers)
