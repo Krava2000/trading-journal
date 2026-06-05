@@ -1,7 +1,7 @@
 """
-MT5 Background Sync
-Циклично синкает ВСЕ аккаунты с MT5 кредсами каждые 5 минут.
-Переключается между аккаунтами поочерёдно.
+MT5 sync — on-demand only.
+Syncs the requested accounts when a user triggers it (sync_accounts_now);
+the process-wide MT5 terminal is serialized on _terminal_lock. No background loop.
 """
 
 import asyncio
@@ -13,7 +13,6 @@ from .sync_common import calc_session as _calc_session
 
 logger = logging.getLogger("mt5_sync")
 
-CYCLE_INTERVAL = 30    # секунд между полными циклами
 DAYS_INITIAL   = 365   # глубина истории при первом запуске
 
 ORDER_STATE_CANCELED = 2
@@ -25,12 +24,7 @@ ORDER_TYPE_NAMES = {
     6: "Buy Stop Limit", 7: "Sell Stop Limit",
 }
 
-_stop_event        = threading.Event()
-_force_sync_event  = threading.Event()   # немедленный запуск цикла
-_sync_queue: set[int] = set()            # account IDs to sync (empty = sync all)
-_sync_queue_lock   = threading.Lock()    # protects _sync_queue read/write
 _main_loop: asyncio.AbstractEventLoop | None = None
-_thread: threading.Thread | None = None
 _status_lock       = threading.Lock()
 # The MetaTrader5 module drives ONE process-wide terminal whose active login is
 # switched per account. All sync work (background loop + on-demand triggers)
@@ -738,122 +732,7 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     return total
 
 
-# ── Main sync loop ─────────────────────────────────────────────────────────────
-
-def _sync_loop():
-    try:
-        import MetaTrader5 as mt5
-    except ImportError:
-        _update_status(state="error", current_account=None, accounts_done=0, accounts_total=0, error="MetaTrader5 не установлен")
-        return
-
-    from .database import SessionLocal
-    from .models import Account
-
-    last_synced: dict = {}   # account.id -> datetime последнего синка
-    initialized = False
-
-    while not _stop_event.is_set():
-        # Initialize MT5 once, then keep connection open
-        if not initialized:
-            # Try bare initialize first
-            if mt5.initialize():
-                initialized = True
-                logger.info("MT5 initialized successfully")
-            else:
-                # Bare init failed — try with each known account's login
-                logger.warning(f"MT5 bare initialize failed: {mt5.last_error()}, trying with account logins...")
-                db2 = SessionLocal()
-                try:
-                    all_accs = db2.query(Account).filter(
-                        Account.mt5_login.isnot(None),
-                        Account.mt5_password.isnot(None),
-                        Account.is_active == True,
-                    ).all()
-                finally:
-                    db2.close()
-
-                for acc in all_accs:
-                    try:
-                        # mt5_password auto-decrypted on load by EncryptedString.
-                        if mt5.initialize(login=acc.mt5_login, password=acc.mt5_password, server=acc.mt5_server or ""):
-                            initialized = True
-                            logger.info(f"MT5 initialized with account #{acc.mt5_login}")
-                            break
-                    except Exception:
-                        pass
-
-                if not initialized:
-                    _update_status(state="error", error="MT5 unavailable", current_account=None)
-                    logger.warning("MT5 initialize failed with all accounts, retry in 30s")
-                    _force_sync_event.wait(timeout=30)
-                    _force_sync_event.clear()
-                    continue
-
-        # Drain the queue atomically — multiple users may have requested
-        # different accounts; we sync all of them in this cycle.
-        with _sync_queue_lock:
-            target_ids = set(_sync_queue)  # copy
-            _sync_queue.clear()
-
-        db = SessionLocal()
-        try:
-            q = db.query(Account).filter(
-                Account.mt5_login.isnot(None),
-                Account.mt5_password.isnot(None),
-                Account.is_active == True,
-            )
-            if target_ids:
-                q = q.filter(Account.id.in_(target_ids))
-            accounts = q.order_by(Account.id.asc()).all()
-        finally:
-            db.close()
-
-        total = len(accounts)
-        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None, account_errors={})
-
-        for i, account in enumerate(accounts):
-            if _stop_event.is_set():
-                break
-
-            _update_status(current_account=account.name)
-            logger.info(f"Sync [{i+1}/{total}]: {account.name} (MT5 #{account.mt5_login}, user_id={account.user_id})")
-
-            db = SessionLocal()
-            try:
-                new = _sync_one(mt5, db, account, last_synced)
-                _notify(account.user_id, "all")
-            except Exception as e:
-                logger.error(f"[{account.name}] Sync FAILED: {e}", exc_info=True)
-                with _status_lock:
-                    sync_status["account_errors"][account.id] = str(e)
-                _update_status(error=f"{account.name}: {e}")
-                _notify(account.user_id, "accounts")
-            finally:
-                db.close()
-
-            _update_status(accounts_done=i + 1)
-
-        _update_status(state="idle", current_account=None)
-
-        # Ждём 5 минут или принудительного запуска
-        _force_sync_event.wait(timeout=CYCLE_INTERVAL)
-        _force_sync_event.clear()
-
-    mt5.shutdown()
-    _update_status(state="idle", current_account=None, accounts_done=0, accounts_total=0, error=None)
-    logger.info("MT5 синк остановлен")
-
-
 # ── Public API ─────────────────────────────────────────────────────────────────
-
-def start(loop: asyncio.AbstractEventLoop):
-    global _main_loop, _thread, _stop_event
-    _main_loop = loop
-    _stop_event.clear()
-    _thread = threading.Thread(target=_sync_loop, daemon=True, name="mt5-sync")
-    _thread.start()
-    logger.info("MT5 синк запущен")
 
 
 def sync_accounts_now(account_ids: list[int], user_id: int = 0):
@@ -907,36 +786,3 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
 
         logger.info(f"[sync] Finished")
         _update_status(state="idle", current_account=None)
-
-
-def force_sync():
-    """Немедленно запускает следующий цикл синка всех аккаунтов."""
-    with _sync_queue_lock:
-        _sync_queue.clear()  # empty queue = sync all
-    _force_sync_event.set()
-
-
-def force_sync_account(account_id: int):
-    """Добавляет аккаунт в очередь на синк и будит sync loop.
-
-    Несколько вызовов с разными account_id накапливаются в очереди —
-    все они будут обработаны в следующем цикле.
-    """
-    with _sync_queue_lock:
-        _sync_queue.add(account_id)
-    _force_sync_event.set()
-
-
-def get_sync_queue() -> set[int]:
-    """Returns a copy of the current sync queue (for testing/debugging)."""
-    with _sync_queue_lock:
-        return set(_sync_queue)
-
-
-def stop():
-    global _thread
-    _stop_event.set()
-    _force_sync_event.set()   # разблокируем ожидание
-    if _thread and _thread.is_alive():
-        _thread.join(timeout=15)
-    _thread = None

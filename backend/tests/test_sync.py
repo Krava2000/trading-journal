@@ -5,7 +5,6 @@ Tests for MT5 sync functionality:
 - Per-account sync (connect-mt5)
 - Sync all
 - Per-account error tracking
-- force_sync_account targeting
 """
 import sys
 import pytest
@@ -158,23 +157,6 @@ def test_sync_all_unauthenticated(client):
 
 
 # ── MT5 sync internal functions ─────────────────────────────────────────────
-
-def test_force_sync_account_adds_to_queue():
-    """force_sync_account should add account to _sync_queue."""
-    from backend import mt5_sync
-    with mt5_sync._sync_queue_lock:
-        mt5_sync._sync_queue.clear()
-    mt5_sync.force_sync_account(42)
-    assert 42 in mt5_sync.get_sync_queue()
-
-
-def test_force_sync_clears_queue():
-    """force_sync (all) should clear _sync_queue."""
-    from backend import mt5_sync
-    mt5_sync.force_sync_account(42)
-    mt5_sync.force_sync()
-    assert len(mt5_sync.get_sync_queue()) == 0
-
 
 def test_sync_status_has_account_errors_field():
     """sync_status dict should have account_errors key."""

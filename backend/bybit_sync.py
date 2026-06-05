@@ -1,7 +1,7 @@
 """
-Bybit Background Sync
-Циклично синкает аккаунты с Bybit API ключами каждые 5 минут.
-Работает на любой ОС без MT5 терминала.
+Bybit sync — on-demand only.
+Syncs the requested accounts when a user triggers it (sync_accounts_now).
+Works on any OS via the Bybit REST API (no MT5 terminal). No background loop.
 """
 
 import asyncio
@@ -14,13 +14,9 @@ from .sync_common import calc_session as _calc_session
 
 logger = logging.getLogger("bybit_sync")
 
-CYCLE_INTERVAL = 30    # секунд между полными циклами
 DAYS_INITIAL   = 180   # глубина истории при первом запуске
 
-_stop_event        = threading.Event()
-_force_sync_event  = threading.Event()
 _main_loop: asyncio.AbstractEventLoop | None = None
-_thread: threading.Thread | None = None
 _status_lock       = threading.Lock()
 
 sync_status: dict = {
@@ -397,73 +393,7 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
     logger.info(f"[Bybit] Finished sync")
 
 
-def _sync_loop():
-    from .database import SessionLocal
-    from .models import Account
-
-    last_synced: dict = {}
-
-    while not _stop_event.is_set():
-        db = SessionLocal()
-        try:
-            accounts = db.query(Account).filter(
-                Account.bybit_api_key.isnot(None),
-                Account.bybit_api_secret.isnot(None),
-                Account.is_active == True,
-            ).order_by(Account.id.asc()).all()
-        finally:
-            db.close()
-
-        total = len(accounts)
-        _update_status(state="syncing" if total else "idle", current_account=None, accounts_done=0, accounts_total=total, error=None)
-
-        for i, account in enumerate(accounts):
-            if _stop_event.is_set():
-                break
-
-            _update_status(current_account=account.name)
-            db = SessionLocal()
-            try:
-                new = _sync_one(db, account, last_synced)
-                _notify(account.user_id, "all")
-            except Exception as e:
-                logger.error(f"[Bybit][{account.name}] Sync FAILED: {e}", exc_info=True)
-                _update_status(error=f"{account.name}: {e}")
-                _notify(account.user_id, "accounts")
-            finally:
-                db.close()
-
-            _update_status(accounts_done=i + 1)
-
-        _update_status(state="idle", current_account=None)
-
-        _force_sync_event.wait(timeout=CYCLE_INTERVAL)
-        _force_sync_event.clear()
-
-
 def set_loop(loop: asyncio.AbstractEventLoop):
     """Set the asyncio event loop for WebSocket notifications."""
     global _main_loop
     _main_loop = loop
-
-
-def start(loop: asyncio.AbstractEventLoop):
-    global _main_loop, _thread, _stop_event
-    _main_loop = loop
-    _stop_event.clear()
-    _thread = threading.Thread(target=_sync_loop, daemon=True, name="bybit-sync")
-    _thread.start()
-    logger.info("Bybit синк запущен")
-
-
-def force_sync():
-    _force_sync_event.set()
-
-
-def stop():
-    global _thread
-    _stop_event.set()
-    _force_sync_event.set()
-    if _thread and _thread.is_alive():
-        _thread.join(timeout=15)
-    _thread = None
