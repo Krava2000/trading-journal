@@ -423,6 +423,9 @@ def _run_once() -> None:
             try:
                 _sync_one(db, acc)
             except Exception as e:
+                # Roll back so a session-deactivating error on this account
+                # doesn't poison the shared session for every account after it.
+                db.rollback()
                 logger.exception("cTrader sync crashed for acc=%s", acc.id)
                 sentry_sdk.capture_exception(e)
     finally:
@@ -453,6 +456,9 @@ def sync_accounts_now(account_ids: list[int]) -> None:
             try:
                 _sync_one(db, acc)
             except Exception as e:
+                # Roll back so one account's failure doesn't poison the shared
+                # session for the rest of the batch.
+                db.rollback()
                 logger.exception("cTrader manual sync crashed for acc=%s", acc.id)
                 sentry_sdk.capture_exception(e)
                 err = str(e)
