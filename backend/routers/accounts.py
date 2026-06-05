@@ -6,6 +6,7 @@ from ..models import Account, User
 from ..schemas import AccountCreate, AccountUpdate, AccountOut
 from ..auth import get_current_user, get_effective_user, check_not_demo
 from ..plan_utils import get_user_plan, account_limit, require_pro
+from .. import sync_guard
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -232,7 +233,6 @@ def delete_account(account_id: int, db: Session = Depends(get_db), user: User = 
 def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Синк всех MT5 аккаунтов текущего юзера."""
     check_not_demo(user)
-    import threading
     from .. import mt5_sync
     accounts = db.query(Account).filter(
         Account.user_id == user.id,
@@ -246,7 +246,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     plan = get_user_plan(db, user.id)
     limit = account_limit(plan)
     ids = [a.id for a in accounts[:limit]]
-    threading.Thread(target=mt5_sync.sync_accounts_now, args=(ids,), kwargs={"user_id": user.id}, daemon=True).start()
+    sync_guard.spawn_sync(mt5_sync.sync_accounts_now, ids, user_id=user.id)
 
     # Also sync Binance accounts
     from .. import binance_sync
@@ -258,7 +258,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     ).all()
     if binance_accs:
         binance_ids = [a.id for a in binance_accs[:limit]]
-        threading.Thread(target=binance_sync.sync_accounts_now, args=(binance_ids, 30), daemon=True).start()
+        sync_guard.spawn_sync(binance_sync.sync_accounts_now, binance_ids, 30)
 
     # Also sync Bybit accounts
     from .. import bybit_sync
@@ -270,7 +270,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     ).all()
     if bybit_accs:
         bybit_ids = [a.id for a in bybit_accs[:limit]]
-        threading.Thread(target=bybit_sync.sync_accounts_now, args=(bybit_ids, 30), daemon=True).start()
+        sync_guard.spawn_sync(bybit_sync.sync_accounts_now, bybit_ids, 30)
 
     # Also sync cTrader accounts
     from .. import ctrader_sync
@@ -283,7 +283,7 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
     ).all()
     if ctrader_accs:
         ctrader_ids = [a.id for a in ctrader_accs[:limit]]
-        threading.Thread(target=ctrader_sync.sync_accounts_now, args=(ctrader_ids,), daemon=True).start()
+        sync_guard.spawn_sync(ctrader_sync.sync_accounts_now, ctrader_ids)
 
     return {"ok": True, "message": "Синк запущен"}
 
@@ -292,7 +292,6 @@ def sync_all(db: Session = Depends(get_db), user: User = Depends(get_current_use
 def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Синк конкретного аккаунта."""
     check_not_demo(user)
-    import threading
     from .. import mt5_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
@@ -305,7 +304,7 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
-    threading.Thread(target=mt5_sync.sync_accounts_now, args=([account_id],), kwargs={"user_id": user.id}, daemon=True).start()
+    sync_guard.spawn_sync(mt5_sync.sync_accounts_now, [account_id], user_id=user.id)
     return {"ok": True, "message": "Синк запущен"}
 
 
@@ -313,7 +312,6 @@ def connect_mt5(account_id: int, db: Session = Depends(get_db), user: User = Dep
 def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Sync a specific Binance account. days=how many days of history to pull."""
     check_not_demo(user)
-    import threading
     from .. import binance_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
@@ -326,7 +324,7 @@ def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_d
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
     days = min(max(days, 7), 735)  # clamp 7 days — ~2 years
-    threading.Thread(target=binance_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
+    sync_guard.spawn_sync(binance_sync.sync_accounts_now, [account_id], days)
     return {"ok": True, "message": f"Binance sync started ({days} days)"}
 
 
@@ -334,7 +332,6 @@ def connect_binance(account_id: int, days: int = 30, db: Session = Depends(get_d
 def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Sync a specific Bybit account. days=how many days of history to pull."""
     check_not_demo(user)
-    import threading
     from .. import bybit_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
@@ -347,7 +344,7 @@ def connect_bybit(account_id: int, days: int = 30, db: Session = Depends(get_db)
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
     days = min(max(days, 7), 735)
-    threading.Thread(target=bybit_sync.sync_accounts_now, args=([account_id], days), daemon=True).start()
+    sync_guard.spawn_sync(bybit_sync.sync_accounts_now, [account_id], days)
     return {"ok": True, "message": f"Bybit sync started ({days} days)"}
 
 
@@ -356,7 +353,6 @@ def connect_ctrader(account_id: int, db: Session = Depends(get_db), user: User =
     """Manual sync for a cTrader account. Runs the same logic as the background
     loop but only against this one account."""
     check_not_demo(user)
-    import threading
     from .. import ctrader_sync
     account = db.query(Account).filter(Account.id == account_id, Account.user_id == user.id).first()
     if not account:
@@ -370,5 +366,5 @@ def connect_ctrader(account_id: int, db: Session = Depends(get_db), user: User =
     allowed_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).limit(limit).all()]
     if account_id not in allowed_ids:
         raise HTTPException(status_code=403, detail="Account exceeds plan limit. Upgrade to sync more accounts.")
-    threading.Thread(target=ctrader_sync.sync_accounts_now, args=([account_id],), daemon=True).start()
+    sync_guard.spawn_sync(ctrader_sync.sync_accounts_now, [account_id])
     return {"ok": True, "message": "cTrader sync started"}
