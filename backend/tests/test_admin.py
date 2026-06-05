@@ -344,3 +344,110 @@ def test_sort_active_days_asc_keeps_zero_users_last(client, admin_headers):
     order = _usernames_in_order(resp.json()["items"], {"alpha", "bravo", "charlie"})
     # bravo (1) > alpha (3), then charlie (0) last
     assert order == ["bravo", "alpha", "charlie"]
+
+
+# ── Payment source sort ─────────────────────────────────────────────────────
+#
+# The admin list exposes the Subscription.payment_source per user (the "Source"
+# column: stripe / crypto / admin) and a `sort=source` ordering. This sort is
+# NOT alphabetical — it ranks by whether the user actually paid: paying sources
+# (stripe, crypto) on top, then admin-granted pro, then free/no-source. The
+# default desc click surfaces paying users first; asc inverts the whole order.
+
+def _seed_users_with_payment_source(client):
+    """Insert four users covering all payment_source states: two paying
+    (stripe, crypto), one admin-granted, one free (NULL). Exercises the
+    `sort=source` ranking without touching Stripe/crypto billing."""
+    from backend.tests.conftest import TestSession
+    from backend.models import User, Subscription
+    from backend.auth import hash_password
+
+    db = TestSession()
+    try:
+        # name,    payment_source
+        seeds = [
+            ("alpha",   "stripe"),  # paid
+            ("bravo",   "crypto"),  # paid
+            ("charlie", "admin"),   # manually granted — not a payment
+            ("delta",   None),      # free / no payment source
+        ]
+        for name, source in seeds:
+            u = User(
+                username=name,
+                email=f"{name}@test.com",
+                hashed_password=hash_password("pass1234"),
+                is_verified=False,
+            )
+            db.add(u)
+            db.flush()
+            db.add(Subscription(user_id=u.id, plan="free", status="active", payment_source=source))
+        db.commit()
+    finally:
+        db.close()
+
+
+_SOURCE_NAMES = {"alpha", "bravo", "charlie", "delta"}
+
+
+def test_sort_source_desc_puts_paying_users_first(client, admin_headers):
+    """Default (desc) click: stripe + crypto on top, then admin, then free."""
+    _seed_users_with_payment_source(client)
+    resp = client.get("/api/admin/users?sort=source&sort_dir=desc&page_size=50", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], _SOURCE_NAMES)
+    # stripe (alpha) > crypto (bravo) > admin (charlie) > NULL (delta)
+    assert order == ["alpha", "bravo", "charlie", "delta"]
+    # core requirement: both paying users rank ahead of both non-paying ones
+    assert set(order[:2]) == {"alpha", "bravo"}
+
+
+def test_sort_source_asc_inverts_to_free_first(client, admin_headers):
+    """asc inverts the ranking — free/no-source first, paying users last."""
+    _seed_users_with_payment_source(client)
+    resp = client.get("/api/admin/users?sort=source&sort_dir=asc&page_size=50", headers=admin_headers)
+    assert resp.status_code == 200
+    order = _usernames_in_order(resp.json()["items"], _SOURCE_NAMES)
+    # free (delta) > admin (charlie) > crypto (bravo) > stripe (alpha)
+    assert order == ["delta", "charlie", "bravo", "alpha"]
+
+
+def test_sort_source_same_bucket_paginates_deterministically(client, admin_headers):
+    """Users sharing one payment_source bucket must page without overlap or
+    gaps. The CASE rank is identical for all of them, so the only thing keeping
+    pagination stable is the unique User.id tiebreak — assert it actually
+    orders within the bucket (newest id first) instead of shuffling. Guards the
+    tiebreak the desc/asc tests above can't, since those seed distinct buckets."""
+    from backend.tests.conftest import TestSession
+    from backend.models import User, Subscription
+    from backend.auth import hash_password
+
+    db = TestSession()
+    try:
+        for i in range(5):
+            u = User(
+                username=f"payer{i}",
+                email=f"payer{i}@test.com",
+                hashed_password=hash_password("pass1234"),
+                is_verified=False,
+            )
+            db.add(u)
+            db.flush()  # assign id before the Subscription FK
+            db.add(Subscription(user_id=u.id, plan="pro", status="active", payment_source="stripe"))
+        db.commit()
+    finally:
+        db.close()
+
+    # All five share the top (stripe) bucket. Page through 2 at a time and
+    # collect them across pages: each must appear exactly once, in id-desc order.
+    payers = {f"payer{i}" for i in range(5)}
+    seen: list[str] = []
+    for page in (1, 2, 3):
+        resp = client.get(
+            f"/api/admin/users?sort=source&sort_dir=desc&page={page}&page_size=2",
+            headers=admin_headers,
+        )
+        assert resp.status_code == 200
+        seen += _usernames_in_order(resp.json()["items"], payers)
+
+    # No repeats, no skips, and deterministic order driven by the id tiebreak.
+    assert seen == ["payer4", "payer3", "payer2", "payer1", "payer0"]

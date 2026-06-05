@@ -191,7 +191,11 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Plan</th>
                 <th className="text-center p-3">Plan Start</th>
                 <th className="text-center p-3">Plan End</th>
-                <th className="text-center p-3">Source</th>
+                <th className="text-center p-3" title="Sort: paying users (Stripe / crypto) first, then admin-granted, then free">
+                  <button onClick={() => toggleSort("source")} className="hover:text-foreground transition-colors">
+                    Source<SortIcon col="source" />
+                  </button>
+                </th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-right p-3" title="Distinct UTC days the user opened the app since the feature rolled out">

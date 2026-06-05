@@ -627,7 +627,7 @@ export function useAdminStorage() {
   });
 }
 
-export type AdminUsersSort = "created_at" | "last_activity_at" | "active_days";
+export type AdminUsersSort = "created_at" | "last_activity_at" | "active_days" | "source";
 export type SortDir = "asc" | "desc";
 
 export function useAdminUsers(

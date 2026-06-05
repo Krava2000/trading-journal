@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -174,10 +174,36 @@ def list_users(
         )
         query = query.outerjoin(active_days_subq, active_days_subq.c.uid == User.id)
         sort_col = active_days_subq.c.cnt
+    elif sort == "source":
+        # payment_source lives on Subscription, which is unique per user
+        # (models.py), so a plain outer join can't multiply rows — no subquery.
+        query = query.outerjoin(Subscription, Subscription.user_id == User.id)
+        src = Subscription.payment_source
+        # Rank by "did the user actually pay us": paying sources (stripe, crypto)
+        # rank highest so the default desc click surfaces paying users first;
+        # admin-granted pro and free/no-source users fall below (asc inverts it).
+        # A new paying source must be added here, else it ranks as free. NULL / no
+        # subscription falls through to else_ → bucket 1, never a SQL NULL, so the
+        # shared nullslast() below is a no-op for this branch (intended).
+        sort_col = case(
+            (src == "stripe", 4),
+            (src == "crypto", 3),
+            (src == "admin", 2),
+            else_=1,  # NULL / no subscription / unknown source → lowest
+        )
     else:
         sort_col = _SORTABLE_USER_COLUMNS.get(sort, User.created_at)
     order = sort_col.desc() if sort_dir != "asc" else sort_col.asc()
-    users = query.order_by(order.nullslast()).offset((page - 1) * page_size).limit(page_size).all()
+    # A unique final tiebreak (User.id) keeps pagination deterministic for every
+    # sort: low-cardinality keys — active_days counts, the ~4 source buckets —
+    # otherwise let rows tied within a bucket shuffle between page fetches, so a
+    # row could repeat on two pages or be skipped entirely.
+    users = (
+        query.order_by(order.nullslast(), User.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
 
     if not users:
         return {"items": [], "total": total, "page": page, "pages": 0}
