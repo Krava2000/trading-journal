@@ -682,7 +682,7 @@ _BACKTEST_TRADES = [
 
 def _wipe_demo_user(db: Session, user_id: int):
     """Remove all data belonging to the demo user so it can be re-seeded."""
-    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, Goal, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage, JournalTemplate
+    from .models import Tag, TradeTag, TradeImage, TradeRuleCheck, TradeConfluence, SupportTicket, TicketMessage, FeatureRequest, MentorLink, MentorConnection, AIAnalysis, AIMentorMessage, JournalTemplate
     from . import upload_cleanup
     trade_image_files = []
     account_ids = [a.id for a in db.query(Account.id).filter(Account.user_id == user_id)]
@@ -696,7 +696,6 @@ def _wipe_demo_user(db: Session, user_id: int):
             db.query(TradeRuleCheck).filter(TradeRuleCheck.trade_id.in_(trade_ids)).delete(synchronize_session=False)
             db.query(TradeImage).filter(TradeImage.trade_id.in_(trade_ids)).delete(synchronize_session=False)
         db.query(Trade).filter(Trade.account_id.in_(account_ids)).delete(synchronize_session=False)
-        db.query(Goal).filter(Goal.account_id.in_(account_ids)).delete(synchronize_session=False)
     db.query(Account).filter(Account.user_id == user_id).delete(synchronize_session=False)
     db.query(Confluence).filter(Confluence.user_id == user_id).delete(synchronize_session=False)
     db.query(Rule).filter(Rule.user_id == user_id).delete(synchronize_session=False)

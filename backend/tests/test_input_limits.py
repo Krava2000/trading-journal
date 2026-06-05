@@ -95,18 +95,6 @@ def test_confluence_description_rejected_when_too_long(client, auth_headers):
     assert r.status_code == 422
 
 
-def test_goal_title_rejected_when_too_long(client, auth_headers, account):
-    r = client.post(
-        "/api/goals/",
-        json={
-            "title": "x" * 201, "period": "2026-03", "period_type": "monthly",
-            "target_type": "profit", "target_value": 100.0, "account_id": account["id"],
-        },
-        headers=auth_headers,
-    )
-    assert r.status_code == 422
-
-
 def test_feature_request_rejected_when_too_long(client, auth_headers):
     r = client.post(
         "/api/auth/feature-request",

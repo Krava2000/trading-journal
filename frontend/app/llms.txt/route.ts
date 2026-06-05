@@ -11,13 +11,13 @@ const BASE = "https://dnevnik.trade";
 
 const HEADER = `# DnevnikTrade
 
-> DnevnikTrade is a web-based trading journal and analytics platform for traders. It auto-syncs trades from MetaTrader 5, cTrader, Binance and Bybit (plus CSV/XLSX import), then turns them into professional analytics, an emotion-aware diary, a rules and confluences system, a position and risk calculator, goal tracking, a historical backtest with chart replay, and AI-powered trade analysis and mentoring.
+> DnevnikTrade is a web-based trading journal and analytics platform for traders. It auto-syncs trades from MetaTrader 5, cTrader, Binance and Bybit (plus CSV/XLSX import), then turns them into professional analytics, an emotion-aware diary, a rules and confluences system, a position and risk calculator, a historical backtest with chart replay, and AI-powered trade analysis and mentoring.
 
 Key details:
 
 - Languages: Russian and English (full bilingual interface).
 - Broker sync: MetaTrader 5, cTrader, Binance, Bybit; CSV/XLSX import with automatic column detection.
-- Core features: trading journal with mood/emotion tracking, setup (confluence) tagging, rules checklist, position and risk calculator, screenshot uploads, multi-currency support, calendar and goals.
+- Core features: trading journal with mood/emotion tracking, setup (confluence) tagging, rules checklist, position and risk calculator, screenshot uploads, multi-currency support, calendar.
 - Pro features: AI trade analysis, AI diary analysis, AI mentor; analytics by emotion / rules / session; historical backtest with chart replay; mentor (read-only shared) access.
 - Pricing: Free (1 account, up to 10,000 trades, basic analytics). Pro — $15/month, $79/6 months or $129/year (unlimited accounts and trades, full analytics, AI features, backtest, mentoring). The annual plan also accepts USDT (TRC-20).
 

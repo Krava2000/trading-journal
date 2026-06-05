@@ -155,19 +155,6 @@ export interface JournalSearchResult {
   tags: string[];
 }
 
-export interface Goal {
-  id: number;
-  title: string;
-  period: string;
-  period_type: "monthly" | "weekly";
-  target_type: "profit" | "winrate" | "trades" | "rr";
-  target_value: number;
-  account_id: number | null;
-  created_at: string;
-  current_value: number;
-  progress_pct: number;
-}
-
 export interface EquityPoint { date: string; equity: number; }
 export interface SymbolPnl { symbol: string; pl: number; }
 export interface ConfluenceStatItem {

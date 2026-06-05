@@ -420,25 +420,6 @@ class TradeRuleCheck(Base):
     rule = relationship("Rule", back_populates="trade_checks")
 
 
-# ─── Цели ─────────────────────────────────────────────────────────────────────
-
-class Goal(Base):
-    __tablename__ = "goals"
-
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    account_id = Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True)
-    title = Column(String, nullable=False)
-    period = Column(String, nullable=False)            # "2026-03" (monthly) or "2026-W12" (weekly)
-    period_type = Column(String, nullable=False)       # "monthly" | "weekly"
-    target_type = Column(String, nullable=False)       # "profit" | "winrate" | "trades" | "rr"
-    target_value = Column(Float, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-
-    user = relationship("User")
-    account = relationship("Account")
-
-
 # ─── Подписки ────────────────────────────────────────────────────────────────
 
 class Subscription(Base):

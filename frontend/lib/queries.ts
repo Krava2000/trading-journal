@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "./api";
 import { useMentorStore } from "@/store/mentor";
-import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, Goal, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
+import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
 
 export interface PaginatedTrades {
   items: Trade[];
@@ -32,7 +32,6 @@ export const KEYS = {
   rules: () => ["rules", _sid()],
   ruleChecks: (tradeId: number) => ["rule-checks", _sid(), tradeId],
   ruleChecksBulk: () => ["rule-checks-bulk", _sid()],
-  goals: () => ["goals", _sid()],
   aiAnalysis: () => ["ai-analysis", _sid()],
   aiAnalysisHistory: (type: "stats" | "diary") => ["ai-analysis-history", _sid(), type],
   aiDiary: () => ["ai-diary", _sid()],
@@ -545,31 +544,6 @@ export function useSaveRuleChecks(tradeId: number) {
   });
 }
 
-// ── Goals ─────────────────────────────────────────────────────────────────────
-export function useGoals() {
-  return useQuery({
-    queryKey: KEYS.goals(),
-    queryFn: () => api.get<Goal[]>("/goals/").then((r) => r.data),
-    staleTime: 1000 * 60 * 2,
-  });
-}
-
-export function useCreateGoal() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: { title: string; period: string; period_type: string; target_type: string; target_value: number; account_id?: number }) =>
-      api.post<Goal>("/goals/", data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.goals() }),
-  });
-}
-
-export function useDeleteGoal() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => api.delete(`/goals/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.goals() }),
-  });
-}
 
 export function useDeleteTrade() {
   const qc = useQueryClient();

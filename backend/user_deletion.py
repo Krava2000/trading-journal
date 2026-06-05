@@ -1,9 +1,10 @@
 """Shared user/account deletion logic for admin user-delete and self-service
 account-delete. Lives outside the routers so both call exactly one code path
 and it can be tested against a production-like (no FK cascade) schema."""
+from sqlalchemy import inspect as sa_inspect, text
 from sqlalchemy.orm import Session
 
-from .models import Account, Tag, Confluence, Rule, DailyNote, Goal, JournalTemplate
+from .models import Account, Tag, Confluence, Rule, DailyNote, JournalTemplate
 from . import upload_cleanup
 
 
@@ -18,10 +19,20 @@ def purge_user(db: Session, user) -> list:
     DB-level ON DELETE CASCADE — which legacy production databases do not have
     (they predate the model's ondelete="CASCADE" and there is no FK migration),
     so a bulk delete there raises a ForeignKeyViolation. The remaining tables
-    (DailyNote/JournalTemplate/Goal) have no rows referencing them, so a bulk
+    (DailyNote/JournalTemplate) have no rows referencing them, so a bulk
     delete is safe and cheaper.
     """
     user_id = user.id
+
+    # The Goals feature was removed but the legacy `goals` table may still exist
+    # in production with a user_id FK lacking ON DELETE CASCADE — it would block
+    # the user delete below. The ORM model is gone, so clear the user's rows via
+    # raw SQL, but only when the table is actually present (it never is on fresh
+    # DBs / the test schema). A real DB error here propagates rather than being
+    # swallowed, so a failed cleanup can't silently re-surface as an FK 500.
+    if sa_inspect(db.get_bind()).has_table("goals"):
+        db.execute(text("DELETE FROM goals WHERE user_id = :uid"), {"uid": user_id})
+
     # Collect uploaded-file paths before the rows are deleted; unlink after commit.
     accounts = db.query(Account).filter(Account.user_id == user_id).all()
     trade_image_files = upload_cleanup.trade_image_paths_for_accounts(db, [a.id for a in accounts])
@@ -39,7 +50,6 @@ def purge_user(db: Session, user) -> list:
     # no ON DELETE CASCADE, so it must be removed before the final User delete.
     db.query(DailyNote).filter(DailyNote.user_id == user_id).delete()
     db.query(JournalTemplate).filter(JournalTemplate.user_id == user_id).delete()
-    db.query(Goal).filter(Goal.user_id == user_id).delete()
 
     # Accounts cascade (via the ORM) to trades and their tag/confluence/rule/
     # image/setup-check link rows.
