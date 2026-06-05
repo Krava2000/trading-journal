@@ -299,3 +299,71 @@ def test_payment_failed_marks_stripe_plan_past_due(registered_user):
     _handle_payment_failed({"customer": "cus_pf_stripe"}, db)
     db.close()
     assert _sub_status() == "past_due"
+
+
+# ── checkout.session.completed must not clobber crypto/admin grants ───────────
+
+def _checkout_session(customer, sub_id="sub_chk"):
+    return {"customer": customer, "subscription": sub_id}
+
+
+def _fake_stripe_sub(price_id="price_unknown"):
+    m = MagicMock()
+    m.to_dict.return_value = {
+        "items": {"data": [{"price": {"id": price_id}}]},
+        "status": "active",
+    }
+    return m
+
+
+def _sub_payment_source(username="trader"):
+    from backend.models import User, Subscription
+    db = TestSession()
+    user = db.query(User).filter(User.username == username).first()
+    ps = db.query(Subscription).filter(Subscription.user_id == user.id).first().payment_source
+    db.close()
+    return ps
+
+
+def test_checkout_completed_skips_crypto_plan(registered_user):
+    """A stale / out-of-order Stripe checkout must not overwrite a crypto grant
+    (the crypto/admin source is the single source of truth, like the siblings)."""
+    from backend.routers import stripe_billing
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="crypto",
+        stripe_customer_id="cus_chk_crypto",
+    )
+    db = TestSession()
+    with patch.object(stripe_billing.stripe.Subscription, "retrieve", return_value=_fake_stripe_sub()):
+        stripe_billing._handle_checkout_completed(_checkout_session("cus_chk_crypto"), db)
+    db.close()
+    assert _sub_payment_source() == "crypto"
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_checkout_completed_skips_admin_plan(registered_user):
+    from backend.routers import stripe_billing
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="admin",
+        stripe_customer_id="cus_chk_admin",
+    )
+    db = TestSession()
+    with patch.object(stripe_billing.stripe.Subscription, "retrieve", return_value=_fake_stripe_sub()):
+        stripe_billing._handle_checkout_completed(_checkout_session("cus_chk_admin"), db)
+    db.close()
+    assert _sub_payment_source() == "admin"
+
+
+def test_checkout_completed_activates_normal_user(registered_user):
+    """The guard is surgical: a normal (non-crypto/admin) checkout still activates pro."""
+    from backend.routers import stripe_billing
+    _configure_trader_sub(
+        plan="free", status="cancelled", payment_source="stripe",
+        stripe_customer_id="cus_chk_normal",
+    )
+    db = TestSession()
+    with patch.object(stripe_billing.stripe.Subscription, "retrieve", return_value=_fake_stripe_sub()):
+        stripe_billing._handle_checkout_completed(_checkout_session("cus_chk_normal"), db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+    assert _sub_payment_source() == "stripe"

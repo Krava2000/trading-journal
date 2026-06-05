@@ -282,6 +282,13 @@ def _handle_checkout_completed(session, db: Session):
             sub = Subscription(user_id=user.id)
             db.add(sub)
 
+        # Crypto/admin grants are the source of truth — a stale or out-of-order
+        # Stripe checkout must not silently overwrite them (matches the other
+        # webhook handlers).
+        if _externally_managed(sub):
+            logger.info("Checkout completed but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
+            return
+
         sub.plan = plan
         sub.status = "active"
         sub.payment_source = "stripe"
