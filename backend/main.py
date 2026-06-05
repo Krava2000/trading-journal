@@ -1,10 +1,12 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, InterfaceError
 from .database import engine
 from . import models
 from .config import settings
@@ -42,6 +44,29 @@ UPLOADS_DIR = Path(__file__).parent / "uploads"
 UPLOADS_DIR.mkdir(exist_ok=True)
 
 
+def _wait_for_db(eng, attempts: int = 8, base_delay: float = 1.0, max_delay: float = 8.0) -> None:
+    """Block until the DB answers a trivial query, retrying with exponential
+    backoff. A transient outage at boot (DB container still starting, a brief
+    network blip) is retried instead of crashing the process at import. Raises
+    the last OperationalError if the DB never becomes reachable."""
+    for i in range(attempts):
+        try:
+            with eng.connect() as c:
+                c.execute(text("SELECT 1"))
+            return
+        except (OperationalError, InterfaceError) as e:
+            if i == attempts - 1:
+                logger.critical("Database unreachable after %d attempts: %s", attempts, e)
+                raise
+            delay = min(max_delay, base_delay * (2 ** i))
+            logger.warning("Database not ready (attempt %d/%d); retrying in %.1fs", i + 1, attempts, delay)
+            time.sleep(delay)
+
+
+# Wait for the DB before any DDL so a transient boot-time outage retries
+# instead of crashing the import.
+_wait_for_db(engine)
+
 # Создаём все таблицы в БД при старте
 models.Base.metadata.create_all(bind=engine)
 
@@ -50,7 +75,8 @@ is_postgres = engine.dialect.name == "postgresql"
 # PostgreSQL-only: добавляем значение enum если не существует
 if is_postgres:
     try:
-        with engine.connect() as conn:
+        # AUTOCOMMIT: ALTER TYPE ... ADD VALUE cannot run inside a transaction block.
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             conn.execute(text("ALTER TYPE tradestatus ADD VALUE IF NOT EXISTS 'cancelled'"))
             conn.commit()
     except Exception:
@@ -107,7 +133,11 @@ _trade_cols = [
     ("missed_outcome", "VARCHAR"),
 ]
 
-with engine.connect() as conn:
+# AUTOCOMMIT so each DDL/backfill statement commits independently — one failure
+# (e.g. a UNIQUE index on dirty legacy data) is then caught per-statement and
+# never aborts the rest of the batch (the old single-transaction form left the
+# connection poisoned on PostgreSQL, silently skipping every later migration).
+with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
     for col, col_type in _account_cols:
         try:
             _validate_identifier(col)
@@ -470,7 +500,7 @@ _indexes = [
     ("ix_trades_user_close",       "trades",           "user_id, close_time"),
     ("ix_trades_user_symbol_close","trades",           "user_id, symbol, close_time"),
 ]
-with engine.connect() as conn:
+with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
     for idx_name, table, col in _indexes:
         try:
             if is_postgres:
