@@ -151,6 +151,54 @@ function ResizableCard({
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// ── Expandable, resizable chart card ──────────────────────────────────────────
+// Module scope (NOT inside CalendarPage): a stable component identity so React
+// reconciles on each parent render instead of unmounting + remounting the whole
+// recharts subtree (expensive ResizeObserver re-measure + SVG re-layout).
+function ChartCard({ id, title, hasData, renderChart, renderExpanded, sizes, setSize, resetSize, expandedChart, setExpandedChart, noDataText }: {
+  id: string; title: string; hasData: boolean;
+  renderChart: (h: number) => React.ReactNode;
+  renderExpanded: () => React.ReactNode;
+  sizes: SizesMap;
+  setSize: (id: string, size: ChartSize) => void;
+  resetSize: (id: string) => void;
+  expandedChart: string | null;
+  setExpandedChart: (v: string | null) => void;
+  noDataText: string;
+}) {
+  const h = sizes[id]?.height ?? 160;
+  return (
+    <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onReset={resetSize}>
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-semibold text-muted-foreground">{title}</p>
+          {hasData && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => setExpandedChart(id)}
+              className="text-muted-foreground hover:text-foreground mr-4"
+            >
+              <Maximize2 size={13} />
+            </Button>
+          )}
+        </div>
+        {hasData ? renderChart(h) : (
+          <div style={{ height: h }} className="flex items-center justify-center text-muted-foreground text-sm">
+            {noDataText}
+          </div>
+        )}
+      </CardContent>
+      {expandedChart === id && (
+        <ChartModal title={title} onClose={() => setExpandedChart(null)}>
+          {renderExpanded()}
+        </ChartModal>
+      )}
+    </ResizableCard>
+  );
+}
+
+
 export default function CalendarPage() {
   const t = useT();
   const { symbol: currSym, formatNoSign: fmtAbs, convert } = useCurrency();
@@ -346,50 +394,15 @@ export default function CalendarPage() {
     );
   }
 
-  function ChartCard({ id, title, hasData, renderChart, renderExpanded }: {
-    id: string; title: string; hasData: boolean;
-    renderChart: (h: number) => React.ReactNode;
-    renderExpanded: () => React.ReactNode;
-  }) {
-    const h = sizes[id]?.height ?? 160;
-    return (
-      <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onReset={resetSize}>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-muted-foreground">{title}</p>
-            {hasData && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => setExpandedChart(id)}
-                className="text-muted-foreground hover:text-foreground mr-4"
-              >
-                <Maximize2 size={13} />
-              </Button>
-            )}
-          </div>
-          {hasData ? renderChart(h) : (
-            <div style={{ height: h }} className="flex items-center justify-center text-muted-foreground text-sm">
-              {t("overview.noData")}
-            </div>
-          )}
-        </CardContent>
-        {expandedChart === id && (
-          <ChartModal title={title} onClose={() => setExpandedChart(null)}>
-            {renderExpanded()}
-          </ChartModal>
-        )}
-      </ResizableCard>
-    );
-  }
-
   return (
     <div className="p-5 space-y-4">
       {/* Top row — flex so cards can have independent widths */}
       <div className="flex gap-4 items-start flex-wrap">
         <ChartCard id="daily" title="Net daily P&L" hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)}
-          renderExpanded={() => renderDailyPnl(400)} />
+          renderExpanded={() => renderDailyPnl(400)}
+          sizes={sizes} setSize={setSize} resetSize={resetSize}
+          expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
         {/* Recent trades */}
         <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onReset={resetSize}>
@@ -421,7 +434,9 @@ export default function CalendarPage() {
 
         <ChartCard id="equity" title="Account balance" hasData={equityCurve.length > 0}
           renderChart={(h) => renderEquity(h)}
-          renderExpanded={() => renderEquity(400)} />
+          renderExpanded={() => renderEquity(400)}
+          sizes={sizes} setSize={setSize} resetSize={resetSize}
+          expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
       </div>
 
       {/* Bottom row */}
@@ -439,11 +454,15 @@ export default function CalendarPage() {
         <div className="space-y-4" style={{ flexShrink: 0 }}>
           <ChartCard id="drawdown" title="Drawdown" hasData={drawdownData.length > 0}
             renderChart={(h) => renderDrawdown(h)}
-            renderExpanded={() => renderDrawdown(400)} />
+            renderExpanded={() => renderDrawdown(400)}
+            sizes={sizes} setSize={setSize} resetSize={resetSize}
+            expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
           <ChartCard id="timeperf" title="Trade time performance" hasData={timePerf.length > 0}
             renderChart={(h) => renderTimePerf(h)}
-            renderExpanded={() => renderTimePerf(400)} />
+            renderExpanded={() => renderTimePerf(400)}
+            sizes={sizes} setSize={setSize} resetSize={resetSize}
+            expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
         </div>
       </div>
     </div>

@@ -35,6 +35,46 @@ const tt = {
   labelStyle: { color: "#9ca3af" },
 };
 
+// ── Expandable chart card ─────────────────────────────────────────
+// Module scope (NOT defined inside DashboardPage): a stable component identity so
+// React reconciles on each parent render instead of unmounting + remounting the
+// whole recharts subtree (ResizeObserver re-measure + SVG re-layout).
+function ChartCard({ id, title, hasData, renderChart, renderExpanded, className, expandedChart, setExpandedChart, noDataText }: {
+  id: string; title: string; hasData: boolean; className?: string;
+  renderChart: (h: number) => React.ReactNode;
+  renderExpanded: () => React.ReactNode;
+  expandedChart: string | null;
+  setExpandedChart: (v: string | null) => void;
+  noDataText: string;
+}) {
+  return (
+    <Card className={className}>
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            {title}
+            <Info size={12} className="text-muted-foreground/50" />
+          </p>
+          {hasData && (
+            <Button variant="ghost" size="icon-xs" onClick={() => setExpandedChart(id)} className="text-muted-foreground hover:text-foreground">
+              <Maximize2 size={13} />
+            </Button>
+          )}
+        </div>
+        {hasData ? renderChart(180) : (
+          <div className="h-[180px] flex items-center justify-center text-muted-foreground text-sm">{noDataText}</div>
+        )}
+      </CardContent>
+      {expandedChart === id && (
+        <ChartModal title={title} onClose={() => setExpandedChart(null)}>
+          {renderExpanded()}
+        </ChartModal>
+      )}
+    </Card>
+  );
+}
+
+
 export default function DashboardPage() {
   const filter = useDateAccountFilter();
   const { accountIds, setAccountIds, fromDate, setFromDate, toDate, setToDate } = filter;
@@ -151,41 +191,6 @@ export default function DashboardPage() {
   }
 
 
-  // ── Expandable chart card ─────────────────────────────────────────
-
-  function ChartCard({ id, title, hasData, renderChart, renderExpanded, className }: {
-    id: string; title: string; hasData: boolean; className?: string;
-    renderChart: (h: number) => React.ReactNode;
-    renderExpanded: () => React.ReactNode;
-  }) {
-    return (
-      <Card className={className}>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-              {title}
-              <Info size={12} className="text-muted-foreground/50" />
-            </p>
-            {hasData && (
-              <Button variant="ghost" size="icon-xs" onClick={() => setExpandedChart(id)} className="text-muted-foreground hover:text-foreground">
-                <Maximize2 size={13} />
-              </Button>
-            )}
-          </div>
-          {hasData ? renderChart(180) : (
-            <div className="h-[180px] flex items-center justify-center text-muted-foreground text-sm">{t("overview.noData")}</div>
-          )}
-        </CardContent>
-        {expandedChart === id && (
-          <ChartModal title={title} onClose={() => setExpandedChart(null)}>
-            {renderExpanded()}
-          </ChartModal>
-        )}
-      </Card>
-    );
-  }
-
-
   return (
     <div className="p-3 sm:p-5 space-y-4">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
@@ -250,13 +255,16 @@ export default function DashboardPage() {
       {/* ── Row 2: Daily P&L | Equity | Drawdown ─────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
         <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
-          renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)} />
+          renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)}
+          expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
         <ChartCard id="equity" title={t("overview.accountBalance")} hasData={equityCurve.length > 0}
-          renderChart={(h) => renderEquity(h)} renderExpanded={() => renderEquity(400)} />
+          renderChart={(h) => renderEquity(h)} renderExpanded={() => renderEquity(400)}
+          expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
         <ChartCard id="drawdown" title={t("overview.drawdownChart")} hasData={drawdownData.length > 0}
-          renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)} />
+          renderChart={(h) => renderDrawdown(h)} renderExpanded={() => renderDrawdown(400)}
+          expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
       </div>
 
       {/* ── Row 3: Calendar + Latest Trades ─────────────────────────────── */}
