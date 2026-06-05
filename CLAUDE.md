@@ -52,7 +52,7 @@ taskkill //F //IM node.exe //T
 ### Backend structure (`backend/`)
 
 #### Core
-- `main.py` — FastAPI app, lifespan starts `mt5_sync`, `bybit_sync`, `binance_sync`, `ctrader_sync`, and `db_backup` background threads, runs DB column migrations on startup via raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+- `main.py` — FastAPI app. Broker syncs (MT5/Bybit/Binance) are **on-demand** (user-triggered), not background threads. Lifespan starts the background daemons: `db_backup`, `ctrader_sync` (optional poll loop, feature-flagged via `CTRADER_ENABLED`), `subscription_expiry`, `demo_reseed`, `partner_promotion`, `historical_refresh`. Runs DB column migrations on startup — raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, each block in AUTOCOMMIT (so one failed statement doesn't poison the rest), behind a DB-readiness retry
 - `models.py` — SQLAlchemy ORM (see Models section below)
 - `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
 - `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID
@@ -62,24 +62,23 @@ taskkill //F //IM node.exe //T
 - `db_utils.py` — `upsert()`, `insert_ignore()`, `count_existing()` — DB-agnostic helpers (PostgreSQL + SQLite)
 - `ws_manager.py` — Per-user WebSocket connection registry + broadcast
 - `email_service.py` — Email verification sender (Gmail SMTP)
-- `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes, goals
+- `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes
 - `db_backup.py` — Daily DB backup daemon: at local midnight dumps the DB (`pg_dump -Fc` for Postgres, file copy for SQLite) to a temp dir, uploads to Google Drive, then deletes the local copy. Drive must be configured (`GDRIVE_BACKUP_ENABLED` + folder + creds) or the daemon stays idle with a warning. Catch-up dump runs on startup when the latest Drive backup is >24h old. `pg_dump` must be on PATH or override via `PG_DUMP_PATH`
 - `gdrive_backup.py` — Drive upload + retention. Uses OAuth refresh-token (preferred — uploads counted against the human's Drive quota) or a service-account JSON (Workspace Shared Drives only). Files older than `GDRIVE_KEEP_DAYS` are pruned on Drive at the end of each backup cycle. Drive failures are logged and never propagated
 
 #### Sync engines
-- `mt5_sync.py` — Background thread (5-min cycle): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination
-- `bybit_sync.py` — Background thread (5-min cycle): Bybit Exchange REST API (USDM futures), closed PnL history, commission tracking, on-demand sync
-- `binance_sync.py` — Background thread: Binance Futures API, income-based trade reconstruction, SL/TP order matching, dedup by `binance_trade_id`
+- `mt5_sync.py` — On-demand sync (user-triggered): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination; serialized on a shared terminal lock
+- `bybit_sync.py` — On-demand sync: Bybit Exchange REST API (USDM futures), closed PnL history, commission tracking
+- `binance_sync.py` — On-demand sync: Binance Futures API, income-based trade reconstruction, SL/TP order matching, dedup by `binance_trade_id`
 - `ctrader_sync.py` / `ctrader_client.py` / `ctrader_oauth.py` — cTrader Open API integration. OAuth 2.0 + protobuf over TCP/TLS (server-to-server, no terminal). Sync thread polls every `CTRADER_SYNC_INTERVAL_MINUTES`, pulls deals, groups closing deals (each fill = one `Trade` by `ctrader_deal_id`), upserts per-user. Tokens are Fernet-encrypted; refresh tokens rotate on each use. Feature-flagged via `CTRADER_ENABLED` — default off until a Spotware app is registered and `CTRADER_CLIENT_ID/SECRET` are in `.env`
 
 #### Routers (`backend/routers/`)
-- `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`), plan-based account limits
+- `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`) dispatched through `sync_guard` (concurrent triggers for the same account are coalesced), plan-based account limits
 - `trades.py` — Server-side paginated trades, analytics endpoint (stats, equity curve, by_symbol, confluences, streaks, time_stats, discipline), symbol list, CSV/XLSX/ZIP import (MT5 + Binance + Bybit formats), trade images, filtering by account/symbol/date/status
 - `trading.py` — MT5 live order placement (market/limit/stop), position monitoring, pending orders
 - `auth.py` — Register, login, logout, email verification, password reset, rate limiting (5 attempts/5min)
 - `subscription.py` — User subscription query, auto-creates free plan if missing
 - `stripe_billing.py` — Stripe Checkout sessions, webhook handler, invoice sync, portal links
-- `goals.py` — Monthly/weekly goals (profit/winrate/trades/RR targets), auto-progress from closed trades
 - `journal.py` — Daily notes with mood (1-5), image upload, month filtering, latest date query
 - `confluences.py` — Trade confluence/setup CRUD (Order Block, FVG, BOS, etc.)
 - `rules.py` — Trading rules CRUD with drag-reorder, per-trade rule checks
@@ -87,11 +86,18 @@ taskkill //F //IM node.exe //T
 - `mentor.py` — Mentor link generation (token + password), mentor-student connections, view student data
 - `admin.py` — Admin dashboard stats, user list/detail, subscription management, ticket management
 - `tickets.py` — Support tickets with statuses, threaded messages, unread tracking
-- `backup.py` — Full data export (ZIP with JSON + images) and import with duplicate detection
+- `partner.py` — Referral/partner program: referral links, commission accrual (14-day hold), payout requests
+- `crypto_billing.py` — Crypto subscription payments (USDT TRC-20), payment-confirmation workflow
+- `ai_analysis.py` — AI-generated trade/diary analysis (cached, type `stats` | `diary`)
+- `ai_mentor.py` — AI mentor Q&A over the user's own trades/rules/notes
+- `emotions.py` — User-defined custom emotion labels (CRUD)
+- `ctrader_oauth.py` — cTrader OAuth connect/callback + account reconnection
+- `simulator.py` — Backtest/replay engine (candle store + chart replay) for strategy testing
 - `ws.py` — WebSocket endpoint, auth via cookie or query param, internal notify endpoint
+- `health.py` — Root-mounted `/health` liveness/readiness check (degraded mode reports `db: down` on DB outage)
 
 ### Models (`backend/models.py`)
-- **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/RUB/EUR)
+- **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/EUR/GBP)
 - **Account** — MT5/Bybit/Binance credentials (encrypted), cTrader OAuth tokens (access + refresh, encrypted) with `ctrader_account_id` + `ctrader_needs_reauth` flag, prop firm tracking (max_drawdown, profit_target)
 - **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Denormalized `user_id` for per-user dedup scope. Dedup IDs: `mt5_ticket`, `bybit_order_id`, `binance_trade_id`, `quik_trade_num`, `ctrader_deal_id`, `external_id` (user-mapped for unsupported brokers) — each unique per `(user_id, id)` so two users can hold the same broker ticket, and one user re-importing to two of their own accounts still dedups
 - **Tag** / **TradeTag** — User-scoped tags for trades
@@ -99,11 +105,18 @@ taskkill //F //IM node.exe //T
 - **TradeImage** — Screenshots attached to trades
 - **Rule** / **TradeRuleCheck** — Trading rules with order_index, per-trade rule following
 - **DailyNote** — Date-keyed journal entries with mood (1-5) and HTML content
-- **Goal** — Monthly/weekly targets (profit/winrate/trades/RR) linked to accounts
 - **Subscription** — plan (free/pro), status, period dates, manual_override
 - **MentorLink** / **MentorConnection** — Mentor-student token-secured access
 - **SupportTicket** / **TicketMessage** — Support tickets with conversation history
 - **FeatureRequest** — Feature request tracking (new/reviewed/planned/done)
+- **UserActiveDay** — One row per user per UTC day; powers admin active-user stats
+- **ConfluenceCheckItem** / **TradeSetupCheck** — Confluence checklist sub-items + per-trade follow-through
+- **CustomEmotion** — User-defined emotion labels for trades/journal
+- **JournalTemplate** — Reusable journal-entry templates, saved per user
+- **CryptoPayment** — Crypto subscription payments (USDT TRC-20) with status workflow
+- **PartnerCommission** / **PartnerPayout** — Referral commissions (14-day hold) and payout requests
+- **AIAnalysis** / **AIMentorMessage** — Cached AI trade/diary analysis + AI-mentor Q&A history
+- **ImportTemplate** — Saved column-mapping templates for CSV/XLSX import (auto-suggested on re-upload)
 
 ### Frontend structure (`frontend/`)
 
@@ -115,7 +128,7 @@ taskkill //F //IM node.exe //T
 
 #### Libraries (`lib/`)
 - `api.ts` — Axios instance, base URL from `NEXT_PUBLIC_API_URL`, auto-attaches JWT, redirects to `/login` on 401
-- `queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`, `useGoals`, `useJournal`, `useRules`, `useMySubscription`, etc.). `useTrades` returns `PaginatedTrades {items, total, page, pages}`
+- `queries.ts` — All TanStack Query hooks (`useTrades`, `useAccounts`, `useAnalytics`, `useJournal`, `useRules`, `useMySubscription`, etc.). `useTrades` returns `PaginatedTrades {items, total, page, pages}`
 - `types.ts` — TypeScript interfaces matching backend Pydantic schemas
 - `i18n.ts` — 340+ translation keys for RU/EN
 - `useT.ts` — `useT()` hook for translations with param interpolation
@@ -129,7 +142,6 @@ taskkill //F //IM node.exe //T
 - `calendar/` — Trade calendar with resizable charts (daily P&L, equity, drawdown, time performance), weekly stats sidebar, day/week detail dialogs
 - `journal/` — Daily journal with TipTap WYSIWYG editor (headings, formatting, lists, images via drag/paste), mood tracker, split-pane compare (Ctrl+click), autosave
 - `accounts/` — Account management with platform picker (MT5/Binance/Bybit/Manual), sync status, credential management
-- `goals/` — Goal tracking: monthly/weekly, profit/winrate/trades/RR targets, progress bars, auto-progress
 - `calculator/` — Position size calculator with risk modes (% of balance / fixed USD), multi-instrument support
 - `trading/` — MT5 live trading: account/symbol selector, order types, volume/risk calculator, SL/TP modes (pips/price/USD), real-time quotes
 - `rules/` — Trading rules management with drag-to-reorder
@@ -140,6 +152,10 @@ taskkill //F //IM node.exe //T
 - `support/` — Support tickets (max 3 open per category)
 - `guide/` — In-app educational guide
 - `cancelled/` — Cancelled trades view
+- `partner/` — Partner program: referral link, commission/earnings, payout requests
+- `backtest/` — Backtest accounts + chart-replay simulator
+- `ai-free/` — Free-tier AI analysis preview
+- `feature-request/` — Submit / track feature requests
 
 #### Other pages
 - `app/page.tsx` — Landing page with features, pricing, FAQ
@@ -197,14 +213,6 @@ taskkill //F //IM node.exe //T
 
 ### CI/CD
 - `.github/workflows/ci.yml` — GitHub Actions: backend pytest + frontend tsc + eslint on push/PR to master
-
-### Docker
-- `docker-compose.yml` — PostgreSQL 16 + backend + frontend, healthchecks
-- `backend/Dockerfile` — Python 3.13 slim
-- `frontend/Dockerfile` — multi-stage build with `output: "standalone"`
-- `.env.example` — template for DB_PASSWORD, SECRET_KEY, ENCRYPTION_KEY
-- Run: `cp .env.example .env && docker compose up --build`
-- WSL2 memory limit: `~/.wslconfig` set to 2GB
 
 ### CORS
 `main.py` allows `http://localhost:3000` and `https://dnevnik.trade`. Add the production domain here when deploying.
