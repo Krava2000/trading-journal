@@ -865,6 +865,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "replay.noData": "Нет данных за этот период",
     "replay.brokerTz": "Таймзона сервера брокера (запоминается на счёт)",
     "replay.tzWarning": "Выберите таймзону вашего брокера",
+    "replay.tzBanner": "иначе вход и выход могут встать не на те свечи",
+    "replay.tzSelectPlaceholder": "Выберите таймзону",
     "replay.proRequired": "Для просмотра сделки на графике нужен план Pro",
 
     // Backtest
@@ -2623,6 +2625,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "replay.noData": "No data for this window",
     "replay.brokerTz": "Broker server timezone (remembered per account)",
     "replay.tzWarning": "Select your broker's timezone",
+    "replay.tzBanner": "otherwise entry and exit may land on the wrong candles",
+    "replay.tzSelectPlaceholder": "Select timezone",
     "replay.proRequired": "Trade replay requires a Pro plan",
 
     // Backtest

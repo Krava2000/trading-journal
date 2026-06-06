@@ -75,11 +75,15 @@ function brokerTzKey(accountId: number) {
   return `replay-broker-tz-${accountId}`;
 }
 
-function loadBrokerTz(accountId: number): number {
-  if (typeof window === "undefined") return 0;
+// Returns null when the user has never picked a timezone for this account —
+// distinct from a deliberate UTC (0) choice. Null drives the "pick a timezone"
+// banner + highlighted selector; the chart still renders provisionally at UTC.
+function loadBrokerTz(accountId: number): number | null {
+  if (typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(brokerTzKey(accountId));
-  const n = raw == null ? 0 : Number(raw);
-  return Number.isFinite(n) ? n : 0;
+  if (raw == null) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
 }
 
 // Per-tick base interval. At 1× speed we reveal one new candle every 700ms;
@@ -108,20 +112,23 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
   const { format } = useCurrency();
   const resolve = useReplayResolve(open ? trade.symbol : null);
 
-  const [brokerTzMin, setBrokerTzMin] = useState(() => loadBrokerTz(trade.account_id));
+  const [brokerTzMin, setBrokerTzMin] = useState<number | null>(() => loadBrokerTz(trade.account_id));
+  const tzChosen = brokerTzMin != null;
+  // While unset, render provisionally at UTC (0) and warn via the banner.
+  const effTz = brokerTzMin ?? 0;
 
   // Stored trade times are in the broker's server timezone. Subtract the
   // chosen offset to get true UTC, then anchor the candle window off that.
   // Both open and close shift together — the duration stays unchanged.
   const openMs = useMemo(
-    () => new Date(trade.open_time).getTime() - brokerTzMin * 60_000,
-    [trade.open_time, brokerTzMin],
+    () => new Date(trade.open_time).getTime() - effTz * 60_000,
+    [trade.open_time, effTz],
   );
   const closeMs = useMemo(
     () => (trade.close_time
-      ? new Date(trade.close_time).getTime() - brokerTzMin * 60_000
+      ? new Date(trade.close_time).getTime() - effTz * 60_000
       : openMs + 60 * 60_000),
-    [trade.close_time, openMs, brokerTzMin],
+    [trade.close_time, openMs, effTz],
   );
   const durationMs = Math.max(closeMs - openMs, 60_000);
   const minTf = useMemo(() => minTimeframe(durationMs), [durationMs]);
@@ -259,8 +266,12 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
 
         {supported && (
           <>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <Badge label={trade.symbol} />
+            {/* Two columns: badges wrap freely on the left; the timezone/TF/
+                speed controls stay pinned top-right (shrink-0) so a long list of
+                confluences can't push them onto their own ragged line. */}
+            <div className="flex items-start justify-between gap-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Badge label={trade.symbol} />
               <Badge label={trade.direction.toUpperCase()} tone={trade.direction === "buy" ? "green" : "red"} />
               {trade.profit_loss != null && (
                 <Badge
@@ -274,19 +285,13 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
               {trade.confluences.map((c) => (
                 <ConfluenceBadge key={c.id} name={c.name} color={c.color} />
               ))}
-
-              {/* Soft warning that the chart's time axis is in UTC and the
-                  broker dropdown must match the broker's server timezone for
-                  the entry/exit candles to land where the user expects. */}
-              <div className="flex items-center gap-1.5 text-xs text-amber-500/90">
-                <AlertTriangle size={14} className="shrink-0" />
-                <span>{t("replay.tzWarning")}</span>
               </div>
 
-              <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <Select
-                  value={String(brokerTzMin)}
+                  value={brokerTzMin == null ? "" : String(brokerTzMin)}
                   onValueChange={(v) => {
+                    if (v == null || v === "") return;
                     const n = Number(v);
                     setBrokerTzMin(n);
                     // Remember per account so the user only sets it once.
@@ -295,13 +300,18 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                     }
                   }}
                 >
-                  <SelectTrigger className="w-56" title={t("replay.brokerTz")}>
+                  {/* Until a timezone is chosen, ring + pulse the trigger so the
+                      eye is drawn here (paired with the banner above the chart). */}
+                  <SelectTrigger
+                    className={`w-56 ${tzChosen ? "" : "ring-2 ring-amber-500 motion-safe:animate-pulse"}`}
+                    title={t("replay.brokerTz")}
+                  >
                     {/* @base-ui/react Select.Value accepts a render fn that
                         gets the currently selected value — needed because
                         the bare ``<SelectValue />`` would just print "180"
-                        instead of the human label. */}
-                    <SelectValue>
-                      {(v) => BROKER_TZS.find((x) => String(x.value) === v)?.label ?? v}
+                        instead of the human label. Falsy value → placeholder. */}
+                    <SelectValue placeholder={t("replay.tzSelectPlaceholder")}>
+                      {(v) => (v ? (BROKER_TZS.find((x) => String(x.value) === v)?.label ?? v) : t("replay.tzSelectPlaceholder"))}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -337,6 +347,20 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                 </Select>
               </div>
             </div>
+
+            {/* Prominent, dismissed-by-action banner: stays until the user
+                actually picks a timezone (no "got it" — selecting IS the ack).
+                w-fit so it hugs its text instead of stretching into a half-empty
+                bar; single compact line. */}
+            {!tzChosen && (
+              <div className="mt-3 flex w-fit max-w-full items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-amber-600 dark:text-amber-400">
+                <AlertTriangle size={15} className="shrink-0" />
+                <p className="text-xs sm:text-sm">
+                  <span className="font-medium">{t("replay.tzWarning")}</span>
+                  <span className="opacity-90"> — {t("replay.tzBanner")}</span>
+                </p>
+              </div>
+            )}
 
             <div className="mt-3 flex-1 min-h-0 rounded-md overflow-hidden border border-border bg-card">
               {candlesQuery.isLoading ? (
