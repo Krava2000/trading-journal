@@ -1707,6 +1707,29 @@ def _rows_from_html(content: bytes) -> list[list[str]]:
     return best
 
 
+def _is_mt4_statement(content: bytes) -> bool:
+    """Fingerprint a MetaTrader 4 account statement (real terminal or forex
+    simulator export — the formats are byte-identical).
+
+    MT4 differs from MT5 reports: one combined table with 'Closed Transactions'
+    / 'Open Trades' / 'Working Orders' sections, an 'Item' column (not 'Symbol'),
+    'Size' (not 'Volume'), and two 'Price' columns. The 'Closed Transactions'
+    marker is the discriminator — MT5 reports use 'Positions'/'Deals' and never
+    contain it, so this stays conservative and won't hijack MT5 HTML imports.
+    """
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("cp1251", errors="replace")
+    low = text.lower()
+    return (
+        "metaquotes" in low
+        and "closed transactions" in low
+        and "item" in low
+        and ("s / l" in low or "t / p" in low)
+    )
+
+
 def _rows_from_xml(content: bytes) -> list[list[str]]:
     """Parse MT5 SpreadsheetML XML (Open XML MS Office Excel 2007 export)."""
     import xml.etree.ElementTree as ET
@@ -1741,7 +1764,10 @@ def _parse_float(s: str) -> float | None:
     if not s:
         return None
     try:
-        return float(s.replace(" ", "").replace(",", "."))
+        # Strip both ASCII space and non-breaking space (U+00A0) — MetaTrader
+        # statements often use &nbsp; as the thousands separator ("1 062.60"),
+        # which HTMLParser decodes to \xa0.
+        return float(s.replace("\xa0", "").replace(" ", "").replace(",", "."))
     except ValueError:
         return None
 
@@ -1849,6 +1875,92 @@ def _parse_positions_format(rows: list[list[str]], hmap: dict, account_id: int) 
         })
 
     return trades
+
+
+def _parse_mt4_statement(content: bytes, account_id: int) -> tuple[list[dict], int]:
+    """Parse the 'Closed Transactions' section of an MT4 HTML statement.
+
+    The whole report is one <table> with several sections interleaved with a
+    'balance' deposit row, '[tp]/[sl]' annotation sub-rows and totals rows.
+    `_rows_from_html` does NOT expand colspan, so service rows come out short
+    and are filtered by the ticket/type guards below.
+
+    MT4 'Closed Transactions' column order (fixed across all builds):
+      0 Ticket  1 Open Time  2 Type  3 Size  4 Item  5 Price(open)
+      6 S/L  7 T/P  8 Close Time  9 Price(close)  10 Commission
+      11 Taxes  12 Swap  13 Profit
+
+    Returns (closed_trades, skipped) where `skipped` counts Open Trades +
+    Working Orders rows that were intentionally not imported.
+    """
+    from ..models import TradeDirection, TradeStatus
+
+    rows = _rows_from_html(content)
+    if not rows:
+        return [], 0
+
+    def _section_of(row: list[str]) -> str | None:
+        joined = " ".join(c.strip().lower() for c in row if c.strip())
+        if joined.startswith("closed transactions"):
+            return "closed"
+        if joined.startswith("open trades"):
+            return "open"
+        if joined.startswith("working orders"):
+            return "working"
+        if joined.startswith("summary") or joined.startswith("details"):
+            return "end"
+        return None
+
+    trades: list[dict] = []
+    skipped = 0
+    section: str | None = None
+
+    for row in rows:
+        sec = _section_of(row)
+        if sec is not None:
+            section = sec
+            continue
+        if section == "end":
+            break
+        if section not in ("closed", "open", "working"):
+            continue  # account-header rows before the first section
+
+        ticket_str = row[0].strip() if row else ""
+        if not ticket_str.isdigit():
+            continue  # column-header row, annotation sub-row, totals, blanks
+        type_raw = row[2].strip().lower() if len(row) > 2 else ""
+        if not type_raw or type_raw == "balance":
+            continue  # initial-deposit balance row
+
+        if section in ("open", "working"):
+            skipped += 1
+            continue
+
+        # ── Closed trade ──
+        if type_raw not in ("buy", "sell") or len(row) < 14:
+            continue
+        sl = _parse_float(row[6])
+        tp = _parse_float(row[7])
+        commission = (_parse_float(row[10]) or 0.0) + (_parse_float(row[11]) or 0.0)
+        trades.append({
+            "account_id": account_id,
+            "symbol": row[4].strip().upper(),
+            "direction": TradeDirection(type_raw),
+            "status": TradeStatus.closed,
+            "open_time": _parse_mt5_date(row[1]),
+            "entry_price": _parse_float(row[5]),
+            "stop_loss": sl if sl and sl != 0 else None,
+            "take_profit": tp if tp and tp != 0 else None,
+            "lots": _parse_float(row[3]),
+            "close_time": _parse_mt5_date(row[8]),
+            "exit_price": _parse_float(row[9]),
+            "commission": commission,
+            "swap": _parse_float(row[12]) or 0.0,
+            "profit_loss": _parse_float(row[13]),
+            "mt4_ticket": int(ticket_str),
+        })
+
+    return trades, skipped
 
 
 # ── Binance Futures CSV/Excel import ──────────────────────────────────────────
@@ -2813,6 +2925,45 @@ async def import_csv(
         inserted += _insert_ticketless_dedup(db, user_id, without_ticket)
         db.commit()
         return {"ok": True, "imported": inserted, "total": len(trades)}
+
+    # ── MT4 HTML statement (real terminal or forex-simulator export) ────────
+    # Detected by fingerprint, not extension, since simulators name the file
+    # freely. Only Closed Transactions are imported; Open/Working rows are
+    # reported via `skipped`.
+    if _is_mt4_statement(content):
+        trades, skipped = _parse_mt4_statement(content, account_id)
+        # Drop rows missing any NOT NULL column so a malformed row can't 500 the
+        # INSERT — mirrors the generic MT5 path below.
+        required = ("symbol", "direction", "entry_price", "lots", "open_time")
+        trades = [t for t in trades if all(t.get(k) is not None for k in required)]
+        if not trades:
+            raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
+        from ..db_utils import upsert, get_account_user_id
+        from ..models import Trade as TradeModel
+        user_id = get_account_user_id(db, account_id)
+        enforce_import_limits(db, user_id, len(trades))
+        for t in trades:
+            t["currency"] = import_currency
+            t["user_id"] = user_id
+            t.setdefault("source", "import")
+            t["session"] = _calc_session(t.get("open_time"))
+        with_ticket = [t for t in trades if t.get("mt4_ticket")]
+        without_ticket = [t for t in trades if not t.get("mt4_ticket")]
+        inserted = 0
+        if with_ticket:
+            from sqlalchemy import and_
+            existing = (
+                db.query(TradeModel)
+                .filter(and_(TradeModel.user_id == user_id,
+                             TradeModel.mt4_ticket.in_([t["mt4_ticket"] for t in with_ticket])))
+                .count()
+            )
+            upsert(db, TradeModel, with_ticket, ["user_id", "mt4_ticket"],
+                   ["exit_price", "close_time", "profit_loss", "commission", "swap", "status"])
+            inserted += len(with_ticket) - existing
+        inserted += _insert_ticketless_dedup(db, user_id, without_ticket)
+        db.commit()
+        return {"ok": True, "imported": inserted, "total": len(trades), "skipped": skipped}
 
     if fname.endswith(".html") or fname.endswith(".htm") or content.lstrip()[:5].lower() in (b"<html", b"<!doc"):
         all_rows = _rows_from_html(content)

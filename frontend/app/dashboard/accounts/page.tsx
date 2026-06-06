@@ -1036,7 +1036,7 @@ export default function AccountsPage() {
                   {importFile ? importFile.name : t("accounts.importChooseFile")}
                   <input
                     type="file"
-                    accept=".csv,.xlsx,.xls"
+                    accept=".csv,.xlsx,.xls,.html,.htm,.xml"
                     className="hidden"
                     onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
                   />

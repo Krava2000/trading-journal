@@ -180,6 +180,7 @@ class Trade(Base):
     # via __table_args__ (see below), NOT at the column level — two users can
     # legitimately hold the same broker ticket.
     mt5_ticket = Column(BigInteger, nullable=True)       # MT5 deal/position ticket
+    mt4_ticket = Column(BigInteger, nullable=True)       # MT4 statement ticket — separate from mt5_ticket: MT4/MT5 ticket spaces overlap (both small ints), so sharing one column would collide
     bybit_order_id = Column(String, nullable=True)       # Bybit order ID
     binance_trade_id = Column(String, nullable=True)     # Binance trade ID
     quik_trade_num = Column(String, nullable=True)       # QUIK trade num
@@ -239,6 +240,7 @@ class Trade(Base):
     # only two rows with the same (user_id, ticket) do.
     __table_args__ = (
         UniqueConstraint("user_id", "mt5_ticket",       name="uq_trades_user_mt5_ticket"),
+        UniqueConstraint("user_id", "mt4_ticket",       name="uq_trades_user_mt4_ticket"),
         UniqueConstraint("user_id", "bybit_order_id",   name="uq_trades_user_bybit_order_id"),
         UniqueConstraint("user_id", "binance_trade_id", name="uq_trades_user_binance_trade_id"),
         UniqueConstraint("user_id", "quik_trade_num",   name="uq_trades_user_quik_trade_num"),
