@@ -55,6 +55,8 @@ const BROKER_TZS: { value: number; label: string }[] = [
   { value: -300, label: "GMT-5 (NY winter / EST)" },
   { value: -240, label: "GMT-4 (NY summer / EDT — OANDA)" },
   { value: -180, label: "GMT-3 (Brazil / Argentina)" },
+  { value: -120, label: "GMT-2 (Mid-Atlantic)" },
+  { value: -60,  label: "GMT-1 (Azores / Cape Verde)" },
   { value: 0,    label: "UTC (crypto / Binance / Bybit)" },
   { value: 60,   label: "GMT+1 (Central Europe winter)" },
   { value: 120,  label: "GMT+2 (MT5 winter / EET)" },
