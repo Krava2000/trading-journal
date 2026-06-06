@@ -17,6 +17,7 @@ from ..models import Trade, Account, Tag, TradeTag, TradeConfluence, TradeImage,
 from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, PaginatedTrades, AnalyticsSummary, ImportTemplateCreate, ImportTemplateOut
 from ..text_budget import enforce_text_budget
 from ..sync_common import calc_session as _calc_session
+from ..db_utils import get_account_timezone
 from ..auth import get_current_user, get_effective_user, check_not_demo, is_demo_user
 from ..plan_utils import enforce_trade_limit, enforce_import_limits, MAX_IMAGES_PER_TRADE
 from ..rate_limit import trade_create_limiter, trade_import_limiter, image_upload_limiter, heavy_read_limiter, enforce_rate_limit
@@ -346,7 +347,7 @@ def _idempotent_match(existing: Trade, data: TradeCreate) -> bool:
 def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     enforce_rate_limit(trade_create_limiter, user.id)
-    _check_account(data.account_id, user, db)
+    account = _check_account(data.account_id, user, db)
 
     # Idempotency by ``(user_id, external_id)``. The backtest engine sends
     # ``external_id="bt-<positionId>"`` so a Cloudflare 504 (write succeeded,
@@ -387,7 +388,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     tag_ids = data.tag_ids or []
     confluence_ids = data.confluence_ids or []
     trade_data = data.model_dump(exclude={"tag_ids", "confluence_ids"})
-    trade_data["session"] = _calc_session(trade_data.get("open_time"))
+    trade_data["session"] = _calc_session(trade_data.get("open_time"), account.timezone)
     trade = Trade(**trade_data, user_id=user.id)
     db.add(trade)
     try:
@@ -1407,8 +1408,8 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     for field, value in update_data.items():
         setattr(trade, field, value)
 
-    if "open_time" in update_data:
-        trade.session = _calc_session(trade.open_time)
+    if "open_time" in update_data or "account_id" in update_data:
+        trade.session = _calc_session(trade.open_time, get_account_timezone(db, trade.account_id))
 
     if tag_ids is not None:
         db.query(TradeTag).filter(TradeTag.trade_id == trade.id).delete()
@@ -2845,6 +2846,7 @@ async def import_csv(
     check_not_demo(user)
     enforce_rate_limit(trade_import_limiter, user.id)
     account = _check_account(account_id, user, db)
+    acct_tz = account.timezone
     # Backtest accounts get their trades from the Backtest workspace's
     # replay engine — mixing them with imported broker trades would break
     # both the equity math and the user's mental model. The frontend
@@ -2907,7 +2909,7 @@ async def import_csv(
             t["currency"] = import_currency
             t["user_id"] = user_id
             t.setdefault("source", "import")
-            t["session"] = _calc_session(t.get("open_time"))
+            t["session"] = _calc_session(t.get("open_time"), acct_tz)
         with_ticket = [t for t in trades if t.get("mt5_ticket")]
         without_ticket = [t for t in trades if not t.get("mt5_ticket")]
         inserted = 0
@@ -2946,7 +2948,7 @@ async def import_csv(
             t["currency"] = import_currency
             t["user_id"] = user_id
             t.setdefault("source", "import")
-            t["session"] = _calc_session(t.get("open_time"))
+            t["session"] = _calc_session(t.get("open_time"), acct_tz)
         with_ticket = [t for t in trades if t.get("mt4_ticket")]
         without_ticket = [t for t in trades if not t.get("mt4_ticket")]
         inserted = 0
@@ -3025,6 +3027,7 @@ async def import_csv(
         t["currency"] = import_currency
         t["user_id"] = user_id
         t.setdefault("source", "import")
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     # Separate trades with and without mt5_ticket
     with_ticket = [t for t in trades if t.get("mt5_ticket")]
@@ -3055,6 +3058,7 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
     from ..models import Trade as TradeModel
     from sqlalchemy import and_
 
+    acct_tz = get_account_timezone(db, account_id)
     trades = _parse_binance_csv(content, account_id, tz_offset)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Binance")
@@ -3064,7 +3068,7 @@ def _import_binance_csv(db, content: bytes, account_id: int, import_currency: st
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
-        t["session"] = _calc_session(t.get("open_time"))
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     # Phase 1: filter out trades that fuzzy-match existing API-synced trades
     match = _build_fuzzy_matcher(db, user_id, trades)
@@ -3259,10 +3263,12 @@ def _import_quik(db, content: bytes, account_id: int, import_currency: str) -> d
         raise HTTPException(status_code=400, detail="Не удалось сгруппировать сделки QUIK")
 
     user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
     enforce_import_limits(db, user_id, len(trades))
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     # Phase 1: fuzzy dedup against existing trades (user-scoped)
     match = _build_fuzzy_matcher(db, user_id, trades)
@@ -3414,6 +3420,7 @@ def _import_tv_analytics_csv(db, content: bytes, account_id: int, import_currenc
     from ..models import Trade as TradeModel
     from sqlalchemy import and_
 
+    acct_tz = get_account_timezone(db, account_id)
     trades = _parse_tv_analytics_csv(content, account_id)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено сделок в файле")
@@ -3423,7 +3430,7 @@ def _import_tv_analytics_csv(db, content: bytes, account_id: int, import_currenc
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
-        t["session"] = _calc_session(t.get("open_time"))
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     with_ext = _dedup_by_external_id([t for t in trades if t.get("external_id")])
     without_ext = [t for t in trades if not t.get("external_id")]
@@ -3619,6 +3626,7 @@ def _import_ctrader_csv(db, content: bytes, account_id: int, import_currency: st
     from ..db_utils import get_account_user_id
     from ..models import Trade as TradeModel
 
+    acct_tz = get_account_timezone(db, account_id)
     trades, stmt_currency = _parse_ctrader_statement(content)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено сделок в cTrader Statement")
@@ -3629,7 +3637,7 @@ def _import_ctrader_csv(db, content: bytes, account_id: int, import_currency: st
         t["account_id"] = account_id
         t["user_id"] = user_id
         t["currency"] = import_currency
-        t["session"] = _calc_session(t.get("open_time"))
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     match = _build_fuzzy_matcher(db, user_id, trades)
     skipped = 0
@@ -3656,6 +3664,7 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
     from ..models import Trade as TradeModel
     from sqlalchemy import and_
 
+    acct_tz = get_account_timezone(db, account_id)
     trades = _parse_bybit_csv(content, account_id)
     if not trades:
         raise HTTPException(status_code=400, detail="Не найдено закрытых сделок в файле Bybit")
@@ -3665,7 +3674,7 @@ def _import_bybit_csv(db, content: bytes, account_id: int, import_currency: str)
     for t in trades:
         t["currency"] = import_currency
         t["user_id"] = user_id
-        t["session"] = _calc_session(t.get("open_time"))
+        t["session"] = _calc_session(t.get("open_time"), acct_tz)
 
     # Phase 1: fuzzy dedup against existing API-synced trades (user-scoped)
     match = _build_fuzzy_matcher(db, user_id, trades)
@@ -3841,6 +3850,7 @@ async def import_mapped(
     check_not_demo(user)
     enforce_rate_limit(trade_import_limiter, user.id)
     account = _check_account(account_id, user, db)
+    acct_tz = account.timezone
     # Mirror the same backtest-account gate as /import-csv. Backtest accounts
     # are populated by the replay engine; importing through mapped-CSV would
     # corrupt their equity math.
@@ -4001,7 +4011,7 @@ async def import_mapped(
             "close_time": close_time,
             "currency": import_currency,
             "source": "import",
-            "session": _calc_session(open_time),
+            "session": _calc_session(open_time, acct_tz),
             "notes": _cell(row, "notes"),
             "setup": _cell(row, "setup"),
             "timeframe": _cell(row, "timeframe"),

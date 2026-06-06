@@ -169,3 +169,68 @@ def test_analytics_buckets_per_account_tz_multiaccount(client, auth_headers):
     hours = {b["hour"]: b["trades"] for b in data["time_stats"]["by_hour"]}
     assert hours.get("9:00") == 1, f"expected Athens bucket at 9:00 with 1 trade, got {hours}"
     assert hours.get("15:00") == 1, f"expected Tokyo bucket at 15:00 with 1 trade, got {hours}"
+
+
+# ── session bucketing in account TZ ──────────────────────────────────────────
+
+
+def test_update_trade_reassign_account_rebuckets_session(client, auth_headers):
+    """Moving a trade to an account in a different TZ recomputes its session
+    bucket in the NEW account's timezone (not just when open_time changes)."""
+    utc = client.post("/api/accounts/", json={
+        "name": "UTC sess", "initial_balance": 1000.0, "timezone": "UTC",
+    }, headers=auth_headers).json()
+    tokyo = client.post("/api/accounts/", json={
+        "name": "JP sess", "initial_balance": 1000.0, "timezone": "Asia/Tokyo",
+    }, headers=auth_headers).json()
+
+    # 23:00 UTC on the UTC account → "evening"
+    created = client.post("/api/trades/", json={
+        "account_id": utc["id"], "symbol": "EURUSD", "direction": "buy",
+        "entry_price": 1.1, "exit_price": 1.2, "lots": 1.0, "profit_loss": 10.0,
+        "status": "closed", "open_time": "2026-01-15T23:00:00Z",
+        "close_time": "2026-01-16T00:00:00Z",
+    }, headers=auth_headers)
+    assert created.status_code == 201, created.text
+    tid = created.json()["id"]
+    assert created.json()["session"] == "evening"
+
+    # Reassign to Tokyo (UTC+9): 23:00 UTC → 08:00 JST → "morning"
+    patched = client.patch(f"/api/trades/{tid}",
+                           json={"account_id": tokyo["id"]}, headers=auth_headers)
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["session"] == "morning"
+
+
+def test_binance_sync_buckets_session_in_account_tz(client, auth_headers):
+    """A sync engine's _upload_trades must wire get_account_timezone so a
+    non-UTC account's trade buckets in local time — regression guard against
+    the acct_tz argument being dropped (which would silently revert to UTC)."""
+    from datetime import datetime, timezone
+    from backend import binance_sync
+    from backend.models import User, Account, Trade
+    from backend.tests.conftest import TestSession
+
+    db = TestSession()
+    user = db.query(User).filter(User.username == "trader").first()
+    tokyo = Account(user_id=user.id, name="JP-sync", initial_balance=1000.0,
+                    currency="USD", timezone="Asia/Tokyo")
+    db.add(tokyo)
+    db.commit()
+    acc_id = tokyo.id
+
+    binance_sync._upload_trades(db, acc_id, [{
+        "binance_trade_id": "bt-tz-morning",
+        "symbol": "BTCUSDT", "direction": "buy", "status": "closed",
+        "entry_price": 100.0, "exit_price": 110.0, "lots": 1.0,
+        "profit_loss": 10.0, "commission": 0.0, "swap": 0.0,
+        "open_time": datetime(2026, 1, 15, 23, 0, tzinfo=timezone.utc),  # 08:00 JST
+        "close_time": datetime(2026, 1, 16, 0, 0, tzinfo=timezone.utc),
+    }])
+    db.close()
+
+    db = TestSession()
+    t = db.query(Trade).filter(Trade.binance_trade_id == "bt-tz-morning").first()
+    sess = t.session
+    db.close()
+    assert sess == "morning", f"23:00 UTC = 08:00 Tokyo → morning, got {sess}"

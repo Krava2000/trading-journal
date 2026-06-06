@@ -359,13 +359,14 @@ def _fetch_closed_trades(client, date_from: datetime) -> list:
 def _upload_trades(db, account_id: int, trades: list) -> int:
     """Upsert trades by binance_trade_id."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, get_account_user_id
+    from .db_utils import upsert, get_account_user_id, get_account_timezone
     from sqlalchemy import and_
 
     if not trades:
         return 0
 
     user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
     rows = []
     for t in trades:
         trade_id = t.get("binance_trade_id")
@@ -388,7 +389,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "binance_trade_id": trade_id,
-            "session": _calc_session(t.get("open_time")),
+            "session": _calc_session(t.get("open_time"), acct_tz),
         }
         if t.get("notes"):
             row["notes"] = t["notes"]

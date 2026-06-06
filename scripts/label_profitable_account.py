@@ -537,7 +537,7 @@ def main():
             trade.entry_quality = eq
             trade.exit_reason = ex_reason
             trade.market_context = mkt
-            trade.session = calc_session(trade.open_time)
+            trade.session = calc_session(trade.open_time, account.timezone)
             labeled += 1
         print(f"✓ {labeled} trades labeled")
 

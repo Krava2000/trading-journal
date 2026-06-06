@@ -295,7 +295,8 @@ def main():
             print(f"User '{args.username}' not found")
             return
 
-        account_ids = [a.id for a in db.query(Account).filter(Account.user_id == user.id)]
+        tz_by_account = {a.id: a.timezone for a in db.query(Account).filter(Account.user_id == user.id)}
+        account_ids = list(tz_by_account)
         if not account_ids:
             print("No accounts found for this user")
             return
@@ -367,7 +368,7 @@ def main():
             trade.entry_quality = entry_quality
             trade.exit_reason = exit_reason
             trade.market_context = market_context
-            trade.session = calc_session(trade.open_time)
+            trade.session = calc_session(trade.open_time, tz_by_account.get(trade.account_id, "UTC"))
         print(f"✓ {min(len(trades), len(TRADE_LABELS))} trades labeled")
 
         # ── Trade ↔ Confluence links ─────────────────────────────────

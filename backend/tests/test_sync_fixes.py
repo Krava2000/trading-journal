@@ -324,6 +324,7 @@ class TestCtraderOpenTimeRecovery:
         account = types.SimpleNamespace(
             id=1, user_id=1, ctrader_account_id=123, ctrader_is_live=False,
             ctrader_needs_reauth=False, currency="USD", current_balance=0.0,
+            timezone="UTC",
         )
         db = types.SimpleNamespace(commit=lambda: None)
 
@@ -394,10 +395,10 @@ class TestCtraderOpenTimeRecovery:
         db = types.SimpleNamespace(commit=lambda: None)
         acc_a = types.SimpleNamespace(id=1, user_id=1, ctrader_account_id=11,
                                       ctrader_is_live=False, ctrader_needs_reauth=False,
-                                      currency="USD", current_balance=0.0)
+                                      currency="USD", current_balance=0.0, timezone="UTC")
         acc_b = types.SimpleNamespace(id=2, user_id=2, ctrader_account_id=22,
                                       ctrader_is_live=False, ctrader_needs_reauth=False,
-                                      currency="USD", current_balance=0.0)
+                                      currency="USD", current_balance=0.0, timezone="UTC")
 
         ctrader_sync._sync_one(db, acc_a)   # records A's open for p1
         ctrader_sync._sync_one(db, acc_b)   # closes B's p1 — must not see A's open

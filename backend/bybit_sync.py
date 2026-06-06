@@ -237,13 +237,14 @@ def _match_sl_tp(trade: dict, orders: list):
 def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
     """Upsert trades by bybit_order_id."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, get_account_user_id
+    from .db_utils import upsert, get_account_user_id, get_account_timezone
     from sqlalchemy import and_
 
     if not trades:
         return 0
 
     user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
     rows = []
     for t in trades:
         order_id = t.get("bybit_order_id")
@@ -266,7 +267,7 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "bybit_order_id": order_id,
-            "session": _calc_session(t.get("open_time")),
+            "session": _calc_session(t.get("open_time"), acct_tz),
         })
 
     if not rows:

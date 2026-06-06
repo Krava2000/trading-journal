@@ -87,6 +87,7 @@ def _group_deals_into_trades(
     account_id: int,
     user_id: int,
     currency: str,
+    tz: str = "UTC",
     sl_tp_map: dict[str, tuple[float | None, float | None]] | None = None,
     symbol_details: dict[int, dict] | None = None,
     known_open_times: dict[str, int] | None = None,
@@ -167,7 +168,7 @@ def _group_deals_into_trades(
             "currency": currency,
             "source": "sync",
             "ctrader_deal_id": d.deal_id,
-            "session": _calc_session(open_dt),
+            "session": _calc_session(open_dt, tz),
         })
     return trades
 
@@ -180,6 +181,7 @@ def _build_cancelled_trades(
     account_id: int,
     user_id: int,
     currency: str,
+    tz: str = "UTC",
     symbol_details: dict[int, dict] | None = None,
     position_entry_prices: dict[str, float] | None = None,
 ) -> list[dict]:
@@ -235,7 +237,7 @@ def _build_cancelled_trades(
             "currency": currency,
             "source": "sync",
             "ctrader_order_id": o.order_id,
-            "session": _calc_session(open_dt),
+            "session": _calc_session(open_dt, tz),
         })
     return out
 
@@ -365,6 +367,7 @@ def _sync_one(db: Session, account: Account) -> int:
         deals, symbols,
         account_id=account.id, user_id=account.user_id,
         currency=account.currency or "USD",
+        tz=account.timezone,
         sl_tp_map=sl_tp_map,
         symbol_details=details,
         known_open_times=known_open_times,
@@ -380,6 +383,7 @@ def _sync_one(db: Session, account: Account) -> int:
         orders, symbols,
         account_id=account.id, user_id=account.user_id,
         currency=account.currency or "USD",
+        tz=account.timezone,
         symbol_details=details,
         position_entry_prices=position_entries,
     )

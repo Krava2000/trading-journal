@@ -160,11 +160,12 @@ def _group_deals(deals) -> tuple:
 def _upload_trades(db, account_id: int, trades: list) -> int:
     """Upsert трейдов. При конфликте по mt5_ticket обновляет данные закрытия."""
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import upsert, get_account_user_id
+    from .db_utils import upsert, get_account_user_id, get_account_timezone
     from sqlalchemy import and_
     if not trades:
         return 0
     user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
     rows = [
         {
             "account_id": account_id,
@@ -183,7 +184,7 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "mt5_ticket": t["mt5_ticket"],
-            "session": _calc_session(t.get("open_time")),
+            "session": _calc_session(t.get("open_time"), acct_tz),
         }
         for t in trades if t["mt5_ticket"] is not None
     ]
@@ -402,10 +403,11 @@ def _get_cancelled_orders(mt5, date_from: datetime) -> list:
 
 def _upload_cancelled(db, account_id: int, orders: list) -> int:
     from .models import Trade, TradeDirection, TradeStatus
-    from .db_utils import insert_ignore, get_account_user_id
+    from .db_utils import insert_ignore, get_account_user_id, get_account_timezone
     if not orders:
         return 0
     user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
     rows = [
         {
             "account_id": account_id,
@@ -425,6 +427,7 @@ def _upload_cancelled(db, account_id: int, orders: list) -> int:
             "close_time": None,
             "setup": o["setup"],
             "mt5_ticket": o["mt5_ticket"],
+            "session": _calc_session(o["open_time"], acct_tz),
         }
         for o in orders if o["mt5_ticket"] is not None
     ]

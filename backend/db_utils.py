@@ -53,6 +53,14 @@ def get_account_user_id(db: Session, account_id: int) -> int | None:
     return row[0] if row else None
 
 
+def get_account_timezone(db: Session, account_id: int) -> str:
+    """Resolve an account's IANA timezone (e.g. 'Europe/Athens'). Used to bucket
+    a trade's session in the account's local time. Falls back to 'UTC'."""
+    from .models import Account
+    row = db.query(Account.timezone).filter(Account.id == account_id).first()
+    return (row[0] if row else None) or "UTC"
+
+
 def count_existing(db: Session, Model, column, values: list) -> int:
     """COUNT(*) WHERE column IN (values) — работает с обоими DB."""
     if not values:
