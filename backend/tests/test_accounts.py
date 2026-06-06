@@ -33,6 +33,30 @@ def test_list_accounts(client, auth_headers):
     assert len(resp.json()) == 2
 
 
+def test_list_accounts_stable_ascending_order(client, auth_headers):
+    """Accounts must come back in stable creation (id) order so the dashboard
+    cards don't reshuffle after a sync UPDATEs a row.
+
+    NOTE: the reshuffle only reproduces on Postgres (unordered seq-scan order
+    shifts after an UPDATE). SQLite returns insertion order regardless, so this
+    can't *fail* pre-fix here — it guards the ORDER BY contract on every backend
+    so a regression that drops or flips it is caught.
+    """
+    ids = []
+    for name in ("A", "B", "C", "D"):
+        r = client.post("/api/accounts/", json={"name": name, "initial_balance": 1000.0}, headers=auth_headers)
+        ids.append(r.json()["id"])
+
+    first = [a["id"] for a in client.get("/api/accounts/", headers=auth_headers).json()]
+    assert first == sorted(ids)  # ascending creation order
+
+    # Touch an early account the way a sync would (balance update), then re-list
+    # — the order must be identical, not reshuffled.
+    client.patch(f"/api/accounts/{ids[0]}", json={"current_balance": 9999.0}, headers=auth_headers)
+    second = [a["id"] for a in client.get("/api/accounts/", headers=auth_headers).json()]
+    assert second == first
+
+
 def test_get_single_account(client, auth_headers, account):
     resp = client.get(f"/api/accounts/{account['id']}", headers=auth_headers)
     assert resp.status_code == 200

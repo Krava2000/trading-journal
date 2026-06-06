@@ -68,7 +68,10 @@ def _recompute_manual_balance(db, account: Account) -> None:
 def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     from sqlalchemy import func
     from ..models import Trade
-    accounts = db.query(Account).filter(Account.user_id == user.id).all()
+    # Stable creation order. Without ORDER BY, Postgres returns rows in
+    # seq-scan order, which shifts whenever a sync UPDATEs an account row —
+    # making the cards reshuffle on the dashboard after every sync.
+    accounts = db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).all()
     counts = dict(
         db.query(Trade.account_id, func.count(Trade.id))
         .filter(Trade.account_id.in_([a.id for a in accounts]))

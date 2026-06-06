@@ -43,7 +43,7 @@ def get_mt5_accounts(db: Session = Depends(get_db), user: User = Depends(get_cur
         Account.user_id == user.id,
         Account.mt5_login.isnot(None),
         Account.mt5_password.isnot(None),
-    ).all()
+    ).order_by(Account.id.asc()).all()  # stable order — picker must not reshuffle after a sync
     return [
         {"id": a.id, "name": a.name, "mt5_login": a.mt5_login,
          "currency": a.currency, "current_balance": a.current_balance,

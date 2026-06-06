@@ -211,8 +211,9 @@ def list_users(
     # Batch fetch to avoid N+1 queries (was: 3 queries per user in loop)
     user_ids = [u.id for u in users]
 
-    # All accounts for these users in one query
-    all_accounts = db.query(Account).filter(Account.user_id.in_(user_ids)).all()
+    # All accounts for these users in one query. Ordered so each user's
+    # platform badges render in a stable order across refreshes.
+    all_accounts = db.query(Account).filter(Account.user_id.in_(user_ids)).order_by(Account.id.asc()).all()
     accounts_by_user: dict[int, list] = {uid: [] for uid in user_ids}
     for a in all_accounts:
         accounts_by_user[a.user_id].append(a)
