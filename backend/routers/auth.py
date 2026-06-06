@@ -15,6 +15,7 @@ from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
 from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME, DEMO_USERNAMES
 from ..config import settings
 from ..email_service import send_verification_email
+from ..rate_limit import client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -101,15 +102,31 @@ class RateLimiter:
 
     def is_limited(self, key: str) -> bool:
         now = time.time()
-        # Clean old attempts
-        self._attempts[key] = [t for t in self._attempts[key] if now - t < self.window]
-        return len(self._attempts[key]) >= self.max_attempts
+        # Prune old attempts; drop the bucket entirely when empty so an attacker
+        # can't grow the dict without bound by cycling distinct keys (spoofed IPs
+        # / usernames). defaultdict recreates it on the next record().
+        kept = [t for t in self._attempts[key] if now - t < self.window]
+        if kept:
+            self._attempts[key] = kept
+        else:
+            self._attempts.pop(key, None)
+        return len(kept) >= self.max_attempts
 
     def record(self, key: str):
         self._attempts[key].append(time.time())
 
+    def clear(self, key: str):
+        self._attempts.pop(key, None)
+
 login_limiter = RateLimiter(max_attempts=5, window_seconds=300)
 register_limiter = RateLimiter(max_attempts=3, window_seconds=900)
+# Per-account throttle on FAILED logins, keyed on the (normalized) username.
+# Catches a distributed brute-force of one account (many IPs, so no single IP
+# is hot). More lenient than the per-IP limit and reset on a successful login,
+# so an honest user's typos never lock them out for long; the tradeoff is that
+# an attacker spamming a victim's username can briefly (≤ window) block it —
+# the standard account-lockout compromise.
+login_account_limiter = RateLimiter(max_attempts=10, window_seconds=900)
 
 
 class EmailRateLimiter:
@@ -172,7 +189,7 @@ def _set_token_cookie(response: Response, token: str):
 
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(data: UserCreate, request: Request, response: Response, db: Session = Depends(get_db)):
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     if register_limiter.is_limited(ip):
         raise HTTPException(status_code=429, detail="Too many registration attempts. Please try again later.")
     register_limiter.record(ip)
@@ -223,15 +240,29 @@ def register(data: UserCreate, request: Request, response: Response, db: Session
 
 @router.post("/login", response_model=Token)
 def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    ip = request.client.host if request.client else "unknown"
-
+    ip = client_ip(request)
     if login_limiter.is_limited(ip):
         raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
 
     user = db.query(User).filter(User.username == data.username).first()
+    # Per-account throttle only tracks REAL usernames — a non-existent account
+    # has nothing to brute-force, and keying on arbitrary request-supplied
+    # strings would let an attacker grow the limiter dict without bound.
+    account_key = data.username.strip().lower() if user else None
+
+    if account_key and login_account_limiter.is_limited(account_key):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Please try again later.")
+
     if not user or not verify_password(data.password, user.hashed_password):
         login_limiter.record(ip)
+        if account_key:
+            login_account_limiter.record(account_key)
         raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    # Successful login clears the per-account failure counter. The per-IP counter
+    # ages out on its own and may be shared by other users behind the same NAT,
+    # so it is intentionally left untouched.
+    login_account_limiter.clear(account_key)
 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()

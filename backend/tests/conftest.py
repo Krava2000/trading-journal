@@ -78,7 +78,7 @@ def reset_db():
 @pytest.fixture(autouse=True)
 def reset_rate_limiters():
     """Clear rate limiters between tests so they don't interfere."""
-    from backend.routers.auth import login_limiter, register_limiter
+    from backend.routers.auth import login_limiter, register_limiter, login_account_limiter
     from backend.rate_limit import (
         trade_create_limiter,
         trade_import_limiter,
@@ -88,6 +88,7 @@ def reset_rate_limiters():
     for lim in (
         login_limiter,
         register_limiter,
+        login_account_limiter,
         trade_create_limiter,
         trade_import_limiter,
         image_upload_limiter,

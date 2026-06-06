@@ -23,6 +23,36 @@ from typing import Optional
 from fastapi import HTTPException, status
 
 
+def client_ip(request) -> str:
+    """Best-effort real client IP for an UNAUTHENTICATED request.
+
+    Behind Cloudflare -> nginx -> uvicorn (bound to 127.0.0.1),
+    ``request.client.host`` is always the proxy (127.0.0.1), so keying a per-IP
+    limit on it collapses every visitor into one global bucket (5 bad logins
+    would lock out the whole site). Cloudflare sets ``CF-Connecting-IP`` to the
+    true visitor and nginx forwards request headers upstream, so trust it first,
+    then the standard forwarding headers, then the socket peer.
+
+    Trusting these headers is safe ONLY because uvicorn binds loopback and is not
+    directly reachable — a public client cannot set them past the proxy. Do not
+    expose uvicorn publicly without a trusted proxy in front.
+    """
+    headers = request.headers
+    cf = headers.get("cf-connecting-ip")
+    if cf and cf.strip():
+        return cf.strip()
+    xff = headers.get("x-forwarded-for")
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    xri = headers.get("x-real-ip")
+    if xri and xri.strip():
+        return xri.strip()
+    client = getattr(request, "client", None)
+    return client.host if client and client.host else "unknown"
+
+
 class RateLimiter:
     """Sliding-window counter. ``max_attempts`` events allowed per
     ``window_seconds``; older entries are pruned lazily on each check."""
@@ -34,8 +64,15 @@ class RateLimiter:
 
     def is_limited(self, key: str) -> bool:
         now = time.time()
-        self._attempts[key] = [t for t in self._attempts[key] if now - t < self.window]
-        return len(self._attempts[key]) >= self.max_attempts
+        # Prune old attempts; drop the bucket entirely when empty so the dict
+        # can't grow without bound from one-off keys. defaultdict recreates it
+        # on the next record().
+        kept = [t for t in self._attempts[key] if now - t < self.window]
+        if kept:
+            self._attempts[key] = kept
+        else:
+            self._attempts.pop(key, None)
+        return len(kept) >= self.max_attempts
 
     def record(self, key: str) -> None:
         self._attempts[key].append(time.time())
