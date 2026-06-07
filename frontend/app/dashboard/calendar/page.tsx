@@ -6,11 +6,15 @@ import { Trade, Account } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
 import TradeCalendar from "@/components/TradeCalendar";
 import ChartModal from "@/components/ChartModal";
-import {
-  BarChart, Bar, Cell, LineChart, Line, ScatterChart, Scatter,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Area, AreaChart,
-} from "recharts";
+import dynamic from "next/dynamic";
 import { format, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
+
+// recharts is code-split out of the calendar route's first-load JS (see _charts.tsx).
+const CalLoadingBox = () => <div className="h-full w-full" />;
+const DailyPnlChart = dynamic(() => import("./_charts").then((m) => m.DailyPnlChart), { ssr: false, loading: CalLoadingBox });
+const EquityChart = dynamic(() => import("./_charts").then((m) => m.EquityChart), { ssr: false, loading: CalLoadingBox });
+const DrawdownChart = dynamic(() => import("./_charts").then((m) => m.DrawdownChart), { ssr: false, loading: CalLoadingBox });
+const TimePerfChart = dynamic(() => import("./_charts").then((m) => m.TimePerfChart), { ssr: false, loading: CalLoadingBox });
 import { fmtTradeTime, toAccountTime } from "@/lib/tradeTime";
 import { Maximize2, GripHorizontal, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -313,85 +317,20 @@ export default function CalendarPage() {
   // currently-viewed month), so use the dedicated small fetch.
   const recentTrades = recentTradesAll;
 
-  function formatMins(mins: number) {
-    return `${Math.floor(mins / 60).toString().padStart(2, "0")}:${(mins % 60).toString().padStart(2, "0")}`;
-  }
-
-  const tt = {
-    contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
-    labelStyle: { color: "#9ca3af" },
-  };
-
   function renderDailyPnl(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={dailyPnl} barSize={6}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
-          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v)}`, "P&L"]} />
-          <ReferenceLine y={0} stroke="#374151" />
-          <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
-            {dailyPnl.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><DailyPnlChart data={dailyPnl} currSym={currSym} /></div>;
   }
 
   function renderEquity(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <LineChart data={equityCurve}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={equityDateFmt.tick} />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`} />
-          <Tooltip {...tt} formatter={(v) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} labelFormatter={equityDateFmt.label} />
-          <Line type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} dot={false} />
-        </LineChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><EquityChart data={equityCurve} currSym={currSym} dateFmt={equityDateFmt} /></div>;
   }
 
   function renderDrawdown(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={drawdownData}>
-          <defs>
-            <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
-              <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={drawdownDateFmt.tick} />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${v}%`} />
-          <Tooltip {...tt} formatter={(v) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} labelFormatter={drawdownDateFmt.label} />
-          <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
-        </AreaChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><DrawdownChart data={drawdownData} dateFmt={drawdownDateFmt} /></div>;
   }
 
   function renderTimePerf(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <ScatterChart>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="time" type="number" domain={[0, 1440]} tick={{ fontSize: 9, fill: "#6b7280" }}
-            tickLine={false} tickFormatter={formatMins} ticks={[0, 360, 720, 1080, 1440]} />
-          <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
-            tickFormatter={(v) => `${currSym}${v}`} />
-          <Tooltip {...tt} formatter={(v, name) =>
-            name === "time" ? [formatMins(Number(v)), "Time"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
-          <Scatter data={timePerf.filter((t) => t.win)} fill="#22c55e" opacity={0.7} r={3} />
-          <Scatter data={timePerf.filter((t) => !t.win)} fill="#ef4444" opacity={0.7} r={3} />
-        </ScatterChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><TimePerfChart data={timePerf} currSym={currSym} /></div>;
   }
 
   return (

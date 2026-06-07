@@ -19,6 +19,7 @@ import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis } from "@/lib/queries";
 import Logo from "@/components/Logo";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -405,7 +406,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <a href="/dashboard/billing" className="text-xs text-primary hover:underline shrink-0">{t("plan.upgrade")}</a>
             </div>
           )}
-          {children}
+          <ErrorBoundary resetKey={pathname}>
+            {children}
+          </ErrorBoundary>
         </main>
       </div>
 

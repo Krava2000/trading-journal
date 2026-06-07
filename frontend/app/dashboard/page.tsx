@@ -8,12 +8,14 @@ import ChartModal from "@/components/ChartModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts, useMySubscription } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
-import {
-  AreaChart, Area, BarChart, Bar, Cell,
-  XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, ReferenceLine,
-} from "recharts";
+import dynamic from "next/dynamic";
 import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
+
+// recharts is code-split out of the overview route's first-load JS (see _charts.tsx).
+const LoadingBox = () => <div className="h-full w-full" />;
+const DailyPnlChart = dynamic(() => import("./_charts").then((m) => m.DailyPnlChart), { ssr: false, loading: LoadingBox });
+const EquityChart = dynamic(() => import("./_charts").then((m) => m.EquityChart), { ssr: false, loading: LoadingBox });
+const DrawdownChart = dynamic(() => import("./_charts").then((m) => m.DrawdownChart), { ssr: false, loading: LoadingBox });
 import { fmtTradeTime } from "@/lib/tradeTime";
 import {
   TrendingUp, TrendingDown, BarChart3,
@@ -28,12 +30,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { useT } from "@/lib/useT";
-
-const tt = {
-  contentStyle: { background: "#111827", border: "1px solid #374151", borderRadius: 8, fontSize: 11, color: "#e5e7eb" },
-  itemStyle: { color: "#e5e7eb" },
-  labelStyle: { color: "#9ca3af" },
-};
 
 // ── Expandable chart card ─────────────────────────────────────────
 // Module scope (NOT defined inside DashboardPage): a stable component identity so
@@ -134,60 +130,15 @@ export default function DashboardPage() {
   // ── Chart renderers ─────────────────────────────────────────────────
 
   function renderDailyPnl(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={dailyPnl} barSize={6}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v)}`, "P&L"]} />
-          <ReferenceLine y={0} stroke="#374151" />
-          <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
-            {dailyPnl.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><DailyPnlChart data={dailyPnl} fmtK={fmtK} currSym={currSym} /></div>;
   }
 
   function renderEquity(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={equityCurve}>
-          <defs>
-            <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6366f1" stopOpacity={0.3} />
-              <stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={equityDateFmt.tick} />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} domain={["dataMin", "dataMax"]} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v).toFixed(2)}`, "Balance"]} labelFormatter={equityDateFmt.label} />
-          <Area type="monotone" dataKey="balance" stroke="#6366f1" strokeWidth={2} fill="url(#eqGrad)" />
-        </AreaChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><EquityChart data={equityCurve} fmtK={fmtK} currSym={currSym} dateFmt={equityDateFmt} /></div>;
   }
 
   function renderDrawdown(height: number) {
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <AreaChart data={drawdownData}>
-          <defs>
-            <linearGradient id="ddGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} />
-              <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-          <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" tickFormatter={drawdownDateFmt.tick} />
-          <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
-          <Tooltip {...tt} formatter={(v: unknown) => [`${Number(v).toFixed(2)}%`, "Drawdown"]} labelFormatter={drawdownDateFmt.label} />
-          <Area type="monotone" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#ddGrad)" />
-        </AreaChart>
-      </ResponsiveContainer>
-    );
+    return <div style={{ height }}><DrawdownChart data={drawdownData} dateFmt={drawdownDateFmt} /></div>;
   }
 
 
