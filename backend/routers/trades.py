@@ -435,475 +435,12 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     db.refresh(trade)
     return trade
 
-@router.get("/analytics", response_model=AnalyticsSummary)
-def get_analytics(
-    account_id: Optional[str] = Query(None),
-    symbol: Optional[str] = Query(None),
-    from_date: Optional[str] = Query(None),
-    to_date: Optional[str] = Query(None),
-    breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
-    min_pnl: Optional[float] = Query(None, description="Trades with NET_PNL below this value are excluded from all analytics."),
-    max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_effective_user),
-    requester: User = Depends(get_current_user),
-    user_account_ids: list[int] = Depends(get_user_account_ids),
-):
-    # Recomputes over the full closed-trade set on every call — rate-limit so a
-    # tight scripted loop can't saturate DB/CPU. Key on the REAL requester (not
-    # the mentor-viewed student) and skip the shared demo account. Invisible to
-    # normal dashboard use.
-    if not is_demo_user(requester):
-        enforce_rate_limit(heavy_read_limiter, requester.id)
-    from ..models import Confluence as ConfModel, TradeConfluence as TC
-    from ..database import engine
-
-    is_sqlite = engine.dialect.name == "sqlite"
-    breakeven_threshold = max(0.0, breakeven_threshold)
-
-    # ── Base filters ──────────────────────────────────────────────────────────
-    acct_filter = [Trade.account_id.in_(user_account_ids)]
-    parsed_account_ids = _parse_account_ids_csv(account_id)
-    if parsed_account_ids:
-        acct_filter.append(Trade.account_id.in_(parsed_account_ids))
-    if symbol:
-        symbols = [s.strip() for s in symbol.split(",") if s.strip()]
-        if len(symbols) == 1:
-            acct_filter.append(Trade.symbol.ilike(f"%{symbols[0]}%"))
-        elif len(symbols) > 1:
-            acct_filter.append(Trade.symbol.in_(symbols))
-    if from_date:
-        try:
-            acct_filter.append(Trade.open_time >= datetime.fromisoformat(from_date))
-        except ValueError:
-            pass
-    if to_date:
-        try:
-            acct_filter.append(Trade.open_time <= datetime.fromisoformat(to_date + "T23:59:59"))
-        except ValueError:
-            pass
-    pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
-
-    # Count trades the active PnL filter (any mode: breakeven band, min winner,
-    # max loser, or range) hides from analytics. Computed against the same
-    # account/symbol/date scope. 0 when no PnL filter is active.
-    pnl_filter_excluded_count = 0
-    if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
-        hide_clauses = []
-        if breakeven_threshold > 0:
-            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
-            pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
-        if min_pnl is not None:
-            hide_clauses.append(NET_PNL < min_pnl)
-            pnl_filter.append(NET_PNL >= min_pnl)
-        if max_pnl is not None:
-            hide_clauses.append(NET_PNL > max_pnl)
-            pnl_filter.append(NET_PNL <= max_pnl)
-        combined = hide_clauses[0]
-        for c in hide_clauses[1:]:
-            combined = combined | c
-        pnl_filter_excluded_count = db.query(func.count()).filter(
-            *acct_filter,
-            Trade.profit_loss.isnot(None),
-            combined,
-        ).scalar() or 0
-
-    # ── 1. Core stats (SQL aggregate) ─────────────────────────────────────────
-    row = db.query(
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.count(case((NET_PNL < 0, 1))).label("losses"),
-        func.sum(NET_PNL).label("total_pnl"),
-        # Sum of winners' net P&L and abs(sum of losers'). Named winners_sum /
-        # losers_sum because the values are net of fees — the conventional
-        # "gross profit / gross loss" labels would mislead.
-        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("winners_sum"),
-        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("losers_sum"),
-        func.max(NET_PNL).label("best"),
-        func.min(NET_PNL).label("worst"),
-        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_profit"),
-        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
-    ).filter(*pnl_filter).one()
-
-    total = row.total or 0
-    if total == 0:
-        empty = AnalyticsSummary(
-            total_trades=0, winning_trades=0, losing_trades=0,
-            win_rate=0, total_profit_loss=0, avg_profit=0, avg_loss=0,
-            profit_factor=0, best_trade=0, worst_trade=0, avg_rr=None,
-            long_short={"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None},
-            cancel_stats={"cancel_pct": None, "avg_daily_cancel_pct": None},
-            equity_curve=[], by_symbol=[], confluence_stats=[],
-            streaks=None, time_stats={"by_hour": [], "by_day": []},
-            discipline=None,
-            missed_stats={
-                "total_missed": 0, "total_cancelled": 0,
-                "summary": {"stalled": 0, "worked": 0, "lost": 0, "unspecified": 0},
-                "by_outcome": {k: 0 for k in ["a", "b", "c", "d", "e", "f"]},
-                "by_setup": [],
-                "by_initial_reaction": {
-                    "small": {"worked": 0, "lost": 0, "stalled": 0},
-                    "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
-                    "large": {"worked": 0, "lost": 0, "stalled": 0},
-                },
-                "by_distance": {},
-                "by_entry_zone": {},
-            },
-            pnl_filter_excluded_count=pnl_filter_excluded_count,
-        )
-        return empty
-
-    wins = row.wins or 0
-    losses_c = row.losses or 0
-    total_pnl = round(float(row.total_pnl or 0), 2)
-    winners_sum = float(row.winners_sum or 0)
-    losers_sum = float(row.losers_sum or 0)
-    win_rate = round(wins / total * 100, 2)
-    # No gross loss but real gross profit → infinitely good; report the 99.0
-    # sentinel used by the combo path (line ~817) instead of 0 (the worst value).
-    pf = round(winners_sum / losers_sum, 2) if losers_sum > 0 else (99.0 if winners_sum > 0 else 0)
-    avg_profit = round(float(row.avg_profit or 0), 2)
-    avg_loss = round(float(row.avg_loss or 0), 2)
-    best = float(row.best or 0)
-    worst = float(row.worst or 0)
-
-    # Avg RR
-    rr_avg_q = db.query(
-        func.avg(func.abs(Trade.take_profit - Trade.entry_price) / func.nullif(func.abs(Trade.entry_price - Trade.stop_loss), 0))
-    ).filter(*pnl_filter, Trade.stop_loss.isnot(None), Trade.take_profit.isnot(None)).scalar()
-    avg_rr = round(float(rr_avg_q), 2) if rr_avg_q else None
-
-    # ── 2. Long/short stats ───────────────────────────────────────────────────
-    ls_rows = db.query(
-        Trade.direction,
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter).group_by(Trade.direction).all()
-
-    ls = {"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None}
-    for r in ls_rows:
-        d = str(r.direction).replace("TradeDirection.", "")
-        if d == "buy":
-            ls["long_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
-            ls["long_pnl"] = round(float(r.pnl or 0), 2)
-        elif d == "sell":
-            ls["short_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
-            ls["short_pnl"] = round(float(r.pnl or 0), 2)
-
-    # ── 3. Cancel stats ───────────────────────────────────────────────────────
-    cancel_row = db.query(
-        func.count().label("total"),
-        func.count(case((Trade.status == "cancelled", 1))).label("cancelled"),
-    ).filter(*acct_filter).one()
-
-    cancel_total = cancel_row.total or 0
-    cancel_count = cancel_row.cancelled or 0
-    cancel_pct = round(cancel_count / cancel_total * 100, 1) if cancel_total > 0 else None
-
-    # ── 3b. Missed-trade analytics ────────────────────────────────────────────
-    # Trader categorises missed limit-orders into 6 outcomes (a–f) plus optional
-    # distance and entry-zone tags. Compute everything once here so the
-    # frontend Promahi tab and any future drill-down views read from the same
-    # response without extra round-trips.
-    missed_rows = db.query(Trade).options(
-        joinedload(Trade.account),
-        subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
-    ).filter(
-        *acct_filter,
-        Trade.is_missed.is_(True),
-    ).all()
-    missed_total = len(missed_rows)
-    # PROFIT outcomes (would have hit TP if limit kept): d, e, f
-    # SL outcomes (limit would have filled and hit SL): b, c
-    # STALLED outcome (price ran past TP without filling): a
-    PROFIT_OUTCOMES = {"d", "e", "f"}
-    SL_OUTCOMES = {"b", "c"}
-    STALLED_OUTCOMES = {"a"}
-    # Initial reaction grouping the trader uses to read price action live:
-    #   small reaction → c, d, f
-    #   to-TP reaction → b, e
-    #   large reaction → a
-    INITIAL_SMALL = {"c", "d", "f"}
-    INITIAL_TO_TP = {"b", "e"}
-    INITIAL_LARGE = {"a"}
-
-    by_outcome: dict[str, int] = {k: 0 for k in ["a", "b", "c", "d", "e", "f"]}
-    unspecified_outcome = 0
-    setup_buckets: dict[str, dict] = {}
-    initial_buckets = {
-        "small": {"worked": 0, "lost": 0, "stalled": 0},
-        "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
-        "large": {"worked": 0, "lost": 0, "stalled": 0},
-    }
-    by_distance: dict[str, dict[str, int]] = {
-        d: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
-        for d in ["close", "normal", "far", "unspecified"]
-    }
-    by_entry_zone: dict[str, dict[str, int]] = {
-        z: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
-        for z in ["early", "mid", "end", "unspecified"]
-    }
-
-    for tr in missed_rows:
-        oc = tr.missed_outcome
-        if oc in by_outcome:
-            by_outcome[oc] += 1
-        else:
-            unspecified_outcome += 1
-
-        if oc in PROFIT_OUTCOMES:
-            outcome_class = "worked"
-        elif oc in SL_OUTCOMES:
-            outcome_class = "lost"
-        elif oc in STALLED_OUTCOMES:
-            outcome_class = "stalled"
-        else:
-            outcome_class = "unspecified"
-
-        # Per-setup. The trader's "setup" mental model lives in confluences
-        # (multi-select), not the legacy `setup` string column. A trade with
-        # multiple confluences contributes to each one's bucket independently
-        # — that's the desired behaviour for setup analysis (a trade is part
-        # of every confluence pattern it touches).
-        conf_names = [
-            tc.confluence.name for tc in tr.confluences if tc.confluence and tc.confluence.name
-        ]
-        if not conf_names:
-            fallback = (tr.setup or "").strip() or "—"
-            conf_names = [fallback]
-        for setup_key in conf_names:
-            bucket = setup_buckets.setdefault(setup_key, {
-                "setup": setup_key,
-                "total": 0, "worked": 0, "lost": 0, "stalled": 0, "unspecified": 0,
-            })
-            bucket["total"] += 1
-            bucket[outcome_class] += 1
-
-        # Initial reaction grouping (only meaningful when outcome is set)
-        if oc in INITIAL_SMALL:
-            initial_buckets["small"][outcome_class] += 1
-        elif oc in INITIAL_TO_TP:
-            initial_buckets["to_tp"][outcome_class] += 1
-        elif oc in INITIAL_LARGE:
-            initial_buckets["large"][outcome_class] += 1
-
-        # Distance × outcome (Phase 2 surface, computed up-front)
-        d_key = tr.missed_distance or "unspecified"
-        if d_key not in by_distance:
-            d_key = "unspecified"
-        by_distance[d_key][outcome_class] += 1
-
-        # Entry zone × outcome
-        z_key = tr.missed_entry_zone or "unspecified"
-        if z_key not in by_entry_zone:
-            z_key = "unspecified"
-        by_entry_zone[z_key][outcome_class] += 1
-
-    # Setup table sorted by absolute count desc — biggest pockets first.
-    by_setup = sorted(setup_buckets.values(), key=lambda x: x["total"], reverse=True)
-
-    summary_counts = {
-        "stalled": sum(by_outcome[k] for k in STALLED_OUTCOMES),
-        "worked":  sum(by_outcome[k] for k in PROFIT_OUTCOMES),
-        "lost":    sum(by_outcome[k] for k in SL_OUTCOMES),
-        "unspecified": unspecified_outcome,
-    }
-
-    missed_stats = {
-        "total_missed": missed_total,
-        "total_cancelled": cancel_count,
-        "summary": summary_counts,
-        "by_outcome": by_outcome,
-        "by_setup": by_setup,
-        "by_initial_reaction": initial_buckets,
-        "by_distance": by_distance,
-        "by_entry_zone": by_entry_zone,
-    }
-
-    # Avg daily cancel %
-    if is_sqlite:
-        day_expr = func.date(Trade.open_time)
-    else:
-        day_expr = func.date(Trade.open_time)
-
-    daily_sub = db.query(
-        day_expr.label("day"),
-        (func.count(case((Trade.status == "cancelled", 1))) * 100.0 / func.count()).label("day_pct"),
-    ).filter(*acct_filter).group_by(day_expr).subquery()
-    avg_daily = db.query(func.avg(daily_sub.c.day_pct)).scalar()
-    avg_daily_cancel = round(float(avg_daily), 1) if avg_daily else None
-
-    # ── 4. P&L by symbol (top 10) ────────────────────────────────────────────
-    symbol_rows = db.query(
-        Trade.symbol,
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(NET_PNL)).desc()).limit(10).all()
-
-    by_symbol = [{"symbol": r.symbol, "pl": round(float(r.pnl), 2)} for r in symbol_rows]
-
-    # ── 5. Confluence stats ───────────────────────────────────────────────────
-    conf_rows = db.query(
-        ConfModel.id, ConfModel.name, ConfModel.color,
-        func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.count(case((NET_PNL < 0, 1))).label("losses"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
-        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
-        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
-    ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
-        *pnl_filter
-    ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
-
-    confluence_stats = [{
-        "confluence_id": r.id, "confluence_name": r.name, "confluence_color": r.color,
-        "count": r.total, "wins": r.wins or 0, "losses": r.losses or 0,
-        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
-        "total_pnl": round(float(r.pnl or 0), 2),
-        "avg_pnl": round(float(r.avg_pnl or 0), 2),
-        "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else (99.0 if float(r.gp or 0) > 0 else 0),
-    } for r in conf_rows]
-
-    # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
-    # Join trades ↔ confluences in a single query, driven by the same filter
-    # used everywhere else. Trades without confluences are naturally excluded
-    # by the inner join (they wouldn't contribute to setup stats anyway).
-    from collections import defaultdict
-    tc_rows = (
-        db.query(TC.trade_id, ConfModel.name, NET_PNL.label("net_pnl"))
-        .select_from(Trade)
-        .join(TC, Trade.id == TC.trade_id)
-        .join(ConfModel, TC.confluence_id == ConfModel.id)
-        .filter(*pnl_filter)
-        .all()
-    )
-
-    trade_confs: dict[int, list[str]] = defaultdict(list)
-    trade_pnl_map: dict[int, float] = {}
-    for tc in tc_rows:
-        trade_confs[tc.trade_id].append(tc.name)
-        trade_pnl_map[tc.trade_id] = float(tc.net_pnl)
-
-    # Group trades by individual setups AND all sub-combos
-    from itertools import combinations
-    setup_trades: dict[str, list[float]] = defaultdict(list)
-    for tid, pnl in trade_pnl_map.items():
-        names = trade_confs.get(tid)
-        if not names:
-            continue
-        sorted_names = sorted(set(names))
-        # Add to each individual setup (every distinct confluence still counts
-        # toward its own single-setup stats — only the combo enumeration below
-        # is clamped).
-        for name in sorted_names:
-            setup_trades[name].append(pnl)
-        # Clamp before the O(2^N) sub-combo enumeration so a trade carrying many
-        # confluences can't blow up CPU/memory (see _MAX_COMBO_CONFLUENCES).
-        if len(sorted_names) > _MAX_COMBO_CONFLUENCES:
-            sorted_names = sorted_names[:_MAX_COMBO_CONFLUENCES]
-        # Add to all pair+ sub-combos (pairs, triples, etc.)
-        for r in range(2, len(sorted_names) + 1):
-            for combo in combinations(sorted_names, r):
-                combo_key = " + ".join(combo)
-                setup_trades[combo_key].append(pnl)
-
-    # Calculate stats (min 3 trades to qualify)
-    combo_stats_raw = []
-    for key, pnls in setup_trades.items():
-        if len(pnls) < 3:
-            continue
-        w = sum(1 for p in pnls if p > 0)
-        l = sum(1 for p in pnls if p < 0)
-        combo_gp = sum(p for p in pnls if p > 0)
-        combo_gl = sum(abs(p) for p in pnls if p < 0)
-        combo_pf = round(combo_gp / combo_gl, 2) if combo_gl > 0 else 99.0
-        combo_stats_raw.append({
-            "combo": key,
-            "count": len(pnls),
-            "wins": w,
-            "losses": l,
-            "win_rate": round(w / len(pnls) * 100, 1),
-            "total_pnl": round(sum(pnls), 2),
-            "avg_pnl": round(sum(pnls) / len(pnls), 2),
-            "profit_factor": combo_pf,
-            "grade": "",
-        })
-
-    # Grade thresholds (PF-based, absolute meaning):
-    #   A+ — single best setup, must have >= A_PLUS_MIN_TRADES and PF >= 1.5
-    #   A  — any other setup with PF >= 1.5
-    #   B  — PF 1.0–1.5
-    #   C  — PF < 1.0
-    #
-    # Why A+ has a higher trade minimum than A/B/C: A+ is the "your most proven
-    # setup" callout. Picking it off 3 trades with no losses (PF caps at 99)
-    # crowns a fluke. Other grades are descriptive buckets, not winner-takes-
-    # all, so the noise tolerance is higher there.
-    #
-    # Composite score blends ordinal ranks of total_pnl and profit_factor
-    # (60/40). It's used for two things:
-    #   1. Picking A+ from PF-qualifying candidates — pure PF saturates at 99
-    #      the moment a setup has no losses, so a 3-fluke and a 50-trade proven
-    #      setup are indistinguishable by PF alone. PnL breaks the tie.
-    #   2. Ordering rows within each grade band in the display — surfaces the
-    #      setups that actually drove your account, not just the cleanest
-    #      ratios. Grade letters stay PF-based so the cutoffs keep their
-    #      industry-standard absolute meaning.
-    A_PLUS_MIN_TRADES = 5
-    A_PLUS_PF_CUTOFF = 1.5
-    PNL_WEIGHT = 0.6
-    PF_WEIGHT = 0.4
-
-    # Ranks computed once over the full set; reused for A+ selection and the
-    # final display sort. Ties broken by combo name (alphabetical) so the same
-    # data produces the same A+ winner regardless of DB query plan — without
-    # this, the tc_rows query order (no ORDER BY) seeded the stable-sort
-    # tiebreak and identical data could pick different winners on
-    # SQLite vs Postgres.
-    pnl_sorted = sorted(combo_stats_raw, key=lambda x: (-x["total_pnl"], x["combo"]))
-    pf_sorted = sorted(combo_stats_raw, key=lambda x: (-x["profit_factor"], x["combo"]))
-    pnl_rank = {id(cs): i for i, cs in enumerate(pnl_sorted)}
-    pf_rank = {id(cs): i for i, cs in enumerate(pf_sorted)}
-
-    def _composite(cs: dict) -> float:
-        return PNL_WEIGHT * pnl_rank[id(cs)] + PF_WEIGHT * pf_rank[id(cs)]
-
-    a_plus_candidates = [
-        cs for cs in combo_stats_raw
-        if cs["count"] >= A_PLUS_MIN_TRADES and cs["profit_factor"] >= A_PLUS_PF_CUTOFF
-    ]
-    a_plus = min(a_plus_candidates, key=_composite) if a_plus_candidates else None
-
-    for cs in combo_stats_raw:
-        if cs is a_plus:
-            cs["grade"] = "A+"
-        elif cs["profit_factor"] >= A_PLUS_PF_CUTOFF:
-            cs["grade"] = "A"
-        elif cs["profit_factor"] >= 1.0:
-            cs["grade"] = "B"
-        else:
-            cs["grade"] = "C"
-
-    # Display: grade letter first (A+ → A → B → C), composite score within
-    # each band so high-PnL setups float to the top of their group. Combo
-    # name as final tiebreak for the same determinism reasons as the rank
-    # sorts above.
-    _GRADE_ORDER = {"A+": 0, "A": 1, "B": 2, "C": 3}
-    combo_stats_raw.sort(key=lambda cs: (_GRADE_ORDER.get(cs["grade"], 99), _composite(cs), cs["combo"]))
-
-    # ── 6+7. Per-trade Python loop (TZ-aware) ────────────────────────────────
-    # All time-bucketed aggregates (by_hour, by_day, heatmap, daily P&L,
-    # equity curve, today/week, duration scatter) are computed inside the
-    # single loop below. Each trade is bucketed in *its own account's TZ*
-    # (TradeZella/Tradervue convention) — so a multi-account user with broker
-    # accounts in different zones gets each trade placed at the local time it
-    # actually happened from that broker's perspective.
-    #
-    # We previously had two extra SQL aggregates for by_hour/by_day; they were
-    # removed because SQL `extract(hour, ts)` ignores account.timezone and
-    # would have to JOIN+convert per row — at which point Python iteration on
-    # the existing pass is simpler and free.
+def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
+    """All per-trade, TZ-aware time-series aggregates computed in a single pass:
+    equity curve, daily P&L, today/week, time-of-day scatter, by_hour/by_day,
+    day×hour heatmap, duration scatter, Monte-Carlo P&Ls, drawdown and streaks.
+    Each trade is bucketed in its own account's timezone. Extracted verbatim from
+    get_analytics; returns a dict the orchestrator unpacks into AnalyticsSummary."""
     from ..models import Account as AccModel
     light_rows = db.query(
         Trade.close_time, Trade.open_time, Trade.profit_loss,
@@ -1159,7 +696,147 @@ def get_analytics(
         "r_distribution": r_distribution,
     } if light_rows else None
 
-    # ── 8. Discipline stats ────────────────────────────────────────────────────
+    return {
+        "equity_curve": equity_curve,
+        "daily_pnl": daily_pnl,
+        "today_stats": {"pnl": round(today_pnl, 2), "count": today_count},
+        "week_stats": {"pnl": round(week_pnl, 2), "count": week_count},
+        "time_perf": time_perf_data,
+        "by_hour": by_hour,
+        "by_day": by_day,
+        "pnl_heatmap": pnl_heatmap,
+        "duration_perf": duration_perf_data,
+        "closed_pnls": closed_pnls_out,
+        "streaks": streaks,
+    }
+
+
+def _missed_stats(db, acct_filter, cancel_count):
+    """Missed-trade analytics over the acct_filter scope: the trader categorises
+    missed limit orders into 6 outcomes (a–f) plus optional distance / entry-zone
+    tags. Computed once here so the frontend reads it without extra round-trips.
+    Extracted verbatim from get_analytics."""
+    missed_rows = db.query(Trade).options(
+        joinedload(Trade.account),
+        subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
+    ).filter(
+        *acct_filter,
+        Trade.is_missed.is_(True),
+    ).all()
+    missed_total = len(missed_rows)
+    # PROFIT outcomes (would have hit TP if limit kept): d, e, f
+    # SL outcomes (limit would have filled and hit SL): b, c
+    # STALLED outcome (price ran past TP without filling): a
+    PROFIT_OUTCOMES = {"d", "e", "f"}
+    SL_OUTCOMES = {"b", "c"}
+    STALLED_OUTCOMES = {"a"}
+    # Initial reaction grouping the trader uses to read price action live:
+    #   small reaction → c, d, f
+    #   to-TP reaction → b, e
+    #   large reaction → a
+    INITIAL_SMALL = {"c", "d", "f"}
+    INITIAL_TO_TP = {"b", "e"}
+    INITIAL_LARGE = {"a"}
+
+    by_outcome: dict[str, int] = {k: 0 for k in ["a", "b", "c", "d", "e", "f"]}
+    unspecified_outcome = 0
+    setup_buckets: dict[str, dict] = {}
+    initial_buckets = {
+        "small": {"worked": 0, "lost": 0, "stalled": 0},
+        "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
+        "large": {"worked": 0, "lost": 0, "stalled": 0},
+    }
+    by_distance: dict[str, dict[str, int]] = {
+        d: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
+        for d in ["close", "normal", "far", "unspecified"]
+    }
+    by_entry_zone: dict[str, dict[str, int]] = {
+        z: {k: 0 for k in ["worked", "lost", "stalled", "unspecified"]}
+        for z in ["early", "mid", "end", "unspecified"]
+    }
+
+    for tr in missed_rows:
+        oc = tr.missed_outcome
+        if oc in by_outcome:
+            by_outcome[oc] += 1
+        else:
+            unspecified_outcome += 1
+
+        if oc in PROFIT_OUTCOMES:
+            outcome_class = "worked"
+        elif oc in SL_OUTCOMES:
+            outcome_class = "lost"
+        elif oc in STALLED_OUTCOMES:
+            outcome_class = "stalled"
+        else:
+            outcome_class = "unspecified"
+
+        # Per-setup. The trader's "setup" mental model lives in confluences
+        # (multi-select), not the legacy `setup` string column. A trade with
+        # multiple confluences contributes to each one's bucket independently
+        # — that's the desired behaviour for setup analysis (a trade is part
+        # of every confluence pattern it touches).
+        conf_names = [
+            tc.confluence.name for tc in tr.confluences if tc.confluence and tc.confluence.name
+        ]
+        if not conf_names:
+            fallback = (tr.setup or "").strip() or "—"
+            conf_names = [fallback]
+        for setup_key in conf_names:
+            bucket = setup_buckets.setdefault(setup_key, {
+                "setup": setup_key,
+                "total": 0, "worked": 0, "lost": 0, "stalled": 0, "unspecified": 0,
+            })
+            bucket["total"] += 1
+            bucket[outcome_class] += 1
+
+        # Initial reaction grouping (only meaningful when outcome is set)
+        if oc in INITIAL_SMALL:
+            initial_buckets["small"][outcome_class] += 1
+        elif oc in INITIAL_TO_TP:
+            initial_buckets["to_tp"][outcome_class] += 1
+        elif oc in INITIAL_LARGE:
+            initial_buckets["large"][outcome_class] += 1
+
+        # Distance × outcome (Phase 2 surface, computed up-front)
+        d_key = tr.missed_distance or "unspecified"
+        if d_key not in by_distance:
+            d_key = "unspecified"
+        by_distance[d_key][outcome_class] += 1
+
+        # Entry zone × outcome
+        z_key = tr.missed_entry_zone or "unspecified"
+        if z_key not in by_entry_zone:
+            z_key = "unspecified"
+        by_entry_zone[z_key][outcome_class] += 1
+
+    # Setup table sorted by absolute count desc — biggest pockets first.
+    by_setup = sorted(setup_buckets.values(), key=lambda x: x["total"], reverse=True)
+
+    summary_counts = {
+        "stalled": sum(by_outcome[k] for k in STALLED_OUTCOMES),
+        "worked":  sum(by_outcome[k] for k in PROFIT_OUTCOMES),
+        "lost":    sum(by_outcome[k] for k in SL_OUTCOMES),
+        "unspecified": unspecified_outcome,
+    }
+
+    return {
+        "total_missed": missed_total,
+        "total_cancelled": cancel_count,
+        "summary": summary_counts,
+        "by_outcome": by_outcome,
+        "by_setup": by_setup,
+        "by_initial_reaction": initial_buckets,
+        "by_distance": by_distance,
+        "by_entry_zone": by_entry_zone,
+    }
+
+
+def _discipline_stats(db, pnl_filter):
+    """Discipline breakdowns over the shared pnl_filter scope: by rule
+    compliance (followed vs broken), by emotion, by entry quality, by session.
+    Each is an independent SQL group-by; extracted from get_analytics for
+    readability — behavior is identical to the inline version."""
     from ..models import Rule as RuleModel, TradeRuleCheck as TRC
 
     # 8a. By rule compliance
@@ -1246,41 +923,430 @@ def get_analytics(
         "avg_pnl": round(float(r.avg_pnl or 0), 2),
     } for r in sess_rows], key=lambda x: x["total_pnl"], reverse=True)
 
-    discipline = {
+    return {
         "by_rule": by_rule,
         "by_emotion": by_emotion,
         "by_entry_quality": by_entry_quality,
         "by_session": by_session,
     }
 
+
+def _trade_grades(db, pnl_filter):
+    """Auto-grade trade setups (individual confluences AND their sub-combos) over
+    the shared pnl_filter scope. Returns the grade rows sorted for display.
+    Extracted verbatim from get_analytics — see the inline comments for the A+
+    composite-rank rationale."""
+    from ..models import Confluence as ConfModel, TradeConfluence as TC
+    from collections import defaultdict
+    from itertools import combinations
+
+    tc_rows = (
+        db.query(TC.trade_id, ConfModel.name, NET_PNL.label("net_pnl"))
+        .select_from(Trade)
+        .join(TC, Trade.id == TC.trade_id)
+        .join(ConfModel, TC.confluence_id == ConfModel.id)
+        .filter(*pnl_filter)
+        .all()
+    )
+
+    trade_confs: dict[int, list[str]] = defaultdict(list)
+    trade_pnl_map: dict[int, float] = {}
+    for tc in tc_rows:
+        trade_confs[tc.trade_id].append(tc.name)
+        trade_pnl_map[tc.trade_id] = float(tc.net_pnl)
+
+    # Group trades by individual setups AND all sub-combos
+    setup_trades: dict[str, list[float]] = defaultdict(list)
+    for tid, pnl in trade_pnl_map.items():
+        names = trade_confs.get(tid)
+        if not names:
+            continue
+        sorted_names = sorted(set(names))
+        # Add to each individual setup (every distinct confluence still counts
+        # toward its own single-setup stats — only the combo enumeration below
+        # is clamped).
+        for name in sorted_names:
+            setup_trades[name].append(pnl)
+        # Clamp before the O(2^N) sub-combo enumeration so a trade carrying many
+        # confluences can't blow up CPU/memory (see _MAX_COMBO_CONFLUENCES).
+        if len(sorted_names) > _MAX_COMBO_CONFLUENCES:
+            sorted_names = sorted_names[:_MAX_COMBO_CONFLUENCES]
+        # Add to all pair+ sub-combos (pairs, triples, etc.)
+        for r in range(2, len(sorted_names) + 1):
+            for combo in combinations(sorted_names, r):
+                combo_key = " + ".join(combo)
+                setup_trades[combo_key].append(pnl)
+
+    # Calculate stats (min 3 trades to qualify)
+    combo_stats_raw = []
+    for key, pnls in setup_trades.items():
+        if len(pnls) < 3:
+            continue
+        w = sum(1 for p in pnls if p > 0)
+        l = sum(1 for p in pnls if p < 0)
+        combo_gp = sum(p for p in pnls if p > 0)
+        combo_gl = sum(abs(p) for p in pnls if p < 0)
+        combo_pf = round(combo_gp / combo_gl, 2) if combo_gl > 0 else 99.0
+        combo_stats_raw.append({
+            "combo": key,
+            "count": len(pnls),
+            "wins": w,
+            "losses": l,
+            "win_rate": round(w / len(pnls) * 100, 1),
+            "total_pnl": round(sum(pnls), 2),
+            "avg_pnl": round(sum(pnls) / len(pnls), 2),
+            "profit_factor": combo_pf,
+            "grade": "",
+        })
+
+    # Grade thresholds (PF-based, absolute meaning):
+    #   A+ — single best setup, must have >= A_PLUS_MIN_TRADES and PF >= 1.5
+    #   A  — any other setup with PF >= 1.5
+    #   B  — PF 1.0–1.5
+    #   C  — PF < 1.0
+    #
+    # Why A+ has a higher trade minimum than A/B/C: A+ is the "your most proven
+    # setup" callout. Picking it off 3 trades with no losses (PF caps at 99)
+    # crowns a fluke. Other grades are descriptive buckets, not winner-takes-
+    # all, so the noise tolerance is higher there.
+    #
+    # Composite score blends ordinal ranks of total_pnl and profit_factor
+    # (60/40). It's used for two things:
+    #   1. Picking A+ from PF-qualifying candidates — pure PF saturates at 99
+    #      the moment a setup has no losses, so a 3-fluke and a 50-trade proven
+    #      setup are indistinguishable by PF alone. PnL breaks the tie.
+    #   2. Ordering rows within each grade band in the display — surfaces the
+    #      setups that actually drove your account, not just the cleanest
+    #      ratios. Grade letters stay PF-based so the cutoffs keep their
+    #      industry-standard absolute meaning.
+    A_PLUS_MIN_TRADES = 5
+    A_PLUS_PF_CUTOFF = 1.5
+    PNL_WEIGHT = 0.6
+    PF_WEIGHT = 0.4
+
+    # Ranks computed once over the full set; reused for A+ selection and the
+    # final display sort. Ties broken by combo name (alphabetical) so the same
+    # data produces the same A+ winner regardless of DB query plan — without
+    # this, the tc_rows query order (no ORDER BY) seeded the stable-sort
+    # tiebreak and identical data could pick different winners on
+    # SQLite vs Postgres.
+    pnl_sorted = sorted(combo_stats_raw, key=lambda x: (-x["total_pnl"], x["combo"]))
+    pf_sorted = sorted(combo_stats_raw, key=lambda x: (-x["profit_factor"], x["combo"]))
+    pnl_rank = {id(cs): i for i, cs in enumerate(pnl_sorted)}
+    pf_rank = {id(cs): i for i, cs in enumerate(pf_sorted)}
+
+    def _composite(cs: dict) -> float:
+        return PNL_WEIGHT * pnl_rank[id(cs)] + PF_WEIGHT * pf_rank[id(cs)]
+
+    a_plus_candidates = [
+        cs for cs in combo_stats_raw
+        if cs["count"] >= A_PLUS_MIN_TRADES and cs["profit_factor"] >= A_PLUS_PF_CUTOFF
+    ]
+    a_plus = min(a_plus_candidates, key=_composite) if a_plus_candidates else None
+
+    for cs in combo_stats_raw:
+        if cs is a_plus:
+            cs["grade"] = "A+"
+        elif cs["profit_factor"] >= A_PLUS_PF_CUTOFF:
+            cs["grade"] = "A"
+        elif cs["profit_factor"] >= 1.0:
+            cs["grade"] = "B"
+        else:
+            cs["grade"] = "C"
+
+    # Display: grade letter first (A+ → A → B → C), composite score within
+    # each band so high-PnL setups float to the top of their group. Combo
+    # name as final tiebreak for the same determinism reasons as the rank
+    # sorts above.
+    _GRADE_ORDER = {"A+": 0, "A": 1, "B": 2, "C": 3}
+    combo_stats_raw.sort(key=lambda cs: (_GRADE_ORDER.get(cs["grade"], 99), _composite(cs), cs["combo"]))
+    return combo_stats_raw
+
+
+def _empty_analytics(pnl_filter_excluded_count):
+    """The zero-trade AnalyticsSummary returned when the filtered set is empty."""
     return AnalyticsSummary(
-        total_trades=total,
-        winning_trades=wins,
-        losing_trades=losses_c,
-        win_rate=win_rate,
-        total_profit_loss=total_pnl,
-        avg_profit=avg_profit,
-        avg_loss=avg_loss,
-        profit_factor=pf,
-        best_trade=best,
-        worst_trade=worst,
-        avg_rr=avg_rr,
+        total_trades=0, winning_trades=0, losing_trades=0,
+        win_rate=0, total_profit_loss=0, avg_profit=0, avg_loss=0,
+        profit_factor=0, best_trade=0, worst_trade=0, avg_rr=None,
+        long_short={"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None},
+        cancel_stats={"cancel_pct": None, "avg_daily_cancel_pct": None},
+        equity_curve=[], by_symbol=[], confluence_stats=[],
+        streaks=None, time_stats={"by_hour": [], "by_day": []},
+        discipline=None,
+        missed_stats={
+            "total_missed": 0, "total_cancelled": 0,
+            "summary": {"stalled": 0, "worked": 0, "lost": 0, "unspecified": 0},
+            "by_outcome": {k: 0 for k in ["a", "b", "c", "d", "e", "f"]},
+            "by_setup": [],
+            "by_initial_reaction": {
+                "small": {"worked": 0, "lost": 0, "stalled": 0},
+                "to_tp": {"worked": 0, "lost": 0, "stalled": 0},
+                "large": {"worked": 0, "lost": 0, "stalled": 0},
+            },
+            "by_distance": {},
+            "by_entry_zone": {},
+        },
+        pnl_filter_excluded_count=pnl_filter_excluded_count,
+    )
+
+
+def _core_stats(db, pnl_filter):
+    """Headline aggregates over the shared pnl_filter scope: count/wins/losses,
+    total & average P&L, profit factor, best/worst, average RR. Returns a dict;
+    a ``total`` of 0 signals an empty result set to the caller."""
+    row = db.query(
+        func.count().label("total"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.count(case((NET_PNL < 0, 1))).label("losses"),
+        func.sum(NET_PNL).label("total_pnl"),
+        # Sum of winners' net P&L and abs(sum of losers'). Named winners_sum /
+        # losers_sum because the values are net of fees — the conventional
+        # "gross profit / gross loss" labels would mislead.
+        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("winners_sum"),
+        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("losers_sum"),
+        func.max(NET_PNL).label("best"),
+        func.min(NET_PNL).label("worst"),
+        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_profit"),
+        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
+    ).filter(*pnl_filter).one()
+
+    total = row.total or 0
+    if total == 0:
+        return {"total": 0}
+
+    wins = row.wins or 0
+    winners_sum = float(row.winners_sum or 0)
+    losers_sum = float(row.losers_sum or 0)
+    # No gross loss but real gross profit → infinitely good; report the 99.0
+    # sentinel used by the combo path instead of 0 (the worst value).
+    pf = round(winners_sum / losers_sum, 2) if losers_sum > 0 else (99.0 if winners_sum > 0 else 0)
+
+    rr_avg_q = db.query(
+        func.avg(func.abs(Trade.take_profit - Trade.entry_price) / func.nullif(func.abs(Trade.entry_price - Trade.stop_loss), 0))
+    ).filter(*pnl_filter, Trade.stop_loss.isnot(None), Trade.take_profit.isnot(None)).scalar()
+
+    return {
+        "total": total,
+        "wins": wins,
+        "losses_c": row.losses or 0,
+        "total_pnl": round(float(row.total_pnl or 0), 2),
+        "win_rate": round(wins / total * 100, 2),
+        "pf": pf,
+        "avg_profit": round(float(row.avg_profit or 0), 2),
+        "avg_loss": round(float(row.avg_loss or 0), 2),
+        "best": float(row.best or 0),
+        "worst": float(row.worst or 0),
+        "avg_rr": round(float(rr_avg_q), 2) if rr_avg_q else None,
+    }
+
+
+def _long_short_stats(db, pnl_filter):
+    """Win-rate and P&L split by direction (long vs short)."""
+    ls_rows = db.query(
+        Trade.direction,
+        func.count().label("total"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.sum(NET_PNL).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.direction).all()
+
+    ls = {"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None}
+    for r in ls_rows:
+        d = str(r.direction).replace("TradeDirection.", "")
+        if d == "buy":
+            ls["long_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
+            ls["long_pnl"] = round(float(r.pnl or 0), 2)
+        elif d == "sell":
+            ls["short_win_rate"] = round((r.wins or 0) / r.total * 100, 1) if r.total else None
+            ls["short_pnl"] = round(float(r.pnl or 0), 2)
+    return ls
+
+
+def _cancel_stats(db, acct_filter):
+    """Returns (cancel_pct, cancel_count) over the acct_filter scope. cancel_count
+    is also fed to _missed_stats as total_cancelled."""
+    cancel_row = db.query(
+        func.count().label("total"),
+        func.count(case((Trade.status == "cancelled", 1))).label("cancelled"),
+    ).filter(*acct_filter).one()
+    cancel_total = cancel_row.total or 0
+    cancel_count = cancel_row.cancelled or 0
+    cancel_pct = round(cancel_count / cancel_total * 100, 1) if cancel_total > 0 else None
+    return cancel_pct, cancel_count
+
+
+def _avg_daily_cancel_pct(db, acct_filter):
+    """Average of each calendar day's cancelled-order percentage."""
+    day_expr = func.date(Trade.open_time)
+    daily_sub = db.query(
+        day_expr.label("day"),
+        (func.count(case((Trade.status == "cancelled", 1))) * 100.0 / func.count()).label("day_pct"),
+    ).filter(*acct_filter).group_by(day_expr).subquery()
+    avg_daily = db.query(func.avg(daily_sub.c.day_pct)).scalar()
+    return round(float(avg_daily), 1) if avg_daily else None
+
+
+def _by_symbol_pnl(db, pnl_filter):
+    """Top-10 symbols by absolute net P&L over the shared pnl_filter scope."""
+    symbol_rows = db.query(
+        Trade.symbol,
+        func.sum(NET_PNL).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(NET_PNL)).desc()).limit(10).all()
+    return [{"symbol": r.symbol, "pl": round(float(r.pnl), 2)} for r in symbol_rows]
+
+
+def _confluence_stats(db, pnl_filter):
+    """Per-confluence performance (count / win-rate / P&L / avg / PF) over the
+    shared pnl_filter scope."""
+    from ..models import Confluence as ConfModel, TradeConfluence as TC
+    conf_rows = db.query(
+        ConfModel.id, ConfModel.name, ConfModel.color,
+        func.count().label("total"),
+        func.count(case((NET_PNL > 0, 1))).label("wins"),
+        func.count(case((NET_PNL < 0, 1))).label("losses"),
+        func.sum(NET_PNL).label("pnl"),
+        func.avg(NET_PNL).label("avg_pnl"),
+        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
+        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
+    ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
+        *pnl_filter
+    ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
+
+    return [{
+        "confluence_id": r.id, "confluence_name": r.name, "confluence_color": r.color,
+        "count": r.total, "wins": r.wins or 0, "losses": r.losses or 0,
+        "win_rate": round((r.wins or 0) / r.total * 100, 1) if r.total else 0,
+        "total_pnl": round(float(r.pnl or 0), 2),
+        "avg_pnl": round(float(r.avg_pnl or 0), 2),
+        "profit_factor": round(float(r.gp or 0) / float(r.gl), 2) if r.gl and float(r.gl) > 0 else (99.0 if float(r.gp or 0) > 0 else 0),
+    } for r in conf_rows]
+
+
+@router.get("/analytics", response_model=AnalyticsSummary)
+def get_analytics(
+    account_id: Optional[str] = Query(None),
+    symbol: Optional[str] = Query(None),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
+    breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
+    min_pnl: Optional[float] = Query(None, description="Trades with NET_PNL below this value are excluded from all analytics."),
+    max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_effective_user),
+    requester: User = Depends(get_current_user),
+    user_account_ids: list[int] = Depends(get_user_account_ids),
+):
+    # Recomputes over the full closed-trade set on every call — rate-limit so a
+    # tight scripted loop can't saturate DB/CPU. Key on the REAL requester (not
+    # the mentor-viewed student) and skip the shared demo account. Invisible to
+    # normal dashboard use.
+    if not is_demo_user(requester):
+        enforce_rate_limit(heavy_read_limiter, requester.id)
+    breakeven_threshold = max(0.0, breakeven_threshold)
+
+    # ── Base filters ──────────────────────────────────────────────────────────
+    acct_filter = [Trade.account_id.in_(user_account_ids)]
+    parsed_account_ids = _parse_account_ids_csv(account_id)
+    if parsed_account_ids:
+        acct_filter.append(Trade.account_id.in_(parsed_account_ids))
+    if symbol:
+        symbols = [s.strip() for s in symbol.split(",") if s.strip()]
+        if len(symbols) == 1:
+            acct_filter.append(Trade.symbol.ilike(f"%{symbols[0]}%"))
+        elif len(symbols) > 1:
+            acct_filter.append(Trade.symbol.in_(symbols))
+    if from_date:
+        try:
+            acct_filter.append(Trade.open_time >= datetime.fromisoformat(from_date))
+        except ValueError:
+            pass
+    if to_date:
+        try:
+            acct_filter.append(Trade.open_time <= datetime.fromisoformat(to_date + "T23:59:59"))
+        except ValueError:
+            pass
+    pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
+
+    # Count trades the active PnL filter (any mode: breakeven band, min winner,
+    # max loser, or range) hides from analytics. Computed against the same
+    # account/symbol/date scope. 0 when no PnL filter is active.
+    pnl_filter_excluded_count = 0
+    if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
+        hide_clauses = []
+        if breakeven_threshold > 0:
+            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
+            pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
+        if min_pnl is not None:
+            hide_clauses.append(NET_PNL < min_pnl)
+            pnl_filter.append(NET_PNL >= min_pnl)
+        if max_pnl is not None:
+            hide_clauses.append(NET_PNL > max_pnl)
+            pnl_filter.append(NET_PNL <= max_pnl)
+        combined = hide_clauses[0]
+        for c in hide_clauses[1:]:
+            combined = combined | c
+        pnl_filter_excluded_count = db.query(func.count()).filter(
+            *acct_filter,
+            Trade.profit_loss.isnot(None),
+            combined,
+        ).scalar() or 0
+
+    # ── 1. Core stats ─────────────────────────────────────────────────────────
+    core = _core_stats(db, pnl_filter)
+    if core["total"] == 0:
+        return _empty_analytics(pnl_filter_excluded_count)
+
+    # ── 2. Long/short stats ───────────────────────────────────────────────────
+    ls = _long_short_stats(db, pnl_filter)
+
+    # ── 3. Cancel stats + 3b. Missed-trade analytics ──────────────────────────
+    cancel_pct, cancel_count = _cancel_stats(db, acct_filter)
+    missed_stats = _missed_stats(db, acct_filter, cancel_count)
+    avg_daily_cancel = _avg_daily_cancel_pct(db, acct_filter)
+
+    # ── 4. P&L by symbol (top 10) ────────────────────────────────────────────
+    by_symbol = _by_symbol_pnl(db, pnl_filter)
+
+    # ── 5. Confluence stats ───────────────────────────────────────────────────
+    confluence_stats = _confluence_stats(db, pnl_filter)
+
+    # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
+    combo_stats_raw = _trade_grades(db, pnl_filter)
+
+    # ── 6+7. Time-series aggregates (per-trade loop, TZ-aware) ───────────────
+    ts = _time_series_aggregates(db, pnl_filter, user, parsed_account_ids)
+
+    # ── 8. Discipline stats ────────────────────────────────────────────────────
+    discipline = _discipline_stats(db, pnl_filter)
+
+    return AnalyticsSummary(
+        total_trades=core["total"],
+        winning_trades=core["wins"],
+        losing_trades=core["losses_c"],
+        win_rate=core["win_rate"],
+        total_profit_loss=core["total_pnl"],
+        avg_profit=core["avg_profit"],
+        avg_loss=core["avg_loss"],
+        profit_factor=core["pf"],
+        best_trade=core["best"],
+        worst_trade=core["worst"],
+        avg_rr=core["avg_rr"],
         long_short=ls,
         cancel_stats={"cancel_pct": cancel_pct, "avg_daily_cancel_pct": avg_daily_cancel},
-        equity_curve=equity_curve,
-        daily_pnl=daily_pnl,
-        today_stats={"pnl": round(today_pnl, 2), "count": today_count},
-        week_stats={"pnl": round(week_pnl, 2), "count": week_count},
-        time_perf=time_perf_data,
+        equity_curve=ts["equity_curve"],
+        daily_pnl=ts["daily_pnl"],
+        today_stats=ts["today_stats"],
+        week_stats=ts["week_stats"],
+        time_perf=ts["time_perf"],
         by_symbol=by_symbol,
         confluence_stats=confluence_stats,
         trade_grades=combo_stats_raw,
-        streaks=streaks,
-        time_stats={"by_hour": by_hour, "by_day": by_day},
+        streaks=ts["streaks"],
+        time_stats={"by_hour": ts["by_hour"], "by_day": ts["by_day"]},
         discipline=discipline,
-        closed_pnls=closed_pnls_out,
-        pnl_heatmap=pnl_heatmap,
-        duration_perf=duration_perf_data,
+        closed_pnls=ts["closed_pnls"],
+        pnl_heatmap=ts["pnl_heatmap"],
+        duration_perf=ts["duration_perf"],
         missed_stats=missed_stats,
         pnl_filter_excluded_count=pnl_filter_excluded_count,
     )
