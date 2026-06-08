@@ -10,6 +10,7 @@ import threading
 from datetime import datetime, timezone, timedelta
 
 from .sync_common import calc_session as _calc_session
+from .config import settings
 
 logger = logging.getLogger("mt5_sync")
 
@@ -474,7 +475,21 @@ def _verify_account(mt5, login: int, name: str) -> bool:
     return True
 
 
-def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) -> bool:
+def _mt5_init_kwargs(timeout_ms: int) -> dict:
+    """Build mt5.initialize() kwargs. When MT5_TERMINAL_PATH is configured, pass
+    it so a relaunch after a force-kill is DETERMINISTIC (otherwise a relaunch
+    after a wedge is unreliable and has needed a manual restart over RDP). When
+    unset, behave exactly as before — just the timeout, letting MT5 attach to /
+    pick the last-used terminal."""
+    kwargs = {"timeout": timeout_ms}
+    path = (settings.MT5_TERMINAL_PATH or "").strip()
+    if path:
+        kwargs["path"] = path
+    return kwargs
+
+
+def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str,
+                      allow_restart_on_login_fail: bool = True) -> bool:
     """Ensure MT5 terminal is running, connected, and logged into the right account.
     Uses native timeout parameters. Kills and restarts terminal if stuck."""
     import time
@@ -484,25 +499,47 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
 
     # Attempt 1: connect to running terminal
     logger.info(f"[{name}] Connecting to MT5 terminal...")
-    ok = mt5.initialize(timeout=INIT_TIMEOUT)
+    ok = mt5.initialize(**_mt5_init_kwargs(INIT_TIMEOUT))
 
     if ok:
         # Check if terminal is actually connected (not stuck on dialog)
         ti = mt5.terminal_info()
         if ti and ti.connected:
-            # Terminal is live — just login to switch account
+            # Terminal is live — just login to switch account. Retry the login
+            # once in-place (no kill) to ride out a transient blip.
             logger.info(f"[{name}] Terminal connected, logging in...")
-            if mt5.login(login, password=password, server=server, timeout=LOGIN_TIMEOUT):
-                if _verify_account(mt5, login, name):
-                    logger.info(f"[{name}] Login OK")
-                    return True
-                logger.warning(f"[{name}] Login reported success but wrong account, will restart")
+            for login_attempt in range(2):
+                if mt5.login(login, password=password, server=server, timeout=LOGIN_TIMEOUT):
+                    if _verify_account(mt5, login, name):
+                        logger.info(f"[{name}] Login OK")
+                        return True
+                    logger.warning(f"[{name}] Login reported success but wrong account, will restart")
+                    break  # terminal-state weirdness → fall through to restart
+                if login_attempt == 0:
+                    logger.warning(f"[{name}] Login failed ({mt5.last_error()}), retrying in-place...")
+                    time.sleep(2)
             else:
-                logger.warning(f"[{name}] Login failed: {mt5.last_error()}")
+                # Both login attempts failed on a CONNECTED terminal — an
+                # account-/broker-specific failure (broker server down for THIS
+                # account, or wrong credentials), NOT a terminal problem.
+                # If other accounts are still pending in this run, do NOT force-
+                # kill the shared terminal: that mid-run kill is exactly what
+                # turned one dead broker into a full-terminal cascade needing a
+                # manual RDP restart. Skip this account, leave the terminal up.
+                # When this is the LAST/only account in the run, a full restart
+                # harms nobody, so allow the self-heal fall-through to Attempt 2
+                # (recovers a genuinely wedged-socket account a retry can't).
+                if not allow_restart_on_login_fail:
+                    logger.warning(f"[{name}] Login failed on a connected terminal; skipping without restarting the shared terminal (other accounts pending)")
+                    return False
+                logger.warning(f"[{name}] Login failed on a connected terminal; last/only account in run, attempting a full restart")
+                # fall through to Attempt 2
         else:
             logger.warning(f"[{name}] Terminal not connected (dialog?), will restart")
 
-    # Attempt 2: kill terminal and restart, then switch account.
+    # Attempt 2: kill terminal and restart, then switch account. Reserved for
+    # genuine terminal-level problems (couldn't attach / not connected), not a
+    # single account that won't authorize.
     logger.info(f"[{name}] Killing MT5 terminal for clean restart...")
     try:
         mt5.shutdown()
@@ -520,7 +557,7 @@ def _ensure_mt5_ready(mt5, login: int, password: str, server: str, name: str) ->
     logger.info(f"[{name}] Starting MT5 terminal...")
     ok = False
     for attempt in range(2):
-        ok = mt5.initialize(timeout=30000)
+        ok = mt5.initialize(**_mt5_init_kwargs(30000))
         if ok:
             break
         logger.warning(f"[{name}] initialize() attempt {attempt + 1} failed: {mt5.last_error()}, retrying...")
@@ -621,8 +658,13 @@ def _find_initial_deposit(mt5, name: str) -> float | None:
     return float(first.profit)
 
 
-def _sync_one(mt5, db, account, last_synced: dict) -> int:
-    """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей."""
+def _sync_one(mt5, db, account, last_synced: dict, allow_restart_on_login_fail: bool = True) -> int:
+    """Логинится в MT5 под аккаунтом и синкает его. Возвращает кол-во новых записей.
+
+    ``allow_restart_on_login_fail``: when False (other accounts still pending in
+    the run), a login failure on a connected terminal skips this account without
+    force-killing the shared terminal (cascade-safe). The loop passes True only
+    for the last/only account, where a restart can't disrupt anyone else."""
     import time
     from .models import Account as AccountModel
 
@@ -636,7 +678,7 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     password = account.mt5_password
     server = account.mt5_server or ""
 
-    if not _ensure_mt5_ready(mt5, login, password, server, name):
+    if not _ensure_mt5_ready(mt5, login, password, server, name, allow_restart_on_login_fail):
         raise RuntimeError(f"Could not connect to MT5 terminal for {name}")
 
     info = mt5.account_info()
@@ -771,7 +813,11 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
                     logger.warning(f"[sync] Account id={aid} not found, skipping")
                     continue
                 _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids))
-                _sync_one(mt5, db, account, last_synced)
+                # Only the last/only account may force-restart the shared terminal
+                # on a login failure — earlier accounts skip without killing it so
+                # one dead broker can't cascade into the pending accounts.
+                _sync_one(mt5, db, account, last_synced,
+                          allow_restart_on_login_fail=(i == len(account_ids) - 1))
                 _notify(user_id or account.user_id, "all")
             except Exception as e:
                 logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)

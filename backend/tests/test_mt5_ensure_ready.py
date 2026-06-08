@@ -1,0 +1,128 @@
+"""Unit tests for _ensure_mt5_ready terminal lifecycle.
+
+Covers the two MT5-cascade hardening changes:
+  (A) deterministic restart — mt5.initialize() gets path= when MT5_TERMINAL_PATH
+      is configured (so a force-kill recovery relaunches reliably), and behaves
+      exactly as before when it's unset.
+  (B') a login failure on a CONNECTED terminal skips the account WITHOUT force-
+      killing the shared terminal — so one dead broker can't cascade into the
+      other accounts of the same sync run. A force-kill is reserved for genuine
+      terminal problems (not connected / initialize failed).
+
+_ensure_mt5_ready takes the mt5 module as a parameter, so we drive it with a
+fake — no MetaTrader5 install or real terminal needed.
+"""
+import types
+import pytest
+
+from backend import mt5_sync
+
+
+class FakeMT5:
+    def __init__(self, *, initialize=None, connected=None, login=None, account_login=1000):
+        self._initialize = list(initialize if initialize is not None else [True])
+        self._connected = list(connected if connected is not None else [True])
+        self._login = list(login if login is not None else [True])
+        self.account_login = account_login
+        self.init_calls = []   # records kwargs of each initialize() call
+        self.login_calls = 0
+        self.shutdown_calls = 0
+
+    def initialize(self, **kw):
+        self.init_calls.append(kw)
+        return self._initialize.pop(0) if self._initialize else True
+
+    def terminal_info(self):
+        c = self._connected.pop(0) if self._connected else True
+        return types.SimpleNamespace(connected=c)
+
+    def login(self, login, password=None, server=None, timeout=None):
+        self.login_calls += 1
+        return self._login.pop(0) if self._login else False
+
+    def account_info(self):
+        return types.SimpleNamespace(login=self.account_login)
+
+    def last_error(self):
+        return (-10005, "fake")
+
+    def shutdown(self):
+        self.shutdown_calls += 1
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda *a, **k: None)
+    kills: list[int] = []
+    monkeypatch.setattr(mt5_sync, "_kill_mt5", lambda: kills.append(1))
+    monkeypatch.setattr(mt5_sync.settings, "MT5_TERMINAL_PATH", "")
+    return types.SimpleNamespace(kills=kills, monkeypatch=monkeypatch)
+
+
+def test_happy_path_no_kill(harness):
+    fake = FakeMT5()  # initialize True, connected True, login True, account 1000
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
+    assert harness.kills == []         # no force-kill on the happy path
+    assert fake.login_calls == 1
+
+
+def test_connected_login_fail_skips_without_kill(harness):
+    """The cascade fix: with other accounts pending (allow_restart_on_login_fail
+    =False), a login failure on a connected terminal skips the account and does
+    NOT force-kill the shared terminal (which would break the pending accounts)."""
+    fake = FakeMT5(login=[False, False])   # both in-place login attempts fail
+    assert mt5_sync._ensure_mt5_ready(
+        fake, 1000, "pw", "DeadBroker", "Acc", allow_restart_on_login_fail=False) is False
+    assert harness.kills == []         # terminal left alive for the other accounts
+    assert fake.login_calls == 2       # one in-place retry, no restart
+
+
+def test_connected_login_fail_last_account_restarts(harness):
+    """Escape hatch: the last/only account in a run (allow_restart_on_login_fail
+    =True, the default) DOES fall through to a full restart on a connected-login
+    failure — a restart there harms no other account and self-heals a wedged
+    socket an in-place retry can't."""
+    # Attempt 1: connected, login fails twice. Fall through to Attempt 2: kill,
+    # initialize ok, login ok, connected, verify ok.
+    fake = FakeMT5(initialize=[True, True], connected=[True, True], login=[False, False, True])
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
+    assert harness.kills == [1]        # restart used (last account → safe)
+
+
+def test_wrong_account_breaks_to_restart(harness):
+    """Login succeeds but the terminal is on the WRONG account -> break out of the
+    in-place loop and fall through to the force-kill restart (unchanged behavior)."""
+    fake = FakeMT5(login=[True], account_login=99999)   # logged in, but as 99999 not 1000
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is False
+    assert harness.kills == [1]        # wrong-account weirdness still triggers a restart
+
+
+def test_connected_login_recovers_on_inplace_retry(harness):
+    fake = FakeMT5(login=[False, True])     # transient blip, then succeeds
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
+    assert harness.kills == []         # recovered without a destructive restart
+    assert fake.login_calls == 2
+
+
+def test_terminal_not_connected_triggers_restart(harness):
+    # Attempt 1: initialize True but terminal NOT connected -> genuine terminal
+    # problem -> force-kill + restart. Attempt 2 then succeeds.
+    fake = FakeMT5(initialize=[True, True], connected=[False, True], login=[True])
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
+    assert harness.kills == [1]        # restart IS used for a terminal-level problem
+
+
+def test_init_kwargs_includes_path_when_configured(harness):
+    harness.monkeypatch.setattr(mt5_sync.settings, "MT5_TERMINAL_PATH", r"C:\MT5\terminal64.exe")
+    assert mt5_sync._mt5_init_kwargs(10000) == {"timeout": 10000, "path": r"C:\MT5\terminal64.exe"}
+
+
+def test_init_kwargs_omits_path_when_unset(harness):
+    assert mt5_sync._mt5_init_kwargs(10000) == {"timeout": 10000}
+
+
+def test_path_threaded_into_initialize(harness):
+    harness.monkeypatch.setattr(mt5_sync.settings, "MT5_TERMINAL_PATH", r"C:\MT5\terminal64.exe")
+    fake = FakeMT5()
+    mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc")
+    assert fake.init_calls[0].get("path") == r"C:\MT5\terminal64.exe"

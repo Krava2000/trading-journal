@@ -49,6 +49,16 @@ class Settings(BaseSettings):
     BACKUP_ENABLED: bool = True
     PG_DUMP_PATH: str = "pg_dump"          # Override if pg_dump.exe isn't on PATH
 
+    # ── MT5 sync ──────────────────────────────────────────────────────────
+    # Absolute path to terminal64.exe. When set, the on-demand MT5 sync passes
+    # it to mt5.initialize(path=...) so a force-kill recovery can relaunch the
+    # terminal DETERMINISTICALLY (without it, a relaunch after a wedge is
+    # unreliable and has needed manual restart over RDP). Must point at the SAME
+    # terminal64.exe that runs in the desktop session — a wrong path could
+    # attach to / launch the wrong terminal. Empty = current behavior (let MT5
+    # pick the last-used terminal).
+    MT5_TERMINAL_PATH: str = ""
+
     # ── Offsite backup to Google Drive (optional) ─────────────────────────
     # When enabled, every successful local dump is also uploaded to a Drive
     # folder shared with the service account, giving us a restore path even
