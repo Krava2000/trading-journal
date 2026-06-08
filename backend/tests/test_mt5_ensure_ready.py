@@ -67,26 +67,28 @@ def test_happy_path_no_kill(harness):
 
 
 def test_connected_login_fail_skips_without_kill(harness):
-    """The cascade fix: with other accounts pending (allow_restart_on_login_fail
-    =False), a login failure on a connected terminal skips the account and does
-    NOT force-kill the shared terminal (which would break the pending accounts)."""
+    """A login failure on a connected terminal NEVER force-kills: it's an account/
+    broker problem, and the kill+restart is futile and harmful (the relaunch auto-
+    relogs into the same bad account and re-wedges). The account is skipped and the
+    shared terminal is left untouched for the rest of the run."""
     fake = FakeMT5(login=[False, False])   # both in-place login attempts fail
-    assert mt5_sync._ensure_mt5_ready(
-        fake, 1000, "pw", "DeadBroker", "Acc", allow_restart_on_login_fail=False) is False
-    assert harness.kills == []         # terminal left alive for the other accounts
-    assert fake.login_calls == 2       # one in-place retry, no restart
+    assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "DeadBroker", "Acc") is False
+    assert harness.kills == []         # terminal left untouched — no kill, no restart
+    assert fake.login_calls == 2       # one in-place retry, then skip
 
 
-def test_connected_login_fail_last_account_restarts(harness):
-    """Escape hatch: the last/only account in a run (allow_restart_on_login_fail
-    =True, the default) DOES fall through to a full restart on a connected-login
-    failure — a restart there harms no other account and self-heals a wedged
-    socket an in-place retry can't."""
-    # Attempt 1: connected, login fails twice. Fall through to Attempt 2: kill,
-    # initialize ok, login ok, connected, verify ok.
-    fake = FakeMT5(initialize=[True, True], connected=[True, True], login=[False, False, True])
+def test_restart_reconnects_programmatically_to_intended_account(harness):
+    """The post-kill restart connects via initialize(login=, password=, server=) —
+    NOT a separate login() — so the fresh terminal goes straight to the intended
+    account instead of auto-relogging into a previously-wedged one."""
+    fake = FakeMT5(initialize=[True, True], connected=[False, True])  # Attempt 1 not connected → restart
     assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
-    assert harness.kills == [1]        # restart used (last account → safe)
+    assert harness.kills == [1]
+    assert "login" not in fake.init_calls[0]            # Attempt-1 attach carries no creds
+    assert fake.init_calls[1].get("login") == 1000      # restart connects programmatically
+    assert fake.init_calls[1].get("password") == "pw"
+    assert fake.init_calls[1].get("server") == "Srv"
+    assert fake.login_calls == 0                        # no separate login() on the restart
 
 
 def test_wrong_account_breaks_to_restart(harness):
@@ -106,8 +108,8 @@ def test_connected_login_recovers_on_inplace_retry(harness):
 
 def test_terminal_not_connected_triggers_restart(harness):
     # Attempt 1: initialize True but terminal NOT connected -> genuine terminal
-    # problem -> force-kill + restart. Attempt 2 then succeeds.
-    fake = FakeMT5(initialize=[True, True], connected=[False, True], login=[True])
+    # problem -> force-kill + programmatic-connect restart. Attempt 2 then succeeds.
+    fake = FakeMT5(initialize=[True, True], connected=[False, True])
     assert mt5_sync._ensure_mt5_ready(fake, 1000, "pw", "Srv", "Acc") is True
     assert harness.kills == [1]        # restart IS used for a terminal-level problem
 
@@ -119,6 +121,12 @@ def test_init_kwargs_includes_path_when_configured(harness):
 
 def test_init_kwargs_omits_path_when_unset(harness):
     assert mt5_sync._mt5_init_kwargs(10000) == {"timeout": 10000}
+
+
+def test_init_kwargs_includes_credentials_when_given(harness):
+    kw = mt5_sync._mt5_init_kwargs(30000, login=1000, password="pw", server="Srv")
+    assert kw["timeout"] == 30000
+    assert kw["login"] == 1000 and kw["password"] == "pw" and kw["server"] == "Srv"
 
 
 def test_path_threaded_into_initialize(harness):
