@@ -105,6 +105,11 @@ def _sliding_refresh_allowed(payload: dict) -> bool:
     iat = payload.get("iat")
     if not sub or not iat:
         return False
+    # Never re-mint a non-session token (email-verify / password-reset carry a
+    # `type` claim) into a clean session cookie — that would bypass the
+    # type-claim rejection in get_current_user.
+    if payload.get("type"):
+        return False
     from .database import SessionLocal
     from .models import User
     from .auth import token_invalidated_by_password_change

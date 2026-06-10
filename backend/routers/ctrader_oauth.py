@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import ctrader_oauth as oauth
-from ..auth import COOKIE_NAME, _decode_token_full, check_not_demo, get_current_user
+from ..auth import COOKIE_NAME, decode_session_payload, check_not_demo, get_current_user
 from ..config import settings
 from ..database import get_db
 from ..models import Account, User
@@ -195,7 +195,7 @@ def callback(
     user_id: Optional[int] = oauth.consume_state(state) if state else None
     if user_id is None:
         jwt_token = request.cookies.get(COOKIE_NAME)
-        payload = _decode_token_full(jwt_token) if jwt_token else None
+        payload = decode_session_payload(jwt_token)
         if payload and payload.get("sub"):
             u = db.query(User).filter(User.username == payload["sub"]).first()
             if u:

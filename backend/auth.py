@@ -44,6 +44,23 @@ def _decode_token_full(token: str) -> Optional[dict]:
     except JWTError:
         return None
 
+def decode_session_payload(token: Optional[str]) -> Optional[dict]:
+    """Decode a JWT and return its payload ONLY if it is a usable session token:
+    well-formed, has ``sub``, and carries NO ``type`` claim.
+
+    Single source of truth for "is this a session credential?". Email-verify and
+    password-reset tokens set ``type`` (``verify``/``reset``) and must never
+    authenticate a session — funnelling every token-consuming entrypoint through
+    this gate means a new entrypoint can't silently accept a typed token (the
+    bug that left the cTrader OAuth callback open)."""
+    if not token:
+        return None
+    payload = _decode_token_full(token)
+    if not payload or not payload.get("sub") or payload.get("type"):
+        return None
+    return payload
+
+
 def token_invalidated_by_password_change(user: User, iat_ts: Optional[int]) -> bool:
     """True if a token issued at ``iat_ts`` (unix seconds) predates the user's
     last password change — i.e. the session was invalidated and must be rejected.
@@ -63,18 +80,25 @@ def token_invalidated_by_password_change(user: User, iat_ts: Optional[int]) -> b
 
 
 def get_user_from_token(token: str) -> Optional[User]:
-    """Used for WebSocket (no Depends)."""
+    """Used for WebSocket (no Depends). Applies the same session-validity rules
+    as get_current_user: reject `type`-claim (verify/reset) tokens and tokens
+    invalidated by a password change, so WS auth can't outlive REST auth."""
     from .database import SessionLocal
-    username = _decode_token(token)
-    if not username:
+    payload = decode_session_payload(token)
+    if not payload:
         return None
+    db = SessionLocal()
     try:
-        db = SessionLocal()
-        user = db.query(User).filter(User.username == username).first()
-        db.close()
+        user = db.query(User).filter(User.username == payload["sub"]).first()
+        if user is None:
+            return None
+        if token_invalidated_by_password_change(user, payload.get("iat")):
+            return None
         return user
     except Exception:
         return None
+    finally:
+        db.close()
 
 
 def get_current_user(
@@ -97,8 +121,10 @@ def get_current_user(
     if not jwt_token:
         raise credentials_exception
 
-    payload = _decode_token_full(jwt_token)
-    if not payload or not payload.get("sub"):
+    # Single gate: well-formed, has `sub`, and not a verify/reset token (those
+    # carry a `type` claim and must never authenticate a session).
+    payload = decode_session_payload(jwt_token)
+    if not payload:
         raise credentials_exception
 
     user = db.query(User).filter(User.username == payload["sub"]).first()

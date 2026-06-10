@@ -267,6 +267,23 @@ def _handle_checkout_completed(session, db: Session):
     customer_id = session.customer if hasattr(session, 'customer') else session.get("customer")
     user = _find_user_by_customer(customer_id, db)
     if not user:
+        # Duplicate-customer race: the checkout can reference a Stripe customer
+        # not yet on any user row (e.g. a second customer was created). Fall back
+        # to the user_id we stamped into session.metadata at checkout creation,
+        # and reconcile the customer id onto the user so future lookups hit.
+        meta = session.metadata if hasattr(session, 'metadata') else session.get("metadata")
+        meta_uid = (meta or {}).get("user_id")
+        if meta_uid and str(meta_uid).isdigit():
+            user = db.query(User).filter(User.id == int(meta_uid)).first()
+        if user and customer_id and not user.stripe_customer_id:
+            user.stripe_customer_id = customer_id
+            # Commit the reconciliation immediately: the only other commit lives
+            # inside the `if sub_id:` block below and is skipped for sessions
+            # without a subscription or for externally-managed subs (early
+            # return), which would otherwise lose the id and re-trigger this
+            # fallback on every future webhook.
+            db.commit()
+    if not user:
         logger.warning("Checkout completed for unknown customer: %s", customer_id)
         return
 
