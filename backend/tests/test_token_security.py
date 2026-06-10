@@ -119,7 +119,11 @@ def test_sliding_middleware_refreshes_session_token(client, registered_user, mon
 def test_ctrader_callback_rejects_verify_token_cookie(client, registered_user, monkeypatch):
     """A leaked verify token in the cookie must NOT authenticate the cTrader
     OAuth callback (4th token-consuming entrypoint, same #6 hole)."""
+    # _require_enabled() needs all three set, else it 503s before the auth step
+    # (CI has no .env, so client_id/secret are empty there — make the test hermetic).
     monkeypatch.setattr(settings, "CTRADER_ENABLED", True)
+    monkeypatch.setattr(settings, "CTRADER_CLIENT_ID", "test-client-id")
+    monkeypatch.setattr(settings, "CTRADER_CLIENT_SECRET", "test-client-secret")
     token = create_access_token({"sub": "trader", "type": "verify"}, timedelta(hours=24))
     client.cookies.set("access_token", token)
     resp = client.get("/api/accounts/ctrader/callback?code=abc")
