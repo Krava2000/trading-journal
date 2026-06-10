@@ -1,6 +1,6 @@
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Float, DateTime, Date, Boolean,
-    ForeignKey, Text, Enum, UniqueConstraint
+    ForeignKey, Text, Enum, UniqueConstraint, Index, text
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -37,18 +37,18 @@ class User(Base):
     username = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     is_active = Column(Boolean, default=True)
-    is_verified = Column(Boolean, default=False)
-    is_admin = Column(Boolean, default=False)
-    is_partner = Column(Boolean, default=False, nullable=False)
+    is_verified = Column(Boolean, default=False, server_default=text("false"))
+    is_admin = Column(Boolean, default=False, server_default=text("false"))
+    is_partner = Column(Boolean, default=False, nullable=False, server_default=text("false"))
     referral_code = Column(String(16), unique=True, index=True, nullable=True)
     referrer_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    commission_percent = Column(Float, default=30.0, nullable=False)
+    commission_percent = Column(Float, default=30.0, nullable=False, server_default=text("30.0"))
     stripe_customer_id = Column(String, nullable=True, unique=True)
     password_changed_at = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     last_activity_at = Column(DateTime(timezone=True), nullable=True)
-    base_currency = Column(String, default="USD")
-    has_viewed_tutorial = Column(Boolean, default=False)
+    base_currency = Column(String, default="USD", server_default="USD")
+    has_viewed_tutorial = Column(Boolean, default=False, server_default=text("false"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     accounts = relationship("Account", back_populates="owner")
@@ -104,12 +104,12 @@ class Account(Base):
     # Both fields auto-encrypted via EncryptedString.
     bybit_api_key = Column(EncryptedString, nullable=True)
     bybit_api_secret = Column(EncryptedString, nullable=True)
-    bybit_testnet = Column(Boolean, default=False)
+    bybit_testnet = Column(Boolean, default=False, server_default=text("false"))
 
     # Binance API credentials. Both fields auto-encrypted via EncryptedString.
     binance_api_key = Column(EncryptedString, nullable=True)
     binance_api_secret = Column(EncryptedString, nullable=True)
-    binance_testnet = Column(Boolean, default=False)
+    binance_testnet = Column(Boolean, default=False, server_default=text("false"))
 
     # cTrader Open API (OAuth 2.0 + protobuf). Access/refresh tokens are
     # Fernet-encrypted via EncryptedString. `ctrader_account_id` is
@@ -121,8 +121,8 @@ class Account(Base):
     ctrader_refresh_token = Column(EncryptedString, nullable=True)
     ctrader_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     ctrader_broker_name = Column(String, nullable=True)
-    ctrader_needs_reauth = Column(Boolean, default=False)
-    ctrader_is_live = Column(Boolean, default=False)
+    ctrader_needs_reauth = Column(Boolean, default=False, server_default=text("false"))
+    ctrader_is_live = Column(Boolean, default=False, server_default=text("false"))
 
     # Backtest accounts are isolated from real analytics. Created Pro-only;
     # excluded from global trade aggregates by default (see `include_backtest`
@@ -209,7 +209,7 @@ class Trade(Base):
     # "Missed" — a subtype of cancelled. Trader cancelled the limit because
     # price reacted before reaching entry; we still want to track these for
     # setup analysis. is_missed implies status == cancelled.
-    is_missed         = Column(Boolean, default=False, nullable=False)
+    is_missed         = Column(Boolean, default=False, nullable=False, server_default=text("false"))
     missed_distance   = Column(String, nullable=True)  # "close" | "normal" | "far" — how far price reacted relative to entry/TP
     missed_entry_zone = Column(String, nullable=True)  # "early" | "mid" | "end" — where in the entry zone the limit was placed
     missed_outcome    = Column(String, nullable=True)  # "a" | "b" | "c" | "d" | "e" | "f"
@@ -235,18 +235,26 @@ class Trade(Base):
     rule_checks = relationship("TradeRuleCheck", back_populates="trade", cascade="all, delete-orphan")
     setup_checks = relationship("TradeSetupCheck", back_populates="trade", cascade="all, delete-orphan")
 
-    # Composite uniques scoped to user_id. In both Postgres and SQLite, NULLs
-    # are treated as distinct, so rows with NULL exchange IDs never collide —
-    # only two rows with the same (user_id, ticket) do.
     __table_args__ = (
-        UniqueConstraint("user_id", "mt5_ticket",       name="uq_trades_user_mt5_ticket"),
-        UniqueConstraint("user_id", "mt4_ticket",       name="uq_trades_user_mt4_ticket"),
-        UniqueConstraint("user_id", "bybit_order_id",   name="uq_trades_user_bybit_order_id"),
-        UniqueConstraint("user_id", "binance_trade_id", name="uq_trades_user_binance_trade_id"),
-        UniqueConstraint("user_id", "quik_trade_num",   name="uq_trades_user_quik_trade_num"),
-        UniqueConstraint("user_id", "ctrader_deal_id",  name="uq_trades_user_ctrader_deal_id"),
-        UniqueConstraint("user_id", "ctrader_order_id", name="uq_trades_user_ctrader_order_id"),
-        UniqueConstraint("user_id", "external_id",      name="uq_trades_user_external_id"),
+        # Per-user dedup-ключи. На проде это UNIQUE INDEX (main.py создавал их
+        # через CREATE UNIQUE INDEX), поэтому в моделях — Index(unique=True),
+        # а не UniqueConstraint: иначе baseline-автоген и прод разойдутся по типу
+        # объекта. NULL в Postgres и SQLite остаётся различным → не-синканные
+        # строки без ID не конфликтуют.
+        Index("uq_trades_user_mt5_ticket",       "user_id", "mt5_ticket",       unique=True),
+        Index("uq_trades_user_mt4_ticket",       "user_id", "mt4_ticket",       unique=True),
+        Index("uq_trades_user_bybit_order_id",   "user_id", "bybit_order_id",   unique=True),
+        Index("uq_trades_user_binance_trade_id", "user_id", "binance_trade_id", unique=True),
+        Index("uq_trades_user_quik_trade_num",   "user_id", "quik_trade_num",   unique=True),
+        Index("uq_trades_user_ctrader_deal_id",  "user_id", "ctrader_deal_id",  unique=True),
+        Index("uq_trades_user_ctrader_order_id", "user_id", "ctrader_order_id", unique=True),
+        Index("uq_trades_user_external_id",      "user_id", "external_id",      unique=True),
+        # Составные индексы под аналитику и fuzzy-dedup (раньше создавались сырым
+        # SQL в main.py:498-503, в моделях не были объявлены).
+        Index("ix_trades_account_close",     "account_id", "close_time"),
+        Index("ix_trades_account_status_pl", "account_id", "status", "profit_loss"),
+        Index("ix_trades_user_close",        "user_id", "close_time"),
+        Index("ix_trades_user_symbol_close", "user_id", "symbol", "close_time"),
     )
 
 
@@ -433,7 +441,7 @@ class Subscription(Base):
     status = Column(String, default="active")  # "active" | "cancelled" | "past_due"
     current_period_start = Column(DateTime(timezone=True), nullable=True)
     current_period_end = Column(DateTime(timezone=True), nullable=True)
-    manual_override = Column(Boolean, default=False)  # legacy, use payment_source
+    manual_override = Column(Boolean, default=False, server_default=text("false"))  # legacy, use payment_source
     payment_source = Column(String, nullable=True)    # "stripe" | "crypto" | "admin" | null (legacy)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -513,6 +521,16 @@ class PartnerPayout(Base):
     partner = relationship("User", foreign_keys=[partner_user_id])
     commissions = relationship("PartnerCommission", foreign_keys="PartnerCommission.payout_id", back_populates="payout")
 
+    # «Один pending-вывод на партнёра» — частичный уникальный индекс, как на
+    # проде (раньше создавался сырым SQL в main.py).
+    __table_args__ = (
+        Index(
+            "uq_one_pending_payout", "partner_user_id", unique=True,
+            postgresql_where=text("status='pending'"),
+            sqlite_where=text("status='pending'"),
+        ),
+    )
+
 
 # ─── Feature Requests ────────────────────────────────────────────────────────
 
@@ -524,7 +542,7 @@ class SupportTicket(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     subject = Column(String, nullable=False)
-    category = Column(String, default="support")  # support | feature
+    category = Column(String, default="support", server_default="support")  # support | feature
     status = Column(String, default="open")  # open | in_progress | resolved | closed
     user_read_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -596,7 +614,7 @@ class AIAnalysis(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     insights = Column(Text, nullable=False)       # JSON array of insight strings
-    analysis_type = Column(String, default="stats")  # "stats" | "diary"
+    analysis_type = Column(String, default="stats", server_default="stats")  # "stats" | "diary"
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
@@ -610,7 +628,7 @@ class AIMentorMessage(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     question = Column(Text, nullable=False)
     answer = Column(Text, nullable=False)
-    is_visible = Column(Boolean, default=True)
+    is_visible = Column(Boolean, default=True, server_default=text("true"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User")
