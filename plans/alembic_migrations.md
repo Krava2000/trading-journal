@@ -769,11 +769,11 @@ def downgrade() -> None:
 - [x] Таск 10 — `CLAUDE.md` + `reference_deploy.md`
 - [x] Фокусные тесты зелёные (385 passed) + ревью (7 файндеров, 10 находок починены и перепроверены) → ОДИН коммит Фазы A
 
-**Фаза B (стамп + parity):**
-- [ ] Таск 8 — бэкап прод-БД, деплой кода Фазы A, затем:
+**Фаза B (стамп + parity):** — выполнена 2026-06-10 удалённо (WinRM)
+- [x] Таск 8 — бэкап прод-БД (`pre_stamp.dump`, 447 КБ), деплой 9b4addd, `stamp 6754edee5c3b`, `upgrade head` → `f3c9a47b21d8 (head)`. Проверено на проде: goals удалена, оба индекса + FK на месте, 9/9 дефолтов, 3/3 NOT NULL, данные целы (57 юзеров / 6660 трейдов), `alembic check` зелёный, бэкенд работал без перерыва. Детали шагов:
   1. `alembic stamp 6754edee5c3b` — стампим БАЗОВУЮ ревизию (**НЕ `stamp head`** — иначе prod_parity будет помечена применённой без выполнения её DDL!)
   2. `alembic upgrade head` — применяет `f3c9a47b21d8` prod_parity: 9 серверных дефолтов, 3 NOT NULL (данные чисты — проверено на дампе), `ix_trades_user_id`, `ix_trades_external_id`, FK `trades_user_id_fkey`, DROP `goals`. На 6.5k строк — секунды, транзакционно
   3. `alembic current` → должен печатать `f3c9a47b21d8 (head)`
 
-**Фаза C (снять легаси):**
-- [ ] Таск 9 — снять DDL из `main.py`, `create_all` за `DB_AUTO_CREATE`, `backend.bat` += `alembic upgrade head`, выкат, коммит Фазы C
+**Фаза C (снять легаси):** — выполнена 2026-06-10
+- [x] Таск 9 — DDL-блок снят из `main.py` (−465 строк, `_wait_for_db` оставлен), `create_all` за флагом `DB_AUTO_CREATE`, полный прогон 1011 тестов зелёный, `backend.bat` на проде получил `alembic upgrade head` с стоп-гардом, бэкенд перезапущен в desktop-сессии. Локальная dev-БД конвергирована к head (parity + зачистка легаси-артефактов: старые idx_*, goals, historical_tz_offset_minutes, FK без CASCADE) — `alembic check` зелёный локально и на проде
