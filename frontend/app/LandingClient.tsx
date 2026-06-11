@@ -1,10 +1,19 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { BarChart3, Shield, Zap, Globe, TrendingUp, Calendar, BookOpen, Target, ChevronRight, Check, Menu, X, Sun, Moon, Crown, Sparkles, Play } from "lucide-react";
+import { Target, ChevronRight, ChevronUp, Check, Menu, X, Sun, Moon, Crown, Play } from "lucide-react";
+import type { ComponentType } from "react";
+import { AnimatePresence, LazyMotion, m, MotionConfig, domAnimation, useScroll, useSpring } from "motion/react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
+import Reveal from "@/components/landing/Reveal";
+import NumberTicker from "@/components/landing/NumberTicker";
+import Marquee from "@/components/landing/Marquee";
+import GridPattern from "@/components/landing/GridPattern";
+import TiltGroup from "@/components/landing/TiltGroup";
+import { IconAI, IconAutoImport, IconBacktest, IconCalc, IconJournal, IconLang, IconMentor, IconRating, IconRules } from "@/components/landing/icons";
+import type { LandingIconProps } from "@/components/landing/icons";
 
 export default function LandingPage() {
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -20,6 +29,17 @@ export default function LandingPage() {
     document.documentElement.classList.toggle("light", !dark);
   }, [dark]);
 
+  // Scroll progress bar + back-to-top visibility
+  const { scrollYProgress } = useScroll();
+  const progressX = useSpring(scrollYProgress, { stiffness: 220, damping: 36 });
+  const [showTop, setShowTop] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 600);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   const NAV = [
     { href: "#features", label: t("landing.navFeatures") },
     { href: "#pricing", label: t("landing.navPricing") },
@@ -27,19 +47,20 @@ export default function LandingPage() {
     { href: "/blog", label: t("landing.navBlog") },
   ];
 
-  const PRIMARY_FEATURES = [
-    { icon: TrendingUp, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
-    { icon: BarChart3, title: t("landing.featDiscipline"), desc: t("landing.featDisciplineDesc") },
-    { icon: Sparkles, title: t("landing.featAI"), desc: t("landing.featAIDesc") },
-    { icon: Play, title: t("landing.featBacktest"), desc: t("landing.featBacktestDesc") },
-    { icon: BookOpen, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
+  // AI goes first and spans 2 columns in the bento grid — it's the flagship.
+  const PRIMARY_FEATURES: { icon: ComponentType<LandingIconProps>; title: string; desc: string; featured?: boolean }[] = [
+    { icon: IconAI, title: t("landing.featAI"), desc: t("landing.featAIDesc"), featured: true },
+    { icon: IconAutoImport, title: t("landing.featAutoSync"), desc: t("landing.featAutoSyncDesc") },
+    { icon: IconRating, title: t("landing.featDiscipline"), desc: t("landing.featDisciplineDesc") },
+    { icon: IconBacktest, title: t("landing.featBacktest"), desc: t("landing.featBacktestDesc") },
+    { icon: IconJournal, title: t("landing.featJournalShort"), desc: t("landing.featJournalDesc") },
   ];
 
   const SECONDARY_FEATURES = [
-    { icon: Zap, title: t("landing.featCalculator") },
-    { icon: Shield, title: t("landing.featRules") },
-    { icon: Target, title: t("landing.featMentor") },
-    { icon: Globe, title: t("landing.featMultiLang") },
+    { icon: IconCalc, title: t("landing.featCalculator") },
+    { icon: IconRules, title: t("landing.featRules") },
+    { icon: IconMentor, title: t("landing.featMentor") },
+    { icon: IconLang, title: t("landing.featMultiLang") },
   ];
 
   // Splits a translated string on known contact tokens and replaces them with
@@ -120,7 +141,14 @@ export default function LandingPage() {
   const storyCard = dark ? "bg-white/[0.03] border-white/5" : "bg-white border-gray-200 shadow-sm";
 
   return (
+    <LazyMotion features={domAnimation} strict>
+    <MotionConfig reducedMotion="user">
     <div className={`min-h-screen ${bg}`}>
+      {/* ── Scroll progress bar ─────────────────────────────────────────── */}
+      <m.div
+        style={{ scaleX: progressX }}
+        className="fixed top-0 left-0 right-0 h-[2px] origin-left z-[60] bg-gradient-to-r from-blue-500 to-violet-500"
+      />
       {/* ── Nav ─────────────────────────────────────────────────────────────── */}
       <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
@@ -179,15 +207,23 @@ export default function LandingPage() {
         @keyframes dt-float-c { 0%,100%{transform:translate(-50%,-50%);} 50%{transform:translate(-50%,calc(-50% - 4px));} }
         @keyframes dt-float-d { 0%,100%{transform:translateY(0) rotate(2deg);} 50%{transform:translateY(-7px) rotate(2deg);} }
         @keyframes dt-float-e { 0%,100%{transform:translateY(0) rotate(-1.5deg);} 50%{transform:translateY(-6px) rotate(-1.5deg);} }
-        .dt-float-a { animation: dt-float-a 6s ease-in-out infinite; }
-        .dt-float-b { animation: dt-float-b 7s ease-in-out infinite; }
-        .dt-float-c { animation: dt-float-c 5.5s ease-in-out infinite; }
-        .dt-float-d { animation: dt-float-d 6.5s ease-in-out infinite; }
-        .dt-float-e { animation: dt-float-e 6.2s ease-in-out infinite; }
+        @keyframes dt-card-in { from { opacity: 0; filter: blur(8px); } to { opacity: 1; filter: blur(0); } }
+        .dt-float-a { animation: dt-float-a 6s ease-in-out infinite, dt-card-in .7s cubic-bezier(.21,.47,.32,.98) .05s both; }
+        .dt-float-b { animation: dt-float-b 7s ease-in-out infinite, dt-card-in .7s cubic-bezier(.21,.47,.32,.98) .15s both; }
+        .dt-float-c { animation: dt-float-c 5.5s ease-in-out infinite, dt-card-in .7s cubic-bezier(.21,.47,.32,.98) .25s both; }
+        .dt-float-d { animation: dt-float-d 6.5s ease-in-out infinite, dt-card-in .7s cubic-bezier(.21,.47,.32,.98) .35s both; }
+        .dt-float-e { animation: dt-float-e 6.2s ease-in-out infinite, dt-card-in .7s cubic-bezier(.21,.47,.32,.98) .45s both; }
+        @media (prefers-reduced-motion: reduce) {
+          .dt-float-a, .dt-float-b, .dt-float-d, .dt-float-e { animation: none; }
+          .dt-float-c { animation: none; transform: translate(-50%, -50%); }
+        }
       `}</style>
 
       <section className="pt-32 md:pt-36 pb-16 px-6 relative overflow-hidden">
-        {/* Ambient glow behind cards */}
+        {/* Chart-paper grid + ambient glow behind cards */}
+        <GridPattern
+          className={`${dark ? "text-white/[0.05]" : "text-gray-900/[0.06]"} [mask-image:radial-gradient(640px_circle_at_70%_32%,white,transparent)]`}
+        />
         <div className="absolute top-20 right-0 w-[500px] h-[500px] rounded-full bg-blue-500/5 blur-[120px] pointer-events-none" />
         <div className="absolute top-40 right-40 w-[400px] h-[400px] rounded-full bg-violet-500/5 blur-[120px] pointer-events-none" />
 
@@ -258,7 +294,7 @@ export default function LandingPage() {
                 row 3 (bot): Backtest left, AI Insight right
               Side cards keep their slight rotations for the floating feel;
               Overview stays level so the eye lands on it. */}
-          <div className="hidden md:block relative h-[560px]">
+          <TiltGroup max={5} className="hidden md:block relative h-[560px]">
             {/* Discipline card (top-left). z-10 so its bottom rules
                 ("Без revenge-trading") render over Overview's top edge where
                 they overlap — otherwise the centered Overview obscures it. */}
@@ -273,13 +309,19 @@ export default function LandingPage() {
                 <Target size={14} className="text-violet-400" />
               </div>
               <div className="flex items-baseline gap-2 mb-3">
-                <span className="text-3xl font-bold">73%</span>
+                <NumberTicker value={73} suffix="%" className="text-3xl font-bold" />
                 <span className={`text-[11px] ${dimText}`}>
                   {lang === "ru" ? "правил соблюдено" : "rules followed"}
                 </span>
               </div>
-              <div className={`h-1.5 rounded-full mb-4 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                <div className="h-1.5 rounded-full bg-gradient-to-r from-violet-500 to-blue-500" style={{ width: "73%" }} />
+              <div className={`h-1.5 rounded-full mb-4 overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                <m.div
+                  className="h-1.5 rounded-full bg-gradient-to-r from-violet-500 to-blue-500 origin-left"
+                  style={{ width: "73%" }}
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 1, delay: 0.5, ease: "easeOut" }}
+                />
               </div>
               <div className="space-y-1.5">
                 {[
@@ -347,23 +389,29 @@ export default function LandingPage() {
                   <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
                     {lang === "ru" ? "Прибыль" : "Profit"}
                   </p>
-                  <p className="text-[11px] font-bold text-green-400 leading-none mt-0.5">+$14,271</p>
+                  <p className="text-[11px] font-bold text-green-400 leading-none mt-0.5"><NumberTicker value={14271} prefix="+$" /></p>
                   <p className={`text-[8px] ${dimText} mt-0.5`}>51 {lang === "ru" ? "сдел" : "tr"}</p>
                 </div>
                 <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
                   <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
                     {lang === "ru" ? "Винрейт" : "Winrate"}
                   </p>
-                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}>64.71%</p>
-                  <div className={`h-0.5 rounded-full mt-1 ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                    <div className="h-0.5 rounded-full bg-green-500" style={{ width: "64.71%" }} />
+                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}><NumberTicker value={64.71} decimals={2} suffix="%" /></p>
+                  <div className={`h-0.5 rounded-full mt-1 overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                    <m.div
+                      className="h-0.5 rounded-full bg-green-500 origin-left"
+                      style={{ width: "64.71%" }}
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{ duration: 1, delay: 0.6, ease: "easeOut" }}
+                    />
                   </div>
                 </div>
                 <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
                   <p className={`text-[8px] uppercase tracking-wider ${dimText} truncate`}>
                     {lang === "ru" ? "П-фактор" : "P-factor"}
                   </p>
-                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}>2.91</p>
+                  <p className={`text-[11px] font-bold leading-none mt-0.5 ${dark ? "text-white" : "text-gray-900"}`}><NumberTicker value={2.91} decimals={2} /></p>
                   <p className={`text-[8px] ${dimText} mt-0.5`}>62.2% <span className={dark ? "text-green-400" : "text-green-600"}>+</span></p>
                 </div>
                 <div className={`rounded-md border p-1.5 ${dark ? "border-white/5 bg-white/[0.02]" : "border-gray-200 bg-gray-50"}`}>
@@ -424,7 +472,7 @@ export default function LandingPage() {
               style={{ boxShadow: dark ? "0 20px 50px -15px rgba(139,92,246,0.35)" : "0 15px 40px -10px rgba(139,92,246,0.2)" }}
             >
               <div className="flex items-center gap-2 mb-2">
-                <Sparkles size={14} className="text-violet-400" />
+                <IconAI size={14} />
                 <span className={`text-[10px] uppercase tracking-wider font-semibold ${dark ? "text-violet-300/80" : "text-violet-600/80"}`}>
                   {lang === "ru" ? "ИИ-анализ" : "AI insight"}
                 </span>
@@ -501,25 +549,63 @@ export default function LandingPage() {
                 <span className="font-mono font-bold text-green-400">+$6,800</span>
               </div>
             </div>
-          </div>
+          </TiltGroup>
         </div>
 
       </section>
 
-      {/* ── Platforms logo strip ──────────────────────────────────────────── */}
-      <section className={`border-y ${borderColor} py-8 px-6`}>
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-center gap-x-10 gap-y-4">
-          <p className={`text-xs uppercase tracking-[2px] ${dimText} w-full text-center md:w-auto md:border-r ${dark ? "md:border-white/10" : "md:border-gray-300"} md:pr-10`}>
+      {/* ── Platforms logo strip (marquee) ────────────────────────────────── */}
+      <section className={`border-y ${borderColor} py-8 px-6 overflow-hidden`}>
+        <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center gap-5 md:gap-8">
+          <p className={`text-xs uppercase tracking-[2px] ${dimText} shrink-0 md:border-r ${dark ? "md:border-white/10" : "md:border-gray-300"} md:pr-8`}>
             {lang === "ru" ? "Работает с" : "Works with"}
           </p>
-          {["MetaTrader 5", "cTrader", "Bybit", "Binance"].map((name) => (
-            <span key={name} className={`text-xl md:text-2xl font-semibold ${dark ? "text-gray-400 hover:text-white" : "text-gray-500 hover:text-gray-900"} transition-colors`}>
-              {name}
+          <Marquee className="w-full md:flex-1" duration="26s">
+            {["MetaTrader 5", "cTrader", "Bybit", "Binance"].map((name) => (
+              <span key={name} className={`text-xl md:text-2xl font-semibold whitespace-nowrap ${dark ? "text-gray-400" : "text-gray-500"}`}>
+                {name}
+              </span>
+            ))}
+            <span className={`text-sm whitespace-nowrap ${dimText}`}>
+              {lang === "ru" ? "и любой CSV/XLSX" : "and any CSV/XLSX"}
             </span>
-          ))}
-          <span className={`text-sm ${dimText}`}>
-            {lang === "ru" ? "· и любой CSV/XLSX" : "· and any CSV/XLSX"}
-          </span>
+          </Marquee>
+        </div>
+      </section>
+
+      {/* ── How it works (3 steps) ────────────────────────────────────────── */}
+      <section className={`py-20 px-6 ${sectionBg}`}>
+        <div className="max-w-5xl mx-auto">
+          <Reveal className="text-center mb-14">
+            <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.howTitle")}</h2>
+            <p className={mutedText}>{t("landing.howSub")}</p>
+          </Reveal>
+          <div className="relative grid md:grid-cols-3 gap-10 md:gap-8">
+            {/* Connector line between step badges (desktop only). top-7 = half
+                of the 56px badge, so the line runs through badge centers. */}
+            <div aria-hidden className="hidden md:block absolute top-7 left-[16.67%] right-[16.67%]">
+              <m.div
+                className="h-px w-full origin-left bg-gradient-to-r from-blue-500/50 via-violet-500/50 to-blue-500/50"
+                initial={{ scaleX: 0 }}
+                whileInView={{ scaleX: 1 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.9, delay: 0.35, ease: "easeOut" }}
+              />
+            </div>
+            {[
+              { n: "01", title: t("landing.how1Title"), desc: t("landing.how1Desc") },
+              { n: "02", title: t("landing.how2Title"), desc: t("landing.how2Desc") },
+              { n: "03", title: t("landing.how3Title"), desc: t("landing.how3Desc") },
+            ].map((s, i) => (
+              <Reveal key={s.n} delay={i * 0.12} className="flex flex-col items-center text-center">
+                <div className={`relative z-10 w-14 h-14 rounded-2xl flex items-center justify-center mb-5 border ${dark ? "bg-[#0d0d15] border-white/10" : "bg-white border-gray-200 shadow-sm"}`}>
+                  <span className="text-lg font-bold bg-gradient-to-br from-blue-400 to-violet-400 bg-clip-text text-transparent">{s.n}</span>
+                </div>
+                <h3 className="font-semibold mb-2">{s.title}</h3>
+                <p className={`text-sm ${mutedText} leading-relaxed max-w-xs`}>{s.desc}</p>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -527,26 +613,34 @@ export default function LandingPage() {
       {/* ── Story 1: Classification analytics ────────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          <div>
+          <Reveal>
             <h2 className="text-3xl font-bold mb-4">{t("landing.story1Title")}</h2>
             <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.story1Text")}</p>
-          </div>
+          </Reveal>
+          <Reveal delay={0.12}>
           <div className={`rounded-2xl border p-6 ${storyCard}`}>
             <div className="space-y-3">
               {[
-                { cls: "A+", wr: "87%", color: "bg-green-500", w: "87%" },
-                { cls: "A", wr: "71%", color: "bg-blue-500", w: "71%" },
-                { cls: "B", wr: "45%", color: "bg-yellow-500", w: "45%" },
-                { cls: "C", wr: "22%", color: "bg-red-500", w: "22%" },
-              ].map((r) => (
+                { cls: "A+", wr: 87, color: "bg-green-500", w: "87%" },
+                { cls: "A", wr: 71, color: "bg-blue-500", w: "71%" },
+                { cls: "B", wr: 45, color: "bg-yellow-500", w: "45%" },
+                { cls: "C", wr: 22, color: "bg-red-500", w: "22%" },
+              ].map((r, i) => (
                 <div key={r.cls} className="flex items-center gap-3">
                   <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold text-white ${r.color}`}>{r.cls}</span>
                   <div className="flex-1">
-                    <div className={`h-2 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                      <div className="h-2 rounded-full" style={{ width: r.w, background: r.color === "bg-green-500" ? "#22c55e" : r.color === "bg-blue-500" ? "#3b82f6" : r.color === "bg-yellow-500" ? "#eab308" : "#ef4444" }} />
+                    <div className={`h-2 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                      <m.div
+                        className="h-2 rounded-full origin-left"
+                        style={{ width: r.w, background: r.color === "bg-green-500" ? "#22c55e" : r.color === "bg-blue-500" ? "#3b82f6" : r.color === "bg-yellow-500" ? "#eab308" : "#ef4444" }}
+                        initial={{ scaleX: 0 }}
+                        whileInView={{ scaleX: 1 }}
+                        viewport={{ once: true }}
+                        transition={{ duration: 0.8, delay: 0.25 + i * 0.08, ease: "easeOut" }}
+                      />
                     </div>
                   </div>
-                  <span className="text-sm font-medium w-12 text-right">{r.wr}</span>
+                  <NumberTicker value={r.wr} suffix="%" className="text-sm font-medium w-12 text-right inline-block" />
                 </div>
               ))}
             </div>
@@ -563,16 +657,20 @@ export default function LandingPage() {
               ))}
             </div>
           </div>
+          </Reveal>
         </div>
       </section>
 
       {/* ── Before / After ──────────────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.beforeAfterTitle")}</h2>
+          <Reveal>
+            <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.beforeAfterTitle")}</h2>
+          </Reveal>
           <div className="grid md:grid-cols-2 gap-6">
             {/* Before */}
-            <div className={`rounded-2xl border p-6 ${dark ? "bg-red-500/[0.02] border-red-500/10" : "bg-red-50/50 border-red-200/50"}`}>
+            <Reveal>
+            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-red-500/[0.02] border-red-500/10" : "bg-red-50/50 border-red-200/50"}`}>
               <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-red-400/60" : "text-red-500/60"}`}>{t("landing.beforeLabel")}</p>
               <div className="space-y-3">
                 {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3")].map((p, i) => (
@@ -583,8 +681,10 @@ export default function LandingPage() {
                 ))}
               </div>
             </div>
+            </Reveal>
             {/* After */}
-            <div className={`rounded-2xl border p-6 ${dark ? "bg-green-500/[0.03] border-green-500/15" : "bg-green-50/50 border-green-200/50 shadow-sm"}`}>
+            <Reveal delay={0.12}>
+            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-green-500/[0.03] border-green-500/15" : "bg-green-50/50 border-green-200/50 shadow-sm"}`}>
               <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-green-400/70" : "text-green-600/70"}`}>{t("landing.afterLabel")}</p>
               <div className="space-y-3">
                 {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3")].map((p, i) => (
@@ -595,6 +695,7 @@ export default function LandingPage() {
                 ))}
               </div>
             </div>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -602,7 +703,8 @@ export default function LandingPage() {
       {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          <div className={`rounded-2xl border p-6 ${storyCard} order-2 md:order-1`}>
+          <Reveal delay={0.12} className="order-2 md:order-1">
+          <div className={`rounded-2xl border p-6 ${storyCard}`}>
             <div className="flex items-center gap-2 mb-4">
               <span className="w-3 h-3 rounded-full bg-yellow-500" />
               <span className="text-sm font-semibold">{t("landing.story2RuleName")}</span>
@@ -613,8 +715,15 @@ export default function LandingPage() {
                   <Check size={14} className="text-green-400" />
                   <span className="text-xs font-medium text-green-400">{t("landing.story2Followed")}</span>
                 </div>
-                <div className={`h-1.5 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                  <div className="h-1.5 rounded-full bg-green-500" style={{ width: "68%" }} />
+                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <m.div
+                    className="h-1.5 rounded-full bg-green-500 origin-left"
+                    style={{ width: "68%" }}
+                    initial={{ scaleX: 0 }}
+                    whileInView={{ scaleX: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.8, delay: 0.25, ease: "easeOut" }}
+                  />
                 </div>
               </div>
               <div className={`rounded-xl p-3 border ${dark ? "border-red-500/20 bg-red-500/5" : "border-red-300 bg-red-50"}`}>
@@ -622,23 +731,31 @@ export default function LandingPage() {
                   <X size={14} className="text-red-400" />
                   <span className="text-xs font-medium text-red-400">{t("landing.story2Broken")}</span>
                 </div>
-                <div className={`h-1.5 rounded-full ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                  <div className="h-1.5 rounded-full bg-red-500" style={{ width: "25%" }} />
+                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <m.div
+                    className="h-1.5 rounded-full bg-red-500 origin-left"
+                    style={{ width: "25%" }}
+                    initial={{ scaleX: 0 }}
+                    whileInView={{ scaleX: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.8, delay: 0.35, ease: "easeOut" }}
+                  />
                 </div>
               </div>
             </div>
           </div>
-          <div className="order-1 md:order-2">
+          </Reveal>
+          <Reveal className="order-1 md:order-2">
             <h2 className="text-3xl font-bold mb-4">{t("landing.story2Title")}</h2>
             <p className={`${mutedText} leading-relaxed`}>{t("landing.story2Text")}</p>
-          </div>
+          </Reveal>
         </div>
       </section>
 
       {/* ── Backtest Feature Section ────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          <div>
+          <Reveal>
             <h2 className="text-3xl font-bold mb-4">{t("landing.backtestTitle")}</h2>
             <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.backtestSub")}</p>
             <div className="space-y-4 mb-6">
@@ -650,11 +767,12 @@ export default function LandingPage() {
               ))}
             </div>
             <p className={`text-xs ${dimText}`}>{t("landing.backtestNote")}</p>
-          </div>
+          </Reveal>
           {/* Chart mock — candlesticks + SL/TP lines + replay control. Designed
               to read at a glance: an uptrend pattern, an entry on the breakout
               candle, an exit near the TP. Area gradient under the close line
               gives it the "real chart" feel without busy axes. */}
+          <Reveal delay={0.12}>
           <div className={`rounded-2xl border p-4 ${storyCard}`}>
             {/* Header */}
             <div className="flex items-center justify-between mb-3">
@@ -724,16 +842,22 @@ export default function LandingPage() {
                 { x: 245, openY: 80,  closeY: 72,  highY: 68,  lowY: 84 },
                 { x: 270, openY: 72,  closeY: 60,  highY: 55,  lowY: 76 },
                 { x: 295, openY: 60,  closeY: 48,  highY: 42,  lowY: 64 },
-              ].map((c) => {
+              ].map((c, ci) => {
                 const up = c.closeY < c.openY;
                 const fill = up ? (dark ? "rgb(74 222 128)" : "rgb(34 197 94)") : (dark ? "rgb(248 113 113)" : "rgb(239 68 68)");
                 const bodyTop = Math.min(c.openY, c.closeY);
                 const bodyH = Math.abs(c.openY - c.closeY) || 1;
                 return (
-                  <g key={c.x}>
+                  <m.g
+                    key={c.x}
+                    initial={{ opacity: 0 }}
+                    whileInView={{ opacity: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.25, delay: 0.3 + ci * 0.06 }}
+                  >
                     <line x1={c.x} y1={c.highY} x2={c.x} y2={c.lowY} stroke={fill} strokeWidth="1" />
                     <rect x={c.x - 5} y={bodyTop} width="10" height={bodyH} fill={fill} rx="0.5" />
-                  </g>
+                  </m.g>
                 );
               })}
 
@@ -789,38 +913,45 @@ export default function LandingPage() {
               </div>
             </div>
           </div>
+          </Reveal>
         </div>
       </section>
 
       {/* ── AI Feature Section ──────────────────────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          <div>
+          <Reveal>
             <h2 className="text-3xl font-bold mb-4">{t("landing.aiTitle")}</h2>
             <p className={`${mutedText} leading-relaxed mb-6`}>{t("landing.aiSub")}</p>
             <div className="space-y-4 mb-6">
               {[t("landing.aiBenefit1"), t("landing.aiBenefit2"), t("landing.aiBenefit3")].map((b, i) => (
                 <div key={i} className="flex gap-3">
-                  <Sparkles size={16} className="text-violet-400 shrink-0 mt-1" />
+                  <IconAI size={16} className="shrink-0 mt-1" />
                   <p className={`text-sm ${featureText} leading-relaxed`}>{b}</p>
                 </div>
               ))}
             </div>
             <p className={`text-xs ${dimText}`}>{t("landing.aiNote")}</p>
-          </div>
+          </Reveal>
           <div className="space-y-3">
+            <Reveal delay={0.1}>
             <div className={`flex gap-3 p-4 rounded-xl border ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
-              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <IconAI size={16} className="shrink-0 mt-0.5" />
               <p className="text-sm leading-relaxed">{t("landing.aiInsight1")}</p>
             </div>
+            </Reveal>
+            <Reveal delay={0.2}>
             <div className={`flex gap-3 p-4 rounded-xl border ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
-              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <IconAI size={16} className="shrink-0 mt-0.5" />
               <p className="text-sm leading-relaxed">{t("landing.aiInsight2")}</p>
             </div>
+            </Reveal>
+            <Reveal delay={0.3}>
             <div className={`flex gap-3 p-4 rounded-xl border blur-[4px] opacity-40 ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
-              <Sparkles size={16} className="text-violet-400 shrink-0 mt-0.5" />
+              <IconAI size={16} className="shrink-0 mt-0.5" />
               <p className="text-sm leading-relaxed">{t("landing.aiInsight3")}</p>
             </div>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -828,42 +959,55 @@ export default function LandingPage() {
       {/* ── Demo CTA ─────────────────────────────────────────────────────── */}
       <section className={`py-16 px-6 ${sectionBg}`}>
         <div id="features" className="-mt-32 pt-32" />
-        <div className="max-w-3xl mx-auto text-center">
+        <Reveal className="max-w-3xl mx-auto text-center">
           <h2 className="text-2xl font-bold mb-2">{t("landing.demoCta")}</h2>
           <p className={`${mutedText} mb-6`}>{t("landing.demoCtaSub")}</p>
           <button
             onClick={demoLogin}
-            className="inline-flex items-center gap-2 px-8 py-3.5 bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 rounded-xl text-base font-semibold text-white transition-colors"
+            className="dt-gradient-pan inline-flex items-center gap-2 px-8 py-3.5 [background-image:linear-gradient(90deg,#2563eb,#7c3aed,#2563eb)] hover:brightness-110 rounded-xl text-base font-semibold text-white transition-[filter]"
           >
             {t("landing.demoCtaBtn")}
           </button>
-        </div>
+        </Reveal>
       </section>
 
       {/* ── Features grid (4 primary + 4 compact) ─────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
+          <Reveal className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.featuresTitle")}</h2>
             <p className={`${mutedText} max-w-xl mx-auto`}>{t("landing.featuresSub")}</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-6 mb-8">
-            {PRIMARY_FEATURES.map((f) => (
-              <div key={f.title} className={`p-6 rounded-2xl border ${cardBg} transition-colors`}>
-                <div className={`w-10 h-10 rounded-xl ${cardIcon} flex items-center justify-center mb-4`}>
-                  <f.icon size={20} className="text-blue-400" />
+          </Reveal>
+          {/* Bento: AI card spans 2 columns, the rest fill 1 each (2-1 / 1-1-1) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mb-8">
+            {PRIMARY_FEATURES.map((f, i) => (
+              <Reveal key={f.title} delay={i * 0.06} className={f.featured ? "md:col-span-2" : ""}>
+                <div
+                  className={`group h-full p-6 rounded-2xl border transition-all duration-300 hover:-translate-y-1 ${
+                    f.featured
+                      ? dark
+                        ? "bg-gradient-to-br from-violet-500/[0.12] via-blue-500/[0.06] to-transparent border-violet-400/20 hover:border-violet-400/40"
+                        : "bg-gradient-to-br from-violet-50 via-blue-50/50 to-white border-violet-200 hover:border-violet-300 shadow-sm"
+                      : cardBg
+                  }`}
+                >
+                  <div className={`w-10 h-10 rounded-xl ${f.featured ? (dark ? "bg-violet-500/15" : "bg-violet-100/80") : cardIcon} flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110`}>
+                    <f.icon size={22} />
+                  </div>
+                  <h3 className="font-semibold mb-2">{f.title}</h3>
+                  <p className={`text-sm ${mutedText} leading-relaxed`}>{f.desc}</p>
                 </div>
-                <h3 className="font-semibold mb-2">{f.title}</h3>
-                <p className={`text-sm ${mutedText} leading-relaxed`}>{f.desc}</p>
-              </div>
+              </Reveal>
             ))}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-            {SECONDARY_FEATURES.map((f) => (
-              <div key={f.title} className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${cardBg} transition-colors`}>
-                <f.icon size={16} className="text-blue-400 shrink-0" />
-                <span className={`text-sm ${mutedText}`}>{f.title}</span>
-              </div>
+            {SECONDARY_FEATURES.map((f, i) => (
+              <Reveal key={f.title} delay={0.1 + i * 0.05}>
+                <div className={`h-full flex items-center gap-3 px-4 py-3 rounded-xl border ${cardBg} transition-all duration-300 hover:-translate-y-0.5`}>
+                  <f.icon size={18} className="shrink-0" />
+                  <span className={`text-sm ${mutedText}`}>{f.title}</span>
+                </div>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -872,13 +1016,14 @@ export default function LandingPage() {
       {/* ── Pricing ────────────────────────────────────────────────────────── */}
       <section id="pricing" className="py-20 px-6">
         <div className="max-w-5xl mx-auto">
-          <div className="text-center mb-16">
+          <Reveal className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
             <p className={mutedText}>{t("landing.pricingSub")}</p>
-          </div>
+          </Reveal>
           <div className="grid md:grid-cols-2 gap-6 max-w-3xl mx-auto">
             {/* Free */}
-            <div className={`rounded-2xl p-5 sm:p-8 border ${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`}>
+            <Reveal>
+            <div className={`h-full rounded-2xl p-5 sm:p-8 border ${dark ? "bg-white/[0.02] border-white/5" : "bg-white border-gray-200 shadow-sm"}`}>
               <h3 className="text-lg font-semibold mb-1">{t("landing.planFree")}</h3>
               <p className={`text-sm ${mutedText} mb-4`}>{t("landing.descFree")}</p>
               <div className="flex items-baseline gap-1 mb-6">
@@ -897,12 +1042,18 @@ export default function LandingPage() {
                 ))}
               </ul>
             </div>
+            </Reveal>
 
-            {/* Premium */}
-            <div className="rounded-2xl p-5 sm:p-8 border bg-gradient-to-b from-blue-500/10 to-violet-500/5 border-blue-500/30 relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
-                {t("landing.mostPopular")}
-              </div>
+            {/* Premium — animated conic border ring (badge sits outside the
+                overflow-hidden wrapper so it doesn't get clipped) */}
+            <Reveal delay={0.1} className="relative">
+            <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1 bg-blue-600 rounded-full text-xs font-medium text-white">
+              {t("landing.mostPopular")}
+            </div>
+            <div className="relative h-full rounded-2xl p-px overflow-hidden">
+              <div aria-hidden className="dt-border-spin absolute inset-[-100%] [background:conic-gradient(from_0deg,transparent_0deg,#3b82f6_55deg,#8b5cf6_110deg,transparent_165deg)]" />
+              <div aria-hidden className={`absolute inset-px rounded-[15px] ${dark ? "bg-[#0c0c14]" : "bg-white"}`} />
+              <div className="relative h-full rounded-[15px] p-5 sm:p-8 bg-gradient-to-b from-blue-500/10 to-violet-500/5">
               <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">
                 <Crown size={18} className="text-violet-400" />
                 {t("landing.planPremium")}
@@ -920,8 +1071,19 @@ export default function LandingPage() {
                 ))}
               </div>
 
-              <div className="flex items-baseline gap-1 mb-1">
-                <span className="text-4xl font-bold">{premiumPrice}</span>
+              <div className="flex items-baseline gap-1 mb-1 min-h-10">
+                <AnimatePresence mode="wait" initial={false}>
+                  <m.span
+                    key={billingPeriod}
+                    initial={{ y: 10, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: -10, opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="text-4xl font-bold inline-block"
+                  >
+                    {premiumPrice}
+                  </m.span>
+                </AnimatePresence>
                 <span className={`${dimText} text-sm`}>{premiumPeriod}</span>
               </div>
               {premiumSub && <p className="text-xs text-green-400 mb-5">{premiumSub}</p>}
@@ -938,7 +1100,9 @@ export default function LandingPage() {
                   </li>
                 ))}
               </ul>
+              </div>
             </div>
+            </Reveal>
           </div>
           <p className={`text-xs ${dimText} text-center mt-6`}>{t("landing.paymentNote")}</p>
         </div>
@@ -947,21 +1111,36 @@ export default function LandingPage() {
       {/* ── FAQ ─────────────────────────────────────────────────────────────── */}
       <section id="faq" className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
+          <Reveal>
+            <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.faqTitle")}</h2>
+          </Reveal>
           <div className="space-y-3">
             {FAQ.map((f, i) => (
-              <div key={i} className={`border ${faqBorder} rounded-xl overflow-hidden`}>
+              <Reveal key={i} delay={Math.min(i * 0.04, 0.3)}>
+              <div className={`border ${faqBorder} rounded-xl overflow-hidden`}>
                 <button
                   onClick={() => setOpenFaq(openFaq === i ? null : i)}
                   className={`w-full px-6 py-4 flex items-center justify-between text-left ${faqHover} transition-colors`}
                 >
                   <span className="font-medium text-sm">{f.q}</span>
-                  <ChevronRight size={16} className={`${dimText} transition-transform ${openFaq === i ? "rotate-90" : ""}`} />
+                  <ChevronRight size={16} className={`${dimText} transition-transform duration-200 ${openFaq === i ? "rotate-90" : ""}`} />
                 </button>
-                {openFaq === i && (
-                  <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
-                )}
+                <AnimatePresence initial={false}>
+                  {openFaq === i && (
+                    <m.div
+                      key="content"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.28, ease: "easeInOut" }}
+                      className="overflow-hidden"
+                    >
+                      <div className={`px-6 pb-4 text-sm ${mutedText} leading-relaxed`}>{f.a}</div>
+                    </m.div>
+                  )}
+                </AnimatePresence>
               </div>
+              </Reveal>
             ))}
           </div>
         </div>
@@ -969,7 +1148,7 @@ export default function LandingPage() {
 
       {/* ── Final CTA ──────────────────────────────────────────────────────── */}
       <section className={`py-20 px-6 ${sectionBg}`}>
-        <div className="max-w-3xl mx-auto text-center">
+        <Reveal className="max-w-3xl mx-auto text-center">
           <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.ctaTitle")}</h2>
           <p className={`${mutedText} mb-8`}>{t("landing.ctaSub")}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -980,7 +1159,7 @@ export default function LandingPage() {
               {t("landing.tryDemo")}
             </button>
           </div>
-        </div>
+        </Reveal>
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────────────────── */}
@@ -1015,6 +1194,24 @@ export default function LandingPage() {
         </div>
       </footer>
 
+      {/* ── Back to top (appears after 600px of scroll) ─────────────────── */}
+      <AnimatePresence>
+        {showTop && (
+          <m.button
+            key="totop"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className={`fixed bottom-4 right-4 z-50 p-2.5 rounded-full border backdrop-blur-md ${dark ? "border-white/10 bg-black/60 hover:bg-white/10 text-gray-300" : "border-gray-300 bg-white/80 hover:bg-gray-100 text-gray-600"} transition-colors`}
+            aria-label={lang === "ru" ? "Наверх" : "Back to top"}
+          >
+            <ChevronUp size={16} />
+          </m.button>
+        )}
+      </AnimatePresence>
+
       {/* ── Fixed bottom-left theme toggle ──────────────────────────────── */}
       <div className="fixed bottom-4 left-4 z-50">
         <button
@@ -1026,5 +1223,7 @@ export default function LandingPage() {
         </button>
       </div>
     </div>
+    </MotionConfig>
+    </LazyMotion>
   );
 }

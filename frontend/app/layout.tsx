@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import "./globals.css";
 import QueryProvider from "@/providers/QueryProvider";
 import Script from "next/script";
-import { Geist } from "next/font/google";
+import { Onest } from "next/font/google";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+// Onest ships native Cyrillic — Geist had latin only, so all Russian text
+// (the primary locale) was silently falling back to the system font.
+const onest = Onest({subsets:['latin','cyrillic'],variable:'--font-sans'});
 
 const siteTitle = "DnevnikTrade — Дневник трейдера и журнал сделок с AI-анализом";
 const siteDescription = "Дневник трейдера и журнал сделок с AI-анализом. Импорт из любого брокера, автоматическая оценка сетапов, аналитика по эмоциям и правилам. Бесплатный план навсегда.";
@@ -51,7 +53,7 @@ const siteJsonLd = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={cn("font-sans", geist.variable)} suppressHydrationWarning>
+    <html lang="ru" className={cn("font-sans", onest.variable)} suppressHydrationWarning>
       <head>
         {/* Apply saved theme before first paint to avoid flash */}
         <script dangerouslySetInnerHTML={{ __html: `

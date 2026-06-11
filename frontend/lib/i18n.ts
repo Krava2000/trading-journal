@@ -1351,6 +1351,14 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.lightMode": "Светлая тема",
     "landing.darkMode": "Тёмная тема",
     "landing.navBlog": "Блог",
+    "landing.howTitle": "Как это работает",
+    "landing.howSub": "От подключения до первых выводов — несколько минут.",
+    "landing.how1Title": "Подключите счёт",
+    "landing.how1Desc": "MetaTrader 5, cTrader, Bybit или Binance — синхронизация в один клик. Или загрузите CSV/XLSX из любого брокера.",
+    "landing.how2Title": "Сделки подтянутся сами",
+    "landing.how2Desc": "История, комиссии, SL/TP уже на месте. Отметьте сетапы, эмоции и правила в пару кликов.",
+    "landing.how3Title": "Смотрите, что работает",
+    "landing.how3Desc": "Аналитика и ИИ показывают, какие паттерны приносят деньги, а какие сливают счёт.",
 
     // Blog
     "blog.title": "Блог DnevnikTrade",
@@ -3112,6 +3120,14 @@ export const translations: Record<Lang, Record<string, string>> = {
     "landing.lightMode": "Light mode",
     "landing.darkMode": "Dark mode",
     "landing.navBlog": "Blog",
+    "landing.howTitle": "How it works",
+    "landing.howSub": "From connection to first insights in minutes.",
+    "landing.how1Title": "Connect your account",
+    "landing.how1Desc": "MetaTrader 5, cTrader, Bybit or Binance — one-click sync. Or upload a CSV/XLSX from any broker.",
+    "landing.how2Title": "Trades sync automatically",
+    "landing.how2Desc": "History, fees, SL/TP — already in place. Tag setups, emotions and rules in a couple of clicks.",
+    "landing.how3Title": "See what works",
+    "landing.how3Desc": "Analytics and AI show which patterns make money and which drain your account.",
 
     // Blog
     "blog.title": "DnevnikTrade Blog",
