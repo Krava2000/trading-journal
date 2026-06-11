@@ -630,7 +630,8 @@ function DurationPerfChart({ accountId, symbol, breakevenThreshold, minPnl, maxP
           <YAxis dataKey="pnl" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false}
             tickFormatter={(v) => `${currSym}${v}`} />
           <Tooltip {...tt} formatter={(v: unknown, name: unknown) =>
-            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`${currSym}${Number(v).toFixed(2)}`, "P&L"]} />
+            // Data is converted upstream — separators only, no re-convert here
+            String(name) === "duration" ? [formatDuration(Number(v)), "Duration"] : [`${currSym}${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, "P&L"]} />
           <Scatter data={durationPerf.filter((d: { win: boolean }) => d.win)} fill="#22c55e" opacity={0.7} r={3} />
           <Scatter data={durationPerf.filter((d: { win: boolean }) => !d.win)} fill="#ef4444" opacity={0.7} r={3} />
         </ScatterChart>
@@ -1076,7 +1077,7 @@ function ComboTab({
 function AnalyticsPageContent() {
   const t = useT();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
-  const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const fmt = (n: number) => fmtCurrency(n);
   const [tab, setTab] = useState<Tab>("overview");
   const filter = useDateAccountFilter();
@@ -1214,9 +1215,9 @@ function AnalyticsPageContent() {
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
                 { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
                 { label: t("analytics.profitFactor"), value: a?.profit_factor ?? "—" },
-                { label: t("overview.totalPnl"), value: a ? `${currSym}${convert(a.total_profit_loss).toFixed(2)}` : "—" },
+                { label: t("overview.totalPnl"), value: a ? fmtAbs(a.total_profit_loss) : "—" },
                 { label: t("analytics.avgRR"), value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
-                { label: t("analytics.avgWin"), value: a ? `${currSym}${convert(a.avg_profit).toFixed(2)}` : "—" },
+                { label: t("analytics.avgWin"), value: a ? fmtAbs(a.avg_profit) : "—" },
               ].map(({ label, value }) => (
                 <Card key={label} className="text-center py-3">
                   <CardContent className="p-0">
@@ -1286,7 +1287,7 @@ function AnalyticsPageContent() {
                             return (
                               <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                                 <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
-                                <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {currSym}{convert(val).toFixed(2)}</p>
+                                <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {fmtAbs(val)}</p>
                               </div>
                             );
                           }} />
@@ -1389,7 +1390,7 @@ function AnalyticsPageContent() {
                               <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                                 <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
                                 {wr != null && <p style={{ color: winBg(wr), margin: 0 }}>{t("analytics.wrTooltipLabel")}: {wr}%</p>}
-                                {pnl != null && <p style={{ color: pnl >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L: {currSym}{convert(pnl).toFixed(2)}</p>}
+                                {pnl != null && <p style={{ color: pnl >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L: {fmtAbs(pnl)}</p>}
                               </div>
                             );
                           }}

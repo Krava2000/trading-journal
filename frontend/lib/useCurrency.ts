@@ -5,6 +5,11 @@ import api from "./api";
 
 const SYMBOLS: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 
+// en-US grouping ("14,621.08") matches the number style used across the
+// landing and blog; explicit locale keeps SSR and client output identical.
+const fmtNum = (v: number, decimals: number): string =>
+  v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+
 export function useExchangeRates() {
   return useQuery({
     queryKey: ["exchange-rates"],
@@ -32,13 +37,13 @@ export function useCurrency() {
   const format = useCallback((amount: number, sourceCurrency?: string | null, decimals = 2): string => {
     const val = convert(amount, sourceCurrency);
     const sign = val >= 0 ? "+" : "-";
-    return `${sign}${symbol}${Math.abs(val).toFixed(decimals)}`;
+    return `${sign}${symbol}${fmtNum(Math.abs(val), decimals)}`;
   }, [convert, symbol]);
 
   /** Format without sign */
   const formatNoSign = useCallback((amount: number, sourceCurrency?: string | null, decimals = 2): string => {
     const val = convert(amount, sourceCurrency);
-    return `${symbol}${val.toFixed(decimals)}`;
+    return `${symbol}${fmtNum(val, decimals)}`;
   }, [convert, symbol]);
 
   return { currency: displayCurrency, symbol, convert, format, formatNoSign, rates };

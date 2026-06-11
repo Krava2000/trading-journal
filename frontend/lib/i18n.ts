@@ -87,6 +87,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.today": "Сегодня",
     "overview.thisWeek": "Эта неделя",
     "overview.currentStreak": "Текущая серия",
+    "overview.streakWin": "приб.",
+    "overview.streakLoss": "убыт.",
     "overview.wins": "побед",
     "overview.losses": "поражений",
     "overview.max": "Макс",
@@ -116,7 +118,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.timePerformance": "Торговля по времени",
     "overview.tradeDuration": "Продолжительность сделок",
     "overview.openPositions": "Открытые позиции",
-    "overview.dayWinPct": "Дни в плюс %",
+    "overview.dayWinPct": "Дни в плюс",
     "overview.avgWinLoss": "Средняя прибыль/убыток",
 
     // Trades page
@@ -418,7 +420,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Calendar
     "calendar.title": "Календарь",
-    "calendar.monthlyStats": "Месячная статистика:",
+    "calendar.monthlyStats": "Месячная статистика",
     "calendar.week": "Нед.",
     "calendar.days": "дн.",
     "calendar.thisMonth": "Этот месяц",
@@ -1860,6 +1862,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.today": "Today",
     "overview.thisWeek": "This week",
     "overview.currentStreak": "Current streak",
+    "overview.streakWin": "W",
+    "overview.streakLoss": "L",
     "overview.wins": "wins",
     "overview.losses": "losses",
     "overview.max": "Max",
@@ -1889,7 +1893,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "overview.timePerformance": "Trade time performance",
     "overview.tradeDuration": "Trade duration performance",
     "overview.openPositions": "Open positions",
-    "overview.dayWinPct": "Day Win %",
+    "overview.dayWinPct": "Day Win Rate",
     "overview.avgWinLoss": "Avg Win/Loss",
 
     // Trades page

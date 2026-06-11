@@ -177,19 +177,26 @@ export default function DashboardPage() {
           { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
           { label: t("overview.profitFactor"), value: a ? a.profit_factor.toFixed(2) : "—", positive: a ? a.profit_factor >= 1 : undefined },
           { label: t("overview.dayWinPct"), value: `${dayWinPct}%`, positive: Number(dayWinPct) >= 50 },
-          { label: t("overview.avgWinLoss"), value: a ? `${convert(a.avg_profit).toFixed(2)} / ${convert(a.avg_loss).toFixed(2)}` : "—" },
-          { label: t("overview.today"), value: fmt(todayPnl), sub: `${todayCount} ${t("overview.trades")}`, positive: todayPnl >= 0 },
-          { label: t("overview.thisWeek"), value: fmt(weekPnl), sub: `${weekCount} ${t("overview.trades")}`, positive: weekPnl >= 0 },
+          { label: t("overview.avgWinLoss"), value: a ? (
+            <>
+              <span className="text-green-400">{fmt(a.avg_profit)}</span>
+              <span className="text-muted-foreground font-normal"> / </span>
+              <span className="text-red-400">{fmt(a.avg_loss)}</span>
+            </>
+          ) : "—" },
+          // Zero-trade days/weeks stay neutral — a green +$0.00 reads as profit
+          { label: t("overview.today"), value: fmt(todayPnl), sub: `${todayCount} ${t("overview.trades")}`, positive: todayCount > 0 ? todayPnl >= 0 : undefined },
+          { label: t("overview.thisWeek"), value: fmt(weekPnl), sub: `${weekCount} ${t("overview.trades")}`, positive: weekCount > 0 ? weekPnl >= 0 : undefined },
           {
             label: t("overview.currentStreak"),
-            value: streaks ? `${Math.abs(streaks.current_streak)} ${streaks.is_current_win ? "W" : "L"}` : "—",
+            value: streaks ? `${Math.abs(streaks.current_streak)} ${streaks.is_current_win ? t("overview.streakWin") : t("overview.streakLoss")}` : "—",
             positive: streaks?.is_current_win,
           },
         ].map(({ label, value, sub, positive, pct }) => (
           <Card key={label}>
             <CardContent className="p-3">
               <p className="text-[10px] text-muted-foreground mb-1 truncate">{label}</p>
-              <p className={`text-base font-bold leading-tight ${positive === true ? "text-green-400" : positive === false ? "text-red-400" : ""}`}>
+              <p className={`text-base font-bold leading-tight tabular-nums ${positive === true ? "text-green-400" : positive === false ? "text-red-400" : ""}`}>
                 {value}
               </p>
               {sub && <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
@@ -243,8 +250,9 @@ export default function DashboardPage() {
                 <div key={tr.id} onClick={() => setEditTrade(tr)}
                   className="flex items-center text-xs py-2 cursor-pointer hover:bg-muted/50 rounded px-2 -mx-1 transition-colors">
                   <span className="text-muted-foreground w-20 shrink-0">{tr.close_time ? fmtTradeTime(tr, "dd.MM.yy", "close") : "—"}</span>
-                  <span className="font-medium flex-1 truncate">{tr.symbol}</span>
-                  <span className={`font-semibold shrink-0 ${
+                  {/* Hide broker feed suffixes (.raw, .pro, …) — full name in the tooltip */}
+                  <span className="font-medium flex-1 truncate" title={tr.symbol}>{tr.symbol.replace(/\.[a-z0-9]{1,6}$/i, "")}</span>
+                  <span className={`font-semibold shrink-0 tabular-nums ${
                     tr.net_pnl == null ? "text-muted-foreground" : tr.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                   }`}>
                     {tr.net_pnl != null ? fmtAbs(tr.net_pnl, tr.currency) : "—"}
