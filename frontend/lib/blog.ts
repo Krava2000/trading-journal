@@ -13,6 +13,10 @@ export interface BlogPost {
   keywords: string[];
   relatedPosts: string[];
   tldr?: string;
+  /** Publication date, ISO YYYY-MM-DD (from frontmatter) */
+  date?: string;
+  /** Last content update, ISO YYYY-MM-DD (from frontmatter) */
+  updated?: string;
   content: string;
   faqs: FaqItem[];
 }
@@ -43,6 +47,14 @@ const POST_ORDER: string[] = [
   "eksport-sdelok-iz-mt5",
   "kak-vesti-torgovyj-dnevnik",
 ];
+
+// gray-matter parses unquoted YAML dates as Date objects — normalize both
+// shapes to a plain ISO YYYY-MM-DD string.
+function normalizeDate(v: unknown): string | undefined {
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === "string" && v.trim()) return v.trim().slice(0, 10);
+  return undefined;
+}
 
 function stripMarkdown(s: string): string {
   return s
@@ -101,6 +113,8 @@ export function getAllPosts(): Omit<BlogPost, "content" | "faqs">[] {
         keywords: data.keywords ?? [],
         relatedPosts: data.relatedPosts ?? [],
         tldr: data.tldr ?? undefined,
+        date: normalizeDate(data.date),
+        updated: normalizeDate(data.updated),
       };
     })
     .filter(Boolean) as Omit<BlogPost, "content" | "faqs">[];
@@ -120,6 +134,8 @@ export function getPostBySlug(slug: string): BlogPost | null {
     keywords: data.keywords ?? [],
     relatedPosts: data.relatedPosts ?? [],
     tldr: data.tldr ?? undefined,
+    date: normalizeDate(data.date),
+    updated: normalizeDate(data.updated),
     content,
     faqs: extractFaqs(content),
   };

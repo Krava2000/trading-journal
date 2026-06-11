@@ -11,7 +11,10 @@ export const metadata: Metadata = {
   title,
   description,
   keywords: ["блог о трейдинге", "торговый дневник", "журнал сделок", "аналитика трейдинга", "дисциплина в трейдинге"],
-  alternates: { canonical: url },
+  alternates: {
+    canonical: url,
+    types: { "application/rss+xml": `${url}/rss.xml` },
+  },
   openGraph: {
     title,
     description,

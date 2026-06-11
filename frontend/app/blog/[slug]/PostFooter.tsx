@@ -11,6 +11,7 @@ interface RelatedPost {
   description: string;
   category: string;
   readingTime: number;
+  date?: string;
 }
 
 export default function PostFooter({ relatedPosts }: { relatedPosts: RelatedPost[] }) {
@@ -19,10 +20,10 @@ export default function PostFooter({ relatedPosts }: { relatedPosts: RelatedPost
   return (
     <>
       {/* CTA */}
-      <div className="mt-16 rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center">
+      <div className="mt-16 rounded-2xl border p-8 text-center border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/[0.02] dark:shadow-none">
         <h3 className="text-xl font-bold mb-3">{t("blog.ctaTitle")}</h3>
-        <p className="text-sm text-gray-400 max-w-md mx-auto">{t("blog.ctaText1")}</p>
-        <p className="text-sm text-gray-400 mb-6 max-w-md mx-auto">{t("blog.ctaText2")}</p>
+        <p className="text-sm text-gray-600 dark:text-gray-400 max-w-md mx-auto">{t("blog.ctaText1")}</p>
+        <p className="text-sm text-gray-600 dark:text-gray-400 mb-6 max-w-md mx-auto">{t("blog.ctaText2")}</p>
         <Link
           href="/register"
           className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-sm font-semibold text-white transition-colors"

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Sun, Moon, Menu, X } from "lucide-react";
+import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -47,6 +48,8 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
   };
 
   return (
+    <LazyMotion features={domAnimation} strict>
+    <MotionConfig reducedMotion="user">
     <div className={`min-h-screen flex flex-col ${bg}`}>
       {/* Nav */}
       <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
@@ -141,5 +144,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
         </button>
       </div>
     </div>
+    </MotionConfig>
+    </LazyMotion>
   );
 }

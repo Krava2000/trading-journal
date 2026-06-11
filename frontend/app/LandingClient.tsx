@@ -3,7 +3,8 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Target, ChevronRight, ChevronUp, Check, Menu, X, Sun, Moon, Crown, Play } from "lucide-react";
 import type { ComponentType } from "react";
-import { AnimatePresence, LazyMotion, m, MotionConfig, domAnimation, useScroll, useSpring } from "motion/react";
+import { AnimatePresence, LazyMotion, m, MotionConfig, domAnimation } from "motion/react";
+import ReadingProgress from "@/components/ReadingProgress";
 import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
@@ -29,9 +30,7 @@ export default function LandingPage() {
     document.documentElement.classList.toggle("light", !dark);
   }, [dark]);
 
-  // Scroll progress bar + back-to-top visibility
-  const { scrollYProgress } = useScroll();
-  const progressX = useSpring(scrollYProgress, { stiffness: 220, damping: 36 });
+  // Back-to-top visibility (progress bar itself is <ReadingProgress />)
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 600);
@@ -144,11 +143,7 @@ export default function LandingPage() {
     <LazyMotion features={domAnimation} strict>
     <MotionConfig reducedMotion="user">
     <div className={`min-h-screen ${bg}`}>
-      {/* ── Scroll progress bar ─────────────────────────────────────────── */}
-      <m.div
-        style={{ scaleX: progressX }}
-        className="fixed top-0 left-0 right-0 h-[2px] origin-left z-[60] bg-gradient-to-r from-blue-500 to-violet-500"
-      />
+      <ReadingProgress />
       {/* ── Nav ─────────────────────────────────────────────────────────────── */}
       <nav className={`fixed top-0 w-full z-50 ${navBg} backdrop-blur-xl border-b ${navBorder}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
