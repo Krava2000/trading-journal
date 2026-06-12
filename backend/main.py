@@ -5,6 +5,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError, InterfaceError
@@ -141,8 +142,10 @@ class SlidingSessionMiddleware(BaseHTTPMiddleware):
                 now = datetime.now(timezone.utc).timestamp()
                 half = (exp - iat) / 2
                 # Refresh if past half lifetime — but never re-mint a token that a
-                # password change has already invalidated.
-                if now > iat + half and _sliding_refresh_allowed(payload):
+                # password change has already invalidated. The validity check does
+                # a blocking DB query, so run it off the event loop (this
+                # middleware wraps EVERY request on the single worker).
+                if now > iat + half and await run_in_threadpool(_sliding_refresh_allowed, payload):
                     new_token = create_access_token({"sub": payload["sub"]})
                     response.set_cookie(
                         key=COOKIE_NAME, value=new_token,
@@ -285,7 +288,15 @@ def serve_upload(
 
     if not safe_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(safe_path)
+    # Upload filenames are immutable UUIDs, so the bytes at a path never change.
+    # Let the browser cache aggressively — repeat views of a journal/trade image
+    # then hit zero requests (and zero ownership DB queries) instead of
+    # re-fetching through Python's threadpool every render. `private` because the
+    # file is per-user authorized and must not land in a shared/CDN cache.
+    return FileResponse(
+        safe_path,
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
 
 @app.get("/")
 def root():
@@ -294,12 +305,21 @@ def root():
 # ── Exchange rates (cached 24h) ──────────────────────────────────────────────
 import time as _time
 
-_rates_cache: dict = {"rates": {"USD": 1, "EUR": 0.92, "GBP": 0.78}, "ts": 0}
+_rates_cache: dict = {"rates": {"USD": 1, "EUR": 0.92, "GBP": 0.78}, "ts": 0, "last_attempt": 0}
+
+# Don't hammer the upstream when it's down: after a failed/successful attempt,
+# wait at least this long before trying again. Without it, every request during
+# an upstream outage opens a fresh 5s outbound call (useCurrency feeds every
+# dashboard page), stalling them all behind a dead endpoint.
+_RATES_RETRY_COOLDOWN = 300  # 5 min
 
 @app.get("/api/exchange-rates")
 async def exchange_rates():
     now = _time.time()
-    if now - _rates_cache["ts"] > 86400:  # 24h
+    stale = now - _rates_cache["ts"] > 86400  # 24h
+    recently_tried = now - _rates_cache["last_attempt"] < _RATES_RETRY_COOLDOWN
+    if stale and not recently_tried:
+        _rates_cache["last_attempt"] = now
         try:
             import httpx
             async with httpx.AsyncClient(timeout=5) as client:
@@ -314,5 +334,5 @@ async def exchange_rates():
                     }
                     _rates_cache["ts"] = now
         except Exception:
-            pass  # use cached/fallback rates
+            pass  # use cached/fallback rates; cooldown prevents a retry storm
     return _rates_cache["rates"]

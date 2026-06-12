@@ -1,4 +1,5 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Header, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from ..auth import get_user_from_token, COOKIE_NAME
 from ..ws_manager import manager
 
@@ -22,7 +23,8 @@ async def websocket_endpoint(websocket: WebSocket, token: str = ""):
         await websocket.close(code=1008)
         return
 
-    user = get_user_from_token(jwt_token)
+    # get_user_from_token does a blocking DB query; keep it off the event loop.
+    user = await run_in_threadpool(get_user_from_token, jwt_token)
     if not user:
         await websocket.close(code=1008)
         return

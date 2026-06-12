@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -237,9 +238,15 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     except (stripe.error.SignatureVerificationError, ValueError):
         raise HTTPException(status_code=400, detail="Invalid signature")
 
-    event_type = event.type
-    data = event.data.object
+    # Handlers do blocking Stripe REST round-trips + DB work. The single uvicorn
+    # worker runs this async endpoint on the event loop, so dispatch off-loop to
+    # the threadpool — otherwise a slow Stripe call (or a renewal batch) freezes
+    # every other request and WS ping until it returns.
+    await run_in_threadpool(_dispatch_webhook_event, event.type, event.data.object, db)
+    return JSONResponse({"ok": True})
 
+
+def _dispatch_webhook_event(event_type: str, data, db: Session) -> None:
     if event_type == "checkout.session.completed":
         _handle_checkout_completed(data, db)
     elif event_type == "customer.subscription.updated":
@@ -254,8 +261,6 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         _handle_invoice_paid(data, db)
     elif event_type == "charge.refunded":
         _handle_charge_refunded(data, db)
-
-    return JSONResponse({"ok": True})
 
 
 def _find_user_by_customer(customer_id: str, db: Session) -> User | None:
