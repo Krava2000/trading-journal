@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import api from "./api";
 import { useMentorStore } from "@/store/mentor";
 import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
@@ -238,6 +238,9 @@ export function useTrades({
     queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
     staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
+    // Keep the previous page/sort/filter visible while the next loads, instead
+    // of flashing an empty table on every pagination/sort/month change.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -293,6 +296,9 @@ export function useAnalytics(accountId?: string, symbol?: string, fromDate?: str
     queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold, minPnl, maxPnl),
     queryFn: () => api.get<Analytics>(`/trades/analytics${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
+    // Keep prior charts visible while a month/filter change refetches, instead
+    // of collapsing every chart to empty for the round-trip.
+    placeholderData: keepPreviousData,
   });
 }
 

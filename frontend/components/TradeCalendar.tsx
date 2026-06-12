@@ -34,6 +34,9 @@ interface DayStats {
   tradeCount: number;
 }
 
+// Shared empty-day fallback array (stable identity, never mutated).
+const NO_TRADES: Trade[] = [];
+
 interface Props {
   trades: Trade[];
   accounts: Account[];
@@ -92,22 +95,34 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
     return map;
   }, [trades]);
 
+  // Precompute per-day stats once per (trades, currency) change. getDayStats is
+  // called 100+ times per render (grid + weeks×2 + month×2 + week detail);
+  // without this each call re-ran filter+reduce over that day's trades.
+  const dayStatsMap = useMemo(() => {
+    const m = new Map<string, Omit<DayStats, "date">>();
+    dayMap.forEach((dayTrades, key) => {
+      const closedTrades = dayTrades.filter((t) => t.profit_loss != null);
+      const pnl = closedTrades.reduce((sum, t) => sum + convert(tradePnL(t) ?? 0, t.currency), 0);
+      const wins = closedTrades.filter((t) => (tradePnL(t) ?? 0) > 0).length;
+      const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
+      m.set(key, { trades: dayTrades, pnl, winRate, tradeCount: dayTrades.length });
+    });
+    return m;
+  }, [dayMap, convert]);
+
+  const getDayStats = useCallback((date: Date): DayStats => {
+    const key = format(date, "yyyy-MM-dd");
+    const s = dayStatsMap.get(key);
+    if (s) return { date, ...s };
+    return { date, trades: NO_TRADES, pnl: 0, winRate: 0, tradeCount: 0 };
+  }, [dayStatsMap]);
+
   // Обновляем selectedDay когда trades меняются (после сохранения)
   useEffect(() => {
     if (selectedDay) {
       setSelectedDay(getDayStats(selectedDay.date));
     }
-  }, [dayMap]);
-
-  function getDayStats(date: Date): DayStats {
-    const key = format(date, "yyyy-MM-dd");
-    const dayTrades = dayMap.get(key) || [];
-    const closedTrades = dayTrades.filter((t) => t.profit_loss != null);
-    const pnl = closedTrades.reduce((sum, t) => sum + convert(tradePnL(t) ?? 0, t.currency), 0);
-    const wins = closedTrades.filter((t) => (tradePnL(t) ?? 0) > 0).length;
-    const winRate = closedTrades.length > 0 ? (wins / closedTrades.length) * 100 : 0;
-    return { date, trades: dayTrades, pnl, winRate, tradeCount: dayTrades.length };
-  }
+  }, [getDayStats]);
 
   // Дни для отображения в сетке
   const days = useMemo(() => {
@@ -126,7 +141,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
       result.push({ days: weekDays, pnl, tradingDays });
     }
     return result;
-  }, [days, currentMonth, dayMap]);
+  }, [days, currentMonth, getDayStats]);
 
   // Месячная статистика
   const monthStats = useMemo(() => {
@@ -134,7 +149,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
     const pnl = monthDays.reduce((sum, d) => sum + getDayStats(d).pnl, 0);
     const tradingDays = monthDays.filter((d) => getDayStats(d).tradeCount > 0).length;
     return { pnl, tradingDays };
-  }, [days, currentMonth, dayMap]);
+  }, [days, currentMonth, getDayStats]);
 
   function formatPnl(pnl: number) {
     if (Math.abs(pnl) >= 1000) return `${pnl >= 0 ? "" : "-"}${currSym}${(Math.abs(pnl) / 1000).toFixed(2)}K`;

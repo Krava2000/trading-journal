@@ -50,6 +50,14 @@ function useChartSizes() {
     }
   }, []);
 
+  // Live update during a resize drag: state only, NO localStorage write. The
+  // handle coalesces these to one per animation frame; persistence happens once
+  // on mouseup via setSize. Without this split every mousemove did a synchronous
+  // JSON.stringify + localStorage write (~60/sec).
+  const setSizeLive = useCallback((id: string, size: ChartSize) => {
+    setSizes((prev) => ({ ...prev, [id]: size }));
+  }, []);
+
   const setSize = useCallback((id: string, size: ChartSize) => {
     setSizes((prev) => {
       const next = { ...prev, [id]: size };
@@ -66,49 +74,61 @@ function useChartSizes() {
     });
   }, []);
 
-  return { sizes, setSize, resetSize };
+  return { sizes, setSize, setSizeLive, resetSize };
 }
 
 // ── Resizable wrapper ─────────────────────────────────────────────────────────
 
 function ResizableCard({
-  id, size, onResize, onReset, children,
+  id, size, onResize, onResizeLive, onReset, children,
 }: {
   id: string;
   size: ChartSize;
   onResize: (id: string, s: ChartSize) => void;
+  onResizeLive: (id: string, s: ChartSize) => void;
   onReset: (id: string) => void;
   children: React.ReactNode;
 }) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+
   const isCustom = size.width !== DEFAULTS[id]?.width || size.height !== DEFAULTS[id]?.height;
 
   function onMouseDown(e: React.MouseEvent) {
     e.preventDefault();
     const rect = containerRef.current!.getBoundingClientRect();
-    dragRef.current = {
+    const start = {
       x: e.clientX,
       y: e.clientY,
       w: size.width ?? rect.width,
       h: size.height,
     };
+    dragRef.current = start;
+    let latest: ChartSize = { width: start.w, height: start.h };
+    let rafId: number | null = null;
 
     function onMove(ev: MouseEvent) {
-      if (!dragRef.current) return;
-      const dw = ev.clientX - dragRef.current.x;
-      const dh = ev.clientY - dragRef.current.y;
-      onResize(id, {
-        width: Math.max(220, dragRef.current.w + dw),
-        height: Math.max(80, dragRef.current.h + dh),
-      });
+      latest = {
+        width: Math.max(220, start.w + (ev.clientX - start.x)),
+        height: Math.max(80, start.h + (ev.clientY - start.y)),
+      };
+      // Coalesce to one state update per frame (no localStorage write here).
+      if (rafId == null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          onResizeLive(id, latest);
+        });
+      }
     }
 
     function onUp() {
       dragRef.current = null;
+      if (rafId != null) cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      // Single persist on release.
+      onResize(id, latest);
     }
 
     window.addEventListener("mousemove", onMove);
@@ -159,12 +179,13 @@ function ResizableCard({
 // Module scope (NOT inside CalendarPage): a stable component identity so React
 // reconciles on each parent render instead of unmounting + remounting the whole
 // recharts subtree (expensive ResizeObserver re-measure + SVG re-layout).
-function ChartCard({ id, title, hasData, renderChart, renderExpanded, sizes, setSize, resetSize, expandedChart, setExpandedChart, noDataText }: {
+function ChartCard({ id, title, hasData, renderChart, renderExpanded, sizes, setSize, setSizeLive, resetSize, expandedChart, setExpandedChart, noDataText }: {
   id: string; title: string; hasData: boolean;
   renderChart: (h: number) => React.ReactNode;
   renderExpanded: () => React.ReactNode;
   sizes: SizesMap;
   setSize: (id: string, size: ChartSize) => void;
+  setSizeLive: (id: string, size: ChartSize) => void;
   resetSize: (id: string) => void;
   expandedChart: string | null;
   setExpandedChart: (v: string | null) => void;
@@ -172,7 +193,7 @@ function ChartCard({ id, title, hasData, renderChart, renderExpanded, sizes, set
 }) {
   const h = sizes[id]?.height ?? 160;
   return (
-    <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onReset={resetSize}>
+    <ResizableCard id={id} size={sizes[id] ?? DEFAULTS[id]} onResize={setSize} onResizeLive={setSizeLive} onReset={resetSize}>
       <CardContent className="p-4">
         <div className="flex items-center justify-between mb-3">
           <p className="text-xs font-semibold text-muted-foreground">{title}</p>
@@ -209,7 +230,7 @@ export default function CalendarPage() {
   const { data: accounts = [] } = useAccounts();
   const [activeTab, setActiveTab] = useState<"recent" | "open">("recent");
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
-  const { sizes, setSize, resetSize } = useChartSizes();
+  const { sizes, setSize, setSizeLive, resetSize } = useChartSizes();
 
   // Calendar month state is lifted here so the data fetch below can scope
   // trades to the visible month. Before this refactor the page loaded up to
@@ -340,11 +361,11 @@ export default function CalendarPage() {
         <ChartCard id="daily" title="Net daily P&L" hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)}
           renderExpanded={() => renderDailyPnl(400)}
-          sizes={sizes} setSize={setSize} resetSize={resetSize}
+          sizes={sizes} setSize={setSize} setSizeLive={setSizeLive} resetSize={resetSize}
           expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
         {/* Recent trades */}
-        <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onReset={resetSize}>
+        <ResizableCard id="recent" size={sizes.recent ?? DEFAULTS.recent} onResize={setSize} onResizeLive={setSizeLive} onReset={resetSize}>
           <CardContent className="p-4">
             <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "recent" | "open")}>
               <TabsList variant="line" className="mb-3">
@@ -374,7 +395,7 @@ export default function CalendarPage() {
         <ChartCard id="equity" title="Account balance" hasData={equityCurve.length > 0}
           renderChart={(h) => renderEquity(h)}
           renderExpanded={() => renderEquity(400)}
-          sizes={sizes} setSize={setSize} resetSize={resetSize}
+          sizes={sizes} setSize={setSize} setSizeLive={setSizeLive} resetSize={resetSize}
           expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
       </div>
 
@@ -394,13 +415,13 @@ export default function CalendarPage() {
           <ChartCard id="drawdown" title="Drawdown" hasData={drawdownData.length > 0}
             renderChart={(h) => renderDrawdown(h)}
             renderExpanded={() => renderDrawdown(400)}
-            sizes={sizes} setSize={setSize} resetSize={resetSize}
+            sizes={sizes} setSize={setSize} setSizeLive={setSizeLive} resetSize={resetSize}
             expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
           <ChartCard id="timeperf" title="Trade time performance" hasData={timePerf.length > 0}
             renderChart={(h) => renderTimePerf(h)}
             renderExpanded={() => renderTimePerf(400)}
-            sizes={sizes} setSize={setSize} resetSize={resetSize}
+            sizes={sizes} setSize={setSize} setSizeLive={setSizeLive} resetSize={resetSize}
             expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
         </div>
       </div>
