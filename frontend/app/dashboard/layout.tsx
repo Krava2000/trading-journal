@@ -7,7 +7,9 @@ import { useAuthStore, isDemoUser } from "@/store/auth";
 import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
-import { LayoutDashboard, TrendingUp, Wallet, LogOut, LogIn, BarChart2, CalendarDays, Layers, MonitorCheck, BookOpen, ShieldCheck, Target, Calculator, Sun, Moon, Palette, Check, Languages, HelpCircle, Info, X, Shield, Lock, CreditCard, Settings, GraduationCap, PanelLeftClose, PanelLeftOpen, Users, Sparkles, Mail, Handshake, History } from "lucide-react";
+import { LogOut, LogIn, Check, Info, X, Shield, Lock, Settings, PanelLeftClose, PanelLeftOpen, Mail } from "lucide-react";
+import { NavOverview, NavJournal, NavTrades, NavSetups, NavRules, NavAnalytics, NavBacktest, NavCalc, NavGuide, NavMentor, NavBilling, NavSupport, NavImport, NavAI, NavPartner } from "@/components/navIcons";
+import { IconAI } from "@/components/landing/icons";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
 import type { AccentColor } from "@/store/theme";
@@ -97,29 +99,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Group 1: Trading (with section label)
   const tradingItems = [
-    { href: "/dashboard", label: t("nav.overview"), icon: LayoutDashboard, infoKey: "navInfo.overview" },
-    { href: "/dashboard/journal", label: t("nav.journal"), icon: BookOpen, infoKey: "navInfo.journal" },
-    { href: "/dashboard/trades", label: t("nav.trades"), icon: TrendingUp, infoKey: "navInfo.trades" },
-    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: Layers, infoKey: "navInfo.confluences" },
-    { href: "/dashboard/rules", label: t("nav.rules"), icon: ShieldCheck, infoKey: "navInfo.rules" },
+    { href: "/dashboard", label: t("nav.overview"), icon: NavOverview, infoKey: "navInfo.overview" },
+    { href: "/dashboard/journal", label: t("nav.journal"), icon: NavJournal, infoKey: "navInfo.journal" },
+    { href: "/dashboard/trades", label: t("nav.trades"), icon: NavTrades, infoKey: "navInfo.trades" },
+    { href: "/dashboard/confluences", label: t("nav.confluences"), icon: NavSetups, infoKey: "navInfo.confluences" },
+    { href: "/dashboard/rules", label: t("nav.rules"), icon: NavRules, infoKey: "navInfo.rules" },
   ];
 
   // Group 2: Tools (spacing gap, no label)
   const toolItems = [
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: BarChart2, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
-    { href: "/dashboard/backtest", label: t("nav.backtest"), icon: History, infoKey: "navInfo.backtest", requiredPlan: "pro" as const, sparkle: true },
-    { href: "/dashboard/calculator", label: t("nav.calculator"), icon: Calculator, infoKey: "navInfo.calculator" },
-    { href: "/dashboard/guide", label: t("nav.guide"), icon: GraduationCap, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: NavAnalytics, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
+    { href: "/dashboard/backtest", label: t("nav.backtest"), icon: NavBacktest, infoKey: "navInfo.backtest", requiredPlan: "pro" as const },
+    { href: "/dashboard/calculator", label: t("nav.calculator"), icon: NavCalc, infoKey: "navInfo.calculator" },
+    { href: "/dashboard/guide", label: t("nav.guide"), icon: NavGuide, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
   ];
 
   // Group 3: Bottom utility (larger gap)
   const utilItems = [
-    ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: Users, requiredPlan: "pro" as const }] : []),
-    ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: CreditCard, infoKey: "navInfo.billing" }] : []),
-    ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: HelpCircle, infoKey: "navInfo.support" }] : []),
-    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: Wallet, infoKey: "navInfo.accounts", showBadge: accounts.length === 0, badgeColor: "green" as const },
-    ...(!isPro && !viewingStudentId ? [{ href: "/dashboard/ai-free", label: t("nav.aiFree"), icon: Sparkles, showBadge: aiFreeAvailable, badgeColor: "violet" as const, present: true }] : []),
-    ...(user?.is_partner && !viewingStudentId ? [{ href: "/dashboard/partner", label: t("nav.partner"), icon: Handshake, infoKey: "navInfo.partner" }] : []),
+    ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: NavMentor, requiredPlan: "pro" as const }] : []),
+    ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: NavBilling, infoKey: "navInfo.billing" }] : []),
+    ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: NavSupport, infoKey: "navInfo.support" }] : []),
+    { href: "/dashboard/accounts", label: t("nav.accounts"), icon: NavImport, infoKey: "navInfo.accounts", showBadge: accounts.length === 0, badgeColor: "green" as const },
+    ...(!isPro && !viewingStudentId ? [{ href: "/dashboard/ai-free", label: t("nav.aiFree"), icon: NavAI, showBadge: aiFreeAvailable, badgeColor: "violet" as const, present: true }] : []),
+    ...(user?.is_partner && !viewingStudentId ? [{ href: "/dashboard/partner", label: t("nav.partner"), icon: NavPartner, infoKey: "navInfo.partner" }] : []),
   ];
 
   const allNavGroups = [
@@ -232,9 +234,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                           >
                             <Icon size={16} />
                             {!collapsed && (
-                              <span className="flex-1 truncate text-left flex items-center gap-1.5">
-                                {label}
-                                {sparkle && <Sparkles size={12} className="text-violet-400/70" />}
+                              <span className="flex-1 min-w-0 text-left flex items-center gap-1.5">
+                                <span className="truncate">{label}</span>
+                                {sparkle && <IconAI size={12} className="shrink-0" />}
                               </span>
                             )}
                             {!collapsed && <Lock size={12} className="shrink-0" />}
@@ -257,10 +259,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         >
                           <Icon size={16} />
                           {!collapsed && (
-                            <span className="flex-1 truncate flex items-center gap-1.5">
-                              {label}
-                              {sparkle && <Sparkles size={12} className="text-violet-400/70" />}
-                              {present && <span className="text-xs" aria-hidden>🎁</span>}
+                            <span className="flex-1 min-w-0 flex items-center gap-1.5">
+                              <span className="truncate">{label}</span>
+                              {sparkle && <IconAI size={12} className="shrink-0" />}
+                              {present && <span className="text-xs shrink-0" aria-hidden>🎁</span>}
                             </span>
                           )}
                           {!collapsed && href === "/dashboard/support" && unreadSupport > 0 && (
@@ -489,15 +491,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <div className="space-y-3.5">
               {([
-                { icon: BookOpen, title: t("demo.welcomeJournalTitle"), desc: t("demo.welcomeJournalDesc"), sparkle: false },
-                { icon: ShieldCheck, title: t("demo.welcomeRulesTitle"), desc: t("demo.welcomeRulesDesc"), sparkle: false },
-                { icon: TrendingUp, title: t("demo.welcomeTradesTitle"), desc: t("demo.welcomeTradesDesc"), sparkle: false },
-                { icon: BarChart2, title: t("demo.welcomeAnalyticsTitle"), desc: t("demo.welcomeAnalyticsDesc"), sparkle: true },
+                { icon: NavJournal, title: t("demo.welcomeJournalTitle"), desc: t("demo.welcomeJournalDesc"), sparkle: false },
+                { icon: NavRules, title: t("demo.welcomeRulesTitle"), desc: t("demo.welcomeRulesDesc"), sparkle: false },
+                { icon: NavTrades, title: t("demo.welcomeTradesTitle"), desc: t("demo.welcomeTradesDesc"), sparkle: false },
+                { icon: NavAnalytics, title: t("demo.welcomeAnalyticsTitle"), desc: t("demo.welcomeAnalyticsDesc"), sparkle: true },
               ] as const).map(({ icon: Icon, title, desc, sparkle }, i) => (
                 <div key={i} className="flex gap-3">
                   <Icon size={15} className="text-muted-foreground/60 shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm font-medium">{title}{sparkle && <Sparkles size={12} className="inline ml-1 text-muted-foreground/80" />}</p>
+                    <p className="text-sm font-medium">{title}{sparkle && <IconAI size={12} className="inline ml-1" />}</p>
                     <p className="text-xs text-muted-foreground leading-relaxed">{desc}</p>
                   </div>
                 </div>

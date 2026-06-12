@@ -10,7 +10,6 @@ import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
 import Reveal from "@/components/landing/Reveal";
 import NumberTicker from "@/components/landing/NumberTicker";
-import Marquee from "@/components/landing/Marquee";
 import GridPattern from "@/components/landing/GridPattern";
 import TiltGroup from "@/components/landing/TiltGroup";
 import { IconAI, IconAutoImport, IconBacktest, IconCalc, IconJournal, IconLang, IconMentor, IconRating, IconRules } from "@/components/landing/icons";
@@ -549,13 +548,13 @@ export default function LandingPage() {
 
       </section>
 
-      {/* ── Platforms logo strip (marquee) ────────────────────────────────── */}
-      <section className={`border-y ${borderColor} py-8 px-6 overflow-hidden`}>
+      {/* ── Platforms logo strip (static) ─────────────────────────────────── */}
+      <section className={`border-y ${borderColor} py-8 px-6`}>
         <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center gap-5 md:gap-8">
           <p className={`text-xs uppercase tracking-[2px] ${dimText} shrink-0 md:border-r ${dark ? "md:border-white/10" : "md:border-gray-300"} md:pr-8`}>
             {lang === "ru" ? "Работает с" : "Works with"}
           </p>
-          <Marquee className="w-full md:flex-1" duration="26s">
+          <div className="w-full md:flex-1 flex flex-wrap items-center justify-center md:justify-between gap-x-8 gap-y-3">
             {["MetaTrader 5", "cTrader", "Bybit", "Binance"].map((name) => (
               <span key={name} className={`text-xl md:text-2xl font-semibold whitespace-nowrap ${dark ? "text-gray-400" : "text-gray-500"}`}>
                 {name}
@@ -564,7 +563,7 @@ export default function LandingPage() {
             <span className={`text-sm whitespace-nowrap ${dimText}`}>
               {lang === "ru" ? "и любой CSV/XLSX" : "and any CSV/XLSX"}
             </span>
-          </Marquee>
+          </div>
         </div>
       </section>
 
