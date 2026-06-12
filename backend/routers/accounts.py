@@ -38,6 +38,15 @@ def _mask_for_response(account: Account) -> Account:
     return account
 
 
+def _account_has_sync(account: Account) -> bool:
+    """True if the account is fed by a broker sync (so its balance comes from the
+    broker, not from imported-trade P&L)."""
+    return bool(
+        account.mt5_login or account.bybit_api_key
+        or account.binance_api_key or account.ctrader_account_id
+    )
+
+
 def _recompute_manual_balance(db, account: Account) -> None:
     """Recompute current_balance for manual/file-import accounts on read.
     Sync-based accounts (MT5/Bybit/Binance/cTrader) get current_balance from
@@ -45,11 +54,7 @@ def _recompute_manual_balance(db, account: Account) -> None:
     update path — reflect the imported trades' cumulative P&L instead."""
     from sqlalchemy import func
     from ..models import Trade
-    has_sync = bool(
-        account.mt5_login or account.bybit_api_key
-        or account.binance_api_key or account.ctrader_account_id
-    )
-    if has_sync:
+    if _account_has_sync(account):
         return
     pnl_sum = db.query(
         func.coalesce(func.sum(
@@ -72,15 +77,34 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
     # seq-scan order, which shifts whenever a sync UPDATEs an account row —
     # making the cards reshuffle on the dashboard after every sync.
     accounts = db.query(Account).filter(Account.user_id == user.id).order_by(Account.id.asc()).all()
+    account_ids = [a.id for a in accounts]
     counts = dict(
         db.query(Trade.account_id, func.count(Trade.id))
-        .filter(Trade.account_id.in_([a.id for a in accounts]))
+        .filter(Trade.account_id.in_(account_ids))
         .group_by(Trade.account_id)
         .all()
     )
+    # Batch the manual-balance P&L sums for ALL non-sync accounts into one
+    # GROUP BY, mirroring the counts query above — instead of one SUM round-trip
+    # per account (N+1 on an endpoint refetched after every sync/edit).
+    manual_ids = [a.id for a in accounts if not _account_has_sync(a)]
+    pnl_sums = dict(
+        db.query(
+            Trade.account_id,
+            func.coalesce(func.sum(
+                func.coalesce(Trade.profit_loss, 0)
+                + func.coalesce(Trade.commission, 0)
+                + func.coalesce(Trade.swap, 0)
+            ), 0),
+        )
+        .filter(Trade.account_id.in_(manual_ids), Trade.profit_loss.isnot(None))
+        .group_by(Trade.account_id)
+        .all()
+    ) if manual_ids else {}
     for acc in accounts:
         acc.trade_count = counts.get(acc.id, 0)
-        _recompute_manual_balance(db, acc)
+        if not _account_has_sync(acc):
+            acc.current_balance = float(acc.initial_balance or 0) + float(pnl_sums.get(acc.id, 0))
         _mask_for_response(acc)
     return accounts
 

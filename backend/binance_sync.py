@@ -188,10 +188,20 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             details = {}
             count = 0
 
-            # 4a. userTrades (chunked by 7 days)
+            # 4a. userTrades (chunked by 7 days, skip chunks with no trades)
+            # income (REALIZED_PNL) is produced BY these closing fills, so a 7-day
+            # window with no income minutes holds no pnl!=0 fill — skip it instead
+            # of firing a REST call (weight 5) that returns an empty list. Same
+            # skip 4b already applies to the orders loop.
+            trade_mins = trade_minutes_by_symbol.get(symbol, set())
             chunk_start = start_ms
             while chunk_start < now_ms:
                 chunk_end = min(chunk_start + chunk_7d, now_ms)
+                chunk_min_start = chunk_start // 60000
+                chunk_min_end = chunk_end // 60000
+                if not any(chunk_min_start <= m <= chunk_min_end for m in trade_mins):
+                    chunk_start = chunk_end
+                    continue
                 try:
                     user_trades = client.futures_account_trades(
                         symbol=symbol,

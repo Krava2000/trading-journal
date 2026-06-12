@@ -716,14 +716,34 @@ def _missed_stats(db, acct_filter, cancel_count):
     missed limit orders into 6 outcomes (a–f) plus optional distance / entry-zone
     tags. Computed once here so the frontend reads it without extra round-trips.
     Extracted verbatim from get_analytics."""
-    missed_rows = db.query(Trade).options(
-        joinedload(Trade.account),
-        subqueryload(Trade.confluences).subqueryload(TradeConfluence.confluence),
+    # Only the columns the loop reads — not full Trade ORM rows (notes, every
+    # column) plus an unused account join, materialized per missed trade on every
+    # /analytics call.
+    missed_rows = db.query(
+        Trade.id,
+        Trade.missed_outcome,
+        Trade.missed_distance,
+        Trade.missed_entry_zone,
+        Trade.setup,
     ).filter(
         *acct_filter,
         Trade.is_missed.is_(True),
     ).all()
     missed_total = len(missed_rows)
+    # Confluence names per missed trade in one join query (the loop groups each
+    # trade into every confluence it touches), mirroring _trade_grades' pattern.
+    missed_ids = [r.id for r in missed_rows]
+    conf_by_trade: dict[int, list[str]] = {}
+    if missed_ids:
+        for trade_id, name in db.query(
+            TradeConfluence.trade_id, Confluence.name
+        ).join(
+            Confluence, Confluence.id == TradeConfluence.confluence_id
+        ).filter(
+            TradeConfluence.trade_id.in_(missed_ids),
+        ).all():
+            if name:
+                conf_by_trade.setdefault(trade_id, []).append(name)
     # PROFIT outcomes (would have hit TP if limit kept): d, e, f
     # SL outcomes (limit would have filled and hit SL): b, c
     # STALLED outcome (price ran past TP without filling): a
@@ -776,9 +796,7 @@ def _missed_stats(db, acct_filter, cancel_count):
         # multiple confluences contributes to each one's bucket independently
         # — that's the desired behaviour for setup analysis (a trade is part
         # of every confluence pattern it touches).
-        conf_names = [
-            tc.confluence.name for tc in tr.confluences if tc.confluence and tc.confluence.name
-        ]
+        conf_names = list(conf_by_trade.get(tr.id, []))
         if not conf_names:
             fallback = (tr.setup or "").strip() or "—"
             conf_names = [fallback]
@@ -2900,7 +2918,7 @@ def _insert_ticketless_dedup(db, user_id: int, without_ticket: list[dict]) -> in
 
 
 @router.post("/import-csv")
-async def import_csv(
+def import_csv(
     account_id: int,
     currency: str = None,
     tz_offset: int = None,
@@ -2922,7 +2940,7 @@ async def import_csv(
         raise HTTPException(status_code=400, detail="Cannot import trades into a backtest account")
     import_currency = currency or account.currency or "USD"
 
-    content = await file.read()
+    content = file.file.read()
     if len(content) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     original_fname = file.filename or ""
@@ -3797,13 +3815,13 @@ def _read_file_rows(content: bytes, fname: str) -> list[list[str]]:
 
 
 @router.post("/preview-csv")
-async def preview_csv(
+def preview_csv(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Parse file headers and return sample rows for manual column mapping."""
-    content = await file.read()
+    content = file.file.read()
     if len(content) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     fname = (file.filename or "").lower()
@@ -3896,7 +3914,7 @@ def get_mappable_fields(user: User = Depends(get_current_user)):
 
 
 @router.post("/import-mapped")
-async def import_mapped(
+def import_mapped(
     account_id: int,
     currency: str = "USD",
     file: UploadFile = File(...),
@@ -3944,7 +3962,7 @@ async def import_mapped(
         if f["required"] and f["key"] not in col_map:
             raise HTTPException(status_code=400, detail=f"Missing required mapping: {f['label']}")
 
-    content = await file.read()
+    content = file.file.read()
     if len(content) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 10MB)")
     fname = (file.filename or "").lower()
@@ -4142,7 +4160,7 @@ def _get_trade_for_user(trade_id: int, user: User, db: Session) -> Trade:
 
 
 @router.post("/{trade_id}/images", response_model=List[TradeImageOut])
-async def upload_trade_images(
+def upload_trade_images(
     trade_id: int,
     files: List[UploadFile] = File(...),
     db: Session = Depends(get_db),
@@ -4180,7 +4198,7 @@ async def upload_trade_images(
     for file in files:
         if not file.content_type or not file.content_type.startswith("image/"):
             raise HTTPException(status_code=400, detail=f"Only images allowed, got {file.content_type}")
-        data = await file.read()
+        data = file.file.read()
         if len(data) > max_bytes:
             raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
         data, ext = compress_image(data)

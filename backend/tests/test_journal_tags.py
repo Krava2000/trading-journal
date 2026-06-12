@@ -100,6 +100,32 @@ def test_search_by_tag(client, auth_headers):
     assert "education" in results[0]["tags"]
 
 
+def test_search_by_tag_returns_all_matches_not_capped(client, auth_headers):
+    """Hashtag search must return EVERY note carrying the tag, not a recent-N
+    slice — a heavy journal with >50 notes sharing a tag previously returned all."""
+    for i in range(60):
+        # Distinct dates (one note per date): months 1-3, days 1-20.
+        date = f"2026-{(i // 20) + 1:02d}-{(i % 20) + 1:02d}"
+        client.put(f"/api/journal/{date}", json={
+            "date": date,
+            "content": "<p>#setup entry</p>",
+        }, headers=auth_headers)
+    resp = client.get("/api/journal/search?q=%23setup", headers=auth_headers)
+    assert resp.status_code == 200
+    assert len(resp.json()) == 60
+
+
+def test_search_by_tag_underscore_not_wildcard(client, auth_headers):
+    """An underscore in the tag must be a literal, not a LIKE single-char wildcard:
+    searching #test_value must not return a note tagged only #testavalue."""
+    client.put("/api/journal/2026-05-01", json={
+        "date": "2026-05-01", "content": "<p>#testavalue note</p>",
+    }, headers=auth_headers)
+    resp = client.get("/api/journal/search?q=%23test_value", headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
 def test_search_no_results(client, auth_headers):
     resp = client.get("/api/journal/search?q=nonexistentterm", headers=auth_headers)
     assert resp.status_code == 200

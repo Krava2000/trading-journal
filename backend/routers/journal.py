@@ -107,10 +107,23 @@ def search_journal(
         tag = q[1:].lower().strip()
         if not tag:
             return []
-        results = base.filter(DailyNote.tags.isnot(None)).order_by(DailyNote.date.desc()).all()
+        # Pre-filter in SQL on the JSON tags string (stored as a lowercase JSON
+        # array) so we don't load every tagged note into Python — but return ALL
+        # matches (no LIMIT), preserving the original behavior. Escape LIKE
+        # metacharacters in the tag so e.g. `_` is a literal, not a single-char
+        # wildcard; the exact membership check below is still the source of truth.
+        like_tag = tag.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        candidates = (
+            base.filter(
+                DailyNote.tags.isnot(None),
+                func.lower(DailyNote.tags).like(f'%"{like_tag}"%', escape="\\"),
+            )
+            .order_by(DailyNote.date.desc())
+            .all()
+        )
         return [
             _search_result(n)
-            for n in results
+            for n in candidates
             if tag in (_json.loads(n.tags) if n.tags else [])
         ]
     else:
