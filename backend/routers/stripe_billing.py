@@ -346,11 +346,22 @@ def _handle_subscription_updated(stripe_sub, db: Session):
 
     sub.plan, sub.status = _plan_for_status(status, plan)
     sub.payment_source = "stripe"
-    start_ts, end_ts = _extract_subscription_period(sd)
-    if start_ts:
-        sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
-    if end_ts:
-        sub.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+    # Only advance the paid-through window when Stripe actually collected the
+    # charge. At the billing boundary Stripe rolls current_period_* to the new
+    # cycle and *then* attempts the renewal payment — so a FAILED renewal arrives
+    # here as past_due (or unpaid/canceled) already carrying the advanced period.
+    # Writing that date would extend the subscription a full cycle on an unpaid
+    # invoice: access is gated on plan + current_period_end (see plan_utils.is_pro
+    # and subscription_expiry), so the user would keep Pro for free until the
+    # wrongly-advanced date. _plan_for_status maps only active/trialing → "active",
+    # so this gate lets genuine (re)charges through while blocking unpaid renewals.
+    # The period advances on the next active event after a successful retry.
+    if sub.status == "active":
+        start_ts, end_ts = _extract_subscription_period(sd)
+        if start_ts:
+            sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
+        if end_ts:
+            sub.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
     db.commit()
     logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, plan, status)
 

@@ -5,6 +5,7 @@ stripe_customer_id (e.g. from an abandoned checkout) got silently downgraded to
 free the moment the billing page auto-called /billing/sync.
 """
 import sys
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 if "MetaTrader5" not in sys.modules:
@@ -181,6 +182,45 @@ def _updated_event(customer, status):
     }
 
 
+def _updated_event_with_period(customer, status, start_dt, end_dt):
+    """customer.subscription.updated payload carrying an advanced billing period
+    on the subscription item. Stripe rolls current_period_* to the new cycle at
+    the billing boundary and only then attempts the renewal charge, so a failed
+    renewal arrives as past_due already carrying the new (unpaid) period."""
+    return {
+        "customer": customer,
+        "status": status,
+        "items": {"data": [{
+            "price": {"id": "price_unknown"},
+            "current_period_start": int(start_dt.timestamp()),
+            "current_period_end": int(end_dt.timestamp()),
+        }]},
+    }
+
+
+def _sub_period_end(username="trader"):
+    from backend.models import User, Subscription
+    db = TestSession()
+    user = db.query(User).filter(User.username == username).first()
+    end = db.query(Subscription).filter(Subscription.user_id == user.id).first().current_period_end
+    db.close()
+    return end
+
+
+def _as_utc(dt):
+    """SQLite returns DateTime(timezone=True) as naive UTC — re-attach tz so the
+    comparison against a tz-aware expected value is apples-to-apples."""
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+# The user paid through this date; a failed renewal tries to roll the period to
+# ADVANCED_END a full cycle later.
+PAID_THROUGH = datetime(2026, 6, 16, 13, 38, tzinfo=timezone.utc)
+ADVANCED_END = datetime(2026, 7, 16, 13, 38, tzinfo=timezone.utc)
+
+
 # ── _handle_subscription_updated must drive plan from status ──────────────────
 # A cancelled/unpaid Stripe subscription must NOT keep plan="pro": access gating
 # reads plan only, so leaving it "pro" grants paid access to a non-paying user.
@@ -246,6 +286,52 @@ def test_subscription_updated_past_due_keeps_pro(registered_user):
     _handle_subscription_updated(_updated_event("cus_upd_pastdue", "past_due"), db)
     db.close()
     assert _sub_plan_status() == ("pro", "past_due")
+
+
+def test_subscription_updated_past_due_does_not_extend_period(registered_user):
+    """A failed renewal must NOT push current_period_end to the new, unpaid
+    period. Stripe rolls the period forward at the billing boundary and *then*
+    charges; on failure the event arrives as past_due carrying that advanced
+    period. Writing it would grant a free cycle — access is gated on plan +
+    current_period_end, so the user would keep Pro until the wrongly-advanced
+    date. The paid-through date must stay put until a charge actually succeeds.
+    """
+    from backend.routers.stripe_billing import _handle_subscription_updated
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_upd_pastdue_period",
+        current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_subscription_updated(
+        _updated_event_with_period("cus_upd_pastdue_period", "past_due", PAID_THROUGH, ADVANCED_END),
+        db,
+    )
+    db.close()
+    # Grace mapping is unchanged (plan stays pro/past_due) but the paid-through
+    # date must NOT have advanced to the unpaid period.
+    assert _sub_plan_status() == ("pro", "past_due")
+    assert _as_utc(_sub_period_end()) == PAID_THROUGH
+
+
+def test_subscription_updated_active_advances_period(registered_user):
+    """Regression guard: a genuinely paid renewal (active) MUST advance the
+    paid-through date to the new period — the strict gate only blocks unpaid
+    statuses, not successful charges."""
+    from backend.routers.stripe_billing import _handle_subscription_updated
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_upd_active_period",
+        current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_subscription_updated(
+        _updated_event_with_period("cus_upd_active_period", "active", PAID_THROUGH, ADVANCED_END),
+        db,
+    )
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+    assert _as_utc(_sub_period_end()) == ADVANCED_END
 
 
 def test_subscription_updated_skips_crypto_plan(registered_user):
