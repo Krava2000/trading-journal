@@ -17,6 +17,74 @@ if "MetaTrader5" not in sys.modules:
     sys.modules["MetaTrader5"] = MagicMock()
 
 
+def _window_user_trades(fills):
+    """Build a futures_account_trades side_effect that honours the real API
+    contract the sync relies on: a chunk fetch by startTime/endTime, then
+    fromId pagination (ascending by id, max 1000 per page)."""
+    ordered = sorted(fills, key=lambda f: (f["time"], f.get("id", 0)))
+
+    def _mock(**kw):
+        if "fromId" in kw:
+            sel = [f for f in ordered if f.get("id", 0) >= kw["fromId"]]
+        else:
+            st = kw.get("startTime", 0)
+            et = kw.get("endTime", float("inf"))
+            sel = [f for f in ordered if st <= f["time"] <= et]
+        return sel[:1000]
+
+    return _mock
+
+
+# ── Net-position segment reconstruction (pure) ────────────────────────────
+
+def _f(t, side, qty, _id=0):
+    return {"time": t, "side": side, "qty": qty, "id": _id}
+
+
+def test_reconstruct_segments_simple_round_trip():
+    from backend.binance_sync import _reconstruct_segments
+    segs = _reconstruct_segments([_f(10, "BUY", 1.0, 1), _f(20, "SELL", 1.0, 2)])
+    assert segs == [{"open_ms": 10, "close_ms": 20}]
+
+
+def test_reconstruct_segments_scale_in_and_out_is_one_position():
+    from backend.binance_sync import _reconstruct_segments
+    segs = _reconstruct_segments([
+        _f(10, "BUY", 1.0, 1), _f(15, "BUY", 1.0, 2),
+        _f(20, "SELL", 1.0, 3), _f(25, "SELL", 1.0, 4),
+    ])
+    assert segs == [{"open_ms": 10, "close_ms": 25}]
+
+
+def test_reconstruct_segments_two_sequential_positions():
+    from backend.binance_sync import _reconstruct_segments
+    segs = _reconstruct_segments([
+        _f(10, "BUY", 1.0, 1), _f(20, "SELL", 1.0, 2),
+        _f(30, "BUY", 1.0, 3), _f(40, "SELL", 1.0, 4),
+    ])
+    assert segs == [{"open_ms": 10, "close_ms": 20}, {"open_ms": 30, "close_ms": 40}]
+
+
+def test_reconstruct_segments_reversal_closes_then_opens():
+    from backend.binance_sync import _reconstruct_segments
+    # long 1 opened @10, then SELL 2 @20 closes the long and opens a short 1.
+    segs = _reconstruct_segments([_f(10, "BUY", 1.0, 1), _f(20, "SELL", 2.0, 2)])
+    assert segs == [{"open_ms": 10, "close_ms": 20}]  # short stays open → no second close
+
+
+def test_reconstruct_segments_dangling_close_yields_no_segment():
+    from backend.binance_sync import _reconstruct_segments
+    # A closing fill for a position opened before the swept window → can't pair.
+    segs = _reconstruct_segments([_f(20, "SELL", 1.0, 1)])
+    assert segs == []
+
+
+def test_reconstruct_segments_sorts_by_time():
+    from backend.binance_sync import _reconstruct_segments
+    segs = _reconstruct_segments([_f(20, "SELL", 1.0, 2), _f(10, "BUY", 1.0, 1)])
+    assert segs == [{"open_ms": 10, "close_ms": 20}]
+
+
 # ── Account creation with Binance credentials ─────────────────────────────
 
 def test_create_account_with_binance(client, auth_headers):
@@ -406,20 +474,14 @@ def test_fetch_futures_trades_builds_trades():
         ],
     }.get(kw.get("incomeType"), [])
 
-    # Mock userTrades — return data only once, then empty
-    call_count = {"trades": 0}
-    def mock_user_trades(**kw):
-        call_count["trades"] += 1
-        if call_count["trades"] == 1:
-            return [{
-                "symbol": "BTCUSDT", "realizedPnl": "500.0", "time": ts_close,
-                "price": "70000.0", "qty": "1.0", "side": "SELL",
-            }]
-        return []
-    mock_client.futures_account_trades.side_effect = mock_user_trades
+    # Single closing fill (was long). No opening fill → open_time falls back to close.
+    mock_client.futures_account_trades.side_effect = _window_user_trades([{
+        "symbol": "BTCUSDT", "realizedPnl": "500.0", "time": ts_close,
+        "price": "70000.0", "qty": "1.0", "side": "SELL", "id": 1,
+    }])
 
     # Mock orders — return data only once, then empty
-    call_count["orders"] = 0
+    call_count = {"orders": 0}
     def mock_orders(**kw):
         call_count["orders"] += 1
         if call_count["orders"] == 1:
@@ -463,16 +525,10 @@ def test_fetch_futures_trades_subdollar_entry_precision():
         "COMMISSION": [],
     }.get(kw.get("incomeType"), [])
 
-    calls = {"t": 0}
-    def mock_user_trades(**kw):
-        calls["t"] += 1
-        if calls["t"] == 1:
-            return [{
-                "symbol": "DOGEUSDT", "realizedPnl": "76.6", "time": ts_close,
-                "price": "0.08000", "qty": "10000.0", "side": "SELL",
-            }]
-        return []
-    mock_client.futures_account_trades.side_effect = mock_user_trades
+    mock_client.futures_account_trades.side_effect = _window_user_trades([{
+        "symbol": "DOGEUSDT", "realizedPnl": "76.6", "time": ts_close,
+        "price": "0.08000", "qty": "10000.0", "side": "SELL", "id": 1,
+    }])
     mock_client.futures_get_all_orders.return_value = []
 
     trades = _fetch_futures_trades(mock_client, date_from)
@@ -482,6 +538,243 @@ def test_fetch_futures_trades_subdollar_entry_precision():
     assert t["exit_price"] == 0.08000
     # entry = 0.08 - 76.6/10000 = 0.07234 — must NOT be rounded to 0.07
     assert t["entry_price"] == pytest.approx(0.07234, abs=1e-6)
+
+
+def test_fetch_futures_trades_reconstructs_open_time():
+    """open_time must come from the opening fill (realizedPnl==0), NOT equal the
+    close time. Regression for the API sync writing open_time == close_time on
+    every Binance trade (income-based reconstruction only saw closing fills)."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    now = datetime.now(timezone.utc)
+    ts_open = int((now - timedelta(hours=5)).timestamp() * 1000)
+    ts_close = int((now - timedelta(hours=1)).timestamp() * 1000)
+    date_from = now - timedelta(days=1)
+
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "BTCUSDT", "income": "500.0", "time": ts_close, "tranId": "9001"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    # Window-aware mock: Binance returns only fills within [startTime, endTime].
+    # The opening fill carries realizedPnl == 0 (no income entry exists for it).
+    open_fill = {"symbol": "BTCUSDT", "realizedPnl": "0", "time": ts_open,
+                 "price": "69000.0", "qty": "1.0", "side": "BUY"}
+    close_fill = {"symbol": "BTCUSDT", "realizedPnl": "500.0", "time": ts_close,
+                  "price": "70000.0", "qty": "1.0", "side": "SELL"}
+    all_fills = [open_fill, close_fill]
+
+    mock_client.futures_account_trades.side_effect = _window_user_trades(all_fills)
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["direction"] == "buy"  # closing SELL → was long
+    assert t["open_time"] == datetime.fromtimestamp(ts_open / 1000, tz=timezone.utc)
+    assert t["close_time"] == datetime.fromtimestamp(ts_close / 1000, tz=timezone.utc)
+    assert t["open_time"] != t["close_time"]
+
+
+def test_fetch_futures_trades_open_time_before_income_window():
+    """The opening fill can predate the income window (a position opened before
+    last_synced and closed after). The userTrades fetch must look back far enough
+    to still recover the real entry time — incremental sync is the common path."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    now = datetime.now(timezone.utc)
+    ts_open = int((now - timedelta(days=10)).timestamp() * 1000)   # before income window
+    ts_close = int((now - timedelta(hours=2)).timestamp() * 1000)
+    date_from = now - timedelta(days=1)                            # narrow incremental window
+
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "ETHUSDT", "income": "300.0", "time": ts_close, "tranId": "9002"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    open_fill = {"symbol": "ETHUSDT", "realizedPnl": "0", "time": ts_open,
+                 "price": "2400.0", "qty": "3.0", "side": "BUY"}
+    close_fill = {"symbol": "ETHUSDT", "realizedPnl": "300.0", "time": ts_close,
+                  "price": "2500.0", "qty": "3.0", "side": "SELL"}
+    all_fills = [open_fill, close_fill]
+
+    mock_client.futures_account_trades.side_effect = _window_user_trades(all_fills)
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["open_time"] == datetime.fromtimestamp(ts_open / 1000, tz=timezone.utc)
+    assert t["close_time"] == datetime.fromtimestamp(ts_close / 1000, tz=timezone.utc)
+
+
+def test_fetch_futures_trades_breakeven_close_does_not_pollute():
+    """A breakeven close (realizedPnl==0) must NOT be mistaken for an opening fill
+    and steal a later opposite-direction trade's entry time. Net-position pairs
+    each entry with its own exit, so the short's open_time is its real entry."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    now = datetime.now(timezone.utc)
+    t_open_long = int((now - timedelta(hours=9)).timestamp() * 1000)
+    t_be_close = int((now - timedelta(hours=7)).timestamp() * 1000)   # breakeven, no income
+    t_open_short = int((now - timedelta(hours=5)).timestamp() * 1000)
+    t_close_short = int((now - timedelta(hours=1)).timestamp() * 1000)  # the only income
+    date_from = now - timedelta(days=1)
+
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "BTCUSDT", "income": "300.0", "time": t_close_short, "tranId": "7001"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    fills = [
+        {"symbol": "BTCUSDT", "realizedPnl": "0", "time": t_open_long, "price": "70000", "qty": "1.0", "side": "BUY", "id": 1},
+        {"symbol": "BTCUSDT", "realizedPnl": "0", "time": t_be_close, "price": "70000", "qty": "1.0", "side": "SELL", "id": 2},   # breakeven close
+        {"symbol": "BTCUSDT", "realizedPnl": "0", "time": t_open_short, "price": "71000", "qty": "1.0", "side": "SELL", "id": 3},
+        {"symbol": "BTCUSDT", "realizedPnl": "300.0", "time": t_close_short, "price": "70700", "qty": "1.0", "side": "BUY", "id": 4},
+    ]
+    mock_client.futures_account_trades.side_effect = _window_user_trades(fills)
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["direction"] == "sell"  # closing BUY → was short
+    assert t["open_time"] == datetime.fromtimestamp(t_open_short / 1000, tz=timezone.utc)
+    assert t["close_time"] == datetime.fromtimestamp(t_close_short / 1000, tz=timezone.utc)
+
+
+def test_fetch_futures_trades_prior_position_does_not_pollute():
+    """An opening fill from a position that CLOSED before the income window must
+    not be reused as a later in-window trade's entry (the FIFO-matching bug)."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    now = datetime.now(timezone.utc)
+    a_open = int((now - timedelta(days=40)).timestamp() * 1000)
+    a_close = int((now - timedelta(days=35)).timestamp() * 1000)   # before income window
+    b_open = int((now - timedelta(hours=6)).timestamp() * 1000)
+    b_close = int((now - timedelta(hours=1)).timestamp() * 1000)   # in income window
+    date_from = now - timedelta(days=7)                            # income window: last 7d
+
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "BTCUSDT", "income": "200.0", "time": b_close, "tranId": "8001"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    fills = [
+        {"symbol": "BTCUSDT", "realizedPnl": "0", "time": a_open, "price": "60000", "qty": "1.0", "side": "BUY", "id": 1},
+        {"symbol": "BTCUSDT", "realizedPnl": "150.0", "time": a_close, "price": "60150", "qty": "1.0", "side": "SELL", "id": 2},
+        {"symbol": "BTCUSDT", "realizedPnl": "0", "time": b_open, "price": "70000", "qty": "1.0", "side": "BUY", "id": 3},
+        {"symbol": "BTCUSDT", "realizedPnl": "200.0", "time": b_close, "price": "70200", "qty": "1.0", "side": "SELL", "id": 4},
+    ]
+    mock_client.futures_account_trades.side_effect = _window_user_trades(fills)
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1  # only B's close is in the income window
+    t = trades[0]
+    assert t["open_time"] == datetime.fromtimestamp(b_open / 1000, tz=timezone.utc)   # NOT a_open
+    assert t["close_time"] == datetime.fromtimestamp(b_close / 1000, tz=timezone.utc)
+
+
+def test_fetch_futures_trades_paginates_user_trades():
+    """A chunk with >1000 fills must be paginated by fromId, not truncated — else
+    the real entry/exit (pushed past the first 1000) is lost."""
+    from backend.binance_sync import _fetch_futures_trades
+
+    mock_client = MagicMock()
+    now = datetime.now(timezone.utc)
+    base = int((now - timedelta(hours=12)).timestamp() * 1000)
+    t_open = base
+    t_close = int((now - timedelta(hours=1)).timestamp() * 1000)
+    date_from = now - timedelta(days=1)
+
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "BTCUSDT", "income": "100.0", "time": t_close, "tranId": "p001"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+
+    # 1200 net-zero scalp fills BEFORE the real trade → real entry/exit land on page 2.
+    fills = []
+    tid = 1
+    for i in range(600):
+        ts = base - (700 - i) * 1000
+        fills.append({"symbol": "BTCUSDT", "realizedPnl": "0", "time": ts, "price": "50000", "qty": "1.0", "side": "BUY", "id": tid}); tid += 1
+        fills.append({"symbol": "BTCUSDT", "realizedPnl": "1.0", "time": ts + 1, "price": "50001", "qty": "1.0", "side": "SELL", "id": tid}); tid += 1
+    fills.append({"symbol": "BTCUSDT", "realizedPnl": "0", "time": t_open, "price": "60000", "qty": "2.0", "side": "BUY", "id": tid}); tid += 1
+    fills.append({"symbol": "BTCUSDT", "realizedPnl": "100.0", "time": t_close, "price": "60050", "qty": "2.0", "side": "SELL", "id": tid}); tid += 1
+
+    mock_client.futures_account_trades.side_effect = _window_user_trades(fills)
+    mock_client.futures_get_all_orders.return_value = []
+
+    trades = _fetch_futures_trades(mock_client, date_from)
+
+    assert len(trades) == 1  # only the real trade has an income entry
+    t = trades[0]
+    assert t["lots"] == 2.0
+    assert t["open_time"] == datetime.fromtimestamp(t_open / 1000, tz=timezone.utc)
+    assert t["close_time"] == datetime.fromtimestamp(t_close / 1000, tz=timezone.utc)
+
+
+def test_backfill_open_times_fixes_only_broken_rows(client, auth_headers):
+    """_backfill_open_times corrects rows stored with open_time == close_time and
+    leaves correct rows / manual edits (open_time != close_time) untouched."""
+    resp = client.post("/api/accounts/", json={
+        "name": "Backfill Test", "initial_balance": 10000.0,
+    }, headers=auth_headers)
+    acc_id = resp.json()["id"]
+
+    from backend.binance_sync import _upload_trades, _backfill_open_times
+    from backend.tests.conftest import TestSession
+    from backend.models import Trade
+
+    db = TestSession()
+    close = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
+
+    # Broken row: open == close (how the old sync stored it).
+    _upload_trades(db, acc_id, [{
+        "symbol": "BTCUSDT", "direction": "buy", "status": "closed", "entry_price": 100.0,
+        "exit_price": 110.0, "lots": 1.0, "profit_loss": 10.0, "commission": 0.0, "swap": 0.0,
+        "open_time": close, "close_time": close, "binance_trade_id": "f_inc_bf1",
+    }])
+    # Correct/edited row: open != close — must be preserved.
+    good_open = datetime(2026, 3, 9, 12, 0, tzinfo=timezone.utc)
+    _upload_trades(db, acc_id, [{
+        "symbol": "ETHUSDT", "direction": "buy", "status": "closed", "entry_price": 100.0,
+        "exit_price": 110.0, "lots": 1.0, "profit_loss": 10.0, "commission": 0.0, "swap": 0.0,
+        "open_time": good_open, "close_time": close, "binance_trade_id": "f_inc_bf2",
+    }])
+
+    real_open = datetime(2026, 3, 10, 9, 0, tzinfo=timezone.utc)
+    reconstructed = [
+        {"binance_trade_id": "f_inc_bf1", "open_time": real_open, "close_time": close},
+        {"binance_trade_id": "f_inc_bf2", "open_time": datetime(2026, 3, 1, tzinfo=timezone.utc), "close_time": close},
+    ]
+    fixed = _backfill_open_times(db, acc_id, reconstructed)
+    assert fixed == 1  # only the broken row
+
+    t1 = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_bf1").first()
+    t2 = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_bf2").first()
+    assert t1.open_time.replace(tzinfo=None) == real_open.replace(tzinfo=None)   # fixed
+    assert t2.open_time.replace(tzinfo=None) == good_open.replace(tzinfo=None)   # untouched
+    db.close()
 
 
 def test_notify_dispatches_via_main_loop_without_running_loop():
@@ -508,16 +801,16 @@ def test_fetch_futures_trades_no_sl_tp():
         "COMMISSION": [],
     }.get(kw.get("incomeType"), [])
 
-    mock_client.futures_account_trades.return_value = [
-        {
-            "symbol": "ETHUSDT",
-            "realizedPnl": "-100.0",
-            "time": ts_close,
-            "price": "2000.0",
-            "qty": "5.0",
-            "side": "BUY",  # Closing buy = was short
-        }
-    ]
+    close_fill = {
+        "symbol": "ETHUSDT",
+        "realizedPnl": "-100.0",
+        "time": ts_close,
+        "price": "2000.0",
+        "qty": "5.0",
+        "side": "BUY",  # Closing buy = was short
+        "id": 1,
+    }
+    mock_client.futures_account_trades.side_effect = _window_user_trades([close_fill])
 
     # No SL/TP orders
     mock_client.futures_get_all_orders.return_value = [

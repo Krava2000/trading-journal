@@ -16,6 +16,13 @@ logger = logging.getLogger("binance_sync")
 
 DAYS_INITIAL = 180  # 6 months — covers most recent trading history
 
+# How far before the income (close) window to scan userTrades for the matching
+# OPENING fills. Opening fills carry no REALIZED_PNL, so a position opened before
+# the income window (e.g. before last_synced on an incremental sync) would lose
+# its real entry time and fall back to close_time. 60 days covers virtually all
+# futures holding periods; longer holds fall back to close_time.
+OPEN_FILL_LOOKBACK_DAYS = 60
+
 
 # Sync status — same shape as bybit_sync / mt5_sync / ctrader_sync so
 # /health/detailed can return all four uniformly.
@@ -84,6 +91,51 @@ def _match_sl_tp(symbol: str, close_ts_ms: int, direction: str, orders: list):
             break
 
     return sl_price, tp_price
+
+
+def _reconstruct_segments(fills: list) -> list:
+    """Reconstruct round-trip position segments from raw userTrades fills.
+
+    Replays signed quantity (BUY = +, SELL = −) chronologically and emits an
+    ``{"open_ms", "close_ms"}`` segment each time the running net position returns
+    to zero (or flips through zero — a reversal closes the old position and opens
+    a new one at the same fill). ``open_ms`` is when the position first left zero.
+
+    Pairing each entry with its OWN exit by net position — not by realizedPnl —
+    makes this immune to the failure modes of the earlier FIFO-fill matching:
+    a breakeven close (realizedPnl == 0) is still a position-reducing fill here,
+    and an opening fill belonging to a position whose close fell outside the
+    income window simply nets back to zero inside its own segment instead of being
+    stolen by a later trade. A position already open when the swept window starts
+    can't be reconstructed (we never saw its entry) and produces no segment — the
+    caller then falls back to close_time.
+    """
+    EPS = 1e-9
+    segments = []
+    position = 0.0
+    seg_open = None
+    for f in sorted(fills, key=lambda x: (x["time"], x.get("id", 0))):
+        signed = f["qty"] if f["side"] == "BUY" else -f["qty"]
+        if abs(position) < EPS:
+            # Opening a fresh position.
+            seg_open = f["time"]
+            position = signed
+            continue
+        new_pos = position + signed
+        if (position > 0 and new_pos > EPS) or (position < 0 and new_pos < -EPS):
+            # Same side — scaling in, or a partial reduce that stays open.
+            position = new_pos
+            continue
+        # Reached zero or flipped through it → this fill closes the segment.
+        segments.append({"open_ms": seg_open, "close_ms": f["time"]})
+        if abs(new_pos) < EPS:
+            position = 0.0
+            seg_open = None
+        else:
+            # Reversal: the remainder opens a new position at this same fill.
+            position = new_pos
+            seg_open = f["time"]
+    return segments
 
 
 def _fetch_futures_trades(client, date_from: datetime) -> list:
@@ -183,48 +235,84 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
         max_orders_lookback = 89 * 24 * 60 * 60 * 1000
         orders_start_ms = max(start_ms, now_ms - max_orders_lookback)
 
+        # userTrades are scanned back further than the income window so the
+        # OPENING fill (no income) of a position closed inside the window is
+        # still fetched — see OPEN_FILL_LOOKBACK_DAYS.
+        open_lookback_ms = OPEN_FILL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+        open_lookback_min = OPEN_FILL_LOOKBACK_DAYS * 24 * 60
+        trades_start_ms = max(0, start_ms - open_lookback_ms)
+
         def _fetch_symbol_data(symbol: str):
-            """Fetch userTrades + SL/TP orders for one symbol."""
+            """Fetch userTrades + SL/TP orders for one symbol.
+
+            Keeps EVERY fill: closing fills (realizedPnl != 0) feed ``details``
+            (exit price/qty/side per minute) and ALL fills feed net-position
+            reconstruction (see _reconstruct_segments) so each entry pairs with
+            its own exit. Chunks within OPEN_FILL_LOOKBACK_DAYS before a close are
+            scanned; far/empty chunks net to zero position and are safely skipped.
+            """
             details = {}
+            all_fills = []
+            seen_ids = set()  # dedup across chunk boundaries / fromId overruns
             count = 0
 
-            # 4a. userTrades (chunked by 7 days, skip chunks with no trades)
-            # income (REALIZED_PNL) is produced BY these closing fills, so a 7-day
-            # window with no income minutes holds no pnl!=0 fill — skip it instead
-            # of firing a REST call (weight 5) that returns an empty list. Same
-            # skip 4b already applies to the orders loop.
+            # 4a. userTrades — 7-day chunks (each call's startTime..endTime span is
+            # < 7d, the API limit) with fromId pagination INSIDE a chunk so a window
+            # holding >1000 fills isn't silently truncated (4b paginates likewise).
             trade_mins = trade_minutes_by_symbol.get(symbol, set())
-            chunk_start = start_ms
+            chunk_start = trades_start_ms
             while chunk_start < now_ms:
                 chunk_end = min(chunk_start + chunk_7d, now_ms)
                 chunk_min_start = chunk_start // 60000
                 chunk_min_end = chunk_end // 60000
-                if not any(chunk_min_start <= m <= chunk_min_end for m in trade_mins):
+                # Keep a chunk if it overlaps [m - lookback, m] for some close
+                # minute m — it may hold the close or a contributing entry fill.
+                if not any(chunk_min_start <= m and chunk_min_end >= m - open_lookback_min
+                           for m in trade_mins):
                     chunk_start = chunk_end
                     continue
-                try:
-                    user_trades = client.futures_account_trades(
-                        symbol=symbol,
-                        startTime=chunk_start,
-                        endTime=chunk_end,
-                        limit=1000,
-                    )
-                    for t in user_trades:
-                        pnl = float(t.get("realizedPnl", 0))
-                        if pnl == 0:
-                            continue
+                last_id = None
+                while True:
+                    params = {"symbol": symbol, "limit": 1000}
+                    if last_id is None:
+                        params["startTime"] = chunk_start
+                        params["endTime"] = chunk_end
+                    else:
+                        # fromId ignores the time window, so we bound it manually.
+                        params["fromId"] = last_id + 1
+                    try:
+                        batch = client.futures_account_trades(**params)
+                    except Exception as e:
+                        logger.warning(f"[Futures] Failed to fetch userTrades for {symbol} chunk: {e}")
+                        break
+                    if not batch:
+                        break
+                    for t in batch:
                         ts = int(t["time"])
-                        key = f"{symbol}_{ts // 60000}"
-                        if key not in details:
-                            details[key] = {"price": float(t["price"]), "qty": float(t["qty"]), "side": t["side"]}
-                        else:
-                            details[key]["qty"] += float(t["qty"])
-                        count += 1
-                except Exception as e:
-                    logger.warning(f"[Futures] Failed to fetch userTrades for {symbol} chunk: {e}")
+                        if ts > chunk_end:
+                            continue  # fromId overran the chunk; a later chunk covers it
+                        tid = int(t.get("id", 0))
+                        if tid and tid in seen_ids:
+                            continue
+                        if tid:
+                            seen_ids.add(tid)
+                        all_fills.append({"time": ts, "side": t["side"], "qty": float(t["qty"]), "id": tid})
+                        if float(t.get("realizedPnl", 0)) != 0:
+                            key = f"{symbol}_{ts // 60000}"
+                            if key not in details:
+                                details[key] = {"price": float(t["price"]), "qty": float(t["qty"]), "side": t["side"]}
+                            else:
+                                details[key]["qty"] += float(t["qty"])
+                            count += 1
+                    if len(batch) < 1000:
+                        break
+                    if int(batch[-1]["time"]) > chunk_end:
+                        break  # paginated past the chunk window
+                    last_id = int(batch[-1]["id"])
                 chunk_start = chunk_end
 
-            logger.info(f"[Futures] {symbol}: {count} closing fills from userTrades")
+            segments = _reconstruct_segments(all_fills)
+            logger.info(f"[Futures] {symbol}: {count} closing fills, {len(all_fills)} fills, {len(segments)} segments")
 
             # 4b. SL/TP orders (chunked by 7 days, skip chunks with no trades)
             symbol_orders = []
@@ -277,22 +365,27 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 symbol_orders.sort(key=lambda x: x["time"])
                 logger.info(f"[Futures] {symbol}: {len(symbol_orders)} SL/TP orders found")
 
-            return symbol, details, symbol_orders
+            return symbol, details, symbol_orders, segments
+
+        segments_by_symbol: dict[str, list] = {}  # symbol -> [{open_ms, close_ms}]
 
         # Run symbols in parallel (max 3 to respect Binance rate limits)
         with ThreadPoolExecutor(max_workers=min(3, len(symbols))) as pool:
             futures = {pool.submit(_fetch_symbol_data, sym): sym for sym in symbols}
             for future in as_completed(futures):
                 try:
-                    sym, details, sym_orders = future.result()
+                    sym, details, sym_orders, sym_segments = future.result()
                     trade_details.update(details)
                     if sym_orders:
                         sl_tp_orders[sym] = sym_orders
+                    if sym_segments:
+                        segments_by_symbol[sym] = sym_segments
                 except Exception as e:
                     logger.warning(f"[Futures] Symbol fetch failed: {e}")
 
-        # 5. Build final trades from pnl_groups enriched with trade_details + SL/TP
-        for key, g in pnl_groups.items():
+        # 5. Build final trades from pnl_groups enriched with trade_details + SL/TP.
+        # Oldest close first for stable output order.
+        for key, g in sorted(pnl_groups.items(), key=lambda kv: kv[1]["ts"]):
             # Skip only truly zero PnL (rounding artifacts), keep all real trades including micro-scalps
             if abs(g["pnl"]) < 0.01:
                 continue
@@ -329,6 +422,22 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 needs_review = True
                 logger.warning(f"[Futures] No trade details for {g['symbol']} at {ts_dt}, defaulting direction to 'buy'")
 
+            # open_time = entry of the net-position segment that closed in this
+            # trade's minute. Income only marks the close; the segment carries the
+            # paired entry time. Falls back to close time when no segment matches
+            # (position opened before the swept window, or a partial close that
+            # never returned the position to zero).
+            open_dt = ts_dt
+            g_minute = g["ts"] // 60000
+            best = None
+            for seg in segments_by_symbol.get(g["symbol"], []):
+                if seg["close_ms"] // 60000 != g_minute or seg["open_ms"] >= g["ts"]:
+                    continue
+                if best is None or abs(seg["close_ms"] - g["ts"]) < abs(best["close_ms"] - g["ts"]):
+                    best = seg
+            if best is not None:
+                open_dt = datetime.fromtimestamp(best["open_ms"] / 1000, tz=timezone.utc)
+
             # Match SL/TP orders to this trade
             stop_loss, take_profit = _match_sl_tp(
                 g["symbol"], g["ts"], direction, sl_tp_orders.get(g["symbol"], [])
@@ -346,7 +455,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 "swap": 0.0,
                 "stop_loss": stop_loss,
                 "take_profit": take_profit,
-                "open_time": ts_dt,
+                "open_time": open_dt,
                 "close_time": ts_dt,
                 "binance_trade_id": f"f_inc_{g['tran_id']}",
             }
@@ -414,12 +523,55 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
         .filter(and_(Trade.user_id == user_id, Trade.binance_trade_id.in_(trade_ids)))
         .count()
     )
-    # stop_loss / take_profit intentionally excluded — preserve user's
-    # manual edits in the journal. SL/TP are still written on first INSERT.
+    # stop_loss / take_profit / open_time / session are written on first INSERT
+    # then preserved across re-syncs (NOT in the update-set) so manual journal
+    # edits win — matching bybit_sync. Rows an earlier sync stored with
+    # open_time == close_time are corrected separately by _backfill_open_times,
+    # which only touches still-broken rows.
     upsert(db, Trade, rows, ["user_id", "binance_trade_id"],
            ["status", "exit_price", "close_time", "profit_loss", "commission"])
     db.commit()
     return len(rows) - existing
+
+
+def _backfill_open_times(db, account_id: int, trades: list) -> int:
+    """One-time correction for trades a previous sync stored with
+    open_time == close_time (before net-position reconstruction existed).
+
+    Updates open_time/session ONLY on rows that are STILL open_time == close_time,
+    so correctly-synced trades and manual user edits (open_time != close_time) are
+    never touched, and same-instant scalps (legitimately equal) reconstruct to the
+    same value — a no-op. Idempotent: once fixed, a row no longer matches the guard.
+    """
+    from .models import Trade
+    from .db_utils import get_account_user_id, get_account_timezone
+    from sqlalchemy import and_
+
+    if not trades:
+        return 0
+
+    user_id = get_account_user_id(db, account_id)
+    acct_tz = get_account_timezone(db, account_id)
+    fixed = 0
+    for t in trades:
+        bid = t.get("binance_trade_id")
+        ot, ct = t.get("open_time"), t.get("close_time")
+        if not bid or ot is None or ct is None or ot == ct:
+            continue  # reconstruction found no distinct entry time — nothing to fix
+        fixed += (
+            db.query(Trade)
+            .filter(and_(
+                Trade.user_id == user_id,
+                Trade.binance_trade_id == bid,
+                Trade.open_time == Trade.close_time,
+            ))
+            .update({"open_time": ot, "session": _calc_session(ot, acct_tz)},
+                    synchronize_session=False)
+        )
+    if fixed:
+        db.commit()
+        logger.info(f"[Binance] Backfilled open_time on {fixed} trade(s) for account {account_id}")
+    return fixed
 
 
 def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
@@ -450,6 +602,10 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     trades = _fetch_closed_trades(client, date_from)
     logger.info(f"[Binance][{name}] Fetched {len(trades)} trades")
 
+    # Correct any rows an earlier sync stored with open_time == close_time
+    # (guarded — never clobbers correct rows or manual edits). Runs before the
+    # upsert so the upsert (which excludes open_time) preserves the fix.
+    _backfill_open_times(db, account.id, trades)
     new_count = _upload_trades(db, account.id, trades)
 
     # Update balance
