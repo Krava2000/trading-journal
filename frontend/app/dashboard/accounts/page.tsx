@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft, Pencil } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft, Pencil, Youtube } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -573,6 +573,23 @@ export default function AccountsPage() {
                 </div>
               </button>
             </div>
+            {/* YouTube tutorial — new-user lifeline. CSV import is where people
+                quietly give up; a short video rescues them and feeds the only
+                channel that converts. */}
+            <a
+              href="https://www.youtube.com/watch?v=7L81BJLGRMY"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 flex items-center gap-4 p-5 rounded-2xl border border-border hover:border-red-500/50 hover:bg-red-500/5 transition-all"
+            >
+              <div className="w-12 h-12 rounded-xl bg-red-500/10 flex items-center justify-center shrink-0">
+                <Youtube size={26} className="text-red-500" />
+              </div>
+              <div className="text-left flex-1 min-w-0">
+                <p className="font-semibold text-sm mb-0.5">{t("accounts.videoTutorialTitle")}</p>
+                <p className="text-xs text-muted-foreground">{t("accounts.videoTutorialDesc")}</p>
+              </div>
+            </a>
           </div>
         </div>
       )}
