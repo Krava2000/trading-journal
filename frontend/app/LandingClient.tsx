@@ -567,43 +567,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── How it works (3 steps) ────────────────────────────────────────── */}
-      <section className={`py-20 px-6 ${sectionBg}`}>
-        <div className="max-w-5xl mx-auto">
-          <Reveal className="text-center mb-14">
-            <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.howTitle")}</h2>
-            <p className={mutedText}>{t("landing.howSub")}</p>
-          </Reveal>
-          <div className="relative grid md:grid-cols-3 gap-10 md:gap-8">
-            {/* Connector line between step badges (desktop only). top-7 = half
-                of the 56px badge, so the line runs through badge centers. */}
-            <div aria-hidden className="hidden md:block absolute top-7 left-[16.67%] right-[16.67%]">
-              <m.div
-                className="h-px w-full origin-left bg-gradient-to-r from-blue-500/50 via-violet-500/50 to-blue-500/50"
-                initial={{ scaleX: 0 }}
-                whileInView={{ scaleX: 1 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.9, delay: 0.35, ease: "easeOut" }}
-              />
-            </div>
-            {[
-              { n: "01", title: t("landing.how1Title"), desc: t("landing.how1Desc") },
-              { n: "02", title: t("landing.how2Title"), desc: t("landing.how2Desc") },
-              { n: "03", title: t("landing.how3Title"), desc: t("landing.how3Desc") },
-            ].map((s, i) => (
-              <Reveal key={s.n} delay={i * 0.12} className="flex flex-col items-center text-center">
-                <div className={`relative z-10 w-14 h-14 rounded-2xl flex items-center justify-center mb-5 border ${dark ? "bg-[#0d0d15] border-white/10" : "bg-white border-gray-200 shadow-sm"}`}>
-                  <span className="text-lg font-bold bg-gradient-to-br from-blue-400 to-violet-400 bg-clip-text text-transparent">{s.n}</span>
-                </div>
-                <h3 className="font-semibold mb-2">{s.title}</h3>
-                <p className={`text-sm ${mutedText} leading-relaxed max-w-xs`}>{s.desc}</p>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-
       {/* ── Story 1: Classification analytics ────────────────────────────── */}
       <section className="py-20 px-6">
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
@@ -651,97 +614,6 @@ export default function LandingPage() {
               ))}
             </div>
           </div>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* ── Before / After ──────────────────────────────────────────────── */}
-      <section className={`py-20 px-6 ${sectionBg}`}>
-        <div className="max-w-5xl mx-auto">
-          <Reveal>
-            <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.beforeAfterTitle")}</h2>
-          </Reveal>
-          <div className="grid md:grid-cols-2 gap-6">
-            {/* Before */}
-            <Reveal>
-            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-red-500/[0.02] border-red-500/10" : "bg-red-50/50 border-red-200/50"}`}>
-              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-red-400/60" : "text-red-500/60"}`}>{t("landing.beforeLabel")}</p>
-              <div className="space-y-3">
-                {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3")].map((p, i) => (
-                  <div key={i} className="flex gap-3">
-                    <X size={16} className={`shrink-0 mt-0.5 ${dark ? "text-red-400/50" : "text-red-400/70"}`} />
-                    <p className={`text-sm ${dark ? "text-gray-400" : "text-gray-500"}`}>{p}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            </Reveal>
-            {/* After */}
-            <Reveal delay={0.12}>
-            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-green-500/[0.03] border-green-500/15" : "bg-green-50/50 border-green-200/50 shadow-sm"}`}>
-              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-green-400/70" : "text-green-600/70"}`}>{t("landing.afterLabel")}</p>
-              <div className="space-y-3">
-                {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3")].map((p, i) => (
-                  <div key={i} className="flex gap-3">
-                    <Check size={16} className="text-green-400 shrink-0 mt-0.5" />
-                    <p className={`text-sm ${dark ? "text-gray-200" : "text-gray-700"}`}>{p}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
-      <section className="py-20 px-6">
-        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
-          <Reveal delay={0.12} className="order-2 md:order-1">
-          <div className={`rounded-2xl border p-6 ${storyCard}`}>
-            <div className="flex items-center gap-2 mb-4">
-              <span className="w-3 h-3 rounded-full bg-yellow-500" />
-              <span className="text-sm font-semibold">{t("landing.story2RuleName")}</span>
-            </div>
-            <div className="space-y-3">
-              <div className={`rounded-xl p-3 border ${dark ? "border-green-500/20 bg-green-500/5" : "border-green-300 bg-green-50"}`}>
-                <div className="flex items-center gap-2 mb-1">
-                  <Check size={14} className="text-green-400" />
-                  <span className="text-xs font-medium text-green-400">{t("landing.story2Followed")}</span>
-                </div>
-                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                  <m.div
-                    className="h-1.5 rounded-full bg-green-500 origin-left"
-                    style={{ width: "68%" }}
-                    initial={{ scaleX: 0 }}
-                    whileInView={{ scaleX: 1 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.8, delay: 0.25, ease: "easeOut" }}
-                  />
-                </div>
-              </div>
-              <div className={`rounded-xl p-3 border ${dark ? "border-red-500/20 bg-red-500/5" : "border-red-300 bg-red-50"}`}>
-                <div className="flex items-center gap-2 mb-1">
-                  <X size={14} className="text-red-400" />
-                  <span className="text-xs font-medium text-red-400">{t("landing.story2Broken")}</span>
-                </div>
-                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
-                  <m.div
-                    className="h-1.5 rounded-full bg-red-500 origin-left"
-                    style={{ width: "25%" }}
-                    initial={{ scaleX: 0 }}
-                    whileInView={{ scaleX: 1 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.8, delay: 0.35, ease: "easeOut" }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-          </Reveal>
-          <Reveal className="order-1 md:order-2">
-            <h2 className="text-3xl font-bold mb-4">{t("landing.story2Title")}</h2>
-            <p className={`${mutedText} leading-relaxed`}>{t("landing.story2Text")}</p>
           </Reveal>
         </div>
       </section>
@@ -911,8 +783,60 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── AI Feature Section ──────────────────────────────────────────── */}
+      {/* ── Story 2: Rules discipline ────────────────────────────────────── */}
       <section className="py-20 px-6">
+        <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
+          <Reveal delay={0.12} className="order-2 md:order-1">
+          <div className={`rounded-2xl border p-6 ${storyCard}`}>
+            <div className="flex items-center gap-2 mb-4">
+              <span className="w-3 h-3 rounded-full bg-yellow-500" />
+              <span className="text-sm font-semibold">{t("landing.story2RuleName")}</span>
+            </div>
+            <div className="space-y-3">
+              <div className={`rounded-xl p-3 border ${dark ? "border-green-500/20 bg-green-500/5" : "border-green-300 bg-green-50"}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Check size={14} className="text-green-400" />
+                  <span className="text-xs font-medium text-green-400">{t("landing.story2Followed")}</span>
+                </div>
+                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <m.div
+                    className="h-1.5 rounded-full bg-green-500 origin-left"
+                    style={{ width: "68%" }}
+                    initial={{ scaleX: 0 }}
+                    whileInView={{ scaleX: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.8, delay: 0.25, ease: "easeOut" }}
+                  />
+                </div>
+              </div>
+              <div className={`rounded-xl p-3 border ${dark ? "border-red-500/20 bg-red-500/5" : "border-red-300 bg-red-50"}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  <X size={14} className="text-red-400" />
+                  <span className="text-xs font-medium text-red-400">{t("landing.story2Broken")}</span>
+                </div>
+                <div className={`h-1.5 rounded-full overflow-hidden ${dark ? "bg-white/5" : "bg-gray-200"}`}>
+                  <m.div
+                    className="h-1.5 rounded-full bg-red-500 origin-left"
+                    style={{ width: "25%" }}
+                    initial={{ scaleX: 0 }}
+                    whileInView={{ scaleX: 1 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.8, delay: 0.35, ease: "easeOut" }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          </Reveal>
+          <Reveal className="order-1 md:order-2">
+            <h2 className="text-3xl font-bold mb-4">{t("landing.story2Title")}</h2>
+            <p className={`${mutedText} leading-relaxed`}>{t("landing.story2Text")}</p>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* ── AI Feature Section ──────────────────────────────────────────── */}
+      <section className={`py-20 px-6 ${sectionBg}`}>
         <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-12 items-center">
           <Reveal>
             <h2 className="text-3xl font-bold mb-4">{t("landing.aiTitle")}</h2>
@@ -944,6 +868,45 @@ export default function LandingPage() {
             <div className={`flex gap-3 p-4 rounded-xl border blur-[4px] opacity-40 ${dark ? "bg-violet-500/5 border-violet-500/10" : "bg-violet-50 border-violet-200"}`}>
               <IconAI size={16} className="shrink-0 mt-0.5" />
               <p className="text-sm leading-relaxed">{t("landing.aiInsight3")}</p>
+            </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Before / After ──────────────────────────────────────────────── */}
+      <section className="py-20 px-6">
+        <div className="max-w-5xl mx-auto">
+          <Reveal>
+            <h2 className="text-3xl md:text-4xl font-bold text-center mb-12">{t("landing.beforeAfterTitle")}</h2>
+          </Reveal>
+          <div className="grid md:grid-cols-2 gap-6">
+            {/* Before */}
+            <Reveal>
+            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-red-500/[0.06] border-red-500/30" : "bg-red-50 border-red-200"}`}>
+              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-red-400" : "text-red-500"}`}>{t("landing.beforeLabel")}</p>
+              <div className="space-y-3">
+                {[t("landing.beforeP1"), t("landing.beforeP2"), t("landing.beforeP3")].map((p, i) => (
+                  <div key={i} className="flex gap-3">
+                    <X size={16} className={`shrink-0 mt-0.5 ${dark ? "text-red-400" : "text-red-500"}`} />
+                    <p className={`text-sm ${dark ? "text-gray-300" : "text-gray-600"}`}>{p}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            </Reveal>
+            {/* After */}
+            <Reveal delay={0.12}>
+            <div className={`h-full rounded-2xl border p-6 ${dark ? "bg-green-500/[0.08] border-green-500/30" : "bg-green-50 border-green-200 shadow-sm"}`}>
+              <p className={`text-[10px] font-semibold uppercase tracking-[1.5px] mb-4 ${dark ? "text-green-400" : "text-green-600"}`}>{t("landing.afterLabel")}</p>
+              <div className="space-y-3">
+                {[t("landing.afterP1"), t("landing.afterP2"), t("landing.afterP3")].map((p, i) => (
+                  <div key={i} className="flex gap-3">
+                    <Check size={16} className="text-green-400 shrink-0 mt-0.5" />
+                    <p className={`text-sm ${dark ? "text-gray-200" : "text-gray-700"}`}>{p}</p>
+                  </div>
+                ))}
+              </div>
             </div>
             </Reveal>
           </div>
