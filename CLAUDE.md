@@ -239,7 +239,7 @@ invisible on prod and will 500 with UndefinedColumn after deploy.
 
 ### Environment files
 - `backend/.env` — `DATABASE_URL`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_PRO_PLUS_6`, `STRIPE_PRICE_PRO_PLUS_12`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `BACKUP_ENABLED`, `PG_DUMP_PATH`, `GDRIVE_BACKUP_ENABLED`, `GDRIVE_FOLDER_ID`, `GDRIVE_KEEP_DAYS`, `GDRIVE_OAUTH_CLIENT_ID`, `GDRIVE_OAUTH_CLIENT_SECRET`, `GDRIVE_OAUTH_REFRESH_TOKEN` (or legacy `GDRIVE_SERVICE_ACCOUNT_JSON`), `CTRADER_ENABLED`, `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_REDIRECT_URI`, `CTRADER_HOST_TYPE`
-- `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`
+- `frontend/.env.local` — `NEXT_PUBLIC_API_URL=http://localhost:8000`, `NEXT_PUBLIC_GA_ID` (GA4 measurement id, optional — Google Analytics disabled if unset)
 
 ### Security
 - **Auth**: httpOnly cookie (not localStorage), sliding session (60min + auto-refresh)

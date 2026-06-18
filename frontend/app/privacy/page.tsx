@@ -75,6 +75,7 @@ export default function PrivacyPage() {
               <li>{t("privacy.s5exchanges")}</li>
               <li>{t("privacy.s5anthropic")} <a href="https://www.anthropic.com/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">anthropic.com/privacy</a></li>
               <li>{t("privacy.s5stripe")}</li>
+              <li>{t("privacy.s5analytics")}</li>
             </ul>
           </section>
 
