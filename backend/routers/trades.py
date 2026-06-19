@@ -474,7 +474,9 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
     max_win_streak = 0
     max_loss_streak = 0
 
-    daily_pnl_map: dict[str, float] = {}
+    # Per-day {pnl, count, wins}: pnl powers the daily chart; count/wins let the
+    # frontend show win-rate and trade-count per day/week/month (summed client-side).
+    daily_pnl_map: dict[str, dict] = {}
     time_perf_data = []
     today_pnl = 0.0
     today_count = 0
@@ -528,8 +530,15 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
 
         equity_curve.append({"date": date_str, "equity": round(equity, 2)})
 
-        # Daily P&L aggregation
-        daily_pnl_map[date_key] = round(daily_pnl_map.get(date_key, 0) + pl, 2)
+        # Daily P&L aggregation (+ trade count and win count for the chart's
+        # win-rate / count metrics). A win is net pl > 0.
+        db_day = daily_pnl_map.get(date_key)
+        if db_day is None:
+            daily_pnl_map[date_key] = {"pnl": round(pl, 2), "count": 1, "wins": 1 if pl > 0 else 0}
+        else:
+            db_day["pnl"] = round(db_day["pnl"] + pl, 2)
+            db_day["count"] += 1
+            db_day["wins"] += 1 if pl > 0 else 0
 
         # Today / this week (per-TZ)
         if ct:
@@ -617,7 +626,7 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
         if not is_win and cur_streak > max_loss_streak:
             max_loss_streak = cur_streak
 
-    daily_pnl = [{"date": k, "pnl": v} for k, v in daily_pnl_map.items()]
+    daily_pnl = [{"date": k, "pnl": v["pnl"], "count": v["count"], "wins": v["wins"]} for k, v in daily_pnl_map.items()]
 
     # Emit by_hour / by_day from the TZ-aware accumulators built during the loop.
     by_hour = [
@@ -708,6 +717,7 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
         "duration_perf": duration_perf_data,
         "closed_pnls": closed_pnls_out,
         "streaks": streaks,
+        "initial_balance": initial_balance,
     }
 
 
@@ -1367,6 +1377,7 @@ def get_analytics(
         duration_perf=ts["duration_perf"],
         missed_stats=missed_stats,
         pnl_filter_excluded_count=pnl_filter_excluded_count,
+        initial_balance=ts["initial_balance"],
     )
 
 # ─── Import templates (user-scoped column-mapping presets) ───────────────────

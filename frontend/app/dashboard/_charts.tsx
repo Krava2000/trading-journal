@@ -20,17 +20,26 @@ type Common = { fmtK: (v: number) => string; currSym: string };
 // Each chart fills its parent (height="100%"); the page wraps the lazy component
 // in a fixed-height div so there's no layout shift while the chunk loads.
 
-export function DailyPnlChart({ data, fmtK, currSym }: { data: { date: string; pnl: number }[] } & Common) {
+// Net-result bars. Metric-agnostic: caller supplies axis/tooltip formatters, the
+// tooltip series name, and a per-value colour fn (P&L by sign, win-rate by 50%
+// threshold, count a flat colour).
+export function DailyPnlChart({ data, yFmt, tipFmt, tipName, colorOf }: {
+  data: { date: string; value: number }[];
+  yFmt: (v: number) => string;
+  tipFmt: (v: number) => string;
+  tipName: string;
+  colorOf: (v: number) => string;
+}) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} barSize={6}>
         <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
         <XAxis dataKey="date" tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} interval="preserveStartEnd" />
-        <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={fmtK} />
-        <Tooltip {...tt} formatter={(v: unknown) => [`${currSym}${Number(v)}`, "P&L"]} />
+        <YAxis tick={{ fontSize: 9, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={yFmt} />
+        <Tooltip {...tt} formatter={(v: unknown) => [tipFmt(Number(v)), tipName]} />
         <ReferenceLine y={0} stroke="#374151" />
-        <Bar dataKey="pnl" radius={[2, 2, 0, 0]}>
-          {data.map((e, i) => <Cell key={i} fill={e.pnl >= 0 ? "#22c55e" : "#ef4444"} />)}
+        <Bar dataKey="value" radius={[2, 2, 0, 0]}>
+          {data.map((e, i) => <Cell key={i} fill={colorOf(e.value)} />)}
         </Bar>
       </BarChart>
     </ResponsiveContainer>

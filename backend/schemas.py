@@ -387,6 +387,10 @@ class AnalyticsSummary(BaseModel):
     # breakeven band, min winner, max loser, or range). 0 when no PnL
     # filter is active.
     pnl_filter_excluded_count: int = 0
+    # Sum of each in-scope account's deposit (initial_balance). Lets the
+    # frontend show return-on-deposit (% = total_profit_loss / initial_balance).
+    # None/0 when no deposit is set on any in-scope account.
+    initial_balance: Optional[float] = None
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────

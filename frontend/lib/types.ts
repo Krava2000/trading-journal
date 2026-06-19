@@ -187,7 +187,7 @@ export interface Analytics {
   long_short: { long_win_rate: number | null; short_win_rate: number | null; long_pnl: number | null; short_pnl: number | null } | null;
   cancel_stats: { cancel_pct: number | null; avg_daily_cancel_pct: number | null } | null;
   equity_curve: EquityPoint[] | null;
-  daily_pnl: { date: string; pnl: number }[] | null;
+  daily_pnl: { date: string; pnl: number; count?: number; wins?: number }[] | null;
   today_stats: { pnl: number; count: number } | null;
   week_stats: { pnl: number; count: number } | null;
   time_perf: { time: number; pnl: number; win: boolean }[] | null;
@@ -202,6 +202,9 @@ export interface Analytics {
   duration_perf: { duration: number; pnl: number; win: boolean }[] | null;
   missed_stats: MissedStats | null;
   pnl_filter_excluded_count: number;
+  /** Sum of in-scope account deposits; null/0 when no deposit set. Used to
+   *  show return-on-deposit % next to total P&L. */
+  initial_balance: number | null;
 }
 
 export type MissedOutcomeClass = "worked" | "lost" | "stalled" | "unspecified";

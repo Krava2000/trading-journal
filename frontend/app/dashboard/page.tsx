@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAnalytics, useTrades, useAccounts, useMySubscription } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
 import dynamic from "next/dynamic";
-import { format, differenceInMinutes, startOfMonth, endOfMonth, subDays, addDays } from "date-fns";
+import { format, differenceInMinutes, startOfMonth, endOfMonth, startOfWeek, subDays, addDays } from "date-fns";
 
 // recharts is code-split out of the overview route's first-load JS (see _charts.tsx).
 const LoadingBox = () => <div className="h-full w-full" />;
@@ -29,14 +29,51 @@ import { chartDateFormatters } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useT } from "@/lib/useT";
+
+// Net-result chart: aggregation period + which metric the bars show.
+type PnlPeriod = "day" | "week" | "month";
+type PnlMetric = "pnl" | "winrate" | "count";
+const PERIOD_LABEL: Record<PnlPeriod, string> = {
+  day: "overview.byDays",
+  week: "overview.byWeeks",
+  month: "overview.byMonths",
+};
+const PNL_PERIOD_STORAGE = "dt_overview_pnl_period";
+const PNL_METRIC_STORAGE = "dt_overview_pnl_metric";
+
+// Inline labelled <select> rendered in the chart card header. Borderless so it
+// reads like part of the title, not a form field.
+function InlineLabeledSelect({ label, value, options, onChange }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
+      {label}
+      <Select value={value} onValueChange={(v) => v && onChange(v)}>
+        <SelectTrigger size="sm" className="h-7 gap-1 border-0 bg-transparent px-1.5 text-xs font-semibold text-foreground shadow-none hover:bg-muted/50 focus-visible:ring-0 dark:bg-transparent dark:hover:bg-muted/50">
+          <SelectValue>{() => options.find((o) => o.value === value)?.label ?? ""}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value} label={o.label}>{o.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </span>
+  );
+}
 
 // ── Expandable chart card ─────────────────────────────────────────
 // Module scope (NOT defined inside DashboardPage): a stable component identity so
 // React reconciles on each parent render instead of unmounting + remounting the
 // whole recharts subtree (ResizeObserver re-measure + SVG re-layout).
-function ChartCard({ id, title, hasData, renderChart, renderExpanded, className, expandedChart, setExpandedChart, noDataText }: {
-  id: string; title: string; hasData: boolean; className?: string;
+function ChartCard({ id, title, titleControl, hasData, renderChart, renderExpanded, className, expandedChart, setExpandedChart, noDataText }: {
+  id: string; title: string; titleControl?: React.ReactNode; hasData: boolean; className?: string;
   renderChart: (h: number) => React.ReactNode;
   renderExpanded: () => React.ReactNode;
   expandedChart: string | null;
@@ -46,11 +83,13 @@ function ChartCard({ id, title, hasData, renderChart, renderExpanded, className,
   return (
     <Card className={className}>
       <CardContent className="p-4">
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-            {title}
-            <Info size={12} className="text-muted-foreground/50" />
-          </p>
+        <div className="flex items-center justify-between mb-3 gap-2">
+          {titleControl ?? (
+            <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+              {title}
+              <Info size={12} className="text-muted-foreground/50" />
+            </p>
+          )}
           {hasData && (
             <Button variant="ghost" size="icon-xs" onClick={() => setExpandedChart(id)} className="text-muted-foreground hover:text-foreground">
               <Maximize2 size={13} />
@@ -86,6 +125,24 @@ export default function DashboardPage() {
   const isPro = (sub?.plan || "free") !== "free";
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
+  // Net-result chart period + metric. Initialise to defaults so the server and
+  // first client render agree — reading localStorage in the initialiser renders
+  // the persisted value on the client but the default on the server (no
+  // localStorage), which is a hydration mismatch. Restore prefs after mount.
+  const [pnlPeriod, setPnlPeriod] = useState<PnlPeriod>("day");
+  const [pnlMetric, setPnlMetric] = useState<PnlMetric>("pnl");
+  useEffect(() => {
+    try {
+      const p = localStorage.getItem(PNL_PERIOD_STORAGE);
+      if (p === "week" || p === "month") setPnlPeriod(p);
+      const m = localStorage.getItem(PNL_METRIC_STORAGE);
+      if (m === "winrate" || m === "count") setPnlMetric(m);
+    } catch { /* ignore (SSR or storage disabled) */ }
+  }, []);
+  // Persist on change (in the handler, not a watcher effect, so the mount-time
+  // default never clobbers the stored value before the restore effect reads it).
+  const changePeriod = (p: PnlPeriod) => { setPnlPeriod(p); try { localStorage.setItem(PNL_PERIOD_STORAGE, p); } catch { /* ignore */ } };
+  const changeMetric = (m: PnlMetric) => { setPnlMetric(m); try { localStorage.setItem(PNL_METRIC_STORAGE, m); } catch { /* ignore */ } };
   const qc = useQueryClient();
   const t = useT();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
@@ -106,7 +163,33 @@ export default function DashboardPage() {
     const curs = new Set(accounts.map((acc) => acc.currency));
     return curs.size === 1 ? [...curs][0] : null;
   }, [accounts]);
-  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d: { date: string; pnl: number }) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency) })), [a?.daily_pnl, convert, acctCurrency]);
+  // Only pnl is currency-converted; count/wins are plain tallies.
+  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency), count: d.count ?? 0, wins: d.wins ?? 0 })), [a?.daily_pnl, convert, acctCurrency]);
+  // Aggregate the per-day series into the selected period. Days come from the
+  // server already bucketed in each account's TZ; weeks/months just sum those
+  // (pnl/count/wins are all additive, so re-bucketing client-side is exact).
+  // daily_pnl keys are "MM/DD/YY".
+  const periodAgg = useMemo(() => {
+    if (pnlPeriod === "day") return dailyPnl.map((d, i) => ({ sortKey: i, date: d.date, pnl: d.pnl, count: d.count, wins: d.wins }));
+    const buckets = new Map<string, { sortKey: number; date: string; pnl: number; count: number; wins: number }>();
+    for (const d of dailyPnl) {
+      const [mm, dd, yy] = d.date.split("/").map(Number);
+      const dt = new Date(2000 + yy, mm - 1, dd);
+      const start = pnlPeriod === "week" ? startOfWeek(dt, { weekStartsOn: 1 }) : startOfMonth(dt);
+      const label = format(start, pnlPeriod === "week" ? "MM/dd/yy" : "MM/yy");
+      const b = buckets.get(label);
+      if (b) { b.pnl += d.pnl; b.count += d.count; b.wins += d.wins; }
+      else buckets.set(label, { sortKey: start.getTime(), date: label, pnl: d.pnl, count: d.count, wins: d.wins });
+    }
+    return [...buckets.values()].sort((x, y) => x.sortKey - y.sortKey);
+  }, [dailyPnl, pnlPeriod]);
+  // Map each bucket to the value the bars should show for the chosen metric.
+  const chartData = useMemo(() => periodAgg.map((b) => ({
+    date: b.date,
+    value: pnlMetric === "pnl" ? Math.round(b.pnl * 100) / 100
+      : pnlMetric === "winrate" ? (b.count ? Math.round((b.wins / b.count) * 1000) / 10 : 0)
+      : b.count,
+  })), [periodAgg, pnlMetric]);
   const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: convert(d.equity, acctCurrency) })), [a?.equity_curve, convert, acctCurrency]);
   // dd is a PERCENT (server: (peak-eq)/peak*100), not a money amount — never run
   // it through convert() or it gets scaled by the FX rate. Axis/tooltip use "%".
@@ -123,14 +206,31 @@ export default function DashboardPage() {
 
   const streaks = a?.streaks;
 
+  // Return on deposit: total P&L as % of the summed in-scope account deposits.
+  // null when no deposit is set (avoid divide-by-zero) → card shows money only.
+  const returnPct = useMemo(() => {
+    if (!a || !a.initial_balance || a.initial_balance <= 0) return null;
+    return (a.total_profit_loss / a.initial_balance) * 100;
+  }, [a]);
+
   const fmt = (n: number) => fmtCurrency(n);
   const fmtK = (v: number) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
+
+  // Per-metric bar colour / axis / tooltip formatting for the net-result chart.
+  const metricColor = pnlMetric === "count"
+    ? () => "#6366f1"
+    : pnlMetric === "winrate"
+      ? (v: number) => (v >= 50 ? "#22c55e" : "#ef4444")
+      : (v: number) => (v >= 0 ? "#22c55e" : "#ef4444");
+  const metricYFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : fmtK;
+  const metricTipFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : (v: number) => `${currSym}${v}`;
+  const metricTipName = pnlMetric === "winrate" ? t("overview.winRate") : pnlMetric === "count" ? t("overview.metricCount") : t("overview.metricPnl");
 
 
   // ── Chart renderers ─────────────────────────────────────────────────
 
   function renderDailyPnl(height: number) {
-    return <div style={{ height }}><DailyPnlChart data={dailyPnl} fmtK={fmtK} currSym={currSym} /></div>;
+    return <div style={{ height }}><DailyPnlChart data={chartData} yFmt={metricYFmt} tipFmt={metricTipFmt} tipName={metricTipName} colorOf={metricColor} /></div>;
   }
 
   function renderEquity(height: number) {
@@ -173,7 +273,14 @@ export default function DashboardPage() {
       {/* ── Row 1: Key Stats (TradeZilla-style top cards) ──────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 sm:gap-3">
         {[
-          { label: t("overview.totalPnl"), value: a ? fmt(a.total_profit_loss) : "—", sub: a ? `${a.total_trades} ${t("overview.trades")}` : undefined, positive: a ? a.total_profit_loss >= 0 : undefined },
+          { label: t("overview.totalPnl"), value: a ? fmt(a.total_profit_loss) : "—", sub: a ? (
+            <>
+              {a.total_trades} {t("overview.trades")}
+              {returnPct != null && (
+                <span className={`ml-1 font-semibold ${returnPct >= 0 ? "text-green-400" : "text-red-400"}`}>· {returnPct >= 0 ? "+" : ""}{returnPct.toFixed(1)}%</span>
+              )}
+            </>
+          ) : undefined, positive: a ? a.total_profit_loss >= 0 : undefined },
           { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—", positive: a ? a.win_rate >= 50 : undefined, pct: a?.win_rate },
           { label: t("overview.profitFactor"), value: a ? a.profit_factor.toFixed(2) : "—", positive: a ? a.profit_factor >= 1 : undefined },
           { label: t("overview.dayWinPct"), value: `${dayWinPct}%`, positive: Number(dayWinPct) >= 50 },
@@ -212,7 +319,33 @@ export default function DashboardPage() {
 
       {/* ── Row 2: Daily P&L | Equity | Drawdown ─────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-        <ChartCard id="daily" title={t("overview.netDailyPnl")} hasData={dailyPnl.length > 0}
+        <ChartCard id="daily"
+          title={`${metricTipName} — ${t("overview.resultBy")} ${t(PERIOD_LABEL[pnlPeriod])}`}
+          titleControl={
+            <div className="flex items-center gap-x-3 gap-y-1 flex-wrap min-w-0">
+              <InlineLabeledSelect
+                label={`${t("overview.resultBy")}:`}
+                value={pnlPeriod}
+                options={[
+                  { value: "day", label: t("overview.byDays") },
+                  { value: "week", label: t("overview.byWeeks") },
+                  { value: "month", label: t("overview.byMonths") },
+                ]}
+                onChange={(v) => changePeriod(v as PnlPeriod)}
+              />
+              <InlineLabeledSelect
+                label={`${t("overview.filterBy")}:`}
+                value={pnlMetric}
+                options={[
+                  { value: "pnl", label: t("overview.metricPnl") },
+                  { value: "winrate", label: t("overview.winRate") },
+                  { value: "count", label: t("overview.metricCount") },
+                ]}
+                onChange={(v) => changeMetric(v as PnlMetric)}
+              />
+            </div>
+          }
+          hasData={chartData.length > 0}
           renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)}
           expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 
