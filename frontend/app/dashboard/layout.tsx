@@ -23,6 +23,28 @@ import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis } f
 import Logo from "@/components/Logo";
 import ErrorBoundary from "@/components/ErrorBoundary";
 
+// Per-icon hover animation for the sidebar nav. Plays on row hover (each row is a
+// Tailwind `group`), `motion-safe` so it respects prefers-reduced-motion. One-shot.
+const NAV_POP = "motion-safe:group-hover:[animation:nav-pop_0.5s_ease]";
+const NAV_ANIM: Record<string, string> = {
+  "/dashboard": NAV_POP,
+  "/dashboard/journal": NAV_POP,
+  "/dashboard/trades": "motion-safe:group-hover:[animation:nav-bob_0.5s_ease]",
+  "/dashboard/confluences": "motion-safe:group-hover:[animation:nav-float_0.6s_ease]",
+  "/dashboard/rules": NAV_POP,
+  "/dashboard/analytics": NAV_POP,
+  "/dashboard/backtest": "motion-safe:group-hover:[animation:nav-spin_0.6s_ease]",
+  "/dashboard/calculator": NAV_POP,
+  "/dashboard/guide": "motion-safe:group-hover:[animation:nav-wiggle_0.55s_ease]",
+  "/dashboard/mentor": NAV_POP,
+  "/dashboard/billing": NAV_POP,
+  "/dashboard/support": "motion-safe:group-hover:[animation:nav-wiggle_0.55s_ease]",
+  "/dashboard/accounts": "motion-safe:group-hover:[animation:nav-drop_0.5s_ease]",
+  "/dashboard/ai-free": "motion-safe:group-hover:[animation:nav-spin_0.6s_ease]",
+  "/dashboard/partner": NAV_POP,
+};
+const navAnim = (href: string) => NAV_ANIM[href] ?? NAV_POP;
+
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
   { value: "green", label: "Green", swatch: "#22c55e" },
@@ -232,7 +254,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                             className={`flex items-center w-full ${collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"} rounded-lg text-sm text-sidebar-foreground/30 hover:text-sidebar-foreground/50 hover:bg-sidebar-accent/30 transition-colors cursor-pointer`}
                             title={collapsed ? label : undefined}
                           >
-                            <Icon size={16} />
+                            <Icon size={16} className={navAnim(href)} />
                             {!collapsed && (
                               <span className="flex-1 min-w-0 text-left flex items-center gap-1.5">
                                 <span className="truncate">{label}</span>
@@ -257,7 +279,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                                 : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                           }`}
                         >
-                          <Icon size={16} />
+                          <Icon size={16} className={navAnim(href)} />
                           {!collapsed && (
                             <span className="flex-1 min-w-0 flex items-center gap-1.5">
                               <span className="truncate">{label}</span>
@@ -314,9 +336,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
           {!viewingStudentId && (
             <div className={`${collapsed ? "p-1.5" : "p-3"} pt-0`}>
-              <Link href="/dashboard/settings">
+              <Link href="/dashboard/settings" className="group">
                 <Button variant="ghost" title={collapsed ? t("nav.settings") : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} ${pathname === "/dashboard/settings" ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/60 hover:text-sidebar-accent-foreground"}`}>
-                  <Settings size={16} />
+                  <Settings size={16} className="motion-safe:group-hover:[animation:nav-spin_0.6s_ease]" />
                   {!collapsed && t("nav.settings")}
                 </Button>
               </Link>
@@ -326,21 +348,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <Separator className="bg-sidebar-border" />
           <div className={`${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
             {!viewingStudentId && user?.is_admin && (
-              <Link href="/admin">
+              <Link href="/admin" className="group">
                 <Button variant="ghost" title={collapsed ? "Admin Panel" : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-red-400/60 hover:text-red-400`}>
-                  <Shield size={16} />
+                  <Shield size={16} className={NAV_POP} />
                   {!collapsed && "Admin Panel"}
                 </Button>
               </Link>
             )}
             {isDemo ? (
-              <Link href="/login">
+              <Link href="/login" className="group">
                 <Button
                   variant="ghost"
                   title={collapsed ? t("nav.loginAccount") : undefined}
                   className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-primary hover:text-primary`}
                 >
-                  <LogIn size={16} />
+                  <LogIn size={16} className="motion-safe:group-hover:[animation:nav-slide_0.5s_ease]" />
                   {!collapsed && t("nav.loginAccount")}
                 </Button>
               </Link>
@@ -348,10 +370,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Button
                 variant="ghost"
                 title={collapsed ? t("nav.logout") : undefined}
-                className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-sidebar-foreground/60 hover:text-sidebar-accent-foreground`}
+                className={`group w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-sidebar-foreground/60 hover:text-sidebar-accent-foreground`}
                 onClick={logout}
               >
-                <LogOut size={16} />
+                <LogOut size={16} className="motion-safe:group-hover:[animation:nav-slide_0.5s_ease]" />
                 {!collapsed && t("nav.logout")}
               </Button>
             )}

@@ -307,6 +307,41 @@ html.light .tabs-scrollbar::-webkit-scrollbar-thumb:hover {
   animation: dt-border-spin 7s linear infinite;
 }
 
+/* Sidebar nav icon hover animations. Applied via `motion-safe:group-hover:`
+   utilities on each icon (see dashboard/layout.tsx), so they only play on row
+   hover and only when the user hasn't asked to reduce motion. One-shot each. */
+@keyframes nav-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  72% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+@keyframes nav-spin { to { transform: rotate(360deg); } }
+@keyframes nav-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-13deg); }
+  60% { transform: rotate(13deg); }
+  85% { transform: rotate(-5deg); }
+}
+@keyframes nav-bob {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-2.5px); }
+}
+@keyframes nav-drop {
+  0% { transform: translateY(-3px); }
+  55% { transform: translateY(1.5px); }
+  100% { transform: translateY(0); }
+}
+@keyframes nav-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.2px); }
+}
+@keyframes nav-slide {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dt-marquee-track,
   .dt-grid-square,
