@@ -34,7 +34,7 @@ import { useT } from "@/lib/useT";
 
 // Net-result chart: aggregation period + which metric the bars show.
 type PnlPeriod = "day" | "week" | "month";
-type PnlMetric = "pnl" | "winrate" | "count";
+type PnlMetric = "pnl" | "winrate" | "count" | "rr";
 const PERIOD_LABEL: Record<PnlPeriod, string> = {
   day: "overview.byDays",
   week: "overview.byWeeks",
@@ -136,7 +136,7 @@ export default function DashboardPage() {
       const p = localStorage.getItem(PNL_PERIOD_STORAGE);
       if (p === "week" || p === "month") setPnlPeriod(p);
       const m = localStorage.getItem(PNL_METRIC_STORAGE);
-      if (m === "winrate" || m === "count") setPnlMetric(m);
+      if (m === "winrate" || m === "count" || m === "rr") setPnlMetric(m);
     } catch { /* ignore (SSR or storage disabled) */ }
   }, []);
   // Persist on change (in the handler, not a watcher effect, so the mount-time
@@ -164,30 +164,35 @@ export default function DashboardPage() {
     return curs.size === 1 ? [...curs][0] : null;
   }, [accounts]);
   // Only pnl is currency-converted; count/wins are plain tallies.
-  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency), count: d.count ?? 0, wins: d.wins ?? 0 })), [a?.daily_pnl, convert, acctCurrency]);
+  // Only pnl is currency-converted; count/wins/rr are plain tallies.
+  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency), count: d.count ?? 0, wins: d.wins ?? 0, rrSum: d.rr_sum ?? 0, rrCount: d.rr_count ?? 0 })), [a?.daily_pnl, convert, acctCurrency]);
   // Aggregate the per-day series into the selected period. Days come from the
   // server already bucketed in each account's TZ; weeks/months just sum those
-  // (pnl/count/wins are all additive, so re-bucketing client-side is exact).
+  // (pnl/count/wins/rr are all additive, so re-bucketing client-side is exact).
+  // rrSum/rrCount only count trades that have a valid R (stop-loss + exit).
   // daily_pnl keys are "MM/DD/YY".
   const periodAgg = useMemo(() => {
-    if (pnlPeriod === "day") return dailyPnl.map((d, i) => ({ sortKey: i, date: d.date, pnl: d.pnl, count: d.count, wins: d.wins }));
-    const buckets = new Map<string, { sortKey: number; date: string; pnl: number; count: number; wins: number }>();
+    if (pnlPeriod === "day") return dailyPnl.map((d, i) => ({ sortKey: i, date: d.date, pnl: d.pnl, count: d.count, wins: d.wins, rrSum: d.rrSum, rrCount: d.rrCount }));
+    const buckets = new Map<string, { sortKey: number; date: string; pnl: number; count: number; wins: number; rrSum: number; rrCount: number }>();
     for (const d of dailyPnl) {
       const [mm, dd, yy] = d.date.split("/").map(Number);
       const dt = new Date(2000 + yy, mm - 1, dd);
       const start = pnlPeriod === "week" ? startOfWeek(dt, { weekStartsOn: 1 }) : startOfMonth(dt);
       const label = format(start, pnlPeriod === "week" ? "MM/dd/yy" : "MM/yy");
       const b = buckets.get(label);
-      if (b) { b.pnl += d.pnl; b.count += d.count; b.wins += d.wins; }
-      else buckets.set(label, { sortKey: start.getTime(), date: label, pnl: d.pnl, count: d.count, wins: d.wins });
+      if (b) { b.pnl += d.pnl; b.count += d.count; b.wins += d.wins; b.rrSum += d.rrSum; b.rrCount += d.rrCount; }
+      else buckets.set(label, { sortKey: start.getTime(), date: label, pnl: d.pnl, count: d.count, wins: d.wins, rrSum: d.rrSum, rrCount: d.rrCount });
     }
     return [...buckets.values()].sort((x, y) => x.sortKey - y.sortKey);
   }, [dailyPnl, pnlPeriod]);
   // Map each bucket to the value the bars should show for the chosen metric.
-  const chartData = useMemo(() => periodAgg.map((b) => ({
+  // RR is null for a bucket with no RR-eligible trades -> the bar is skipped
+  // (a gap) rather than drawn as a misleading 0.
+  const chartData = useMemo<{ date: string; value: number | null }[]>(() => periodAgg.map((b) => ({
     date: b.date,
     value: pnlMetric === "pnl" ? Math.round(b.pnl * 100) / 100
       : pnlMetric === "winrate" ? (b.count ? Math.round((b.wins / b.count) * 1000) / 10 : 0)
+      : pnlMetric === "rr" ? (b.rrCount ? Math.round((b.rrSum / b.rrCount) * 100) / 100 : null)
       : b.count,
   })), [periodAgg, pnlMetric]);
   const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: convert(d.equity, acctCurrency) })), [a?.equity_curve, convert, acctCurrency]);
@@ -217,14 +222,15 @@ export default function DashboardPage() {
   const fmtK = (v: number) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
 
   // Per-metric bar colour / axis / tooltip formatting for the net-result chart.
-  const metricColor = pnlMetric === "count"
+  // pnl & rr colour by sign; winrate by the 50% line; count is a flat colour.
+  const metricColor: (v: number | null) => string = pnlMetric === "count"
     ? () => "#6366f1"
     : pnlMetric === "winrate"
-      ? (v: number) => (v >= 50 ? "#22c55e" : "#ef4444")
-      : (v: number) => (v >= 0 ? "#22c55e" : "#ef4444");
-  const metricYFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : fmtK;
-  const metricTipFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : (v: number) => `${currSym}${v}`;
-  const metricTipName = pnlMetric === "winrate" ? t("overview.winRate") : pnlMetric === "count" ? t("overview.metricCount") : t("overview.metricPnl");
+      ? (v) => ((v ?? 0) >= 50 ? "#22c55e" : "#ef4444")
+      : (v) => ((v ?? 0) >= 0 ? "#22c55e" : "#ef4444");
+  const metricYFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : pnlMetric === "rr" ? (v: number) => `${v}R` : fmtK;
+  const metricTipFmt = pnlMetric === "winrate" ? (v: number) => `${v}%` : pnlMetric === "count" ? (v: number) => String(v) : pnlMetric === "rr" ? (v: number) => `${v}R` : (v: number) => `${currSym}${v}`;
+  const metricTipName = pnlMetric === "winrate" ? t("overview.winRate") : pnlMetric === "count" ? t("overview.metricCount") : pnlMetric === "rr" ? t("overview.metricRR") : t("overview.metricPnl");
 
 
   // ── Chart renderers ─────────────────────────────────────────────────
@@ -340,12 +346,13 @@ export default function DashboardPage() {
                   { value: "pnl", label: t("overview.metricPnl") },
                   { value: "winrate", label: t("overview.winRate") },
                   { value: "count", label: t("overview.metricCount") },
+                  { value: "rr", label: t("overview.metricRR") },
                 ]}
                 onChange={(v) => changeMetric(v as PnlMetric)}
               />
             </div>
           }
-          hasData={chartData.length > 0}
+          hasData={chartData.some((d) => d.value != null)}
           renderChart={(h) => renderDailyPnl(h)} renderExpanded={() => renderDailyPnl(400)}
           expandedChart={expandedChart} setExpandedChart={setExpandedChart} noDataText={t("overview.noData")} />
 

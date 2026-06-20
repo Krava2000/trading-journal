@@ -24,11 +24,11 @@ type Common = { fmtK: (v: number) => string; currSym: string };
 // tooltip series name, and a per-value colour fn (P&L by sign, win-rate by 50%
 // threshold, count a flat colour).
 export function DailyPnlChart({ data, yFmt, tipFmt, tipName, colorOf }: {
-  data: { date: string; value: number }[];
+  data: { date: string; value: number | null }[];
   yFmt: (v: number) => string;
   tipFmt: (v: number) => string;
   tipName: string;
-  colorOf: (v: number) => string;
+  colorOf: (v: number | null) => string;
 }) {
   return (
     <ResponsiveContainer width="100%" height="100%">

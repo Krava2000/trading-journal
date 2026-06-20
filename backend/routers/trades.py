@@ -534,7 +534,7 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
         # win-rate / count metrics). A win is net pl > 0.
         db_day = daily_pnl_map.get(date_key)
         if db_day is None:
-            daily_pnl_map[date_key] = {"pnl": round(pl, 2), "count": 1, "wins": 1 if pl > 0 else 0}
+            daily_pnl_map[date_key] = {"pnl": round(pl, 2), "count": 1, "wins": 1 if pl > 0 else 0, "rr_sum": 0.0, "rr_count": 0}
         else:
             db_day["pnl"] = round(db_day["pnl"] + pl, 2)
             db_day["count"] += 1
@@ -606,13 +606,20 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
             max_dd = dd
         dd_series.append({"date": date_str, "dd": round(dd, 2)})
 
-        # R-multiple
+        # R-multiple (realized). Trades without a stop-loss/exit have no RR and
+        # are skipped — both from the global avg and from the per-day RR tally
+        # (rr_sum/rr_count) that powers the chart's "RR" metric.
         if r.stop_loss and r.exit_price and r.entry_price:
             risk = abs(float(r.entry_price) - float(r.stop_loss))
             if risk > 0:
                 direction = str(r.direction).replace("TradeDirection.", "")
                 reward = (float(r.exit_price) - float(r.entry_price)) if direction == "buy" else (float(r.entry_price) - float(r.exit_price))
-                r_values.append(reward / risk)
+                rv = reward / risk
+                r_values.append(rv)
+                day_entry = daily_pnl_map.get(date_key)
+                if day_entry is not None:
+                    day_entry["rr_sum"] += rv
+                    day_entry["rr_count"] += 1
 
         # Streaks
         is_win = pl > 0
@@ -626,7 +633,7 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
         if not is_win and cur_streak > max_loss_streak:
             max_loss_streak = cur_streak
 
-    daily_pnl = [{"date": k, "pnl": v["pnl"], "count": v["count"], "wins": v["wins"]} for k, v in daily_pnl_map.items()]
+    daily_pnl = [{"date": k, "pnl": v["pnl"], "count": v["count"], "wins": v["wins"], "rr_sum": round(v["rr_sum"], 4), "rr_count": v["rr_count"]} for k, v in daily_pnl_map.items()]
 
     # Emit by_hour / by_day from the TZ-aware accumulators built during the loop.
     by_hour = [
