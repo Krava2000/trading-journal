@@ -79,6 +79,46 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="DnevnikTrade API", version="1.0.0", lifespan=lifespan)
 
+# ── Global per-user rate-limit backstop ──────────────────────────────────────
+# Catch-all so a single authenticated client can't flood ANY endpoint (including
+# those without a dedicated limiter); the strict per-endpoint limiters still apply
+# on top. Only requests carrying a valid session token are counted — anonymous
+# traffic (health checks, login/register, WS upgrades) passes through and stays
+# bounded by the auth IP-limiters. Registered BEFORE CORS (below) so CORS wraps the
+# 429 and the browser can read it. Decode is JWT-only (no DB hit on the hot path).
+# In-memory + per-worker, same as the other limiters (see rate_limit.py).
+from starlette.middleware.base import BaseHTTPMiddleware as _RLBaseMiddleware
+from starlette.responses import JSONResponse as _RLJSONResponse
+from backend.auth import COOKIE_NAME as _RL_COOKIE, decode_session_payload as _rl_decode, DEMO_USERNAMES as _RL_DEMO
+from backend.rate_limit import global_user_limiter as _rl_limiter
+
+
+class GlobalRateLimitMiddleware(_RLBaseMiddleware):
+    async def dispatch(self, request, call_next):
+        token = request.cookies.get(_RL_COOKIE)
+        if not token:
+            authz = request.headers.get("authorization", "")
+            if authz[:7].lower() == "bearer ":
+                token = authz[7:].strip()
+        payload = _rl_decode(token) if token else None
+        # Exempt the shared demo identity: all public-demo visitors authenticate as
+        # the same sub, so a per-user key would let concurrent visitors 429 each
+        # other (the same carve-out heavy_read_limiter applies via is_demo_user).
+        if payload and payload["sub"] not in _RL_DEMO:
+            key = f"g:{payload['sub']}"
+            if _rl_limiter.is_limited(key):
+                retry = _rl_limiter.retry_after(key) or 1
+                return _RLJSONResponse(
+                    {"detail": "Too many requests — slow down."},
+                    status_code=429,
+                    headers={"Retry-After": str(retry)},
+                )
+            _rl_limiter.record(key)
+        return await call_next(request)
+
+
+app.add_middleware(GlobalRateLimitMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()],

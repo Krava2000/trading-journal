@@ -22,6 +22,8 @@ from typing import Optional
 
 from fastapi import HTTPException, status
 
+from .config import settings
+
 
 def client_ip(request) -> str:
     """Best-effort real client IP for an UNAUTHENTICATED request.
@@ -110,6 +112,13 @@ image_upload_limiter = RateLimiter(max_attempts=60, window_seconds=300)
 # client-cached by TanStack Query, so even aggressive filter-switching stays
 # well under the cap while a scripted loop is still bounded.
 heavy_read_limiter = RateLimiter(max_attempts=200, window_seconds=60)
+
+# Global per-user backstop across ALL endpoints (incl. those without a dedicated
+# limiter). Enforced once per request by GlobalRateLimitMiddleware (main.py).
+# Deliberately generous (default 600/min ~= 10 req/s sustained for a full minute)
+# so it's invisible to real usage — a dashboard load + cache-invalidation burst
+# stays well under it — and only a scripted flood trips it. Tunable via env.
+global_user_limiter = RateLimiter(max_attempts=settings.RATE_LIMIT_PER_MIN, window_seconds=60)
 
 
 def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:

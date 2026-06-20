@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    # Global per-user request ceiling (requests/minute) enforced by the
+    # GlobalRateLimitMiddleware backstop. Generous — only a script hits it.
+    RATE_LIMIT_PER_MIN: int = 600
     INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
     MAX_UPLOAD_SIZE_MB: int = 5

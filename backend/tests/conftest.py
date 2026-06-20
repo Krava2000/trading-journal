@@ -84,6 +84,7 @@ def reset_rate_limiters():
         trade_import_limiter,
         image_upload_limiter,
         heavy_read_limiter,
+        global_user_limiter,
     )
     for lim in (
         login_limiter,
@@ -93,6 +94,7 @@ def reset_rate_limiters():
         trade_import_limiter,
         image_upload_limiter,
         heavy_read_limiter,
+        global_user_limiter,
     ):
         lim._attempts.clear()
     yield
