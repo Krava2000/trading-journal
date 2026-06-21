@@ -3,10 +3,12 @@ import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Trade, Account, TradeImage } from "@/lib/types";
-import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle, Play } from "lucide-react";
+import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle, Play, Share2 } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSetupChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
 import { useReplayResolve } from "@/lib/simulator";
 import ReplayModal from "@/components/ReplayModal";
+import ShareCardModal from "@/components/ShareCardModal";
+import { canShareTrade } from "@/lib/shareCard";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { usePaywallStore } from "@/store/paywall";
@@ -210,6 +212,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
   const confDropdownRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [showReplay, setShowReplay] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   // Replay availability:
   //   - Active (paid plan, saved trade, resolvable symbol)
   //   - Locked (free plan, saved trade) → click opens the paywall
@@ -505,7 +508,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
         />
       )}
 
-      <Dialog open={!showReplay} onOpenChange={(open) => { if (!open && !showReplay) onClose(); }}>
+      <Dialog open={!showReplay && !showShare} onOpenChange={(open) => { if (!open && !showReplay && !showShare) onClose(); }}>
         <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true}>
           <DialogHeader>
             <DialogTitle>{trade ? t("modal.editTrade") : t("modal.newTrade")}</DialogTitle>
@@ -1113,12 +1116,20 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
             <Separator className="my-4 shrink-0" />
 
             <div className="flex items-center justify-between shrink-0">
-              {readOnly && !isMentorView ? (
-                <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                  <Lock size={14} />
-                  {t("plan.required", { plan: "PRO" })}
-                </div>
-              ) : error ? <p className="text-red-400 text-sm">{error}</p> : <div />}
+              <div className="flex items-center gap-3">
+                {canShareTrade(trade) && (
+                  <Button type="button" variant="outline" onClick={() => setShowShare(true)}>
+                    <Share2 size={14} className="mr-1.5" />
+                    {t("share.button")}
+                  </Button>
+                )}
+                {readOnly && !isMentorView ? (
+                  <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                    <Lock size={14} />
+                    {t("plan.required", { plan: "PRO" })}
+                  </div>
+                ) : error ? <p className="text-red-400 text-sm">{error}</p> : null}
+              </div>
               <div className="flex gap-3">
                 {replayActive && (
                   <Button type="button" variant="outline" onClick={() => setShowReplay(true)}>
@@ -1164,6 +1175,13 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
           trade={trade}
           open={showReplay}
           onClose={() => setShowReplay(false)}
+        />
+      )}
+      {showShare && canShareTrade(trade) && (
+        <ShareCardModal
+          trade={trade}
+          open={showShare}
+          onClose={() => setShowShare(false)}
         />
       )}
     </>
