@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import { useMentorStore } from "@/store/mentor";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
@@ -45,8 +46,8 @@ export default function MentorPage() {
       setGenerateError("");
       qc.invalidateQueries({ queryKey: ["mentor", "my-link"] });
     },
-    onError: (e: { response?: { data?: { detail?: string } } }) => {
-      setGenerateError(e.response?.data?.detail || "Error generating link");
+    onError: (e: unknown) => {
+      setGenerateError(getErrorMessage(e));
     },
   });
 
@@ -67,9 +68,9 @@ export default function MentorPage() {
       setConnectPassword("");
       qc.invalidateQueries({ queryKey: ["mentor", "students"] });
     },
-    onError: (e: { response?: { data?: { detail?: string } } }) => {
+    onError: (e: unknown) => {
       setConnectSuccess("");
-      setConnectError(e.response?.data?.detail || "Error");
+      setConnectError(getErrorMessage(e));
     },
   });
 

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import Logo from "@/components/Logo";
 
 function ResetForm() {
@@ -30,8 +31,7 @@ function ResetForm() {
       await api.post("/auth/reset-password", { token, password });
       setDone(true);
     } catch (err: unknown) {
-      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(typeof detail === "string" ? detail : t("auth.resetFailed"));
+      setError(getErrorMessage(err, "auth.resetFailed"));
     } finally {
       setLoading(false);
     }

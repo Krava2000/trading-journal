@@ -19,6 +19,7 @@ import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Spark
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import { useCurrency } from "@/lib/useCurrency";
 import { useAIFilter, AIFilterPanel } from "./AIFilterPanel";
 import { PnLBadge } from "@/components/PnLBadge";
@@ -2070,7 +2071,7 @@ function AIDiaryTab({ accountId }: { accountId?: string }) {
 
             {generate.isError && (
               <p className="text-sm text-red-400 text-center mt-2">
-                {(generate.error as any)?.response?.data?.detail || "Error"}
+                {getErrorMessage(generate.error)}
               </p>
             )}
 
@@ -2158,7 +2159,7 @@ function AIAnalysisTab({ accountId }: { accountId?: string }) {
 
             {generate.isError && (
               <p className="text-sm text-red-400 text-center mt-2">
-                {(generate.error as any)?.response?.data?.detail || "Error"}
+                {getErrorMessage(generate.error)}
               </p>
             )}
 
@@ -2198,8 +2199,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
       {
         onSuccess: () => setQuestion(""),
         onError: (err: unknown) => {
-          const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-          setError(typeof msg === "string" ? msg : "Error");
+          setError(getErrorMessage(err));
         },
       }
     );

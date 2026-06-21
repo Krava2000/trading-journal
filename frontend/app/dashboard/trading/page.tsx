@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
+import { notifyError, getErrorMessage } from "@/lib/errors";
 import { ChevronDown, X, TrendingUp, TrendingDown, RefreshCw, AlertCircle, Settings, Zap, Star, StarOff } from "lucide-react";
 import { useT } from "@/lib/useT";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -266,7 +267,7 @@ export default function TradingPage() {
       setTimeout(() => setSuccess(null), 4000);
       refreshPositions();
     } catch (e: unknown) {
-      setError((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error"));
+      setError(getErrorMessage(e, "trading.error"));
     } finally { setPlacing(false); }
   }
 
@@ -275,14 +276,14 @@ export default function TradingPage() {
     const ok = await confirm({ description: t("trading.confirmClose", { ticket: String(ticket) }), variant: "destructive" });
     if (!ok) return;
     try { await api.delete(`/trading/position/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
+    catch (e: unknown) { notifyError(e, "trading.error"); }
   }
   async function cancelOrder(ticket: number) {
     if (!acct) return;
     const ok = await confirm({ description: t("trading.confirmCancel", { ticket: String(ticket) }) });
     if (!ok) return;
     try { await api.delete(`/trading/order/${ticket}?account_id=${acct.id}`); refreshPositions(); }
-    catch (e: unknown) { alert((e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t("trading.error")); }
+    catch (e: unknown) { notifyError(e, "trading.error"); }
   }
 
   const filteredSymbols = (allSymbols.length > 0 ? allSymbols : POPULAR_SYMBOLS)

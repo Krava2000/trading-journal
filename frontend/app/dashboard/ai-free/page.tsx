@@ -6,6 +6,7 @@ import { Sparkles, Lock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import { useLangStore } from "@/store/lang";
 import { useAuthStore, isDemoUser } from "@/store/auth";
 import {
@@ -116,7 +117,7 @@ export default function AIFreePage() {
             )}
 
             {generate.isError && (() => {
-              const detail = (generate.error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Error";
+              const detail = getErrorMessage(generate.error);
               const localized = detail.includes("Not enough trades")
                 ? t("analytics.aiEmpty")
                 : detail;

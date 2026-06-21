@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Pause, Play, Plus, Search, X } from "lucide-react";
 
 import api from "@/lib/api";
+import { getErrorMessage } from "@/lib/errors";
 import { queryClient } from "@/lib/queryClient";
 import { useDeleteTrade } from "@/lib/queries";
 import { TF_ORDER } from "@/lib/simulator";
@@ -121,8 +122,7 @@ export function CreateAccountDialog({
       queryClient.invalidateQueries({ queryKey: ["accounts"] });
       onCreated(data.id);
     } catch (e) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(msg ?? "Error");
+      setError(getErrorMessage(e));
     } finally {
       setSubmitting(false);
     }

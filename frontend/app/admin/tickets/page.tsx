@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { MessageCircle, Clock, Send, ArrowLeft, User, Shield, ChevronDown, Mail, CheckCircle2 } from "lucide-react";
+import { getErrorMessage } from "@/lib/errors";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAdminTickets, useAdminTicketDetail, useAdminReplyTicket, useAdminUpdateTicketStatus } from "@/lib/queries";
@@ -45,8 +46,7 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
       setNotifySent(true);
       setTimeout(() => setNotifySent(false), 3500);
     } catch (e) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? "Failed to notify";
-      setNotifyError(msg);
+      setNotifyError(getErrorMessage(e, "Failed to notify"));
     } finally {
       setNotifyLoading(false);
     }

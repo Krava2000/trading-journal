@@ -454,7 +454,7 @@ def sync_accounts_now(account_ids: list[int]) -> None:
             .all()
         )
         _update_status(state="syncing", accounts_total=len(accounts), accounts_done=0, error=None)
-        err: str | None = None
+        err: dict | None = None
         for acc in accounts:
             _update_status(current_account=acc.id)
             try:
@@ -465,7 +465,8 @@ def sync_accounts_now(account_ids: list[int]) -> None:
                 db.rollback()
                 logger.exception("cTrader manual sync crashed for acc=%s", acc.id)
                 sentry_sdk.capture_exception(e)
-                err = str(e)
+                from .safe_errors import safe_broker_error
+                err = safe_broker_error(e, "ctrader")
             _update_status(accounts_done=sync_status["accounts_done"] + 1)
         _update_status(state="error" if err else "idle", current_account=None, error=err)
     finally:

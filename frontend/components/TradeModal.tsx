@@ -11,6 +11,7 @@ import ShareCardModal from "@/components/ShareCardModal";
 import { canShareTrade } from "@/lib/shareCard";
 import { Lock } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import { usePaywallStore } from "@/store/paywall";
 import { useMentorStore } from "@/store/mentor";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -385,8 +386,8 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
     try {
       await api.delete(`/trades/${trade!.id}/images/${img.id}`);
       setSavedImages((prev) => prev.filter((i) => i.id !== img.id));
-    } catch {
-      setError(t("modal.deleteImageError"));
+    } catch (e) {
+      setError(getErrorMessage(e, "modal.deleteImageError"));
     }
   }
 
@@ -474,9 +475,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
           await api.post(`/trades/${tradeId}/images`, fd, {
             headers: { "Content-Type": "multipart/form-data" },
           });
-        } catch {
+        } catch (e) {
           onSaved();  // trade saved; only images failed — refresh the list
-          setError(t("modal.imageUploadError"));
+          setError(getErrorMessage(e, "modal.imageUploadError"));
           return;
         }
       }
@@ -488,8 +489,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
       if (status === 413) {
         setError(t("textBudget.exceeded"));
       } else {
-        const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-        setError(typeof msg === "string" ? msg : t("modal.saveError"));
+        setError(getErrorMessage(err, "modal.saveError"));
       }
     } finally {
       setLoading(false);

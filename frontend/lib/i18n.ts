@@ -660,6 +660,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.deleteTypeYes": "Введите УДАЛИТЬ для подтверждения:",
     "accounts.deleteBtn": "Удалить счёт",
     "accounts.connectError": "Ошибка подключения",
+    "accounts.syncStillRunning": "Синхронизация ещё идёт — загляните чуть позже.",
 
     // Setups / Tags (Confluences)
     "confluences.title": "Сетапы",
@@ -1763,6 +1764,26 @@ export const translations: Record<Lang, Record<string, string>> = {
     "partner.payouts.statusRejected": "Отклонено",
     "partner.errors.insufficientBalance": "Недостаточно средств для вывода.",
     "partner.errors.pendingExists": "У вас уже есть запрос на выплату в обработке.",
+    // Error helper (errors.<code>)
+    "errors.network": "Нет связи с сервером. Проверьте подключение к интернету.",
+    "errors.server": "Ошибка на сервере. Мы уже разбираемся, повторите позже.",
+    "errors.unknown": "Не удалось выполнить операцию. Повторите попытку.",
+    "errors.demo_readonly": "Демо-счёт доступен только для просмотра. Зарегистрируйтесь, чтобы пользоваться всеми функциями.",
+    "errors.forbidden": "Недостаточно прав для этого действия.",
+    "errors.rate_limited": "Слишком много запросов. Подождите немного и повторите.",
+    "errors.binance_invalid_key_ip_perms": "Binance отклонил ключ: неверный API-ключ, ограничение по IP или недостаточно прав.",
+    "errors.binance_bad_signature": "Неверный API-ключ или секрет Binance.",
+    "errors.binance_clock_skew": "Время сервера рассинхронизировано с Binance. Повторите попытку.",
+    "errors.binance_api_error": "Ошибка Binance API (код {code}). Проверьте ключ и права.",
+    "errors.bybit_bad_key": "Неверный API-ключ или подпись Bybit.",
+    "errors.bybit_no_permission": "У ключа Bybit нет нужных прав.",
+    "errors.bybit_ip": "IP-адрес не разрешён в настройках ключа Bybit.",
+    "errors.bybit_error": "Ошибка Bybit API. Проверьте ключ и права.",
+    "errors.mt5_auth_failed": "Не удалось подключить счёт MT5 — проверьте логин, пароль и сервер.",
+    "errors.mt5_ipc_timeout": "Терминал MT5 не ответил вовремя. Повторите попытку.",
+    "errors.mt5_not_connected": "Терминал MT5 не подключён. Повторите попытку позже.",
+    "errors.mt5_error": "Ошибка MT5. Повторите попытку.",
+    "errors.ctrader_error": "Ошибка синхронизации cTrader. Повторите попытку позже.",
     "admin.users.makePartner": "Сделать партнёром",
     "admin.users.viewData": "Просмотр данных",
     "mentor.backToAdmin": "← В админ-панель",
@@ -2464,6 +2485,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "accounts.deleteTypeYes": "Type DELETE to confirm:",
     "accounts.deleteBtn": "Delete Account",
     "accounts.connectError": "Connection error",
+    "accounts.syncStillRunning": "Sync is still running — check back shortly.",
 
     // Setups / Tags (Confluences)
     "confluences.title": "Setups / Tags",
@@ -3563,6 +3585,26 @@ export const translations: Record<Lang, Record<string, string>> = {
     "partner.payouts.statusRejected": "Rejected",
     "partner.errors.insufficientBalance": "Insufficient balance to withdraw.",
     "partner.errors.pendingExists": "You already have a pending payout request.",
+    // Error helper (errors.<code>)
+    "errors.network": "Cannot reach the server. Check your internet connection.",
+    "errors.server": "Server error. We're on it — try again later.",
+    "errors.unknown": "Something went wrong. Please try again.",
+    "errors.demo_readonly": "The demo account is read-only. Sign up to use all features.",
+    "errors.forbidden": "You don't have permission for this action.",
+    "errors.rate_limited": "Too many requests. Wait a moment and try again.",
+    "errors.binance_invalid_key_ip_perms": "Binance rejected the key: invalid API key, IP restriction, or insufficient permissions.",
+    "errors.binance_bad_signature": "Invalid Binance API key or secret.",
+    "errors.binance_clock_skew": "Server time is out of sync with Binance. Try again.",
+    "errors.binance_api_error": "Binance API error (code {code}). Check the key and permissions.",
+    "errors.bybit_bad_key": "Invalid Bybit API key or signature.",
+    "errors.bybit_no_permission": "The Bybit key lacks the required permission.",
+    "errors.bybit_ip": "This IP isn't allowed in the Bybit key settings.",
+    "errors.bybit_error": "Bybit API error. Check the key and permissions.",
+    "errors.mt5_auth_failed": "Couldn't connect the MT5 account — check login, password and server.",
+    "errors.mt5_ipc_timeout": "MT5 terminal timed out. Try again.",
+    "errors.mt5_not_connected": "MT5 terminal is not connected. Try again later.",
+    "errors.mt5_error": "MT5 error. Try again.",
+    "errors.ctrader_error": "cTrader sync error. Try again later.",
     "admin.users.makePartner": "Make partner",
     "admin.users.viewData": "View data",
     "mentor.backToAdmin": "← Back to admin",
@@ -3606,3 +3648,16 @@ export const translations: Record<Lang, Record<string, string>> = {
   },
 };
 
+export function translate(
+  lang: Lang,
+  key: string,
+  params?: Record<string, string | number>,
+): string {
+  let str = translations[lang][key] ?? key;
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      str = str.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return str;
+}

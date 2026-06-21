@@ -1,5 +1,6 @@
 import axios from "axios";
 import { useMentorStore } from "@/store/mentor";
+import { notifyError } from "@/lib/errors";
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL,
@@ -23,7 +24,7 @@ api.interceptors.response.use(
       if (err.response?.status === 401 && !err.config?.url?.startsWith("/auth/")) {
         window.location.href = "/login";
       } else if (err.response?.status === 403 && err.response?.data?.detail === "Demo account is read-only") {
-        alert("Demo account is read-only. Register to use all features.");
+        notifyError(err);
       }
     }
     return Promise.reject(err);

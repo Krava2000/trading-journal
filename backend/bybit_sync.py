@@ -368,30 +368,36 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
     """Sync specific Bybit accounts immediately. Called from API endpoint."""
     import sentry_sdk
     from .observability import set_sentry_component
+    from .safe_errors import safe_broker_error
     set_sentry_component("bybit_sync")
 
     from .database import SessionLocal
     from .models import Account
 
     logger.info(f"[Bybit] Starting sync for {len(account_ids)} account(s): {account_ids}, days={days}")
+    _update_status(state="syncing", accounts_total=len(account_ids), accounts_done=0, error=None, current_account=None)
     last_synced: dict = {}
+    err: dict | None = None
 
-    for aid in account_ids:
+    for i, aid in enumerate(account_ids):
         db = SessionLocal()
         try:
             account = db.query(Account).filter(Account.id == aid).first()
             if not account:
                 logger.warning(f"[Bybit] Account id={aid} not found, skipping")
                 continue
+            _update_status(current_account=account.name, accounts_done=i)
             new = _sync_one(db, account, last_synced, days=days)
             _notify(account.user_id, "all")
         except Exception as e:
             logger.error(f"[Bybit][{account.name if account else aid}] FAILED: {e}", exc_info=True)
             sentry_sdk.capture_exception(e)
+            err = safe_broker_error(e, "bybit")
         finally:
             db.close()
 
     logger.info(f"[Bybit] Finished sync")
+    _update_status(state="error" if err else "idle", current_account=None, accounts_done=len(account_ids), error=err)
 
 
 def set_loop(loop: asyncio.AbstractEventLoop):

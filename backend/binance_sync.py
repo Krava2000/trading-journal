@@ -639,7 +639,8 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
     logger.info(f"[Binance] Starting sync for {len(account_ids)} account(s): {account_ids}, days={days}")
     _update_status(state="syncing", accounts_total=len(account_ids), accounts_done=0, error=None, current_account=None)
     last_synced: dict = {}
-    err: str | None = None
+    err: dict | None = None
+    from .safe_errors import safe_broker_error
 
     for i, aid in enumerate(account_ids):
         db = SessionLocal()
@@ -654,7 +655,7 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
         except Exception as e:
             logger.error(f"[Binance][{account.name if account else aid}] FAILED: {e}", exc_info=True)
             sentry_sdk.capture_exception(e)
-            err = str(e)
+            err = safe_broker_error(e, "binance")
         finally:
             db.close()
 

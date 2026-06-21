@@ -15,6 +15,7 @@ import { useAdminPayouts, useUpdateAdminPayout } from "@/lib/queries";
 import { format } from "date-fns";
 import type { AdminPartnerPayout, PayoutStatus } from "@/lib/types";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 
 export default function AdminPayoutsPage() {
   const t = useT();
@@ -42,8 +43,7 @@ export default function AdminPayoutsPage() {
       setTarget(null);
       setMode(null);
     } catch (e: unknown) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(detail || t("admin.payouts.failed"));
+      setError(getErrorMessage(e, "admin.payouts.failed"));
     }
   }
 

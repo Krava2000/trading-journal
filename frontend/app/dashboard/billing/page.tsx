@@ -9,6 +9,7 @@ import { useT } from "@/lib/useT";
 import { useMySubscription } from "@/lib/queries";
 import { useInvoices, useCreateCheckout, useCreatePortal, useSubmitCryptoPayment } from "@/lib/queries";
 import api from "@/lib/api";
+import { getErrorMessage } from "@/lib/errors";
 
 export default function BillingPage() {
   const t = useT();
@@ -344,7 +345,7 @@ export default function BillingPage() {
                             setCryptoStep("choose");
                             setCryptoSubmittedModal(true);
                           },
-                          onError: (err: any) => { setTxError(err?.response?.data?.detail || "Error"); },
+                          onError: (err) => { setTxError(getErrorMessage(err)); },
                         });
                       }}
                       disabled={!txHash.trim() || submitCrypto.isPending}

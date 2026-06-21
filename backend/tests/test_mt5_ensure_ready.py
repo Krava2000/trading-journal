@@ -114,6 +114,22 @@ def test_terminal_not_connected_triggers_restart(harness):
     assert harness.kills == [1]        # restart IS used for a terminal-level problem
 
 
+def test_sync_one_connect_failure_is_account_auth_error(harness):
+    """When _ensure_mt5_ready can't connect the account (deactivated, deleted, wrong
+    creds, fake server), _sync_one must raise an ACCOUNT-level message that classifies
+    as mt5_auth_failed ("check login/password/server") — NOT a "terminal not connected"
+    message. The terminal is usually up; it's the account that won't authorize."""
+    from backend.safe_errors import safe_broker_error
+
+    harness.monkeypatch.setattr(mt5_sync, "_ensure_mt5_ready", lambda *a, **k: False)
+    acc = types.SimpleNamespace(name="bad", mt5_login=2332, mt5_password="x", mt5_server="FakeSrv")
+
+    with pytest.raises(RuntimeError) as ei:
+        mt5_sync._sync_one(object(), object(), acc, {})
+
+    assert safe_broker_error(RuntimeError(str(ei.value)), "mt5")["code"] == "mt5_auth_failed"
+
+
 def test_init_kwargs_includes_path_when_configured(harness):
     harness.monkeypatch.setattr(mt5_sync.settings, "MT5_TERMINAL_PATH", r"C:\MT5\terminal64.exe")
     assert mt5_sync._mt5_init_kwargs(10000) == {"timeout": 10000, "path": r"C:\MT5\terminal64.exe"}

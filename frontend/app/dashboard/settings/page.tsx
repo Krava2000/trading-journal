@@ -12,6 +12,7 @@ import { useLangStore } from "@/store/lang";
 import { useT } from "@/lib/useT";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import api from "@/lib/api";
+import { notifyError } from "@/lib/errors";
 
 const CURRENCIES = [
   { code: "USD", label: "USD ($)" },
@@ -62,8 +63,8 @@ export default function SettingsPage() {
     try {
       await api.delete("/auth/me");
       logout();
-    } catch {
-      alert("Failed to delete account");
+    } catch (e) {
+      notifyError(e);
       setDeleting(false);
     }
   };

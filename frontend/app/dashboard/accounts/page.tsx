@@ -5,8 +5,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { Account } from "@/lib/types";
 import { Plug, RefreshCw } from "lucide-react";
-import { Plus, RefreshCcw, CheckCircle2, X, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft, Pencil, Youtube } from "lucide-react";
+import { Plus, RefreshCcw, CheckCircle2, Lock, Upload, HelpCircle, FileUp, Zap, ArrowLeft, Pencil, Youtube } from "lucide-react";
 import { useMySubscription } from "@/lib/queries";
+import { notifyError, notifyInfo, getErrorMessage, syncErrorsForScope, type SyncScope } from "@/lib/errors";
+import { toast } from "sonner";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMentorStore } from "@/store/mentor";
@@ -159,9 +161,7 @@ export default function AccountsPage() {
         `width=${w},height=${h},left=${left},top=${top}`,
       );
     } catch (e) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        || t("accounts.ctraderOauthFailed");
-      setCtraderError(msg);
+      setCtraderError(getErrorMessage(e, "accounts.ctraderOauthFailed"));
     }
   }
 
@@ -178,9 +178,7 @@ export default function AccountsPage() {
       setCtraderSelected(new Set());
       await load();
     } catch (e) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-        || t("accounts.ctraderLinkFailed");
-      setCtraderError(msg);
+      setCtraderError(getErrorMessage(e, "accounts.ctraderLinkFailed"));
     } finally {
       setCtraderBusy(false);
     }
@@ -290,23 +288,22 @@ export default function AccountsPage() {
       if (platform === "manual" && hadFile && !importError) {
         setImportSuccess({ name: accName, count: importCount });
       } else {
-        setToast({
-          message: t("accounts.created") + (importError ? ` · ${importError}` : ""),
-          action: hasMt5 ? {
-            label: t("accounts.syncNow"),
-            onClick: () => { connectMt5(newAcc.id); setToast(null); },
-          } : hasBinance ? {
-            label: t("accounts.syncNow"),
-            onClick: () => { connectExchangePrompt(newAcc.id, "binance"); setToast(null); },
-          } : hasBybit ? {
-            label: t("accounts.syncNow"),
-            onClick: () => { connectExchangePrompt(newAcc.id, "bybit"); setToast(null); },
-          } : undefined,
-        });
-        setTimeout(() => setToast(null), 8000);
+        const msg = t("accounts.created") + (importError ? ` · ${importError}` : "");
+        const syncAction = hasMt5
+          ? { label: t("accounts.syncNow"), onClick: () => connectMt5(newAcc.id) }
+          : hasBinance
+          ? { label: t("accounts.syncNow"), onClick: () => connectExchangePrompt(newAcc.id, "binance") }
+          : hasBybit
+          ? { label: t("accounts.syncNow"), onClick: () => connectExchangePrompt(newAcc.id, "bybit") }
+          : undefined;
+        if (syncAction) {
+          toast.success(msg, { action: syncAction });
+        } else {
+          toast.success(msg);
+        }
       }
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || t("accounts.errorCreate"));
+    } catch (e) {
+      notifyError(e, "accounts.errorCreate");
     }
   }
 
@@ -332,8 +329,8 @@ export default function AccountsPage() {
       // re-renders with the new bucketing.
       await queryClient.invalidateQueries({ queryKey: ["trades"] });
       await queryClient.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || "Error");
+    } catch (e) {
+      notifyError(e);
     } finally {
       setEditTzSaving(false);
     }
@@ -353,8 +350,8 @@ export default function AccountsPage() {
       // refetchType:"all" also refetches inactive queries — drawdown/equity
       // live on the dashboard page, which is unmounted while we're here.
       await queryClient.invalidateQueries({ queryKey: ["analytics"], refetchType: "all" });
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || "Error");
+    } catch (e) {
+      notifyError(e);
     } finally {
       setEditBalanceSaving(false);
     }
@@ -371,7 +368,7 @@ export default function AccountsPage() {
   const [syncing, setSyncing] = useState<number | null>(null);
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [toast, setToast] = useState<{ message: string; action?: { label: string; onClick: () => void } } | null>(null);
+  const toastedErrorsRef = useRef<Set<string>>(new Set());
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -423,37 +420,68 @@ export default function AccountsPage() {
     try {
       await api.post("/accounts/sync-all");
       startCooldown("all");
-      pollSyncStatus();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || t("accounts.syncError"));
+      pollSyncStatus("all");
+    } catch (e) {
+      notifyError(e, "accounts.syncError");
       setSyncing(null);
     }
   }
 
-  function pollSyncStatus() {
+  function pollSyncStatus(scope: SyncScope = "all") {
     if (pollRef.current) clearInterval(pollRef.current);
+    toastedErrorsRef.current.clear();
     let attempts = 0;
-    pollRef.current = setInterval(async () => {
-      attempts++;
-      if (attempts > 30) {
-        clearInterval(pollRef.current!);
-        pollRef.current = null;
-        setSyncing(null);
-        return;
+    // MT5 can take ~70s to fail a bad account (kill+restart = 2×30s init timeouts),
+    // so the poll must outlive that or the error lands after we've stopped listening.
+    const MAX_POLLS = 75; // ×2s ≈ 150s safety backstop
+
+    type StatusData = { account_errors?: Record<string, unknown>; errors_by_broker?: Record<string, unknown>; state?: string };
+    const surface = (data: StatusData) => {
+      // Inline per-account errors are MT5-only — show them only when this sync touched MT5.
+      if ((scope === "all" || scope === "mt5") && data.account_errors && Object.keys(data.account_errors).length > 0) {
+        setSyncErrors(
+          Object.fromEntries(
+            Object.entries(data.account_errors).map(([k, v]) => [k, getErrorMessage(v)]),
+          ),
+        );
       }
-      try {
-        const { data } = await api.get("/accounts/sync-status");
-        if (data.account_errors && Object.keys(data.account_errors).length > 0) {
-          setSyncErrors(data.account_errors);
+      // Toast only the broker(s) actually synced — each broker keeps its last error
+      // stickily, so an unscoped global error would re-fire another broker's stale failure.
+      syncErrorsForScope(data, scope).forEach(({ key, error }) => {
+        if (!toastedErrorsRef.current.has(key)) {
+          toastedErrorsRef.current.add(key);
+          notifyError(error);
         }
-        if (data.state === "syncing") return;
-      } catch { /* ignore */ }
+      });
+    };
+    const finish = () => {
       clearInterval(pollRef.current!);
       pollRef.current = null;
       setSyncing(null);
       load();
       queryClient.invalidateQueries({ queryKey: ["trades"] });
       queryClient.invalidateQueries({ queryKey: ["analytics"] });
+    };
+
+    pollRef.current = setInterval(async () => {
+      attempts++;
+      if (attempts > MAX_POLLS) {
+        // Deadline hit — do one last check so a slow error isn't silently dropped,
+        // and tell the user if it's genuinely still running rather than leaving silence.
+        try {
+          const { data } = await api.get("/accounts/sync-status");
+          surface(data);
+          if (data.state === "syncing") notifyInfo("accounts.syncStillRunning");
+        } catch { /* ignore */ }
+        finish();
+        return;
+      }
+      try {
+        const { data } = await api.get("/accounts/sync-status");
+        surface(data);
+        if (data.state === "syncing") return;
+      } catch { /* ignore */ }
+      finish();
     }, 2000);
   }
 
@@ -464,9 +492,9 @@ export default function AccountsPage() {
     try {
       await api.post(`/accounts/${id}/connect-mt5`);
       startCooldown(String(id));
-      pollSyncStatus();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || t("accounts.connectError"));
+      pollSyncStatus("mt5");
+    } catch (e) {
+      notifyError(e, "accounts.connectError");
       setSyncing(null);
     }
   }
@@ -484,9 +512,9 @@ export default function AccountsPage() {
     try {
       await api.post(`/accounts/${id}/connect-${exchange}?days=${days}`);
       startCooldown(String(id));
-      pollSyncStatus();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || t("accounts.connectError"));
+      pollSyncStatus(exchange);
+    } catch (e) {
+      notifyError(e, "accounts.connectError");
       setSyncing(null);
     }
   }
@@ -498,9 +526,9 @@ export default function AccountsPage() {
     try {
       await api.post(`/accounts/${id}/connect-ctrader`);
       startCooldown(String(id));
-      pollSyncStatus();
-    } catch (e: any) {
-      alert(e?.response?.data?.detail || t("accounts.connectError"));
+      pollSyncStatus("ctrader");
+    } catch (e) {
+      notifyError(e, "accounts.connectError");
       setSyncing(null);
     }
   }
@@ -1187,24 +1215,6 @@ export default function AccountsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Toast notification */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3 rounded-xl bg-green-600 text-white shadow-2xl animate-in slide-in-from-bottom-4">
-          <CheckCircle2 size={18} />
-          <span className="text-sm font-medium">{toast.message}</span>
-          {toast.action && (
-            <button
-              onClick={toast.action.onClick}
-              className="ml-2 px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition-colors"
-            >
-              {toast.action.label}
-            </button>
-          )}
-          <button onClick={() => setToast(null)} className="ml-1 opacity-60 hover:opacity-100">
-            <X size={14} />
-          </button>
-        </div>
-      )}
       {/* Delete confirmation modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50" onClick={() => setDeleteTarget(null)}>

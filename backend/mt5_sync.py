@@ -39,7 +39,7 @@ sync_status: dict = {
     "accounts_done": 0,
     "accounts_total": 0,
     "error": None,
-    "account_errors": {},     # {account_id: "error message"}
+    "account_errors": {},     # {account_id: {code, message, params?}}
 }
 
 
@@ -681,7 +681,12 @@ def _sync_one(mt5, db, account, last_synced: dict) -> int:
     server = account.mt5_server or ""
 
     if not _ensure_mt5_ready(mt5, login, password, server, name):
-        raise RuntimeError(f"Could not connect to MT5 terminal for {name}")
+        # _ensure_mt5_ready failing almost always means this account can't authorize
+        # (deactivated/deleted by the broker, wrong login/password, or a bad server) —
+        # the shared terminal itself is typically up. Surface account-level guidance,
+        # not a misleading "terminal not connected". "authorization failed" is the
+        # phrase safe_broker_error maps to mt5_auth_failed.
+        raise RuntimeError(f"MT5 authorization failed for {name} — check login, password and server")
 
     info = mt5.account_info()
     if not info:
@@ -820,8 +825,9 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
             except Exception as e:
                 logger.error(f"[sync] [{account.name if account else aid}] FAILED: {e}", exc_info=True)
                 sentry_sdk.capture_exception(e)
+                from .safe_errors import safe_broker_error
                 with _status_lock:
-                    sync_status["account_errors"][aid] = str(e)
+                    sync_status["account_errors"][aid] = safe_broker_error(e, "mt5")
                 _notify(user_id or (account.user_id if account else 0), "accounts")
             finally:
                 db.close()

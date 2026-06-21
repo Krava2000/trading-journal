@@ -14,6 +14,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Copy, Check, Handshake, ArrowDownToLine } from "lucide-react";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import {
   usePartnerStats, usePartnerReferrals, usePartnerCommissions, usePartnerPayouts,
   useRequestPayout,
@@ -348,8 +349,7 @@ function RequestPayoutDialog({
       await requestPayout.mutateAsync({ amount: value, method, payout_details: details.trim() });
       setDone(true);
     } catch (e: unknown) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(detail || t("partner.errors.insufficientBalance"));
+      setError(getErrorMessage(e, "partner.errors.insufficientBalance"));
     }
   }
 

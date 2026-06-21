@@ -29,6 +29,7 @@ import { useCurrency } from "@/lib/useCurrency";
 import { fmtPrice, fmtQty } from "@/lib/utils";
 import { useMentorStore } from "@/store/mentor";
 import { PnLBadge } from "@/components/PnLBadge";
+import { getErrorMessage } from "@/lib/errors";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -434,7 +435,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
         setAutoFallback(true);
         handlePreview();
       } else {
-        setError(detail || t("trades.importError"));
+        setError(getErrorMessage(e, "trades.importError"));
       }
     } finally {
       setLoading(false);
@@ -489,8 +490,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
       }
       setStep("mapping");
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
-      setError(msg);
+      setError(getErrorMessage(e, "trades.importError"));
     } finally {
       setLoading(false);
     }
@@ -590,8 +590,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
       setSaveTemplateOpen(false);
       setSaveTemplateName("");
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
-      setError(msg);
+      setError(getErrorMessage(e, "trades.importError"));
     }
   }
 
@@ -609,8 +608,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
       setSelectedTemplateId(null);
       setMissingFromTemplate([]);
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
-      setError(msg);
+      setError(getErrorMessage(e, "trades.importError"));
     }
   }
 
@@ -643,8 +641,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
       setStep("done");
       onDone();
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail ?? t("trades.importError");
-      setError(msg);
+      setError(getErrorMessage(e, "trades.importError"));
     } finally {
       setLoading(false);
     }

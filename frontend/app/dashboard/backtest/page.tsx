@@ -66,6 +66,7 @@ import {
 } from "@/lib/backtest";
 import type { Candle, CandlesResponse } from "@/lib/types";
 import { useT } from "@/lib/useT";
+import { notifyError, notifyInfo } from "@/lib/errors";
 import { Account, SimulatorTimeframe, Trade } from "@/lib/types";
 
 const DEFAULT_TF: SimulatorTimeframe = "H1";
@@ -636,9 +637,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       console.error("[backtest] reset DELETE failed", e);
       // Surface so the user knows the DB still has trades — local state
       // below would otherwise quietly diverge.
-      if (typeof window !== "undefined") {
-        window.alert(t("backtest.saveTradeFailed"));
-      }
+      notifyError(e, "backtest.saveTradeFailed");
       return;
     }
     await Promise.all([
@@ -735,12 +734,8 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
       return true;
     } catch (e) {
       console.error("[backtest] persistClose failed; keeping position open", e);
-      if (typeof window !== "undefined") {
-        // Surface the failure so the user notices and can retry manually.
-        // ``alert`` is intentionally simple — a toast lib isn't worth bringing
-        // in just for this; the parent app doesn't use one either.
-        window.alert(t("backtest.saveTradeFailed"));
-      }
+      // Surface the failure so the user notices and can retry manually.
+      notifyError(e, "backtest.saveTradeFailed");
       return false;
     }
   };
@@ -1034,7 +1029,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
     // chosen to step through bars; pausing playback on a rates round-trip
     // would be worse UX).
     if (!fxRates) {
-      window.alert(t("backtest.ratesLoading"));
+      notifyInfo("backtest.ratesLoading");
       return;
     }
     const saved = await persistClose(pos, currentPrice, effectiveCurrentTime, "manual_other");

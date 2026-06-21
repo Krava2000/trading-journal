@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/auth";
 import api from "@/lib/api";
+import { getErrorMessage } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,8 +34,7 @@ export default function MentorConnectPage() {
       setSuccess(true);
       setTimeout(() => router.push("/dashboard/mentor"), 2000);
     } catch (e: unknown) {
-      const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Error";
-      setError(msg);
+      setError(getErrorMessage(e));
     } finally {
       setConnecting(false);
     }

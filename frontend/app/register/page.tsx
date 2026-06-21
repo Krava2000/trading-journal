@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useT } from "@/lib/useT";
+import { getErrorMessage } from "@/lib/errors";
 import Logo from "@/components/Logo";
 
 declare global {
@@ -116,9 +117,7 @@ function RegisterPageInner() {
       await api.post("/auth/register", payload);
       setRegistered(true);
     } catch (err: unknown) {
-      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-      const msg = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((d: { msg?: string }) => d.msg).join(", ") : null;
-      setError(msg || t("auth.registerError"));
+      setError(getErrorMessage(err, "auth.registerError"));
     } finally {
       setLoading(false);
     }

@@ -20,6 +20,8 @@ import json
 import logging
 from typing import Optional
 
+import sentry_sdk
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -208,14 +210,16 @@ def callback(
     try:
         bundle = oauth.exchange_code(code)
     except oauth.OAuthError as e:
+        sentry_sdk.capture_exception(e)
         logger.exception("Token exchange failed")
-        return HTMLResponse(_callback_html({"ok": False, "error": str(e)}))
+        return HTMLResponse(_callback_html({"ok": False, "error": "cTrader authorisation failed. Please try again."}))
 
     try:
         accounts = oauth.list_trading_accounts(bundle.access_token)
     except oauth.OAuthError as e:
+        sentry_sdk.capture_exception(e)
         logger.exception("Listing accounts failed")
-        return HTMLResponse(_callback_html({"ok": False, "error": str(e)}))
+        return HTMLResponse(_callback_html({"ok": False, "error": "Could not retrieve cTrader accounts. Please try again."}))
 
     link_state = _put_handshake(_Handshake(
         user_id=user_id,

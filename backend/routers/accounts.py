@@ -138,20 +138,30 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
 
 @router.get("/sync-status", status_code=200)
 def get_sync_status(user: User = Depends(get_current_user)):
-    from .. import mt5_sync, bybit_sync, ctrader_sync
+    from .. import mt5_sync, bybit_sync, ctrader_sync, binance_sync
     mt5 = mt5_sync.get_status()
     bybit = bybit_sync.get_status()
     ctrader = ctrader_sync.get_status()
-    any_syncing = any(s["state"] == "syncing" for s in (mt5, bybit, ctrader))
-    any_error = any(s["state"] == "error" for s in (mt5, bybit, ctrader))
+    binance = binance_sync.get_status()
+    statuses = (mt5, bybit, ctrader, binance)
+    any_syncing = any(s["state"] == "syncing" for s in statuses)
+    any_error = any(s["state"] == "error" for s in statuses)
     state = "syncing" if any_syncing else ("error" if any_error else "idle")
     return {
         "state": state,
-        "current_account": mt5["current_account"] or bybit["current_account"] or ctrader["current_account"],
-        "accounts_done": mt5["accounts_done"] + bybit["accounts_done"] + ctrader["accounts_done"],
-        "accounts_total": mt5["accounts_total"] + bybit["accounts_total"] + ctrader["accounts_total"],
-        "error": mt5.get("error") or bybit.get("error") or ctrader.get("error"),
+        "current_account": mt5["current_account"] or bybit["current_account"] or ctrader["current_account"] or binance["current_account"],
+        "accounts_done": mt5["accounts_done"] + bybit["accounts_done"] + ctrader["accounts_done"] + binance["accounts_done"],
+        "accounts_total": mt5["accounts_total"] + bybit["accounts_total"] + ctrader["accounts_total"] + binance["accounts_total"],
+        "error": mt5.get("error") or bybit.get("error") or ctrader.get("error") or binance.get("error"),
         "account_errors": mt5.get("account_errors", {}),
+        # Per-broker errors so the UI can surface only the broker it actually synced.
+        # Each module keeps its last error stickily, so the collapsed `error` above
+        # has no broker attribution — syncing one broker would re-show another's stale error.
+        "errors_by_broker": {
+            "bybit": bybit.get("error"),
+            "binance": binance.get("error"),
+            "ctrader": ctrader.get("error"),
+        },
     }
 
 
