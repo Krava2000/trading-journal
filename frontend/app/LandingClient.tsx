@@ -252,31 +252,33 @@ export default function LandingPage() {
                 : "DnevnikTrade reveals which patterns drain your account and which ones make you money. Our system analyzes by trade class, rules, emotions, and sessions — everything to stop trading blind."}
             </p>
             <div className="w-fit">
-              <div className="flex flex-col sm:flex-row gap-4">
-                <Link href="/register" className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center gap-2">
-                  {t("landing.startFree")} <ChevronRight size={18} />
-                </Link>
-                <button
-                  onClick={demoLogin}
-                  className={`px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors`}
-                >
-                  {t("landing.tryDemo")}
-                </button>
+              {/* Demo as primary CTA (was Start Free) — see PR rationale:
+                  a trading journal sells on "show me what it looks like",
+                  not "create an account first." The demo loads with 44
+                  realistic trades; making it the primary route reduces
+                  bounce from the signup wall and grows eventual signups. */}
+              <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-start">
+                <div className="flex flex-col items-center gap-2">
+                  <button
+                    onClick={demoLogin}
+                    className="w-full px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center justify-center gap-2"
+                  >
+                    {t("landing.openDemo")} <ChevronRight size={18} />
+                  </button>
+                  <p className={`text-[11px] ${dimText} text-center leading-tight`}>{t("landing.heroDemoBenefit")}</p>
+                </div>
+                <div className="flex flex-col items-center gap-2">
+                  <Link
+                    href="/register"
+                    className={`w-full px-8 py-3.5 border ${borderColor} ${dark ? "hover:border-white/20 text-gray-300" : "hover:border-gray-400 text-gray-600"} rounded-xl text-base transition-colors flex items-center justify-center`}
+                  >
+                    {t("landing.startFree")}
+                  </Link>
+                  <p className={`text-[11px] ${dimText} text-center leading-tight`}>{t("landing.heroSignupBenefit")}</p>
+                </div>
               </div>
               <p className={`text-xs ${dimText} mt-4 text-center leading-relaxed`}>
-                {lang === "ru" ? (
-                  <>
-                    Без карты · Бесплатный план навсегда
-                    <br />
-                    Создан трейдером для трейдеров
-                  </>
-                ) : (
-                  <>
-                    No card · Free plan forever
-                    <br />
-                    Built by a trader for traders
-                  </>
-                )}
+                {t("landing.heroFounderNote")}
               </p>
             </div>
           </div>
