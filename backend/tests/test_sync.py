@@ -175,7 +175,9 @@ def test_update_status_preserves_account_errors():
 
 
 def test_sync_one_raises_on_bad_login():
-    """_sync_one should raise RuntimeError when MT5 terminal can't connect."""
+    """_sync_one should raise an account-level auth error when the account can't log
+    in (deactivated/wrong creds) — surfacing 'check login/password/server', not a
+    misleading 'terminal not connected'."""
     from backend.mt5_sync import _sync_one
 
     mock_mt5 = MagicMock()
@@ -196,7 +198,7 @@ def test_sync_one_raises_on_bad_login():
     mock_db = MagicMock()
 
     with patch("backend.mt5_sync._kill_mt5"):
-        with pytest.raises(RuntimeError, match="Could not connect"):
+        with pytest.raises(RuntimeError, match="authorization failed"):
             _sync_one(mock_mt5, mock_db, mock_account, {})
 
 
