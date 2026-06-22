@@ -58,6 +58,14 @@ def _refresh_ctrader_tokens_for_user(user_id: int):
     Runs in its own SessionLocal — the request-scoped session is already
     closed by the time the worker thread executes.
     """
+    # cTrader off → there are no OAuth accounts to rotate, so skip entirely.
+    # This avoids pointless work in prod when the integration is disabled, and —
+    # because this background query uses the prod SessionLocal, not the test
+    # session — keeps it out of test runs (flag off there), where it would
+    # otherwise race teardown and spam PytestUnhandledThreadExceptionWarning
+    # ("no such table: accounts") across every login-based test.
+    if not settings.CTRADER_ENABLED:
+        return
     from .. import ctrader_oauth
 
     with _get_ctrader_refresh_lock(user_id):
