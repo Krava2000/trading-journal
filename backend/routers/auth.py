@@ -58,14 +58,6 @@ def _refresh_ctrader_tokens_for_user(user_id: int):
     Runs in its own SessionLocal — the request-scoped session is already
     closed by the time the worker thread executes.
     """
-    # cTrader off → there are no OAuth accounts to rotate, so skip entirely.
-    # This avoids pointless work in prod when the integration is disabled, and —
-    # because this background query uses the prod SessionLocal, not the test
-    # session — keeps it out of test runs (flag off there), where it would
-    # otherwise race teardown and spam PytestUnhandledThreadExceptionWarning
-    # ("no such table: accounts") across every login-based test.
-    if not settings.CTRADER_ENABLED:
-        return
     from .. import ctrader_oauth
 
     with _get_ctrader_refresh_lock(user_id):
@@ -98,6 +90,17 @@ def _refresh_ctrader_tokens_for_user(user_id: int):
                 acc.ctrader_refresh_token = bundle.refresh_token
                 acc.ctrader_token_expires_at = bundle.expires_at
                 db.commit()
+        except Exception:
+            # Best-effort background refresh: swallow infra/DB failures so they
+            # never surface as an unhandled thread exception. The common case in
+            # CI is a test tearing its schema down under this fire-and-forget
+            # worker after the request returned ("no such table: accounts");
+            # in prod a transient DB blip just means we retry on the next login.
+            logger.debug("cTrader token refresh aborted (DB/infra unavailable)", exc_info=True)
+            try:
+                db.rollback()
+            except Exception:
+                pass
         finally:
             db.close()
 
