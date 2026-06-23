@@ -263,7 +263,7 @@ export default function LandingPage() {
                     onClick={demoLogin}
                     className="w-full px-8 py-3.5 bg-blue-600 hover:bg-blue-700 rounded-xl text-base font-semibold text-white transition-colors flex items-center justify-center gap-2"
                   >
-                    {t("landing.openDemo")} <ChevronRight size={18} />
+                    {t("landing.tryDemo")} <ChevronRight size={18} />
                   </button>
                   <p className={`text-[11px] ${dimText} text-center leading-tight`}>{t("landing.heroDemoBenefit")}</p>
                 </div>

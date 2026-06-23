@@ -1,6 +1,11 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Sparkles, Upload, Eye } from "lucide-react";
+import { useMentorStore } from "@/store/mentor";
+import { useLangStore } from "@/store/lang";
 import TradeModal from "@/components/TradeModal";
 import TradeCalendar from "@/components/TradeCalendar";
 import PlanGate from "@/components/PlanGate";
@@ -123,6 +128,36 @@ export default function DashboardPage() {
   });
   const { data: sub } = useMySubscription();
   const isPro = (sub?.plan || "free") !== "free";
+  // Unfiltered total-trades probe driving the welcome modal: we want to know
+  // whether the user has ANY trades anywhere, independent of the page-level
+  // account/date filter. page_size=1 keeps the payload tiny — only `.total`
+  // is consulted.
+  const { data: emptyProbe } = useTrades({ pageSize: 1 });
+  const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
+  const lang = useLangStore((s) => s.lang);
+  const router = useRouter();
+  // Welcome-modal open state is *derived* from probe + dismiss flag — no
+  // effect needed. Every fresh mount of /dashboard resets `welcomeDismissed`
+  // to false, so the gate re-appears each time the user lands on Обзор
+  // while empty. The dismiss flag only silences it for the current view.
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const welcomeOpen = !welcomeDismissed && !isMentorView && emptyProbe?.total === 0;
+  const setWelcomeOpen = (open: boolean) => { if (!open) setWelcomeDismissed(true); };
+
+  const openDemo = async () => {
+    setWelcomeOpen(false);
+    try {
+      // Replays the landing-page demoLogin flow: POST /auth/demo with
+      // credentials → backend rewrites the access_token cookie to the demo
+      // user's session. We deliberately use same-tab navigation rather than
+      // target="_blank": the cookie is shared across tabs of the same origin,
+      // so a "demo in new tab" would silently overwrite the user's own
+      // session in the original tab as soon as they clicked anything there.
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"}/auth/demo?lang=${lang}`, { method: "POST", credentials: "include" });
+      if (res.ok) window.location.href = "/dashboard";
+    } catch { /* ignore — leaves them on Обзор */ }
+  };
+  const openImport = () => { setWelcomeOpen(false); router.push("/dashboard/accounts"); };
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
   // Net-result chart period + metric. Initialise to defaults so the server and
@@ -422,6 +457,34 @@ export default function DashboardPage() {
           }}
         />
       )}
+
+      {/* Empty-state gate: appears on every mount of /dashboard while the user
+          has 0 trades anywhere (any account, any source). Three exits: demo,
+          import, or dismiss. No persistence flag — re-shown each visit until
+          they actually have data. Suppressed in mentor mode. */}
+      <Dialog open={welcomeOpen} onOpenChange={setWelcomeOpen}>
+        <DialogContent className="max-w-md sm:max-w-md">
+          <DialogTitle className="text-base font-semibold">{t("overview.welcomeTitle")}</DialogTitle>
+          <div className="grid gap-2">
+            <Button
+              onClick={openDemo}
+              variant="ghost"
+              className="justify-start gap-3 h-12 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+            >
+              <Sparkles size={18} className="shrink-0" />
+              <span>{t("overview.welcomeDemo")}</span>
+            </Button>
+            <Button onClick={openImport} variant="outline" className="justify-start gap-3 h-12">
+              <Upload size={18} className="shrink-0" />
+              <span>{t("overview.welcomeImport")}</span>
+            </Button>
+            <Button onClick={() => setWelcomeOpen(false)} variant="ghost" className="justify-start gap-3 h-12">
+              <Eye size={18} className="shrink-0" />
+              <span>{t("overview.welcomeBrowse")}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
