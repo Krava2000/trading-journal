@@ -179,7 +179,11 @@ TRADER'S QUESTION:
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
-        max_tokens=700,
+        # Headroom so answers never truncate mid-sentence. The prompt still asks
+        # for a concise 100-150 words, so normal replies stay short; this cap is
+        # a safety net. 700 was too low for Russian (Cyrillic is ~2-3x more
+        # tokens/word), which cut answers off. Matches the diary endpoint.
+        max_tokens=1500,
         temperature=0.4,
         system=system,
         messages=[{"role": "user", "content": user_msg}],
