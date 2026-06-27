@@ -678,7 +678,7 @@ class EconomicEvent(Base):
     forecast = Column(String, nullable=True)
     previous = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
         Index("ix_econ_event_time_impact", "event_time_utc", "impact"),

@@ -24,5 +24,7 @@ def test_economic_event_table_and_schema(client):
         assert out.currency == "USD"
         assert out.impact == "high"
         assert out.forecast == "180K"
+        assert out.actual is None
+        assert out.event_time_utc == datetime(2026, 6, 5, 12, 30)
     finally:
         db.close()
