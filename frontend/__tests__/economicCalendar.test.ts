@@ -1,4 +1,5 @@
 import { lookupExplainer } from "@/lib/economicEventExplainers";
+import { compareActual } from "@/lib/economicCalendar";
 
 describe("lookupExplainer", () => {
   it("finds an exact match (RU)", () => {
@@ -18,5 +19,20 @@ describe("lookupExplainer", () => {
 
   it("returns null for unknown events", () => {
     expect(lookupExplainer("Totally Unknown Indicator", "ru")).toBeNull();
+  });
+});
+
+describe("compareActual", () => {
+  it("greens when actual beats forecast numerically", () => {
+    expect(compareActual("190K", "180K")).toBe("up");
+    expect(compareActual("1%", "0.7%")).toBe("up");
+  });
+  it("reds when actual misses forecast", () => {
+    expect(compareActual("4.0%", "4.1%")).toBe("down");
+  });
+  it("neutral when equal or non-numeric or empty", () => {
+    expect(compareActual("2.1%", "2.1%")).toBe("neutral");
+    expect(compareActual(null, "1%")).toBe("neutral");
+    expect(compareActual("Speech", "")).toBe("neutral");
   });
 });
