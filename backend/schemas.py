@@ -638,3 +638,17 @@ class PartnerPayoutAdminOut(BaseModel):
     admin_note: Optional[str] = None
 
 
+# ─── Economic Calendar ────────────────────────────────────────────────────────
+
+class EconomicEventOut(BaseModel):
+    id: int
+    title: str
+    currency: str
+    impact: str
+    event_time_utc: datetime
+    actual: str | None = None
+    forecast: str | None = None
+    previous: str | None = None
+    model_config = {"from_attributes": True}
+
+

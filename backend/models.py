@@ -658,3 +658,29 @@ class ImportTemplate(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "name", name="uq_import_templates_user_name"),
     )
+
+
+# ─── Economic Calendar ────────────────────────────────────────────────────────
+
+class EconomicEvent(Base):
+    """Global (not per-user) economic calendar event ingested from the
+    ForexFactory weekly JSON feed. Times are stored UTC; dedup is by a
+    stable hash of (currency, title, event_time_utc)."""
+    __tablename__ = "economic_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event_key = Column(String, unique=True, nullable=False, index=True)
+    title = Column(String, nullable=False)            # English, from feed
+    currency = Column(String(8), nullable=False)      # e.g. "USD"
+    impact = Column(String(16), nullable=False)       # low|medium|high|holiday
+    event_time_utc = Column(DateTime(timezone=True), nullable=False)
+    actual = Column(String, nullable=True)
+    forecast = Column(String, nullable=True)
+    previous = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_econ_event_time_impact", "event_time_utc", "impact"),
+        Index("ix_econ_currency", "currency"),
+    )

@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     CTRADER_HOST_TYPE: str = "live"         # "live" or "demo" — picks protobuf host
     CTRADER_SYNC_INTERVAL_MINUTES: int = 5
 
+    # ── Economic Calendar ─────────────────────────────────────────────────
+    # Weekly ForexFactory JSON feed ingest + public /calendar SEO page.
+    # Keep OFF until the feed parser and ingest daemon land.
+    ECONOMIC_CALENDAR_ENABLED: bool = False
+
     # ── Sentry error tracking ─────────────────────────────────────────────
     # Empty DSN disables Sentry entirely (init_sentry is a no-op). Tests
     # also skip init via PYTEST_CURRENT_TEST and SENTRY_ENVIRONMENT=test.
