@@ -61,6 +61,11 @@ def test_parse_event_key_is_stable_and_deterministic():
     assert a == b and len(a) == 40  # sha1 hex
 
 
+def test_parse_event_holiday_impact():
+    row = parse_event(_SAMPLE[3])
+    assert row["impact"] == "holiday"
+
+
 def test_parse_event_rejects_missing_required_fields():
     assert parse_event({"title": "", "country": "USD", "date": "2026-06-05T08:30:00-04:00"}) is None
     assert parse_event({"title": "X", "country": "USD", "date": "not-a-date"}) is None

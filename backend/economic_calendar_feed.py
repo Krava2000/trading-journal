@@ -26,7 +26,7 @@ def _event_key(currency: str, title: str, event_time_utc: datetime) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
-def _clean(v) -> str | None:
+def _clean(v: str | None) -> str | None:
     v = (v or "").strip()
     return v or None
 
@@ -39,7 +39,7 @@ def parse_event(raw: dict) -> dict | None:
     if not title or not currency or not date_str:
         return None
     try:
-        dt = datetime.fromisoformat(date_str)  # offset-aware on Py3.11+
+        dt = datetime.fromisoformat(date_str)  # offset-aware; numeric offsets parse on 3.7+, only a 'Z' suffix needs 3.11+
     except ValueError:
         return None
     if dt.tzinfo is None:
