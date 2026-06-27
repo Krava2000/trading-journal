@@ -1,20 +1,80 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { addDays, addWeeks, format, parseISO } from "date-fns";
+import { ChevronLeft, ChevronRight, ChevronDown, Clock } from "lucide-react";
 import type { EconomicEvent } from "@/lib/types";
 import { useEconomicEvents } from "@/lib/queries";
 import { compareActual, IMPACT_COLOR } from "@/lib/economicCalendar";
 import { lookupExplainer } from "@/lib/economicEventExplainers";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type Impact = EconomicEvent["impact"];
-const ALL_IMPACTS: Impact[] = ["high", "medium", "low", "holiday"];
 
-function fmtTime(iso: string, tz: string): { date: string; time: string } {
-  const d = new Date(iso);
-  const date = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "2-digit", month: "short" }).format(d);
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-  return { date, time };
+// Order shown in the impact filter (low-impact → high-impact, FTMO order).
+const IMPACT_ORDER: Impact[] = ["holiday", "low", "medium", "high"];
+
+// Representative city zones, one per UTC offset, ordered west → east. These are
+// REAL IANA zones (not fixed Etc/GMT offsets) so daylight saving is handled —
+// "Europe/London" correctly shows BST (UTC+1) in summer. The picker shows each
+// zone's CURRENT offset live (see `offsetLabel`), e.g. "UTC+1 · London".
+const CITY_ZONES: { tz: string; city: string }[] = [
+  { tz: "Pacific/Midway", city: "Midway" },
+  { tz: "Pacific/Honolulu", city: "Honolulu" },
+  { tz: "America/Anchorage", city: "Anchorage" },
+  { tz: "America/Los_Angeles", city: "Los Angeles" },
+  { tz: "America/Denver", city: "Denver" },
+  { tz: "America/Chicago", city: "Chicago" },
+  { tz: "America/New_York", city: "New York" },
+  { tz: "America/Santiago", city: "Santiago" },
+  { tz: "America/Sao_Paulo", city: "São Paulo" },
+  { tz: "Atlantic/Azores", city: "Azores" },
+  { tz: "UTC", city: "" },
+  { tz: "Europe/London", city: "London" },
+  { tz: "Europe/Berlin", city: "Berlin" },
+  { tz: "Europe/Athens", city: "Athens" },
+  { tz: "Europe/Moscow", city: "Moscow" },
+  { tz: "Asia/Dubai", city: "Dubai" },
+  { tz: "Asia/Karachi", city: "Karachi" },
+  { tz: "Asia/Almaty", city: "Almaty" },
+  { tz: "Asia/Bangkok", city: "Bangkok" },
+  { tz: "Asia/Singapore", city: "Singapore" },
+  { tz: "Asia/Tokyo", city: "Tokyo" },
+  { tz: "Australia/Sydney", city: "Sydney" },
+  { tz: "Pacific/Noumea", city: "Nouméa" },
+  { tz: "Pacific/Auckland", city: "Auckland" },
+  { tz: "Pacific/Apia", city: "Apia" },
+  { tz: "Pacific/Kiritimati", city: "Kiritimati" },
+];
+
+/** A zone's CURRENT UTC offset as a label, DST-aware — "UTC+1", "UTC-5",
+ *  "UTC", "UTC+5:30". `ref` is the current time (so DST is applied). */
+function offsetLabel(tz: string, ref: Date): string {
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" })
+      .formatToParts(ref).find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+    const utc = name.replace("GMT", "UTC"); // "GMT+1" → "UTC+1", "GMT" → "UTC"
+    return utc === "UTC+0" ? "UTC" : utc;   // some runtimes emit "GMT+0" for UTC
+  } catch {
+    return "UTC";
+  }
+}
+
+/** YYYY-MM-DD for an event instant, in the chosen timezone — used to bucket
+ *  events into calendar days. Re-buckets automatically when the tz changes. */
+function tzDayKey(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(iso));
+}
+
+/** HH:mm for an event instant, in the chosen timezone. */
+function tzTime(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(iso));
 }
 
 export default function EconomicCalendar({
@@ -22,48 +82,102 @@ export default function EconomicCalendar({
   initialEvents,
   initialFrom,
   initialTo,
+  weekStartStr,
 }: {
   defaultTz: string;
   initialEvents?: EconomicEvent[];
   initialFrom: string;
   initialTo: string;
+  /** "yyyy-MM-dd" of the current week's Monday (server-computed → SSR-safe). */
+  weekStartStr: string;
 }) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
-  const [tz, setTz] = useState(defaultTz);
-  // Re-sync to the resolved default tz when it changes (e.g. the dashboard's
-  // account timezone arrives after a cold-cache load). On the public page
-  // defaultTz is a constant, so this fires once at mount as a no-op.
+  const locale = lang === "ru" ? "ru-RU" : "en-GB";
+
+  const baseMonday = useMemo(() => parseISO(weekStartStr), [weekStartStr]);
+
+  // `tz` is a real IANA zone (DST-aware). It MUST init to a deterministic value
+  // for SSR + the first client render — timezone-dependent bucketing (day-tab
+  // counts, event times) would otherwise differ between server and client and
+  // break hydration. A client effect switches to the real zone after mount.
+  const [tz, setTz] = useState("UTC");
+  useEffect(() => { setTz(defaultTz); }, [defaultTz]);
+
+  // The feed holds last/this/next week, so navigation is bounded to [-1, +1].
+  const [weekOffset, setWeekOffset] = useState(0);
+  const weekStart = useMemo(() => addWeeks(baseMonday, weekOffset), [baseMonday, weekOffset]);
+  const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
+  const weekEnd = weekDays[6];
+
+  // SSR-safe default selected day = the week's Monday; a client effect jumps to
+  // "today" once mounted (and whenever the week changes).
+  const [selectedKey, setSelectedKey] = useState(() => format(weekStart, "yyyy-MM-dd"));
   useEffect(() => {
-    setTz(defaultTz);
-  }, [defaultTz]);
-  const [impacts, setImpacts] = useState<Set<Impact>>(new Set<Impact>(["high"]));
-  const [currency, setCurrency] = useState<string>("");
+    const todayKey = format(new Date(), "yyyy-MM-dd");
+    const inWeek = weekDays.some((d) => format(d, "yyyy-MM-dd") === todayKey);
+    setSelectedKey(inWeek ? todayKey : format(weekStart, "yyyy-MM-dd"));
+  }, [weekStart]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [impacts, setImpacts] = useState<Set<Impact>>(new Set<Impact>(["high", "medium"]));
+  const [currency, setCurrency] = useState("");
+  const [hidePast, setHidePast] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
 
-  const { data: events = [] } = useEconomicEvents(
-    { from: initialFrom, to: initialTo },
-    initialEvents,
-  );
+  // Live clock for the tz label — client-only to avoid an SSR hydration mismatch.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const { data: events = [] } = useEconomicEvents({ from: initialFrom, to: initialTo }, initialEvents);
 
   const currencies = useMemo(
     () => Array.from(new Set(events.map((e) => e.currency))).sort(),
     [events],
   );
 
-  const filtered = useMemo(
-    () => events.filter((e) => impacts.has(e.impact) && (!currency || e.currency === currency)),
-    [events, impacts, currency],
-  );
+  // Timezone menu. Labels show the live (DST-aware) offset once mounted
+  // ("UTC+1 · London"); before mount we render city-only so SSR and the first
+  // client render agree. The page/account zone is added if it isn't a listed city.
+  const tzMenu = useMemo(() => {
+    const list = CITY_ZONES.some((z) => z.tz === tz)
+      ? CITY_ZONES
+      : [{ tz, city: tz.split("/").pop()?.replace(/_/g, " ") ?? tz }, ...CITY_ZONES];
+    return list.map((z) => {
+      const off = now ? offsetLabel(z.tz, now) : null;
+      const label = z.city
+        ? (off ? `${off} · ${z.city}` : z.city)
+        : (off ?? "UTC");
+      return { tz: z.tz, label };
+    });
+  }, [now, tz]);
 
-  const byDay = useMemo(() => {
-    const groups = new Map<string, EconomicEvent[]>();
-    for (const e of filtered) {
-      const { date } = fmtTime(e.event_time_utc, tz);
-      (groups.get(date) ?? groups.set(date, []).get(date)!).push(e);
+  // Per-day event counts for the day-tab badges (respects impact + currency).
+  const countsByDay = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of events) {
+      if (!impacts.has(e.impact)) continue;
+      if (currency && e.currency !== currency) continue;
+      const k = tzDayKey(e.event_time_utc, tz);
+      m.set(k, (m.get(k) ?? 0) + 1);
     }
-    return Array.from(groups.entries());
-  }, [filtered, tz]);
+    return m;
+  }, [events, impacts, currency, tz]);
+
+  const dayEvents = useMemo(() => {
+    // `now` is null only pre-mount; `hidePast` can't be toggled on until the
+    // user clicks (post-mount), so a null `now` means "show all" here.
+    const nowMs = now ? now.getTime() : null;
+    return events
+      .filter((e) => tzDayKey(e.event_time_utc, tz) === selectedKey)
+      .filter((e) => impacts.has(e.impact))
+      .filter((e) => !currency || e.currency === currency)
+      .filter((e) => !hidePast || nowMs === null || new Date(e.event_time_utc).getTime() >= nowMs)
+      .sort((a, b) => a.event_time_utc.localeCompare(b.event_time_utc));
+  }, [events, tz, selectedKey, impacts, currency, hidePast, now]);
 
   function toggleImpact(i: Impact) {
     setImpacts((prev) => {
@@ -74,48 +188,145 @@ export default function EconomicCalendar({
     });
   }
 
+  const todayKey = now ? format(now, "yyyy-MM-dd") : null;
+  const weekLabel =
+    `${new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(weekStart)} – ` +
+    `${new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(weekEnd)}`;
+  const clockLabel = now
+    ? new Intl.DateTimeFormat(locale, { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(now)
+    : "--:--";
+
   return (
-    <div className="space-y-4">
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">{t("econ.filter.impact")}:</span>
-          {ALL_IMPACTS.map((i) => (
-            <button
-              key={i}
-              onClick={() => toggleImpact(i)}
-              className={`rounded px-2 py-1 text-xs font-medium border transition ${impacts.has(i) ? "text-white" : "opacity-50"}`}
-              style={{ backgroundColor: impacts.has(i) ? IMPACT_COLOR[i] : "transparent", borderColor: IMPACT_COLOR[i] }}
+    <div className="space-y-3">
+      {/* ── Header: Today · week range · timezone clock · day tabs ── */}
+      <div className="rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center gap-2 border-b p-3">
+          <Button variant="outline" size="sm" onClick={() => setWeekOffset(0)}>{t("econ.today")}</Button>
+          <button
+            type="button"
+            onClick={() => setWeekOffset((o) => Math.max(-1, o - 1))}
+            disabled={weekOffset <= -1}
+            aria-label={t("econ.prevWeek")}
+            className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <span className="min-w-[9.5rem] text-center text-sm font-semibold tabular-nums">{weekLabel}</span>
+          <button
+            type="button"
+            onClick={() => setWeekOffset((o) => Math.min(1, o + 1))}
+            disabled={weekOffset >= 1}
+            aria-label={t("econ.nextWeek")}
+            className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+
+          <div className="ml-auto flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5">
+            <Clock className="size-3.5 text-muted-foreground" />
+            <span className="text-xs font-medium tabular-nums">{clockLabel}</span>
+            <select
+              value={tz}
+              onChange={(e) => setTz(e.target.value)}
+              aria-label={t("econ.timezone")}
+              className="cursor-pointer bg-transparent text-xs text-muted-foreground outline-none"
             >
-              {t(`econ.impact.${i}`)}
-            </button>
-          ))}
+              {tzMenu.map((z) => <option key={z.tz} value={z.tz}>{z.label}</option>)}
+            </select>
+          </div>
         </div>
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="rounded border bg-background px-2 py-1 text-sm">
-          <option value="">{t("econ.filter.all")}</option>
-          {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <select value={tz} onChange={(e) => setTz(e.target.value)} className="ml-auto rounded border bg-background px-2 py-1 text-sm">
-          {[defaultTz, "UTC", "Europe/Moscow", "Europe/London", "America/New_York"]
-            .filter((v, idx, arr) => arr.indexOf(v) === idx)
-            .map((z) => <option key={z} value={z}>{z}</option>)}
-        </select>
+
+        {/* Day tabs */}
+        <div className="grid grid-cols-7 gap-1.5 p-2">
+          {weekDays.map((d) => {
+            const key = format(d, "yyyy-MM-dd");
+            const isSel = key === selectedKey;
+            const isToday = key === todayKey;
+            const isPast = todayKey !== null && key < todayKey;
+            const count = countsByDay.get(key) ?? 0;
+            const wd = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(d);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSelectedKey(key)}
+                className={cn(
+                  "flex flex-col items-start gap-0.5 rounded-lg border px-2 py-1.5 text-left transition",
+                  isSel ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/60",
+                  isPast && !isSel && "opacity-55",
+                )}
+              >
+                <span className="text-[11px] capitalize text-muted-foreground">{wd}</span>
+                <span className="flex w-full items-center justify-between gap-1">
+                  <span className={cn("text-sm font-semibold tabular-nums", isToday && "text-primary")}>{d.getDate()}</span>
+                  {count > 0 && (
+                    <span className={cn(
+                      "rounded-full px-1.5 text-[10px] font-medium tabular-nums",
+                      isSel ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground",
+                    )}>{count}</span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Table */}
-      {byDay.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">{t("econ.empty")}</p>}
-      {byDay.map(([day, dayEvents]) => (
-        <div key={day} className="rounded-lg border">
-          <div className="border-b bg-muted/40 px-4 py-2 text-sm font-semibold">{day}</div>
+      {/* ── Filters ── */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border bg-card px-3 py-2.5 text-sm">
+        <div className="flex items-center gap-3">
+          <span className="text-muted-foreground">{t("econ.filter.impact")}</span>
+          {IMPACT_ORDER.map((i) => (
+            <label key={i} className="flex cursor-pointer select-none items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={impacts.has(i)}
+                onChange={() => toggleImpact(i)}
+                className="size-3.5 cursor-pointer rounded"
+                style={{ accentColor: IMPACT_COLOR[i] }}
+              />
+              <span className="inline-block size-2.5 rounded-sm" style={{ backgroundColor: IMPACT_COLOR[i] }} />
+              <span>{t(`econ.impact.${i}`)}</span>
+            </label>
+          ))}
+        </div>
+
+        <label className="flex cursor-pointer select-none items-center gap-1.5">
+          <input type="checkbox" checked={hidePast} onChange={(e) => setHidePast(e.target.checked)} className="size-3.5 cursor-pointer rounded" />
+          <span>{t("econ.hidePast")}</span>
+        </label>
+
+        <select
+          value={currency}
+          onChange={(e) => setCurrency(e.target.value)}
+          aria-label={t("econ.filter.currency")}
+          className="cursor-pointer rounded-md border bg-background px-2 py-1 text-sm"
+        >
+          <option value="">{t("econ.filter.currency")}: {t("econ.filter.all")}</option>
+          {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+
+        <span className="ml-auto text-xs text-muted-foreground">{t("econ.source")}</span>
+      </div>
+
+      {/* ── Selected day ── */}
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="border-l-2 border-primary bg-muted/40 px-4 py-2.5 text-sm font-semibold capitalize">
+          {new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" }).format(parseISO(selectedKey))}
+        </div>
+
+        {dayEvents.length === 0 ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">{t("econ.empty")}</p>
+        ) : (
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-muted-foreground">
-                <th className="px-4 py-2">{t("econ.col.event")}</th>
-                <th className="px-2 py-2">{t("econ.col.currency")}</th>
-                <th className="px-2 py-2">{t("econ.col.time")}</th>
-                <th className="px-2 py-2 text-right">{t("econ.col.actual")}</th>
-                <th className="px-2 py-2 text-right">{t("econ.col.forecast")}</th>
-                <th className="px-2 py-2 text-right">{t("econ.col.previous")}</th>
+              <tr className="border-b text-left text-xs text-muted-foreground">
+                <th className="px-4 py-2 font-medium">{t("econ.col.event")}</th>
+                <th className="px-2 py-2 font-medium">{t("econ.col.currency")}</th>
+                <th className="px-2 py-2 font-medium">{t("econ.col.time")}</th>
+                <th className="px-2 py-2 text-right font-medium">{t("econ.col.actual")}</th>
+                <th className="px-2 py-2 text-right font-medium">{t("econ.col.forecast")}</th>
+                <th className="px-3 py-2 text-right font-medium">{t("econ.col.previous")}</th>
               </tr>
             </thead>
             <tbody>
@@ -123,22 +334,43 @@ export default function EconomicCalendar({
                 const dir = compareActual(e.actual, e.forecast);
                 const ex = lookupExplainer(e.title, lang);
                 const open = expanded === e.id;
+                const past = now ? new Date(e.event_time_utc).getTime() < now.getTime() : false;
                 return (
                   <Fragment key={e.id}>
-                    <tr className="border-t hover:bg-muted/30 cursor-pointer" onClick={() => ex && setExpanded(open ? null : e.id)}>
-                      <td className="px-4 py-2">
-                        <span className="mr-2 inline-block h-2 w-2 rounded-full align-middle" style={{ backgroundColor: IMPACT_COLOR[e.impact] }} />
-                        {e.title}
+                    <tr
+                      className={cn(
+                        "border-b transition last:border-0",
+                        ex ? "cursor-pointer hover:bg-muted/40" : "",
+                        past && "opacity-70",
+                      )}
+                      onClick={() => ex && setExpanded(open ? null : e.id)}
+                    >
+                      <td className="py-2.5 pl-4 pr-2" style={{ boxShadow: `inset 3px 0 0 ${IMPACT_COLOR[e.impact]}` }}>
+                        <span className="flex items-center gap-1.5">
+                          {ex
+                            ? <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open ? "rotate-0" : "-rotate-90")} />
+                            : <span className="inline-block size-3.5 shrink-0" />}
+                          <span>{e.title}</span>
+                        </span>
                       </td>
-                      <td className="px-2 py-2">{e.currency}</td>
-                      <td className="px-2 py-2 tabular-nums">{fmtTime(e.event_time_utc, tz).time}</td>
-                      <td className={`px-2 py-2 text-right tabular-nums ${dir === "up" ? "text-green-500" : dir === "down" ? "text-red-500" : ""}`}>{e.actual ?? "—"}</td>
-                      <td className="px-2 py-2 text-right tabular-nums">{e.forecast ?? "—"}</td>
-                      <td className="px-2 py-2 text-right tabular-nums">{e.previous ?? "—"}</td>
+                      <td className="px-2 py-2.5">
+                        <span className="inline-flex rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold tabular-nums">{e.currency}</span>
+                      </td>
+                      <td className="px-2 py-2.5 tabular-nums">
+                        <span>{tzTime(e.event_time_utc, tz)}</span>
+                        {past && <span className="ml-2 text-[10px] uppercase tracking-wide text-muted-foreground">{t("econ.expired")}</span>}
+                      </td>
+                      <td className={cn(
+                        "px-2 py-2.5 text-right font-semibold tabular-nums",
+                        dir === "up" && "text-green-500",
+                        dir === "down" && "text-red-500",
+                      )}>{e.actual ?? "—"}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-muted-foreground">{e.forecast ?? "—"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{e.previous ?? "—"}</td>
                     </tr>
                     {open && ex && (
-                      <tr className="border-t bg-muted/20">
-                        <td colSpan={6} className="px-4 py-3 text-sm space-y-1">
+                      <tr className="border-b bg-muted/30">
+                        <td colSpan={6} className="space-y-1 px-4 py-3 text-sm">
                           <p><span className="font-semibold">{t("econ.explainer.what")}:</span> {ex.what}</p>
                           <p><span className="font-semibold">{t("econ.explainer.why")}:</span> {ex.why}</p>
                           <p><span className="font-semibold">{t("econ.explainer.effect")}:</span> {ex.effect}</p>
@@ -150,9 +382,8 @@ export default function EconomicCalendar({
               })}
             </tbody>
           </table>
-        </div>
-      ))}
-      <p className="text-xs text-muted-foreground text-right">{t("econ.source")}</p>
+        )}
+      </div>
     </div>
   );
 }

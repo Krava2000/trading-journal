@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { startOfWeek, endOfWeek, addDays, format } from "date-fns";
 import EconomicCalendar from "@/components/EconomicCalendar";
 import type { EconomicEvent } from "@/lib/types";
 
@@ -18,18 +19,24 @@ export const metadata: Metadata = {
 // ISR: re-fetch the SSR snapshot every 10 min (daemon polls every 30).
 export const revalidate = 600;
 
-function windowRange(): { from: string; to: string } {
+function windowRange(): { from: string; to: string; weekStartStr: string } {
   // NOTE: Next server runtime allows Date here (this is not a Workflow script).
+  // Window = the current week ± one week (matches the feed's last/this/next
+  // week), aligned to Monday so the day-tabs line up.
   const now = new Date();
-  const from = new Date(now.getTime() - 7 * 864e5).toISOString();
-  const to = new Date(now.getTime() + 14 * 864e5).toISOString();
-  return { from, to };
+  const monday = startOfWeek(now, { weekStartsOn: 1 });
+  const sunday = endOfWeek(now, { weekStartsOn: 1 });
+  const from = addDays(monday, -7).toISOString();
+  const to = addDays(sunday, 7).toISOString();
+  return { from, to, weekStartStr: format(monday, "yyyy-MM-dd") };
 }
 
 async function fetchEvents(from: string, to: string): Promise<EconomicEvent[]> {
   const base = process.env.CALENDAR_API_URL || process.env.NEXT_PUBLIC_API_URL || "";
   try {
-    const res = await fetch(`${base}/economic-calendar/events?from=${from}&to=${to}&impact=high,medium`, {
+    // No impact filter — the client renders the impact checkboxes, so all
+    // tiers must be in the payload (default view is High + Medium).
+    const res = await fetch(`${base}/economic-calendar/events?from=${from}&to=${to}`, {
       next: { revalidate: 600 },
     });
     if (!res.ok) return [];
@@ -40,7 +47,7 @@ async function fetchEvents(from: string, to: string): Promise<EconomicEvent[]> {
 }
 
 export default async function PublicCalendarPage() {
-  const { from, to } = windowRange();
+  const { from, to, weekStartStr } = windowRange();
   const events = await fetchEvents(from, to);
 
   const itemListJsonLd = {
@@ -69,7 +76,7 @@ export default async function PublicCalendarPage() {
         </Link>
       </div>
 
-      <EconomicCalendar defaultTz="Europe/Moscow" initialEvents={events} initialFrom={from} initialTo={to} />
+      <EconomicCalendar defaultTz="Europe/Moscow" initialEvents={events} initialFrom={from} initialTo={to} weekStartStr={weekStartStr} />
     </main>
   );
 }

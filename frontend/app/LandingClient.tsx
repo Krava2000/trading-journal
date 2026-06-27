@@ -42,6 +42,7 @@ export default function LandingPage() {
     { href: "#features", label: t("landing.navFeatures") },
     { href: "#pricing", label: t("landing.navPricing") },
     { href: "#faq", label: t("landing.navFaq") },
+    { href: "/calendar", label: t("landing.navCalendar") },
     { href: "/blog", label: t("landing.navBlog") },
   ];
 
@@ -107,6 +108,7 @@ export default function LandingPage() {
     { q: t("landing.faqQ6"), a: t("landing.faqA6") },
     { q: t("landing.faqQ7"), a: t("landing.faqA7") },
     { q: t("landing.faqQ8"), a: t("landing.faqA8") },
+    { q: t("landing.faqQ10"), a: t("landing.faqA10") },
     { q: t("landing.faqQ9"), a: linkifyContacts(t("landing.faqA9")) },
   ];
 
@@ -1129,6 +1131,7 @@ export default function LandingPage() {
             DnevnikTrade · {new Date().getFullYear()}
           </div>
           <div className={`flex items-center gap-6 text-sm ${dimText}`}>
+            <Link href="/calendar" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerCalendar")}</Link>
             <Link href="/privacy" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerPrivacy")}</Link>
             <Link href="/terms" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>{t("landing.footerTerms")}</Link>
             <a href="https://www.trustpilot.com/review/dnevnik.trade" target="_blank" rel="noopener" className={`${dark ? "hover:text-gray-300" : "hover:text-gray-700"} transition-colors`}>Trustpilot</a>
