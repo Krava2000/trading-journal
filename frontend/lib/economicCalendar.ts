@@ -4,12 +4,14 @@ import type { EconomicEvent } from "./types";
  *  Returns null for non-numeric/empty. */
 export function parseFeedNumber(v: string | null | undefined): number | null {
   if (!v) return null;
-  const m = v.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+  const cleaned = v.replace(/,/g, "");
+  const m = cleaned.match(/-?\d+(\.\d+)?/);
   if (!m) return null;
   let n = parseFloat(m[0]);
-  if (/k\b/i.test(v)) n *= 1_000;
-  else if (/m\b/i.test(v)) n *= 1_000_000;
-  else if (/b\b/i.test(v)) n *= 1_000_000_000;
+  const suffix = cleaned.slice((m.index ?? 0) + m[0].length).trim();
+  if (/^k%?$/i.test(suffix)) n *= 1_000;
+  else if (/^m%?$/i.test(suffix)) n *= 1_000_000;
+  else if (/^b%?$/i.test(suffix)) n *= 1_000_000_000;
   return Number.isFinite(n) ? n : null;
 }
 

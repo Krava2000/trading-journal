@@ -1,5 +1,24 @@
+import { parseFeedNumber } from "@/lib/economicCalendar";
 import { lookupExplainer } from "@/lib/economicEventExplainers";
 import { compareActual } from "@/lib/economicCalendar";
+
+describe("parseFeedNumber", () => {
+  it("parses units and percents", () => {
+    expect(parseFeedNumber("190K")).toBe(190000);
+    expect(parseFeedNumber("1.5M")).toBe(1500000);
+    expect(parseFeedNumber("2.3%")).toBe(2.3);
+    expect(parseFeedNumber("-8.6%")).toBe(-8.6);
+    expect(parseFeedNumber("3.50")).toBe(3.5);
+  });
+  it("returns null for empty/non-numeric", () => {
+    expect(parseFeedNumber("")).toBeNull();
+    expect(parseFeedNumber(null)).toBeNull();
+    expect(parseFeedNumber("Speech")).toBeNull();
+  });
+  it("does not misfire the M multiplier on compound strings", () => {
+    expect(parseFeedNumber("2.5 m/m")).toBe(2.5);
+  });
+});
 
 describe("lookupExplainer", () => {
   it("finds an exact match (RU)", () => {
