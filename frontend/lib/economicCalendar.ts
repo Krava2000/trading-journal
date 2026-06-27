@@ -1,4 +1,47 @@
+import { startOfWeek, endOfWeek, addDays, format } from "date-fns";
 import type { EconomicEvent } from "./types";
+
+/** Event timestamps are UTC, but the dev SQLite path can serialize them without
+ *  an offset (naive), and `new Date("2026-06-05T12:30:00")` would then be read
+ *  as browser-local. Append "Z" when no offset/zone marker is present so parsing
+ *  is always UTC. Prod (Postgres/Pydantic) emits an explicit offset or trailing
+ *  "Z", so this is a no-op there — it only matters on the dev SQLite path. */
+export function asUtc(iso: string): string {
+  return /[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z";
+}
+
+/** YYYY-MM-DD for an event instant in a given IANA timezone (DST-aware) — used
+ *  to bucket events into calendar days. Re-buckets when the tz changes. */
+export function tzDayKey(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(asUtc(iso)));
+}
+
+/** HH:mm (24h) for an event instant in a given IANA timezone (DST-aware). */
+export function tzTime(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(new Date(asUtc(iso)));
+}
+
+/** The calendar's fetch window + day-tab anchor: the current week ±1 week
+ *  (matching the ForexFactory last/this/next feed), Monday-aligned. `from`/`to`
+ *  are absolute ISO bounds; `weekStartStr` is "yyyy-MM-dd" of this week's Monday
+ *  (passed to the component so SSR and the first client render agree). */
+export function economicCalendarWindow(now: Date): {
+  from: string;
+  to: string;
+  weekStartStr: string;
+} {
+  const monday = startOfWeek(now, { weekStartsOn: 1 });
+  const sunday = endOfWeek(now, { weekStartsOn: 1 });
+  return {
+    from: addDays(monday, -7).toISOString(),
+    to: addDays(sunday, 7).toISOString(),
+    weekStartStr: format(monday, "yyyy-MM-dd"),
+  };
+}
 
 /** Parse a feed value like "190K", "1.2%", "-8.6%", "3.50" into a number.
  *  Returns null for non-numeric/empty. */

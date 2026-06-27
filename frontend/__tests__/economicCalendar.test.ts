@@ -1,4 +1,4 @@
-import { parseFeedNumber } from "@/lib/economicCalendar";
+import { parseFeedNumber, asUtc, tzDayKey, tzTime } from "@/lib/economicCalendar";
 import { lookupExplainer } from "@/lib/economicEventExplainers";
 import { compareActual } from "@/lib/economicCalendar";
 
@@ -36,8 +36,61 @@ describe("lookupExplainer", () => {
     expect(mm!.what).toEqual(yy!.what);
   });
 
+  it("resolves leading release-stage qualifiers", () => {
+    // "Flash GDP q/q" / "Prelim GDP q/q" should reach the GDP family entry.
+    const gdp = lookupExplainer("GDP q/q", "ru")!;
+    expect(lookupExplainer("Flash GDP q/q", "ru")?.what).toEqual(gdp.what);
+    expect(lookupExplainer("Prelim GDP q/q", "ru")?.what).toEqual(gdp.what);
+  });
+
+  it("resolves country-prefixed national releases", () => {
+    // "German Prelim CPI m/m" → strip country + qualifier + suffix → CPI.
+    const cpi = lookupExplainer("CPI y/y", "ru")!;
+    expect(lookupExplainer("German Prelim CPI m/m", "ru")?.what).toEqual(cpi.what);
+    expect(lookupExplainer("French Flash Services PMI", "ru")).not.toBeNull();
+  });
+
+  it("prefers the more specific candidate over the generic root", () => {
+    // "German Flash Manufacturing PMI" → strip country → "Flash Manufacturing
+    // PMI" (a distinct key) must win over the further-stripped generic
+    // "Manufacturing PMI". Guards the specificity ordering in candidateKeys.
+    const flash = lookupExplainer("Flash Manufacturing PMI", "ru")!;
+    const generic = lookupExplainer("Manufacturing PMI", "ru")!;
+    expect(flash.what).not.toEqual(generic.what); // the two keys really differ
+    expect(lookupExplainer("German Flash Manufacturing PMI", "ru")?.what).toEqual(flash.what);
+    // An exact key beginning with a country word still resolves.
+    expect(lookupExplainer("German ifo Business Climate", "ru")).not.toBeNull();
+  });
+
   it("returns null for unknown events", () => {
     expect(lookupExplainer("Totally Unknown Indicator", "ru")).toBeNull();
+  });
+});
+
+describe("asUtc", () => {
+  it("appends Z to naive (offset-less) timestamps", () => {
+    expect(asUtc("2026-06-05T12:30:00")).toBe("2026-06-05T12:30:00Z");
+  });
+  it("leaves offset/zone-bearing timestamps untouched", () => {
+    expect(asUtc("2026-06-05T12:30:00Z")).toBe("2026-06-05T12:30:00Z");
+    expect(asUtc("2026-06-05T12:30:00+00:00")).toBe("2026-06-05T12:30:00+00:00");
+    expect(asUtc("2026-06-05T08:30:00-04:00")).toBe("2026-06-05T08:30:00-04:00");
+  });
+});
+
+describe("tzDayKey / tzTime (DST-aware bucketing)", () => {
+  it("buckets a naive UTC timestamp by the target zone, not browser-local", () => {
+    // 02:30 UTC is still the previous calendar day in Los Angeles.
+    expect(tzDayKey("2026-06-27T02:30:00", "America/Los_Angeles")).toBe("2026-06-26");
+    expect(tzTime("2026-06-27T02:30:00", "America/Los_Angeles")).toBe("19:30");
+  });
+  it("applies DST: the same UTC instant shifts EST↔EDT", () => {
+    expect(tzTime("2026-01-09T12:30:00Z", "America/New_York")).toBe("07:30"); // EST UTC-5
+    expect(tzTime("2026-06-09T12:30:00Z", "America/New_York")).toBe("08:30"); // EDT UTC-4
+  });
+  it("crosses the date line per zone", () => {
+    expect(tzDayKey("2026-06-10T02:00:00Z", "America/New_York")).toBe("2026-06-09");
+    expect(tzDayKey("2026-06-10T02:00:00Z", "Asia/Tokyo")).toBe("2026-06-10");
   });
 });
 

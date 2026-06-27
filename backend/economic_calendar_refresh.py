@@ -14,7 +14,7 @@ import threading
 
 from .database import SessionLocal
 from .config import settings
-from .economic_calendar_feed import fetch_feeds, ingest_events
+from .economic_calendar_feed import FEED_URLS, fetch_feeds, ingest_events
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +25,11 @@ _thread: threading.Thread | None = None
 
 
 def run_once(db) -> int:
-    """One poll cycle: fetch all feeds and ingest. Returns rows written."""
-    raw = fetch_feeds()
-    return ingest_events(db, raw)
+    """One poll cycle: fetch all feeds and ingest. Returns rows written. Prunes
+    stale (rescheduled/cancelled) rows only when every feed was fetched, so the
+    batch is the authoritative truth for its window — see ingest_events."""
+    raw, ok = fetch_feeds()
+    return ingest_events(db, raw, prune_window=(ok == len(FEED_URLS)))
 
 
 def _loop() -> None:

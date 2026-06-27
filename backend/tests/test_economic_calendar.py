@@ -93,6 +93,54 @@ def test_ingest_is_idempotent_and_updates_actual():
         db.close()
 
 
+def _raw(title, currency, date_iso, impact="high", actual="", forecast="", previous=""):
+    return {"title": title, "country": currency, "date": date_iso, "impact": impact,
+            "actual": actual, "forecast": forecast, "previous": previous}
+
+
+def test_ingest_prune_window_removes_rescheduled_and_cancelled():
+    from backend.tests.conftest import TestSession
+    db = TestSession()
+    try:
+        # A "complete" first poll spanning the week: edge anchors keep the
+        # prune window wide, plus an NFP and a mid-week event.
+        early = _raw("Week Open", "USD", "2026-06-01T00:00:00+00:00")
+        nfp = _raw("NFP", "USD", "2026-06-05T12:30:00+00:00")
+        mid = _raw("Mid Event", "EUR", "2026-06-05T18:00:00+00:00")
+        late = _raw("Week Close", "USD", "2026-06-07T23:00:00+00:00")
+        ingest_events(db, [early, nfp, mid, late], prune_window=True)
+        assert db.query(EconomicEvent).count() == 4
+
+        # Next complete poll: NFP rescheduled 12:30 → 13:30 (new key), 'mid'
+        # cancelled (absent). Window [06-01 00:00, 06-07 23:00] covers both.
+        nfp_moved = _raw("NFP", "USD", "2026-06-05T13:30:00+00:00")
+        ingest_events(db, [early, nfp_moved, late], prune_window=True)
+
+        rows = {(e.title, e.event_time_utc.hour) for e in db.query(EconomicEvent).all()}
+        assert db.query(EconomicEvent).count() == 3
+        assert ("NFP", 13) in rows            # rescheduled row present
+        assert ("NFP", 12) not in rows        # stale old-time row pruned
+        assert ("Mid Event", 18) not in rows  # cancelled event pruned
+        assert ("Week Open", 0) in rows       # still-listed rows kept
+        assert ("Week Close", 23) in rows
+    finally:
+        db.close()
+
+
+def test_ingest_without_prune_keeps_existing_rows():
+    # Default prune_window=False (partial fetch / non-daemon caller): a
+    # rescheduled event coexists with the old row — nothing is ever deleted,
+    # so a transient feed outage cannot wipe events it failed to re-fetch.
+    from backend.tests.conftest import TestSession
+    db = TestSession()
+    try:
+        ingest_events(db, [_raw("NFP", "USD", "2026-06-05T12:30:00+00:00")])
+        ingest_events(db, [_raw("NFP", "USD", "2026-06-05T13:30:00+00:00")])
+        assert db.query(EconomicEvent).count() == 2  # both retained, no prune
+    finally:
+        db.close()
+
+
 def test_ingest_dedups_within_batch_and_skips_unusable():
     from backend.tests.conftest import TestSession
     db = TestSession()
@@ -118,15 +166,59 @@ def test_fetch_feeds_concatenates_and_swallows_errors():
         raise RuntimeError("network down")  # nextweek fails → swallowed
 
     with patch.object(feed.httpx, "get", side_effect=fake_get):
-        events = feed.fetch_feeds()
+        events, ok = feed.fetch_feeds()
     assert len(events) == 2  # lastweek + thisweek; nextweek error ignored
+    assert ok == 2           # only two feeds succeeded → caller skips pruning
+
+
+def test_fetch_feeds_empty_200_does_not_count_as_complete():
+    # An empty-but-200 feed (stale CDN body / week not yet published) must NOT
+    # count toward ok, or it would authorize pruning a week it has no data for.
+    class _Resp:
+        def __init__(self, data): self._data = data
+        def raise_for_status(self): pass
+        def json(self): return self._data
+
+    def fake_get(url, timeout):
+        if "thisweek" in url:
+            return _Resp([])            # transient empty 200 for the middle week
+        return _Resp([_SAMPLE[0]])
+
+    with patch.object(feed.httpx, "get", side_effect=fake_get):
+        events, ok = feed.fetch_feeds()
+    assert len(events) == 2  # lastweek + nextweek carry data
+    assert ok == 2           # the empty thisweek feed is NOT counted → no prune
+
+
+def test_run_once_does_not_prune_on_incomplete_fetch(monkeypatch):
+    # End-to-end guard: when a feed comes back empty (ok < len(FEED_URLS)),
+    # run_once must NOT prune, so a transiently-missing week is not wiped.
+    import backend.economic_calendar_refresh as refresh
+    from backend.tests.conftest import TestSession
+    db = TestSession()
+    try:
+        early = _raw("Week Open", "USD", "2026-06-01T00:00:00+00:00")
+        mid = _raw("Mid Event", "EUR", "2026-06-04T12:00:00+00:00")
+        late = _raw("Week Close", "USD", "2026-06-07T23:00:00+00:00")
+        # Complete poll seeds the full week (ok == 3 → prune on, nothing stale).
+        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, mid, late], 3))
+        refresh.run_once(db)
+        assert db.query(EconomicEvent).count() == 3
+
+        # Incomplete poll: middle feed empty (ok == 2). 'mid' is absent but its
+        # time is bracketed by early/late — pruning MUST stay off so it survives.
+        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, late], 2))
+        refresh.run_once(db)
+        assert db.query(EconomicEvent).count() == 3  # mid NOT deleted
+    finally:
+        db.close()
 
 
 def test_refresh_run_once_ingests(monkeypatch):
     from backend.tests.conftest import TestSession
     import backend.economic_calendar_refresh as refresh
 
-    monkeypatch.setattr(refresh, "fetch_feeds", lambda: [_SAMPLE[0], _SAMPLE[2]])
+    monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([_SAMPLE[0], _SAMPLE[2]], 3))
     db = TestSession()
     try:
         written = refresh.run_once(db)

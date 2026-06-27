@@ -63,9 +63,20 @@ def parse_event(raw: dict) -> dict | None:
     }
 
 
-def ingest_events(db: Session, raw_events: list[dict]) -> int:
+def ingest_events(db: Session, raw_events: list[dict], prune_window: bool = False) -> int:
     """Parse + upsert a batch of feed elements. Idempotent on event_key.
-    Returns the number of rows written."""
+    Returns the number of rows written.
+
+    `event_key` hashes the event time, so a rescheduled ForexFactory release
+    (same currency/title, new time) yields a NEW key and would otherwise pile
+    up as a stale duplicate at the old time. When `prune_window` is set — only
+    by the daemon after a COMPLETE fetch (all feeds OK), so the batch is the
+    authoritative truth for the window it covers — any existing row inside the
+    batch's [min, max] event-time span that the current feed no longer lists is
+    deleted. That clears rescheduled-away and ForexFactory-cancelled events.
+    Rows older than the feed window are outside [min, max] and untouched, so
+    history is preserved. Pruning stays OFF for partial fetches, so a transient
+    feed outage can never delete events it simply failed to re-fetch."""
     rows: list[dict] = []
     seen: set[str] = set()
     now = _dt.now(timezone.utc)
@@ -83,21 +94,35 @@ def ingest_events(db: Session, raw_events: list[dict]) -> int:
         conflict_column="event_key",
         update_fields=["actual", "forecast", "previous", "impact", "updated_at"],
     )
+    if prune_window:
+        times = [r["event_time_utc"] for r in rows]
+        db.query(EconomicEvent).filter(
+            EconomicEvent.event_time_utc >= min(times),
+            EconomicEvent.event_time_utc <= max(times),
+            EconomicEvent.event_key.notin_(seen),
+        ).delete(synchronize_session=False)
     db.commit()
     return len(rows)
 
 
-def fetch_feeds() -> list[dict]:
+def fetch_feeds() -> tuple[list[dict], int]:
     """GET every feed URL, concatenate the JSON arrays. Per-URL failures are
-    logged and skipped so one dead feed can't sink the whole poll."""
+    logged and skipped so one dead feed can't sink the whole poll. Returns
+    (events, ok_count) — ok_count is how many feeds returned a NON-EMPTY array.
+    An empty-but-200 response (a stale/cached empty CDN body, or a week not yet
+    published) does NOT count: otherwise it would push ok_count to a "complete
+    fetch" and authorize pruning a window it carries no data for, silently
+    deleting that whole week's previously-ingested events."""
     out: list[dict] = []
+    ok = 0
     for url in FEED_URLS:
         try:
             resp = httpx.get(url, timeout=30.0)
             resp.raise_for_status()
             data = resp.json()
-            if isinstance(data, list):
+            if isinstance(data, list) and data:
                 out.extend(data)
+                ok += 1
         except Exception as exc:  # noqa: BLE001 — never let the daemon die
             logger.warning("economic calendar feed fetch failed for %s: %s", url, exc)
-    return out
+    return out, ok

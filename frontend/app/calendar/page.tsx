@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { startOfWeek, endOfWeek, addDays, format } from "date-fns";
 import EconomicCalendar from "@/components/EconomicCalendar";
+import { economicCalendarWindow } from "@/lib/economicCalendar";
 import type { EconomicEvent } from "@/lib/types";
 
 const title = "Экономический календарь — события и новости рынка | DnevnikTrade";
@@ -19,18 +19,6 @@ export const metadata: Metadata = {
 // ISR: re-fetch the SSR snapshot every 10 min (daemon polls every 30).
 export const revalidate = 600;
 
-function windowRange(): { from: string; to: string; weekStartStr: string } {
-  // NOTE: Next server runtime allows Date here (this is not a Workflow script).
-  // Window = the current week ± one week (matches the feed's last/this/next
-  // week), aligned to Monday so the day-tabs line up.
-  const now = new Date();
-  const monday = startOfWeek(now, { weekStartsOn: 1 });
-  const sunday = endOfWeek(now, { weekStartsOn: 1 });
-  const from = addDays(monday, -7).toISOString();
-  const to = addDays(sunday, 7).toISOString();
-  return { from, to, weekStartStr: format(monday, "yyyy-MM-dd") };
-}
-
 async function fetchEvents(from: string, to: string): Promise<EconomicEvent[]> {
   const base = process.env.CALENDAR_API_URL || process.env.NEXT_PUBLIC_API_URL || "";
   try {
@@ -47,7 +35,8 @@ async function fetchEvents(from: string, to: string): Promise<EconomicEvent[]> {
 }
 
 export default async function PublicCalendarPage() {
-  const { from, to, weekStartStr } = windowRange();
+  // Next server runtime allows Date here (this is not a Workflow script).
+  const { from, to, weekStartStr } = economicCalendarWindow(new Date());
   const events = await fetchEvents(from, to);
 
   const itemListJsonLd = {

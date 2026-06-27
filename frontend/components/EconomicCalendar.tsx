@@ -4,7 +4,7 @@ import { addDays, addWeeks, format, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight, ChevronDown, Clock } from "lucide-react";
 import type { EconomicEvent } from "@/lib/types";
 import { useEconomicEvents } from "@/lib/queries";
-import { compareActual, IMPACT_COLOR } from "@/lib/economicCalendar";
+import { asUtc, compareActual, IMPACT_COLOR, tzDayKey, tzTime } from "@/lib/economicCalendar";
 import { lookupExplainer } from "@/lib/economicEventExplainers";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -60,21 +60,6 @@ function offsetLabel(tz: string, ref: Date): string {
   } catch {
     return "UTC";
   }
-}
-
-/** YYYY-MM-DD for an event instant, in the chosen timezone — used to bucket
- *  events into calendar days. Re-buckets automatically when the tz changes. */
-function tzDayKey(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(new Date(iso));
-}
-
-/** HH:mm for an event instant, in the chosen timezone. */
-function tzTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso));
 }
 
 export default function EconomicCalendar({
@@ -175,7 +160,7 @@ export default function EconomicCalendar({
       .filter((e) => tzDayKey(e.event_time_utc, tz) === selectedKey)
       .filter((e) => impacts.has(e.impact))
       .filter((e) => !currency || e.currency === currency)
-      .filter((e) => !hidePast || nowMs === null || new Date(e.event_time_utc).getTime() >= nowMs)
+      .filter((e) => !hidePast || nowMs === null || new Date(asUtc(e.event_time_utc)).getTime() >= nowMs)
       .sort((a, b) => a.event_time_utc.localeCompare(b.event_time_utc));
   }, [events, tz, selectedKey, impacts, currency, hidePast, now]);
 
@@ -334,7 +319,7 @@ export default function EconomicCalendar({
                 const dir = compareActual(e.actual, e.forecast);
                 const ex = lookupExplainer(e.title, lang);
                 const open = expanded === e.id;
-                const past = now ? new Date(e.event_time_utc).getTime() < now.getTime() : false;
+                const past = now ? new Date(asUtc(e.event_time_utc)).getTime() < now.getTime() : false;
                 return (
                   <Fragment key={e.id}>
                     <tr

@@ -1,26 +1,14 @@
 "use client";
 import { useMemo } from "react";
-import { startOfWeek, endOfWeek, addDays, format } from "date-fns";
 import EconomicCalendar from "@/components/EconomicCalendar";
+import { economicCalendarWindow } from "@/lib/economicCalendar";
 import { useAccounts } from "@/lib/queries";
 import { useT } from "@/lib/useT";
-
-function windowRange(): { from: string; to: string; weekStartStr: string } {
-  // Current week ± one week (matches the feed), Monday-aligned for the day tabs.
-  const now = new Date();
-  const monday = startOfWeek(now, { weekStartsOn: 1 });
-  const sunday = endOfWeek(now, { weekStartsOn: 1 });
-  return {
-    from: addDays(monday, -7).toISOString(),
-    to: addDays(sunday, 7).toISOString(),
-    weekStartStr: format(monday, "yyyy-MM-dd"),
-  };
-}
 
 export default function DashboardEconomicCalendarPage() {
   const t = useT();
   const { data: accounts = [] } = useAccounts();
-  const { from, to, weekStartStr } = useMemo(() => windowRange(), []);
+  const { from, to, weekStartStr } = useMemo(() => economicCalendarWindow(new Date()), []);
 
   // Default to the first account's timezone; fall back to the browser zone.
   const defaultTz = useMemo(() => {

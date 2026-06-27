@@ -420,7 +420,7 @@ const EXPLAINERS: Record<string, Entry> = {
 // Strip trailing frequency / qualifier suffixes so e.g. "CPI m/m" and
 // "CPI y/y" both resolve to root "CPI". Order matters: longest first.
 const FAMILY_SUFFIXES = [
-  " q/q p", " q/q f", " m/m p", " y/y p",
+  " q/q p", " q/q f", " m/m p", " m/m f", " y/y p", " y/y f",
   " q/q", " m/m", " y/y", " (qoq)", " (yoy)", " (mom)",
 ];
 
@@ -436,6 +436,45 @@ function familyRoot(title: string): string {
   return t;
 }
 
+// ForexFactory prefixes national EUR-zone releases with a country name and
+// release stages with a leading qualifier — "German Prelim CPI m/m", "Flash
+// GDP q/q". Strip these to reach the family key. "Core" is deliberately absent
+// (it's part of keys like "Core CPI"), and because exact-title lookup runs
+// first, keys that legitimately begin with one of these words ("Flash
+// Manufacturing PMI", "German ifo Business Climate", "Prelim UoM Consumer
+// Sentiment") still resolve before any stripping happens.
+const COUNTRY_PREFIXES = ["German", "French", "Spanish", "Italian"];
+const LEADING_QUALIFIERS = ["Flash", "Prelim", "Preliminary", "Final", "Revised", "Advance"];
+
+function stripLeading(title: string, words: string[]): string | null {
+  const lower = title.toLowerCase();
+  for (const w of words) {
+    if (lower.startsWith(w.toLowerCase() + " ")) return title.slice(w.length + 1).trim();
+  }
+  return null;
+}
+
+// Candidate lookup keys in priority order: exact title first, then progressively
+// less specific forms with the trailing suffix, a leading country prefix, and/or
+// a leading qualifier removed. The first form that exists in EXPLAINERS wins.
+function candidateKeys(title: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (t: string | null) => {
+    if (!t) return;
+    for (const c of [t, familyRoot(t)]) {
+      if (c && !seen.has(c)) { seen.add(c); out.push(c); }
+    }
+  };
+  const t = title.trim();
+  add(t);
+  const noCountry = stripLeading(t, COUNTRY_PREFIXES);
+  add(noCountry);
+  add(stripLeading(t, LEADING_QUALIFIERS));
+  if (noCountry) add(stripLeading(noCountry, LEADING_QUALIFIERS));
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -443,10 +482,10 @@ function familyRoot(title: string): string {
 /**
  * Look up an economic-event explainer by feed title.
  *
- * Strategy:
- *   1. Exact-title match.
- *   2. Family-root fallback: strip trailing frequency/qualifier suffix
- *      ("m/m", "y/y", "q/q", …) and look up the root key.
+ * Strategy: try candidate keys from most specific to least — exact title, then
+ * forms with the trailing frequency suffix ("m/m", "y/y", "q/q"), a leading
+ * country prefix ("German"), and/or a leading qualifier ("Flash", "Prelim")
+ * removed — and return the first entry that exists.
  *
  * Returns the RU explainer (or EN if available and requested), or null when
  * no entry exists.
@@ -455,7 +494,11 @@ export function lookupExplainer(
   title: string,
   lang: "ru" | "en",
 ): Explainer | null {
-  const entry = EXPLAINERS[title] ?? EXPLAINERS[familyRoot(title)];
+  let entry: Entry | undefined;
+  for (const key of candidateKeys(title)) {
+    entry = EXPLAINERS[key];
+    if (entry) break;
+  }
   if (!entry) return null;
   return lang === "en" && entry.en ? entry.en : entry.ru;
 }
