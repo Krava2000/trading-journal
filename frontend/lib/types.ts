@@ -455,3 +455,14 @@ export interface ReplayResolveResult {
   canonical: string | null;
   supported: boolean;
 }
+
+export interface EconomicEvent {
+  id: number;
+  title: string;
+  currency: string;
+  impact: "low" | "medium" | "high" | "holiday";
+  event_time_utc: string; // ISO UTC
+  actual: string | null;
+  forecast: string | null;
+  previous: string | null;
+}

@@ -38,6 +38,8 @@ export const KEYS = {
   aiMentor: () => ["ai-mentor", _sid()],
   aiMentorRemaining: () => ["ai-mentor-remaining", _sid()],
   subscription: () => ["subscription", _sid()],
+  economicEvents: (p: { from: string; to: string; currencies?: string; impact?: string }) =>
+    ["economicEvents", p.from, p.to, p.currencies ?? "", p.impact ?? ""] as const,
 };
 
 // ── Accounts ──────────────────────────────────────────────────────────────────
@@ -901,5 +903,27 @@ export function useUpdateAdminPayout() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin", "payouts"] });
     },
+  });
+}
+
+// ── Economic Calendar ────────────────────────────────────────────────────────
+export interface EconomicEventsParams {
+  from: string;          // ISO
+  to: string;            // ISO
+  currencies?: string;   // CSV, e.g. "USD,EUR"
+  impact?: string;       // CSV, e.g. "high,medium"
+}
+
+export function useEconomicEvents(params: EconomicEventsParams, initialData?: import("./types").EconomicEvent[]) {
+  return useQuery({
+    queryKey: KEYS.economicEvents(params),
+    queryFn: () => {
+      const p = new URLSearchParams({ from: params.from, to: params.to });
+      if (params.currencies) p.set("currencies", params.currencies);
+      if (params.impact) p.set("impact", params.impact);
+      return api.get<import("./types").EconomicEvent[]>(`/economic-calendar/events?${p}`).then((r) => r.data);
+    },
+    staleTime: 1000 * 60 * 5,
+    initialData,
   });
 }
