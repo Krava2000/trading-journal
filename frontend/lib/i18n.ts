@@ -18,7 +18,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.support": "Поддержка",
     "nav.featureRequest": "Запрос функции",
     "nav.settings": "Настройки",
-    "nav.economicCalendar": "Экономический календарь",
+    "nav.economicCalendar": "Календарь событий",
     // Share card
     "share.button": "Поделиться",
     "share.title": "Поделиться сделкой",
