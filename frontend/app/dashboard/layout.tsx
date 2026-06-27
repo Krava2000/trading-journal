@@ -8,7 +8,7 @@ import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
 import { LogOut, LogIn, Check, Info, X, Shield, Lock, Settings, PanelLeftClose, PanelLeftOpen, Mail } from "lucide-react";
-import { NavOverview, NavJournal, NavTrades, NavSetups, NavRules, NavAnalytics, NavBacktest, NavCalc, NavGuide, NavMentor, NavBilling, NavSupport, NavImport, NavAI, NavPartner } from "@/components/navIcons";
+import { NavOverview, NavJournal, NavTrades, NavSetups, NavRules, NavAnalytics, NavBacktest, NavCalc, NavGuide, NavMentor, NavBilling, NavSupport, NavImport, NavAI, NavPartner, NavCalendarNews } from "@/components/navIcons";
 import { IconAI } from "@/components/landing/icons";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
@@ -35,6 +35,7 @@ const NAV_ANIM: Record<string, string> = {
   "/dashboard/analytics": NAV_POP,
   "/dashboard/backtest": "motion-safe:group-hover:[animation:nav-spin_0.6s_ease]",
   "/dashboard/calculator": NAV_POP,
+  "/dashboard/economic-calendar": NAV_POP,
   "/dashboard/guide": "motion-safe:group-hover:[animation:nav-wiggle_0.55s_ease]",
   "/dashboard/mentor": NAV_POP,
   "/dashboard/billing": NAV_POP,
@@ -133,6 +134,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: NavAnalytics, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
     { href: "/dashboard/backtest", label: t("nav.backtest"), icon: NavBacktest, infoKey: "navInfo.backtest", requiredPlan: "pro" as const },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: NavCalc, infoKey: "navInfo.calculator" },
+    { href: "/dashboard/economic-calendar", label: t("nav.economicCalendar"), icon: NavCalendarNews },
     { href: "/dashboard/guide", label: t("nav.guide"), icon: NavGuide, showBadge: !user?.has_viewed_tutorial, badgeColor: "blue" as const },
   ];
 

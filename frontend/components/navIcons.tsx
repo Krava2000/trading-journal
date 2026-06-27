@@ -269,3 +269,17 @@ export function NavPartner({ size, className }: NavIconProps) {
     </Svg>
   );
 }
+
+/* Экономический календарь — сетка календаря со столбиком влияния */
+export function NavCalendarNews({ size, className }: NavIconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <rect x="3.2" y="4.5" width="17.6" height="15.3" rx="2.2" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M3.2 9 H20.8" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M7.5 3 V6 M16.5 3 V6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="6.4" y="12" width="1.7" height="4.6" rx="0.5" fill="currentColor" fillOpacity="0.5" />
+      <rect x="9.6" y="13.6" width="1.7" height="3" rx="0.5" fill="currentColor" fillOpacity="0.7" />
+      <rect x="12.8" y="11" width="1.7" height="5.6" rx="0.5" fill="currentColor" fillOpacity="0.9" />
+    </Svg>
+  );
+}
