@@ -27,7 +27,7 @@ function windowRange(): { from: string; to: string } {
 }
 
 async function fetchEvents(from: string, to: string): Promise<EconomicEvent[]> {
-  const base = process.env.NEXT_PUBLIC_API_URL ?? "";
+  const base = process.env.CALENDAR_API_URL || process.env.NEXT_PUBLIC_API_URL || "";
   try {
     const res = await fetch(`${base}/economic-calendar/events?from=${from}&to=${to}&impact=high,medium`, {
       next: { revalidate: 600 },
@@ -50,7 +50,7 @@ export default async function PublicCalendarPage() {
     itemListElement: events.slice(0, 50).map((e, i) => ({
       "@type": "ListItem",
       position: i + 1,
-      name: `${e.currency} — ${e.title}`,
+      name: `${e.currency ?? ""} — ${e.title ?? ""}`,
     })),
   };
 
@@ -59,7 +59,7 @@ export default async function PublicCalendarPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }} />
       <header className="mb-6">
         <h1 className="text-2xl font-bold">Экономический календарь</h1>
-        <p className="text-muted-foreground mt-1">Календарь макроэкономических новостей и событий, влияющих на рынок.</p>
+        <p className="text-muted-foreground mt-1">Календарь важных макроэкономических событий: публикации по инфляции, ставкам центробанков и занятости. Прогноз, факт и предыдущее значение — в вашем часовом поясе.</p>
       </header>
 
       <div className="mb-6 rounded-lg border bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-3">
