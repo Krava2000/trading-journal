@@ -120,6 +120,9 @@ heavy_read_limiter = RateLimiter(max_attempts=200, window_seconds=60)
 # stays well under it — and only a scripted flood trips it. Tunable via env.
 global_user_limiter = RateLimiter(max_attempts=settings.RATE_LIMIT_PER_MIN, window_seconds=60)
 
+# Public, unauthenticated economic-calendar reads — bound per IP.
+economic_calendar_limiter = RateLimiter(max_attempts=120, window_seconds=60)
+
 
 def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:
     """Raise 429 with a ``Retry-After`` header if the user has exceeded the

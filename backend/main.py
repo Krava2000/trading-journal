@@ -243,6 +243,8 @@ from .routers import ctrader_oauth as ctrader_oauth_router
 api_router.include_router(ctrader_oauth_router.router)
 from .routers import simulator
 api_router.include_router(simulator.router)
+from .routers import economic_calendar
+api_router.include_router(economic_calendar.router)
 app.include_router(api_router)
 
 # WebSocket and internal routes stay at root (no /api prefix)

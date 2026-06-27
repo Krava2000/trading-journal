@@ -140,3 +140,43 @@ def test_refresh_thread_is_noop_under_pytest():
     import backend.economic_calendar_refresh as refresh
     refresh.start_refresh_thread()  # pytest guard → returns without starting
     assert refresh._thread is None
+
+
+def _seed(db):
+    from backend.models import EconomicEvent
+    rows = [
+        EconomicEvent(event_key="k1", title="NFP", currency="USD", impact="high",
+                      event_time_utc=datetime(2026, 6, 5, 12, 30, tzinfo=timezone.utc)),
+        EconomicEvent(event_key="k2", title="ECB Rate", currency="EUR", impact="high",
+                      event_time_utc=datetime(2026, 6, 6, 11, 45, tzinfo=timezone.utc)),
+        EconomicEvent(event_key="k3", title="Retail Sales", currency="USD", impact="low",
+                      event_time_utc=datetime(2026, 6, 7, 12, 30, tzinfo=timezone.utc)),
+    ]
+    db.add_all(rows); db.commit()
+
+
+def test_events_endpoint_is_public_and_filters(client):
+    from backend.tests.conftest import TestSession
+    db = TestSession(); _seed(db); db.close()
+
+    # No auth header — must still work.
+    r = client.get("/api/economic-calendar/events",
+                   params={"from": "2026-06-01T00:00:00Z", "to": "2026-06-30T00:00:00Z"})
+    assert r.status_code == 200
+    assert len(r.json()) == 3
+    assert r.headers.get("cache-control", "").startswith("public")
+
+    r2 = client.get("/api/economic-calendar/events",
+                    params={"from": "2026-06-01T00:00:00Z", "to": "2026-06-30T00:00:00Z",
+                            "currencies": "USD", "impact": "high"})
+    titles = [e["title"] for e in r2.json()]
+    assert titles == ["NFP"]  # USD + high only, ordered by time
+
+
+def test_events_endpoint_orders_by_time(client):
+    from backend.tests.conftest import TestSession
+    db = TestSession(); _seed(db); db.close()
+    r = client.get("/api/economic-calendar/events",
+                   params={"from": "2026-06-01T00:00:00Z", "to": "2026-06-30T00:00:00Z"})
+    times = [e["event_time_utc"] for e in r.json()]
+    assert times == sorted(times)

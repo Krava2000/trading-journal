@@ -85,6 +85,7 @@ def reset_rate_limiters():
         image_upload_limiter,
         heavy_read_limiter,
         global_user_limiter,
+        economic_calendar_limiter,
     )
     for lim in (
         login_limiter,
@@ -95,6 +96,7 @@ def reset_rate_limiters():
         image_upload_limiter,
         heavy_read_limiter,
         global_user_limiter,
+        economic_calendar_limiter,
     ):
         lim._attempts.clear()
     yield
