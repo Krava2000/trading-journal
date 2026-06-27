@@ -61,7 +61,7 @@ if os.getenv("DB_AUTO_CREATE") == "1":
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh, economic_calendar_refresh
     from .ws_manager import set_main_loop
     loop = asyncio.get_running_loop()
     set_main_loop(loop)
@@ -74,6 +74,7 @@ async def lifespan(app: FastAPI):
     demo_reseed.start_demo_reseed_thread()
     partner_promotion.start_promotion_thread()
     historical_refresh.start_refresh_thread()
+    economic_calendar_refresh.start_refresh_thread()
     yield
 
 

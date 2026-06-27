@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import datetime as _dt, timezone
+import httpx
 from sqlalchemy.orm import Session
 
 from .db_utils import upsert
@@ -84,3 +85,19 @@ def ingest_events(db: Session, raw_events: list[dict]) -> int:
     )
     db.commit()
     return len(rows)
+
+
+def fetch_feeds() -> list[dict]:
+    """GET every feed URL, concatenate the JSON arrays. Per-URL failures are
+    logged and skipped so one dead feed can't sink the whole poll."""
+    out: list[dict] = []
+    for url in FEED_URLS:
+        try:
+            resp = httpx.get(url, timeout=30.0)
+            resp.raise_for_status()
+            data = resp.json()
+            if isinstance(data, list):
+                out.extend(data)
+        except Exception as exc:  # noqa: BLE001 — never let the daemon die
+            logger.warning("economic calendar feed fetch failed for %s: %s", url, exc)
+    return out

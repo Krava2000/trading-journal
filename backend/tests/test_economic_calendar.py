@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 from datetime import datetime, timezone
+from unittest.mock import patch
 from backend.models import EconomicEvent
 from backend.schemas import EconomicEventOut
-from backend.economic_calendar_feed import parse_event
+from backend.economic_calendar_feed import parse_event, ingest_events
+from backend import economic_calendar_feed as feed
 
 _SAMPLE = json.loads((Path(__file__).parent / "fixtures" / "ff_calendar_sample.json").read_text())
 
@@ -71,10 +73,6 @@ def test_parse_event_rejects_missing_required_fields():
     assert parse_event({"title": "X", "country": "USD", "date": "not-a-date"}) is None
 
 
-from backend.economic_calendar_feed import ingest_events
-from backend.models import EconomicEvent
-
-
 def test_ingest_is_idempotent_and_updates_actual():
     from backend.tests.conftest import TestSession
     db = TestSession()
@@ -104,3 +102,41 @@ def test_ingest_dedups_within_batch_and_skips_unusable():
         assert db.query(EconomicEvent).count() == 1
     finally:
         db.close()
+
+
+def test_fetch_feeds_concatenates_and_swallows_errors():
+    class _Resp:
+        def __init__(self, data): self._data = data
+        def raise_for_status(self): pass
+        def json(self): return self._data
+
+    def fake_get(url, timeout):
+        if "lastweek" in url:
+            return _Resp([_SAMPLE[0]])
+        if "thisweek" in url:
+            return _Resp([_SAMPLE[1]])
+        raise RuntimeError("network down")  # nextweek fails → swallowed
+
+    with patch.object(feed.httpx, "get", side_effect=fake_get):
+        events = feed.fetch_feeds()
+    assert len(events) == 2  # lastweek + thisweek; nextweek error ignored
+
+
+def test_refresh_run_once_ingests(monkeypatch):
+    from backend.tests.conftest import TestSession
+    import backend.economic_calendar_refresh as refresh
+
+    monkeypatch.setattr(refresh, "fetch_feeds", lambda: [_SAMPLE[0], _SAMPLE[2]])
+    db = TestSession()
+    try:
+        written = refresh.run_once(db)
+        assert written == 2
+        assert db.query(EconomicEvent).count() == 2
+    finally:
+        db.close()
+
+
+def test_refresh_thread_is_noop_under_pytest():
+    import backend.economic_calendar_refresh as refresh
+    refresh.start_refresh_thread()  # pytest guard → returns without starting
+    assert refresh._thread is None
