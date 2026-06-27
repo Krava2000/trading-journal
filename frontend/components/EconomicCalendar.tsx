@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import type { EconomicEvent } from "@/lib/types";
 import { useEconomicEvents } from "@/lib/queries";
 import { compareActual, IMPACT_COLOR } from "@/lib/economicCalendar";
@@ -31,6 +31,12 @@ export default function EconomicCalendar({
   const t = useT();
   const lang = useLangStore((s) => s.lang);
   const [tz, setTz] = useState(defaultTz);
+  // Re-sync to the resolved default tz when it changes (e.g. the dashboard's
+  // account timezone arrives after a cold-cache load). On the public page
+  // defaultTz is a constant, so this fires once at mount as a no-op.
+  useEffect(() => {
+    setTz(defaultTz);
+  }, [defaultTz]);
   const [impacts, setImpacts] = useState<Set<Impact>>(new Set<Impact>(["high"]));
   const [currency, setCurrency] = useState<string>("");
   const [expanded, setExpanded] = useState<number | null>(null);
