@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from datetime import datetime, timezone
+from datetime import datetime as _dt, timezone
+from sqlalchemy.orm import Session
+
+from .db_utils import upsert
+from .models import EconomicEvent
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +25,7 @@ FEED_URLS = [
 _IMPACT = {"high": "high", "medium": "medium", "low": "low", "holiday": "holiday"}
 
 
-def _event_key(currency: str, title: str, event_time_utc: datetime) -> str:
+def _event_key(currency: str, title: str, event_time_utc: _dt) -> str:
     raw = f"{currency}|{title}|{event_time_utc.isoformat()}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
@@ -39,7 +43,7 @@ def parse_event(raw: dict) -> dict | None:
     if not title or not currency or not date_str:
         return None
     try:
-        dt = datetime.fromisoformat(date_str)  # offset-aware; numeric offsets parse on 3.7+, only a 'Z' suffix needs 3.11+
+        dt = _dt.fromisoformat(date_str)  # offset-aware; numeric offsets parse on 3.7+, only a 'Z' suffix needs 3.11+
     except ValueError:
         return None
     if dt.tzinfo is None:
@@ -56,3 +60,27 @@ def parse_event(raw: dict) -> dict | None:
         "forecast": _clean(raw.get("forecast")),
         "previous": _clean(raw.get("previous")),
     }
+
+
+def ingest_events(db: Session, raw_events: list[dict]) -> int:
+    """Parse + upsert a batch of feed elements. Idempotent on event_key.
+    Returns the number of rows written."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    now = _dt.now(timezone.utc)
+    for raw in raw_events:
+        parsed = parse_event(raw)
+        if parsed is None or parsed["event_key"] in seen:
+            continue
+        seen.add(parsed["event_key"])
+        parsed["updated_at"] = now
+        rows.append(parsed)
+    if not rows:
+        return 0
+    upsert(
+        db, EconomicEvent, rows,
+        conflict_column="event_key",
+        update_fields=["actual", "forecast", "previous", "impact", "updated_at"],
+    )
+    db.commit()
+    return len(rows)

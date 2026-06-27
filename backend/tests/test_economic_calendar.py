@@ -69,3 +69,38 @@ def test_parse_event_holiday_impact():
 def test_parse_event_rejects_missing_required_fields():
     assert parse_event({"title": "", "country": "USD", "date": "2026-06-05T08:30:00-04:00"}) is None
     assert parse_event({"title": "X", "country": "USD", "date": "not-a-date"}) is None
+
+
+from backend.economic_calendar_feed import ingest_events
+from backend.models import EconomicEvent
+
+
+def test_ingest_is_idempotent_and_updates_actual():
+    from backend.tests.conftest import TestSession
+    db = TestSession()
+    try:
+        # First poll: NFP with no actual yet.
+        before = dict(_SAMPLE[0]); before["actual"] = ""
+        n1 = ingest_events(db, [before])
+        assert n1 == 1
+        assert db.query(EconomicEvent).count() == 1
+        assert db.query(EconomicEvent).first().actual is None
+
+        # Second poll, same event, actual now released.
+        n2 = ingest_events(db, [_SAMPLE[0]])  # actual "190K"
+        assert n2 == 1
+        assert db.query(EconomicEvent).count() == 1            # no duplicate
+        assert db.query(EconomicEvent).first().actual == "190K"  # updated in place
+    finally:
+        db.close()
+
+
+def test_ingest_dedups_within_batch_and_skips_unusable():
+    from backend.tests.conftest import TestSession
+    db = TestSession()
+    try:
+        rows = [_SAMPLE[0], _SAMPLE[0], {"title": "", "country": "USD", "date": "x"}]
+        ingest_events(db, rows)
+        assert db.query(EconomicEvent).count() == 1
+    finally:
+        db.close()
