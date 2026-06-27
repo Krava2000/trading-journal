@@ -1,6 +1,11 @@
+import json
+from pathlib import Path
 from datetime import datetime, timezone
 from backend.models import EconomicEvent
 from backend.schemas import EconomicEventOut
+from backend.economic_calendar_feed import parse_event
+
+_SAMPLE = json.loads((Path(__file__).parent / "fixtures" / "ff_calendar_sample.json").read_text())
 
 
 def test_economic_event_table_and_schema(client):
@@ -28,3 +33,34 @@ def test_economic_event_table_and_schema(client):
         assert out.event_time_utc == datetime(2026, 6, 5, 12, 30)
     finally:
         db.close()
+
+
+def test_parse_event_normalizes_to_utc_and_lowercases_impact():
+    row = parse_event(_SAMPLE[0])
+    assert row["title"] == "Non-Farm Employment Change"
+    assert row["currency"] == "USD"
+    assert row["impact"] == "high"
+    # 08:30 -04:00 → 12:30 UTC
+    assert row["event_time_utc"].hour == 12
+    assert row["event_time_utc"].minute == 30
+    assert str(row["event_time_utc"].tzinfo) in ("UTC", "datetime.timezone.utc")
+    assert row["actual"] == "190K"
+    assert row["forecast"] == "180K"
+
+
+def test_parse_event_blank_fields_become_none():
+    row = parse_event(_SAMPLE[1])   # actual is ""
+    assert row["actual"] is None
+    row2 = parse_event(_SAMPLE[2])  # forecast is ""
+    assert row2["forecast"] is None
+
+
+def test_parse_event_key_is_stable_and_deterministic():
+    a = parse_event(_SAMPLE[0])["event_key"]
+    b = parse_event(_SAMPLE[0])["event_key"]
+    assert a == b and len(a) == 40  # sha1 hex
+
+
+def test_parse_event_rejects_missing_required_fields():
+    assert parse_event({"title": "", "country": "USD", "date": "2026-06-05T08:30:00-04:00"}) is None
+    assert parse_event({"title": "X", "country": "USD", "date": "not-a-date"}) is None
