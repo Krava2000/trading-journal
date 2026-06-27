@@ -6,7 +6,7 @@ from typing import List, Optional
 from ..database import get_db
 from ..models import EconomicEvent
 from ..schemas import EconomicEventOut
-from ..rate_limit import economic_calendar_limiter
+from ..rate_limit import economic_calendar_limiter, client_ip
 
 router = APIRouter(prefix="/economic-calendar", tags=["economic-calendar"])
 
@@ -28,13 +28,13 @@ def list_events(
     request: Request,
     response: Response,
     from_: Optional[str] = Query(default=None, alias="from"),
-    to: Optional[str] = None,
+    to: Optional[str] = Query(default=None),
     currencies: Optional[str] = None,
     impact: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     # IP rate limit (this endpoint is public / unauthenticated).
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     if economic_calendar_limiter.is_limited(ip):
         retry = economic_calendar_limiter.retry_after(ip) or 1
         raise HTTPException(status_code=429, detail="Too many requests",

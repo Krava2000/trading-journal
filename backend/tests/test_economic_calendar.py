@@ -180,3 +180,12 @@ def test_events_endpoint_orders_by_time(client):
                    params={"from": "2026-06-01T00:00:00Z", "to": "2026-06-30T00:00:00Z"})
     times = [e["event_time_utc"] for e in r.json()]
     assert times == sorted(times)
+
+
+def test_events_endpoint_rate_limited(client):
+    params = {"from": "2026-06-01T00:00:00Z", "to": "2026-06-30T00:00:00Z"}
+    last = None
+    for _ in range(125):
+        last = client.get("/api/economic-calendar/events", params=params)
+    assert last.status_code == 429
+    assert "Retry-After" in last.headers
