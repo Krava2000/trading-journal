@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import EconomicCalendar from "@/components/EconomicCalendar";
 import CalendarHeadlines from "@/components/CalendarHeadlines";
+import Logo from "@/components/Logo";
 import { economicCalendarWindow } from "@/lib/economicCalendar";
 import type { EconomicEvent } from "@/lib/types";
 
@@ -54,6 +55,10 @@ export default async function PublicCalendarPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }} />
+      <Link href="/" className="mb-8 inline-flex items-center gap-2 text-lg font-bold transition-opacity hover:opacity-80" aria-label="DnevnikTrade — на главную">
+        <Logo size={32} />
+        DnevnikTrade
+      </Link>
       <header className="mb-6">
         <h1 className="text-2xl font-bold">Экономический календарь</h1>
         <p className="text-muted-foreground mt-1">Календарь важных макроэкономических событий: публикации по инфляции, ставкам центробанков и занятости. Прогноз и предыдущее значение — в вашем часовом поясе.</p>
