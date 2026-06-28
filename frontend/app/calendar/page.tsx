@@ -5,7 +5,7 @@ import { economicCalendarWindow } from "@/lib/economicCalendar";
 import type { EconomicEvent } from "@/lib/types";
 
 const title = "Экономический календарь — события и новости рынка | DnevnikTrade";
-const description = "Экономический календарь: важные макроэкономические события, выход данных по инфляции, ставкам, занятости. Прогноз, факт и предыдущее значение в вашем часовом поясе.";
+const description = "Экономический календарь: важные макроэкономические события, выход данных по инфляции, ставкам, занятости. Прогноз и предыдущее значение в вашем часовом поясе.";
 const url = "https://dnevnik.trade/calendar";
 
 export const metadata: Metadata = {
@@ -55,7 +55,7 @@ export default async function PublicCalendarPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemListJsonLd) }} />
       <header className="mb-6">
         <h1 className="text-2xl font-bold">Экономический календарь</h1>
-        <p className="text-muted-foreground mt-1">Календарь важных макроэкономических событий: публикации по инфляции, ставкам центробанков и занятости. Прогноз, факт и предыдущее значение — в вашем часовом поясе.</p>
+        <p className="text-muted-foreground mt-1">Календарь важных макроэкономических событий: публикации по инфляции, ставкам центробанков и занятости. Прогноз и предыдущее значение — в вашем часовом поясе.</p>
       </header>
 
       <div className="mb-6 rounded-lg border bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-3">

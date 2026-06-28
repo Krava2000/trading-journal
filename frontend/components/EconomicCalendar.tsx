@@ -4,7 +4,7 @@ import { addDays, addWeeks, format, parseISO } from "date-fns";
 import { ChevronLeft, ChevronRight, ChevronDown, Clock } from "lucide-react";
 import type { EconomicEvent } from "@/lib/types";
 import { useEconomicEvents } from "@/lib/queries";
-import { asUtc, compareActual, IMPACT_COLOR, tzDayKey, tzTime } from "@/lib/economicCalendar";
+import { asUtc, IMPACT_COLOR, tzDayKey, tzTime } from "@/lib/economicCalendar";
 import { lookupExplainer } from "@/lib/economicEventExplainers";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
@@ -309,14 +309,12 @@ export default function EconomicCalendar({
                 <th className="px-4 py-2 font-medium">{t("econ.col.event")}</th>
                 <th className="px-2 py-2 font-medium">{t("econ.col.currency")}</th>
                 <th className="px-2 py-2 font-medium">{t("econ.col.time")}</th>
-                <th className="px-2 py-2 text-right font-medium">{t("econ.col.actual")}</th>
                 <th className="px-2 py-2 text-right font-medium">{t("econ.col.forecast")}</th>
                 <th className="px-3 py-2 text-right font-medium">{t("econ.col.previous")}</th>
               </tr>
             </thead>
             <tbody>
               {dayEvents.map((e) => {
-                const dir = compareActual(e.actual, e.forecast);
                 const ex = lookupExplainer(e.title, lang);
                 const open = expanded === e.id;
                 const past = now ? new Date(asUtc(e.event_time_utc)).getTime() < now.getTime() : false;
@@ -345,17 +343,12 @@ export default function EconomicCalendar({
                         <span>{tzTime(e.event_time_utc, tz)}</span>
                         {past && <span className="ml-2 text-[10px] uppercase tracking-wide text-muted-foreground">{t("econ.expired")}</span>}
                       </td>
-                      <td className={cn(
-                        "px-2 py-2.5 text-right font-semibold tabular-nums",
-                        dir === "up" && "text-green-500",
-                        dir === "down" && "text-red-500",
-                      )}>{e.actual ?? "—"}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums text-muted-foreground">{e.forecast ?? "—"}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{e.previous ?? "—"}</td>
                     </tr>
                     {open && ex && (
                       <tr className="border-b bg-muted/30">
-                        <td colSpan={6} className="space-y-1 px-4 py-3 text-sm">
+                        <td colSpan={5} className="space-y-1 px-4 py-3 text-sm">
                           <p><span className="font-semibold">{t("econ.explainer.what")}:</span> {ex.what}</p>
                           <p><span className="font-semibold">{t("econ.explainer.why")}:</span> {ex.why}</p>
                           <p><span className="font-semibold">{t("econ.explainer.effect")}:</span> {ex.effect}</p>

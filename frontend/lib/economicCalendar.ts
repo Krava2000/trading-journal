@@ -25,8 +25,9 @@ export function tzTime(iso: string, tz: string): string {
   }).format(new Date(asUtc(iso)));
 }
 
-/** The calendar's fetch window + day-tab anchor: the current week ±1 week
- *  (matching the ForexFactory last/this/next feed), Monday-aligned. `from`/`to`
+/** The calendar's fetch window + day-tab anchor: the current week ±1 week of
+ *  accumulated history (the feed serves only the current week), Monday-aligned.
+ *  `from`/`to`
  *  are absolute ISO bounds; `weekStartStr` is "yyyy-MM-dd" of this week's Monday
  *  (passed to the component so SSR and the first client render agree). */
 export function economicCalendarWindow(now: Date): {
