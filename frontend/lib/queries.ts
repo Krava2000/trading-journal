@@ -915,6 +915,13 @@ export interface EconomicEventsParams {
 }
 
 export function useEconomicEvents(params: EconomicEventsParams, initialData?: import("./types").EconomicEvent[]) {
+  // An EMPTY seed ([]) means the SSR fetch returned nothing or failed — e.g. the
+  // public /calendar page's server-side fetch loops back through the CDN to reach
+  // the API and that hop can fail on prod. Treat an empty seed as "no seed" so the
+  // client still fetches; otherwise `initialData` + `staleTime` would mark the
+  // query fresh and the page would stay permanently blank. A non-empty seed is
+  // kept (SSR/SEO first paint) and suppresses the immediate client refetch.
+  const seed = initialData && initialData.length ? initialData : undefined;
   return useQuery({
     queryKey: KEYS.economicEvents(params),
     queryFn: () => {
@@ -924,6 +931,6 @@ export function useEconomicEvents(params: EconomicEventsParams, initialData?: im
       return api.get<import("./types").EconomicEvent[]>(`/economic-calendar/events?${p}`).then((r) => r.data);
     },
     staleTime: 1000 * 60 * 5,
-    initialData,
+    initialData: seed,
   });
 }
