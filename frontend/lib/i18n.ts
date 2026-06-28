@@ -43,6 +43,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Economic Calendar
     "econ.title": "Экономический календарь",
     "econ.subtitle": "Календарь макроэкономических новостей и событий, влияющих на рынок",
+    "econ.headlines.title": "Новости рынка",
+    "econ.headlines.via": "Источник: FinancialJuice",
     "econ.col.event": "Событие",
     "econ.col.currency": "Валюта",
     "econ.col.time": "Время",
@@ -1904,6 +1906,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     // Economic Calendar
     "econ.title": "Economic Calendar",
     "econ.subtitle": "Macroeconomic news and market-moving events",
+    "econ.headlines.title": "Market headlines",
+    "econ.headlines.via": "via FinancialJuice",
     "econ.col.event": "Event",
     "econ.col.currency": "Currency",
     "econ.col.time": "Time",

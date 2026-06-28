@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import EconomicCalendar from "@/components/EconomicCalendar";
+import CalendarHeadlines from "@/components/CalendarHeadlines";
 import { economicCalendarWindow } from "@/lib/economicCalendar";
 import type { EconomicEvent } from "@/lib/types";
 
@@ -66,6 +67,10 @@ export default async function PublicCalendarPage() {
       </div>
 
       <EconomicCalendar defaultTz="Europe/Moscow" initialEvents={events} initialFrom={from} initialTo={to} weekStartStr={weekStartStr} />
+
+      <div className="mt-6">
+        <CalendarHeadlines />
+      </div>
     </main>
   );
 }

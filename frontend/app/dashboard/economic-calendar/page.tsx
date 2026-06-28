@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import EconomicCalendar from "@/components/EconomicCalendar";
+import CalendarHeadlines from "@/components/CalendarHeadlines";
 import { economicCalendarWindow } from "@/lib/economicCalendar";
 import { useAccounts } from "@/lib/queries";
 import { useT } from "@/lib/useT";
@@ -17,12 +18,13 @@ export default function DashboardEconomicCalendarPage() {
   }, [accounts]);
 
   return (
-    <div className="space-y-6">
+    <div className="p-3 sm:p-5 space-y-6">
       <div>
         <h1 className="text-2xl font-bold">{t("econ.title")}</h1>
         <p className="text-muted-foreground mt-1">{t("econ.subtitle")}</p>
       </div>
       <EconomicCalendar defaultTz={defaultTz} initialFrom={from} initialTo={to} weekStartStr={weekStartStr} />
+      <CalendarHeadlines />
     </div>
   );
 }
