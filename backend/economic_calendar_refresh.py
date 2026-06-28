@@ -1,6 +1,7 @@
 """Background daemon that keeps the economic_events table current.
 
-Polls the ForexFactory weekly feeds every REFRESH_INTERVAL_SEC and upserts.
+Polls the ForexFactory thisweek feed every REFRESH_INTERVAL_SEC and upserts
+(the lastweek/nextweek feeds are 404 — see economic_calendar_feed.FEED_URLS).
 Past events are never deleted, so the table accumulates history over time.
 
 Disable with ECONOMIC_CALENDAR_ENABLED=false (default) or under pytest.

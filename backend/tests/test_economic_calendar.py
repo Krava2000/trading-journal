@@ -152,47 +152,38 @@ def test_ingest_dedups_within_batch_and_skips_unusable():
         db.close()
 
 
-def test_fetch_feeds_concatenates_and_swallows_errors():
-    class _Resp:
-        def __init__(self, data): self._data = data
-        def raise_for_status(self): pass
-        def json(self): return self._data
+class _Resp:
+    def __init__(self, data): self._data = data
+    def raise_for_status(self): pass
+    def json(self): return self._data
 
-    def fake_get(url, timeout):
-        if "lastweek" in url:
-            return _Resp([_SAMPLE[0]])
-        if "thisweek" in url:
-            return _Resp([_SAMPLE[1]])
-        raise RuntimeError("network down")  # nextweek fails → swallowed
 
-    with patch.object(feed.httpx, "get", side_effect=fake_get):
+def test_fetch_feeds_returns_events_and_counts_nonempty():
+    # The single thisweek feed returns data → events present, ok == 1.
+    with patch.object(feed.httpx, "get", side_effect=lambda url, timeout: _Resp([_SAMPLE[0], _SAMPLE[1]])):
         events, ok = feed.fetch_feeds()
-    assert len(events) == 2  # lastweek + thisweek; nextweek error ignored
-    assert ok == 2           # only two feeds succeeded → caller skips pruning
+    assert len(events) == 2
+    assert ok == len(feed.FEED_URLS) == 1  # complete fetch → caller may prune
 
 
-def test_fetch_feeds_empty_200_does_not_count_as_complete():
-    # An empty-but-200 feed (stale CDN body / week not yet published) must NOT
-    # count toward ok, or it would authorize pruning a week it has no data for.
-    class _Resp:
-        def __init__(self, data): self._data = data
-        def raise_for_status(self): pass
-        def json(self): return self._data
-
-    def fake_get(url, timeout):
-        if "thisweek" in url:
-            return _Resp([])            # transient empty 200 for the middle week
-        return _Resp([_SAMPLE[0]])
-
-    with patch.object(feed.httpx, "get", side_effect=fake_get):
+def test_fetch_feeds_swallows_errors_and_skips_empty():
+    # A network/HTTP failure is swallowed (no crash, ok stays 0), and an
+    # empty-but-200 body is NOT counted toward ok — either way pruning is off,
+    # so a transient outage can't wipe the week's previously-ingested events.
+    def raises(url, timeout): raise RuntimeError("feed down / 404")
+    with patch.object(feed.httpx, "get", side_effect=raises):
         events, ok = feed.fetch_feeds()
-    assert len(events) == 2  # lastweek + nextweek carry data
-    assert ok == 2           # the empty thisweek feed is NOT counted → no prune
+    assert events == [] and ok == 0
+
+    with patch.object(feed.httpx, "get", side_effect=lambda url, timeout: _Resp([])):
+        events, ok = feed.fetch_feeds()
+    assert events == [] and ok == 0
 
 
 def test_run_once_does_not_prune_on_incomplete_fetch(monkeypatch):
-    # End-to-end guard: when a feed comes back empty (ok < len(FEED_URLS)),
-    # run_once must NOT prune, so a transiently-missing week is not wiped.
+    # End-to-end guard: when the fetch is incomplete (ok < len(FEED_URLS), i.e.
+    # the feed failed or came back empty → ok 0), run_once must NOT prune, so a
+    # transiently-missing week is not wiped.
     import backend.economic_calendar_refresh as refresh
     from backend.tests.conftest import TestSession
     db = TestSession()
@@ -200,14 +191,14 @@ def test_run_once_does_not_prune_on_incomplete_fetch(monkeypatch):
         early = _raw("Week Open", "USD", "2026-06-01T00:00:00+00:00")
         mid = _raw("Mid Event", "EUR", "2026-06-04T12:00:00+00:00")
         late = _raw("Week Close", "USD", "2026-06-07T23:00:00+00:00")
-        # Complete poll seeds the full week (ok == 3 → prune on, nothing stale).
-        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, mid, late], 3))
+        # Complete poll seeds the week (ok == len(FEED_URLS) → prune on, nothing stale).
+        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, mid, late], len(refresh.FEED_URLS)))
         refresh.run_once(db)
         assert db.query(EconomicEvent).count() == 3
 
-        # Incomplete poll: middle feed empty (ok == 2). 'mid' is absent but its
+        # Incomplete poll: feed failed/empty (ok == 0). 'mid' is absent but its
         # time is bracketed by early/late — pruning MUST stay off so it survives.
-        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, late], 2))
+        monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([early, late], 0))
         refresh.run_once(db)
         assert db.query(EconomicEvent).count() == 3  # mid NOT deleted
     finally:
@@ -218,7 +209,7 @@ def test_refresh_run_once_ingests(monkeypatch):
     from backend.tests.conftest import TestSession
     import backend.economic_calendar_refresh as refresh
 
-    monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([_SAMPLE[0], _SAMPLE[2]], 3))
+    monkeypatch.setattr(refresh, "fetch_feeds", lambda: ([_SAMPLE[0], _SAMPLE[2]], len(refresh.FEED_URLS)))
     db = TestSession()
     try:
         written = refresh.run_once(db)

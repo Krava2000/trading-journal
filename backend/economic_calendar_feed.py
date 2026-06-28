@@ -18,9 +18,13 @@ from .models import EconomicEvent
 logger = logging.getLogger(__name__)
 
 FEED_URLS = [
-    "https://nfs.faireconomy.media/ff_calendar_lastweek.json",
+    # ForexFactory only serves the CURRENT week as JSON on this CDN. The
+    # ff_calendar_lastweek.json / ff_calendar_nextweek.json variants return 404
+    # (confirmed dead from the server, curl, and an independent fetch), so we
+    # ingest thisweek only. Events are never deleted, so past weeks accumulate
+    # as history; each event's `actual` fills in on later polls once it resolves
+    # within the current week (the only window the feed re-serves).
     "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
 ]
 
 _IMPACT = {"high": "high", "medium": "medium", "low": "low", "holiday": "holiday"}
