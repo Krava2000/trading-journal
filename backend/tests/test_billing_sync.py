@@ -198,6 +198,38 @@ def _updated_event_with_period(customer, status, start_dt, end_dt):
     }
 
 
+def _invoice_paid_event(
+    customer,
+    *,
+    billing_reason="subscription_cycle",
+    start_dt=None,
+    end_dt=None,
+    amount_paid=1500,
+    price_id="price_unknown",
+    proration=False,
+    with_line=True,
+    charge="ch_test",
+):
+    """A minimal invoice.paid payload. When ``with_line`` the invoice carries the
+    paid cycle window on lines.data[0].period (the period THIS payment covers).
+    ``billing_reason=None`` omits the field (mirrors legacy/partner payloads)."""
+    ev = {"customer": customer, "amount_paid": amount_paid, "charge": charge}
+    if billing_reason is not None:
+        ev["billing_reason"] = billing_reason
+    if with_line:
+        period = {}
+        if start_dt is not None:
+            period["start"] = int(start_dt.timestamp())
+        if end_dt is not None:
+            period["end"] = int(end_dt.timestamp())
+        ev["lines"] = {"data": [{
+            "price": {"id": price_id},
+            "period": period,
+            "proration": proration,
+        }]}
+    return ev
+
+
 def _sub_period_end(username="trader"):
     from backend.models import User, Subscription
     db = TestSession()
@@ -314,24 +346,159 @@ def test_subscription_updated_past_due_does_not_extend_period(registered_user):
     assert _as_utc(_sub_period_end()) == PAID_THROUGH
 
 
-def test_subscription_updated_active_advances_period(registered_user):
-    """Regression guard: a genuinely paid renewal (active) MUST advance the
-    paid-through date to the new period — the strict gate only blocks unpaid
-    statuses, not successful charges."""
+def test_subscription_updated_active_does_not_advance_period(registered_user):
+    """PROVEN-BUG regression guard (forensic timeline, user_id=234): at a renewal
+    boundary Stripe emits an ACTIVE customer.subscription.updated carrying the
+    already-advanced period ~1h BEFORE it attempts (and fails) the charge. status==
+    active is NOT proof of payment, so this event must NOT advance the paid-through
+    date — only a confirmed invoice.paid may. The plan/status mapping is still kept
+    for access gating; the period advance now lives in _handle_invoice_paid."""
     from backend.routers.stripe_billing import _handle_subscription_updated
     _configure_trader_sub(
         plan="pro", status="active", payment_source="stripe",
-        stripe_customer_id="cus_upd_active_period",
+        stripe_customer_id="cus_upd_active_noadv",
         current_period_end=PAID_THROUGH,
     )
     db = TestSession()
     _handle_subscription_updated(
-        _updated_event_with_period("cus_upd_active_period", "active", PAID_THROUGH, ADVANCED_END),
+        _updated_event_with_period("cus_upd_active_noadv", "active", PAID_THROUGH, ADVANCED_END),
+        db,
+    )
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+    assert _as_utc(_sub_period_end()) == PAID_THROUGH  # NOT advanced — unpaid renewal
+
+
+# ── _handle_invoice_paid is the SOLE writer of the paid-through window ─────────
+# Period advances ONLY on a confirmed paid cycle invoice, never on subscription
+# status. These cover the proven renewal-failure timeline and its siblings.
+
+def test_invoice_paid_subscription_cycle_advances_period(registered_user):
+    """The successful-renewal path that REPLACES the deleted subscription.updated
+    period write: a paid subscription_cycle invoice advances current_period_end to
+    the cycle the invoice paid for."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_ip_cycle", current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_cycle", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END, amount_paid=1500),
         db,
     )
     db.close()
     assert _sub_plan_status() == ("pro", "active")
     assert _as_utc(_sub_period_end()) == ADVANCED_END
+
+
+def test_invoice_paid_zero_amount_coupon_advances_period(registered_user):
+    """A 100%-coupon / $0 paid invoice still ENTITLES — advance the period even
+    though amount_paid==0 (no commission, but access is granted)."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_ip_zero", current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_zero", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END, amount_paid=0),
+        db,
+    )
+    db.close()
+    assert _as_utc(_sub_period_end()) == ADVANCED_END
+
+
+def test_invoice_paid_redelivered_is_idempotent(registered_user):
+    """A redelivered identical invoice.paid is a no-op via the monotonic guard."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_ip_idem", current_period_end=PAID_THROUGH,
+    )
+    ev = _invoice_paid_event("cus_ip_idem", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END)
+    db = TestSession()
+    _handle_invoice_paid(ev, db)
+    _handle_invoice_paid(ev, db)
+    db.close()
+    assert _as_utc(_sub_period_end()) == ADVANCED_END
+
+
+def test_invoice_paid_stale_older_period_does_not_roll_back(registered_user):
+    """An out-of-order paid invoice for an OLDER cycle must not move the
+    paid-through date backward (monotonic forward-only)."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_ip_stale", current_period_end=ADVANCED_END,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_stale", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH.replace(month=5), end_dt=PAID_THROUGH),
+        db,
+    )
+    db.close()
+    assert _as_utc(_sub_period_end()) == ADVANCED_END
+
+
+def test_invoice_paid_externally_managed_skips_period(registered_user):
+    """crypto/admin grants are the source of truth — a Stripe invoice.paid must
+    not touch their period."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="crypto",
+        stripe_customer_id="cus_ip_crypto", current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_crypto", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END),
+        db,
+    )
+    db.close()
+    assert _as_utc(_sub_period_end()) == PAID_THROUGH  # unchanged
+
+
+def test_invoice_paid_self_heals_past_due_row(registered_user):
+    """A successful dunning retry (invoice.paid) restores a row left past_due by
+    the out-of-order updated event: status flips back to active and the period
+    advances."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="past_due", payment_source="stripe",
+        stripe_customer_id="cus_ip_heal", current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_heal", billing_reason="subscription_cycle",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END),
+        db,
+    )
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+    assert _as_utc(_sub_period_end()) == ADVANCED_END
+
+
+def test_invoice_paid_manual_billing_reason_does_not_advance(registered_user):
+    """A one-off 'manual' invoice is not a cycle roll — it must not advance the
+    paid-through window even though it carries a line period."""
+    from backend.routers.stripe_billing import _handle_invoice_paid
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_ip_manual", current_period_end=PAID_THROUGH,
+    )
+    db = TestSession()
+    _handle_invoice_paid(
+        _invoice_paid_event("cus_ip_manual", billing_reason="manual",
+                            start_dt=PAID_THROUGH, end_dt=ADVANCED_END),
+        db,
+    )
+    db.close()
+    assert _as_utc(_sub_period_end()) == PAID_THROUGH  # unchanged
 
 
 def test_subscription_updated_skips_crypto_plan(registered_user):
@@ -453,3 +620,66 @@ def test_checkout_completed_activates_normal_user(registered_user):
     db.close()
     assert _sub_plan_status() == ("pro", "active")
     assert _sub_payment_source() == "stripe"
+
+
+# ── POST /billing/sync is a user-triggerable sibling of the webhook bug ────────
+# During the ~1h renewal finalization window the live sub is status=active with
+# the period already rolled but the cycle invoice unpaid. /sync must gate the
+# period write on the latest_invoice actually being PAID.
+
+def _sync_active_sub(price_id="price_unknown", start_dt=None, end_dt=None, latest_invoice="in_x"):
+    s = MagicMock()
+    item = {"price": {"id": price_id}}
+    if start_dt is not None:
+        item["current_period_start"] = int(start_dt.timestamp())
+    if end_dt is not None:
+        item["current_period_end"] = int(end_dt.timestamp())
+    s.to_dict.return_value = {"items": {"data": [item]}, "latest_invoice": latest_invoice}
+    return s
+
+
+def _sync_list_only_active(active):
+    def _list(**kw):
+        m = MagicMock()
+        m.data = [active] if kw.get("status") == "active" else []
+        return m
+    return _list
+
+
+def test_sync_active_unpaid_invoice_does_not_advance_period(client, auth_headers):
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_sync_unpaidinv", current_period_end=PAID_THROUGH,
+    )
+    client.cookies.clear()
+    active = _sync_active_sub(start_dt=PAID_THROUGH, end_dt=ADVANCED_END, latest_invoice="in_unpaid")
+    inv = MagicMock()
+    inv.to_dict.return_value = {"status": "open", "amount_paid": 0, "lines": {"data": []}}
+    with patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_sync_list_only_active(active)), \
+         patch("backend.routers.stripe_billing.stripe.Invoice.retrieve", return_value=inv):
+        resp = client.post("/api/billing/sync", headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["plan"] == "pro"  # still entitled (active) during the window
+    assert _as_utc(_sub_period_end()) == PAID_THROUGH  # but paid-through NOT advanced
+
+
+def test_sync_active_paid_invoice_advances_period(client, auth_headers):
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_sync_paidinv", current_period_end=PAID_THROUGH,
+    )
+    client.cookies.clear()
+    active = _sync_active_sub(start_dt=PAID_THROUGH, end_dt=ADVANCED_END, latest_invoice="in_paid")
+    inv = MagicMock()
+    inv.to_dict.return_value = {
+        "status": "paid", "amount_paid": 1500,
+        "lines": {"data": [{"price": {"id": "price_unknown"},
+            "period": {"start": int(PAID_THROUGH.timestamp()), "end": int(ADVANCED_END.timestamp())}}]},
+    }
+    with patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_sync_list_only_active(active)), \
+         patch("backend.routers.stripe_billing.stripe.Invoice.retrieve", return_value=inv):
+        resp = client.post("/api/billing/sync", headers=auth_headers)
+    assert resp.status_code == 200
+    assert _as_utc(_sub_period_end()) == ADVANCED_END  # advanced from the PAID invoice line

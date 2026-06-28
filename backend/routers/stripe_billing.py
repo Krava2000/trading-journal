@@ -98,6 +98,91 @@ def _extract_subscription_period(sd: dict) -> tuple[int | None, int | None]:
     return start_ts, end_ts
 
 
+# Stripe billing_reason values that represent a subscription cycle roll whose
+# PAID invoice legitimately advances the paid-through window.
+_PERIOD_ADVANCE_REASONS = ("subscription_create", "subscription_cycle", "subscription_update")
+
+
+def _invoice_line_period(sd: dict) -> tuple[int | None, int | None, str | None]:
+    """Read the paid cycle window ``(start_ts, end_ts, price_id)`` from an invoice
+    payload's ``lines.data[].period``.
+
+    Prefers the recurring subscription charge line over a proration credit line:
+    among lines carrying a ``period.end``, a non-proration line always outranks a
+    proration line, and within the same proration class the latest ``period.end``
+    wins. This keeps a proration credit (a partial/old window) on a plan-change
+    invoice from setting a wrong paid-through, while still picking the full new
+    cycle on a normal renewal. ``price.id`` (legacy: ``plan.id``) is returned so the
+    caller can map the entitlement tier.
+    """
+    lines = (sd.get("lines") or {}).get("data") or []
+    best_rank = None
+    best_line = None
+    best_period = None
+    for ln in lines:
+        if not isinstance(ln, dict):
+            continue
+        period = ln.get("period") or {}
+        end = period.get("end")
+        if not end:
+            continue
+        rank = (0 if ln.get("proration") else 1, end)
+        if best_rank is None or rank > best_rank:
+            best_rank, best_line, best_period = rank, ln, period
+    if best_line is None:
+        return None, None, None
+    price = best_line.get("price") or best_line.get("plan") or {}
+    price_id = price.get("id") if isinstance(price, dict) else None
+    return best_period.get("start"), best_period.get("end"), price_id
+
+
+def _subscription_period_fallback(sd: dict, price_id: str | None) -> tuple[int | None, int | None, str | None]:
+    """When an invoice carries no usable line period, resolve the subscription it
+    belongs to and read the period from there. Handles both the legacy top-level
+    ``subscription`` and the 2026-03-25.dahlia ``parent.subscription_details``
+    shape. Returns ``(start_ts, end_ts, price_id)``; any may be None on failure."""
+    sub_id = sd.get("subscription")
+    if not sub_id:
+        parent = sd.get("parent") or {}
+        details = parent.get("subscription_details") or {}
+        sub_id = details.get("subscription")
+    if not sub_id:
+        return None, None, price_id
+    try:
+        rsd = stripe.Subscription.retrieve(sub_id).to_dict()
+    except Exception as e:
+        logger.warning("invoice.paid: subscription period fallback failed for %s: %s", sub_id, e)
+        return None, None, price_id
+    start_ts, end_ts = _extract_subscription_period(rsd)
+    if not price_id:
+        items = (rsd.get("items") or {}).get("data") or []
+        if items:
+            price_id = ((items[0].get("price") or {}) or {}).get("id")
+    return start_ts, end_ts, price_id
+
+
+def _advance_period_monotonic(sub, start_ts: int | None, end_ts: int | None) -> bool:
+    """Move ``sub.current_period_end`` FORWARD only — never backward.
+
+    Idempotent and race-safe: a redelivered or out-of-order older invoice (whose
+    ``end_ts`` is at/behind the stored paid-through) is a no-op. Returns True iff
+    the period advanced. SQLite returns ``DateTime(timezone=True)`` as naive UTC, so
+    the stored value is re-attached to UTC before the comparison.
+    """
+    if not end_ts:
+        return False
+    new_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+    existing = sub.current_period_end
+    if existing is not None and existing.tzinfo is None:
+        existing = existing.replace(tzinfo=timezone.utc)
+    if existing is not None and new_end <= existing:
+        return False
+    sub.current_period_end = new_end
+    if start_ts:
+        sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
+    return True
+
+
 def _get_or_create_customer(user: User, db: Session) -> str:
     """Get or create a Stripe customer for the user."""
     if user.stripe_customer_id:
@@ -167,11 +252,21 @@ def sync_subscription(user: User = Depends(get_current_user), db: Session = Depe
         plan = PRICE_TO_PLAN.get(price_id, "pro")
         sub_db.plan = plan
         sub_db.status = "active"
-        start_ts, end_ts = _extract_subscription_period(sd)
-        if start_ts:
-            sub_db.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
-        if end_ts:
-            sub_db.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+        # Advance paid-through ONLY from a PAID cycle invoice — never from the live
+        # subscription item, which already carries the advanced period during the
+        # ~1h renewal finalization window before the charge is attempted (the
+        # user-triggerable form of the webhook bug). Mirror _handle_invoice_paid:
+        # read the period from the paid invoice line, monotonic forward-only.
+        inv_id = sd.get("latest_invoice")
+        inv_dict = None
+        if inv_id:
+            try:
+                inv_dict = stripe.Invoice.retrieve(inv_id).to_dict()
+            except Exception as e:
+                logger.warning("sync: failed to retrieve latest_invoice %s: %s", inv_id, e)
+        if inv_dict and inv_dict.get("status") == "paid" and (inv_dict.get("amount_paid") or 0) > 0:
+            start_ts, end_ts, _ = _invoice_line_period(inv_dict)
+            _advance_period_monotonic(sub_db, start_ts, end_ts)
     else:
         all_subs = stripe.Subscription.list(customer=user.stripe_customer_id, limit=1)
         if all_subs.data:
@@ -346,22 +441,15 @@ def _handle_subscription_updated(stripe_sub, db: Session):
 
     sub.plan, sub.status = _plan_for_status(status, plan)
     sub.payment_source = "stripe"
-    # Only advance the paid-through window when Stripe actually collected the
-    # charge. At the billing boundary Stripe rolls current_period_* to the new
-    # cycle and *then* attempts the renewal payment — so a FAILED renewal arrives
-    # here as past_due (or unpaid/canceled) already carrying the advanced period.
-    # Writing that date would extend the subscription a full cycle on an unpaid
-    # invoice: access is gated on plan + current_period_end (see plan_utils.is_pro
-    # and subscription_expiry), so the user would keep Pro for free until the
-    # wrongly-advanced date. _plan_for_status maps only active/trialing → "active",
-    # so this gate lets genuine (re)charges through while blocking unpaid renewals.
-    # The period advances on the next active event after a successful retry.
-    if sub.status == "active":
-        start_ts, end_ts = _extract_subscription_period(sd)
-        if start_ts:
-            sub.current_period_start = datetime.fromtimestamp(start_ts, tz=timezone.utc)
-        if end_ts:
-            sub.current_period_end = datetime.fromtimestamp(end_ts, tz=timezone.utc)
+    # NOTE: this handler deliberately does NOT touch current_period_*. The
+    # paid-through window is advanced EXCLUSIVELY by _handle_invoice_paid (proof of
+    # payment). At a renewal boundary Stripe rolls the period forward and emits an
+    # ACTIVE customer.subscription.updated ~1h BEFORE it attempts (and may fail) the
+    # charge — so status==active is NOT proof the cycle invoice was paid. Writing the
+    # period here on that active event was the bug that granted a free month on a
+    # failed renewal (forensically confirmed). past_due keeps plan=pro for the dunning
+    # grace, bounded by the last paid-through; a successful retry's invoice.paid
+    # re-advances it.
     db.commit()
     logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, plan, status)
 
@@ -491,28 +579,92 @@ def _resolve_charge_id(invoice_dict: dict) -> str | None:
     return None
 
 
+def _advance_paid_through(sd: dict, user: User, sub, db: Session) -> None:
+    """Advance the paid-through window from a CONFIRMED paid cycle invoice.
+
+    The single source of truth for ``current_period_*``: only a paid invoice (this
+    handler fires after Stripe collected the charge) moves the date, and only
+    forward. ``sub`` may be None — the first paid invoice can arrive before
+    ``checkout.session.completed`` — so a row is created lazily once a real period
+    is resolved. A $0 (100%-coupon) invoice still advances (it entitles); commission
+    is handled separately by the caller.
+    """
+    billing_reason = sd.get("billing_reason")
+    start_ts, end_ts, price_id = _invoice_line_period(sd)
+    if not end_ts:
+        start_ts, end_ts, price_id = _subscription_period_fallback(sd, price_id)
+
+    # billing_reason gate: only a subscription cycle roll advances paid-through. A
+    # present-but-unrecognized reason (e.g. one-off 'manual') must NOT advance — log
+    # it so a legit-but-unhandled reason surfaces instead of silently under-granting.
+    # An absent reason is allowed only when a period was actually resolved (defensive
+    # for older/partial payloads, e.g. legacy commission-only invoices).
+    if billing_reason is not None and billing_reason not in _PERIOD_ADVANCE_REASONS:
+        if end_ts:
+            logger.warning(
+                "invoice.paid NOT advancing paid-through: unrecognized billing_reason=%s user=%s",
+                billing_reason, user.id,
+            )
+        return
+    if not end_ts:
+        if billing_reason in _PERIOD_ADVANCE_REASONS:
+            logger.warning(
+                "invoice.paid: paid %s invoice with no resolvable period for user=%s",
+                billing_reason, user.id,
+            )
+        return
+
+    if sub is None:
+        sub = Subscription(user_id=user.id)
+        db.add(sub)
+    if _advance_period_monotonic(sub, start_ts, end_ts):
+        # Confirmed payment → (re)assert entitlement. Self-heals a row left past_due
+        # (or expired) by an out-of-order updated event after a recovered charge.
+        sub.plan = PRICE_TO_PLAN.get(price_id, "pro")
+        sub.status = "active"
+        sub.payment_source = "stripe"
+        db.commit()
+        logger.info(
+            "Paid-through advanced: user=%s plan=%s end=%s source=stripe",
+            user.id, sub.plan, sub.current_period_end,
+        )
+
+
 def _handle_invoice_paid(invoice, db: Session):
-    """Начислить партнёрскую комиссию за оплаченный invoice (первый или продление)."""
+    """Confirmed-payment handler (first payment + every renewal). Two phases:
+    (A) advance the paid-through window for ALL stripe-sourced users — this is where
+    Pro access is actually granted/extended; (B) award the partner commission for
+    referred users. Entitlement (A) commits first so it persists even if the
+    commission path (B) raises."""
     sd = invoice.to_dict() if hasattr(invoice, 'to_dict') else invoice
     customer_id = sd.get("customer")
     user = _find_user_by_customer(customer_id, db)
     if not user:
         return
+
+    sub = db.query(Subscription).filter(Subscription.user_id == user.id).first()
+    # crypto/admin grants are the source of truth — a Stripe invoice must touch
+    # neither their paid-through nor (they bill out-of-band) their commission.
+    if _externally_managed(sub):
+        logger.info("invoice.paid but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
+        return
+
+    # ── Phase A: entitlement (all users) ──
+    _advance_paid_through(sd, user, sub, db)
+
+    # ── Phase B: partner commission (referred users, real money only) ──
     if not user.referrer_id:
         return  # без реферера комиссии нет
-
+    amount_cents = sd.get("amount_paid") or 0
+    if not amount_cents or amount_cents <= 0:
+        # 100% coupon / proration zero — entitlement already advanced above; no commission.
+        logger.debug("invoice.paid commission skipped: amount_paid=%s for user=%s", amount_cents, user.id)
+        return
     charge_id = _resolve_charge_id(sd)
     if not charge_id:
         # Иногда invoice без charge (proration ровно в 0); пропускаем
         logger.debug("invoice.paid without resolvable charge for user=%s", user.id)
         return
-
-    amount_cents = sd.get("amount_paid") or 0
-    if not amount_cents or amount_cents <= 0:
-        # 100% coupon / proration zero / refund-and-reissue. Не комиссируем.
-        logger.debug("invoice.paid skipped: amount_paid=%s for user=%s", amount_cents, user.id)
-        return
-
     award_partner_commission(
         db,
         referral_user=user,
