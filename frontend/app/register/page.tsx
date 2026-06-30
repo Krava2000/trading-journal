@@ -53,22 +53,6 @@ function RegisterPageInner() {
     }
   }, [searchParams]);
 
-  async function handleGoogleCredential(credential: string) {
-    setLoading(true);
-    setError("");
-    try {
-      const payload: Record<string, string> = { credential };
-      if (refCode) payload.referral_code = refCode;
-      await api.post("/auth/google", payload);
-      await useAuthStore.getState().fetchMe();
-      router.push("/dashboard");
-    } catch {
-      setError(t("auth.googleFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -219,7 +203,7 @@ function RegisterPageInner() {
                 <div className="absolute inset-0 flex items-center"><Separator /></div>
                 <div className="relative flex justify-center text-xs"><span className="bg-card px-2 text-muted-foreground">{t("auth.or")}</span></div>
               </div>
-              <GoogleSignInButton onCredential={handleGoogleCredential} label={t("auth.google")} />
+              <GoogleSignInButton label={t("auth.google")} referralCode={refCode} />
             </>
           )}
 

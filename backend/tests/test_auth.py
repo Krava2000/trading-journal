@@ -354,3 +354,101 @@ def test_google_login_endpoint_starts_ctrader_refresh_thread(client, registered_
 
     assert resp.status_code == 200, resp.text
     mock_refresh.assert_called_once_with(expected_user_id)
+
+
+# ── Server-side Google OAuth redirect flow (ad-blocker-proof; no GIS SDK) ──────
+
+def _config_google(monkeypatch, secret="fake-secret"):
+    monkeypatch.setattr(auth_router.settings, "GOOGLE_CLIENT_ID", "fake-client-id")
+    monkeypatch.setattr(auth_router.settings, "GOOGLE_CLIENT_SECRET", secret)
+    monkeypatch.setattr(auth_router.settings, "GOOGLE_REDIRECT_URI",
+                        "http://localhost:8000/api/auth/google/callback")
+
+
+def test_google_start_redirects_to_google_and_sets_state(client, monkeypatch):
+    from urllib.parse import urlparse, parse_qs
+    _config_google(monkeypatch)
+    client.cookies.clear()
+    resp = client.get("/api/auth/google/start", follow_redirects=False)
+    assert resp.status_code in (302, 307)
+    loc = resp.headers["location"]
+    assert loc.startswith("https://accounts.google.com/o/oauth2/v2/auth")
+    qs = parse_qs(urlparse(loc).query)
+    assert qs["client_id"] == ["fake-client-id"]
+    assert qs["response_type"] == ["code"]
+    assert qs["redirect_uri"] == ["http://localhost:8000/api/auth/google/callback"]
+    assert "openid" in qs["scope"][0]
+    # CSRF: the state in the URL must equal the value pinned in the cookie.
+    state = qs["state"][0]
+    assert client.cookies.get("g_oauth_state") == state
+
+
+def test_google_start_not_configured_returns_503(client, monkeypatch):
+    _config_google(monkeypatch, secret="")  # no client secret
+    resp = client.get("/api/auth/google/start", follow_redirects=False)
+    assert resp.status_code == 503
+
+
+def _fake_token_response(id_token_value="fake-id-token"):
+    m = MagicMock()
+    m.json.return_value = {"id_token": id_token_value, "access_token": "ya29.x"}
+    m.raise_for_status.return_value = None
+    return m
+
+
+def test_google_callback_creates_session_and_redirects(client, monkeypatch):
+    _config_google(monkeypatch)
+    client.cookies.clear()
+    client.cookies.set("g_oauth_state", "state123")
+    fake_idinfo = {"email": "gnew@test.com", "name": "G New"}
+    with patch("requests.post", return_value=_fake_token_response()), \
+         patch("google.oauth2.id_token.verify_oauth2_token", return_value=fake_idinfo), \
+         _patch_thread_isolated():
+        resp = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code", "state": "state123"},
+            follow_redirects=False,
+        )
+    assert resp.status_code in (302, 303, 307)
+    assert resp.headers["location"].startswith(auth_router.settings.APP_URL)
+    assert "/dashboard" in resp.headers["location"]
+    # Auth cookie set → session established.
+    assert client.cookies.get("access_token")
+    # User auto-created.
+    db = TestSession()
+    try:
+        assert db.query(User).filter(User.email == "gnew@test.com").first() is not None
+    finally:
+        db.close()
+
+
+def test_google_callback_csrf_mismatch_redirects_to_login(client, monkeypatch):
+    _config_google(monkeypatch)
+    client.cookies.clear()
+    client.cookies.set("g_oauth_state", "real-state")
+    with patch("requests.post", return_value=_fake_token_response()) as mock_post, \
+         patch("google.oauth2.id_token.verify_oauth2_token", return_value={"email": "x@test.com"}):
+        resp = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code", "state": "FORGED-state"},
+            follow_redirects=False,
+        )
+    assert resp.status_code in (302, 303, 307)
+    assert "error" in resp.headers["location"]
+    assert "/login" in resp.headers["location"]
+    mock_post.assert_not_called()  # never exchange the code on a CSRF failure
+    assert not client.cookies.get("access_token")
+
+
+def test_google_callback_error_param_redirects_to_login(client, monkeypatch):
+    _config_google(monkeypatch)
+    client.cookies.clear()
+    client.cookies.set("g_oauth_state", "state123")
+    resp = client.get(
+        "/api/auth/google/callback",
+        params={"error": "access_denied", "state": "state123"},
+        follow_redirects=False,
+    )
+    assert resp.status_code in (302, 303, 307)
+    assert "/login" in resp.headers["location"]
+    assert not client.cookies.get("access_token")

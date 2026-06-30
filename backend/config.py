@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     USER_TEXT_BUDGET_MB: int = 50
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,https://dnevnik.trade"
     GOOGLE_CLIENT_ID: str = ""
+    # Server-side OAuth code flow (ad-blocker-proof — no Google JS SDK). The
+    # secret + redirect URI must match the OAuth client in Google Cloud Console.
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/auth/google/callback"
     SMTP_EMAIL: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""  # "From" address (if different from SMTP_EMAIL login)

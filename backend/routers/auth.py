@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request, Query
+from fastapi.responses import RedirectResponse
+from urllib.parse import urlencode
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -290,41 +292,33 @@ def logout(response: Response):
     response.delete_cookie(key=COOKIE_NAME, path="/")
     return {"ok": True}
 
-@router.post("/google")
-def google_login(data: dict, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Login or register via Google OAuth ID token."""
-    from google.oauth2 import id_token
-    from google.auth.transport import requests as google_requests
+# OAuth endpoints. The server-side code flow (start/callback) is the primary,
+# ad-blocker-proof path: it never loads Google's JS SDK (which uBlock/EasyPrivacy
+# block), only a top-level redirect to the consent screen. POST /google stays for
+# any ID-token client (kept backward-compatible).
+GOOGLE_STATE_COOKIE = "g_oauth_state"
+GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
-    token = data.get("credential")
-    if not token:
-        raise HTTPException(status_code=400, detail="Missing credential")
 
-    if not settings.GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=500, detail="Google OAuth not configured")
+def _upsert_google_user(db: Session, idinfo: dict, ref_code: Optional[str], request: Request) -> tuple[User, bool]:
+    """Find-or-create a user from a VERIFIED Google id_token payload.
 
-    try:
-        idinfo = id_token.verify_oauth2_token(token, google_requests.Request(), settings.GOOGLE_CLIENT_ID)
-    except ValueError:
-        raise HTTPException(status_code=401, detail="Invalid Google token")
-
+    Returns ``(user, ref_consumed)`` — the caller sets the auth cookie and, if
+    ``ref_consumed``, deletes the referral cookie. Shared by the POST id-token
+    handler and the redirect callback so both stay in lock-step.
+    """
     email = idinfo.get("email")
-    name = idinfo.get("name", "")
-
     if not email:
         raise HTTPException(status_code=400, detail="Email not provided by Google")
 
-    # Find existing user by email
     user = db.query(User).filter(User.email == email).first()
-
+    ref_consumed = False
     if not user:
-        # Auto-register
         import secrets
         username = email.split("@")[0]
         # Ensure unique username; also avoid colliding with reserved demo
-        # usernames (e.g. a "demo@gmail.com" would otherwise auto-derive
-        # ``demo`` and either fail the unique check or — worse — sneak past
-        # if the demo seed hadn't run yet.
+        # usernames (e.g. a "demo@gmail.com" would otherwise auto-derive ``demo``).
         base = username
         counter = 1
         while (
@@ -334,10 +328,8 @@ def google_login(data: dict, request: Request, response: Response, db: Session =
             username = f"{base}{counter}"
             counter += 1
 
-        # Захват реф-кода из cookie или тела запроса (на стороне Google
-        # OAuth клиент может передать ref в data вместе с credential).
-        ref_code = data.get("referral_code") or request.cookies.get(REFERRAL_COOKIE_NAME)
-        referrer_id = _resolve_referrer(db, ref_code, email)
+        resolved_ref = ref_code or request.cookies.get(REFERRAL_COOKIE_NAME)
+        referrer_id = _resolve_referrer(db, resolved_ref, email)
 
         user = User(
             email=email,
@@ -350,23 +342,133 @@ def google_login(data: dict, request: Request, response: Response, db: Session =
         db.commit()
         db.refresh(user)
 
-        # Create free subscription for Google user
         from ..models import Subscription
-        sub = Subscription(user_id=user.id, plan="free", status="active")
-        db.add(sub)
+        db.add(Subscription(user_id=user.id, plan="free", status="active"))
         db.commit()
-
-        if ref_code:
-            response.delete_cookie(key=REFERRAL_COOKIE_NAME, path="/")
+        ref_consumed = bool(resolved_ref)
 
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
 
     threading.Thread(target=_refresh_ctrader_tokens_for_user, args=(user.id,), daemon=True).start()
+    return user, ref_consumed
+
+
+@router.post("/google")
+def google_login(data: dict, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Login or register via a Google OAuth ID token (credential)."""
+    from google.oauth2 import id_token
+    from google.auth.transport import requests as google_requests
+
+    token = data.get("credential")
+    if not token:
+        raise HTTPException(status_code=400, detail="Missing credential")
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="Google OAuth not configured")
+
+    try:
+        idinfo = id_token.verify_oauth2_token(token, google_requests.Request(), settings.GOOGLE_CLIENT_ID)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid Google token")
+
+    user, ref_consumed = _upsert_google_user(db, idinfo, data.get("referral_code"), request)
+    if ref_consumed:
+        response.delete_cookie(key=REFERRAL_COOKIE_NAME, path="/")
 
     jwt_token = create_access_token({"sub": user.username})
     _set_token_cookie(response, jwt_token)
     return {"access_token": jwt_token, "token_type": "bearer"}
+
+
+@router.get("/google/start")
+def google_start(request: Request, ref: str = Query("", max_length=16)):
+    """Begin the server-side Google OAuth code flow: redirect to Google's consent
+    screen. A random ``state`` is pinned in an httpOnly cookie for CSRF defense and
+    echoed in the URL; the optional referral code is stashed in the referral cookie
+    so the callback's upsert picks it up."""
+    if not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+        raise HTTPException(status_code=503, detail="Google OAuth not configured")
+
+    import secrets
+    state = secrets.token_urlsafe(24)
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    resp = RedirectResponse(f"{GOOGLE_AUTH_ENDPOINT}?{urlencode(params)}", status_code=302)
+    # SameSite=Lax so the cookie survives the top-level redirect back from Google.
+    resp.set_cookie(GOOGLE_STATE_COOKIE, state, httponly=True, secure=_IS_HTTPS,
+                    samesite="lax", max_age=600, path="/")
+    ref = (ref or "").strip()
+    if ref:
+        resp.set_cookie(REFERRAL_COOKIE_NAME, ref, secure=_IS_HTTPS, samesite="lax",
+                        max_age=600, path="/")
+    return resp
+
+
+@router.get("/google/callback")
+def google_callback(
+    request: Request,
+    code: str = Query(None),
+    state: str = Query(None),
+    error: str = Query(None),
+    db: Session = Depends(get_db),
+):
+    """Google redirects here with an auth ``code``. Verify CSRF state, exchange the
+    code for tokens (client_secret), verify the ID token, establish the session,
+    and redirect to the dashboard. Any failure redirects to /login?error=google."""
+    fail = RedirectResponse(f"{settings.APP_URL}/login?error=google", status_code=303)
+    fail.delete_cookie(GOOGLE_STATE_COOKIE, path="/")
+
+    cookie_state = request.cookies.get(GOOGLE_STATE_COOKIE)
+    # CSRF: the state echoed by Google must match the one we pinned in the cookie.
+    if error or not code or not state or not cookie_state or cookie_state != state:
+        return fail
+    if not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+        return fail
+
+    import requests as _requests
+    from google.oauth2 import id_token
+    from google.auth.transport import requests as google_requests
+
+    try:
+        token_resp = _requests.post(
+            GOOGLE_TOKEN_ENDPOINT,
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+            timeout=10,
+        )
+        token_resp.raise_for_status()
+        id_tok = token_resp.json().get("id_token")
+        if not id_tok:
+            return fail
+        idinfo = id_token.verify_oauth2_token(id_tok, google_requests.Request(), settings.GOOGLE_CLIENT_ID)
+    except Exception as e:
+        logger.warning("Google OAuth callback failed: %s", e)
+        return fail
+
+    try:
+        user, ref_consumed = _upsert_google_user(db, idinfo, None, request)
+    except HTTPException:
+        return fail
+
+    jwt_token = create_access_token({"sub": user.username})
+    resp = RedirectResponse(f"{settings.APP_URL}/dashboard", status_code=303)
+    _set_token_cookie(resp, jwt_token)
+    resp.delete_cookie(GOOGLE_STATE_COOKIE, path="/")
+    if ref_consumed:
+        resp.delete_cookie(REFERRAL_COOKIE_NAME, path="/")
+    return resp
 
 @router.post("/demo")
 def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depends(get_db)):

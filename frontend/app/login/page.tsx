@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
-import api from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,20 +20,6 @@ export default function LoginPage() {
   const login = useAuthStore((s) => s.login);
   const router = useRouter();
   const t = useT();
-
-  async function handleGoogleCredential(credential: string) {
-    setLoading(true);
-    setError("");
-    try {
-      await api.post("/auth/google", { credential });
-      await useAuthStore.getState().fetchMe();
-      router.push("/dashboard");
-    } catch {
-      setError(t("auth.googleFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -106,7 +91,7 @@ export default function LoginPage() {
                 <div className="absolute inset-0 flex items-center"><Separator /></div>
                 <div className="relative flex justify-center text-xs"><span className="bg-card px-2 text-muted-foreground">{t("auth.or")}</span></div>
               </div>
-              <GoogleSignInButton onCredential={handleGoogleCredential} label={t("auth.google")} />
+              <GoogleSignInButton label={t("auth.google")} />
             </>
           )}
 
