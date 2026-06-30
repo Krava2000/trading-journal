@@ -61,6 +61,54 @@ def _plan_for_status(stripe_status: str, price_plan: str) -> tuple[str, str]:
     return "free", "cancelled"
 
 
+# Statuses under which a subscription still grants access (mirrors _plan_for_status:
+# active/trialing are fully entitled, past_due keeps access during dunning grace).
+_ENTITLED_STATUSES = ("active", "trialing", "past_due")
+
+
+def _customer_entitlement(customer_id: str) -> tuple[str, str] | None:
+    """Re-derive a customer's canonical ``(plan, status)`` from their LIVE Stripe
+    subscription list, picking the best still-entitling subscription.
+
+    A Stripe customer can hold MULTIPLE subscriptions (e.g. a user who re-subscribed
+    with a new card while an old, failing one was still in dunning). A terminal event
+    on ONE of them — ``customer.subscription.deleted`` or a cancelled/unpaid
+    ``customer.subscription.updated`` — must NOT downgrade the whole customer while
+    another subscription is still active and paid. The single per-user Subscription
+    row keyed on customer_id alone can't tell the two apart, so on a downgrade we ask
+    Stripe for the whole picture.
+
+    Returns ``("pro", "active"|"past_due")`` when an entitled subscription remains,
+    ``("free", "cancelled")`` when none does, or ``None`` if Stripe can't be queried
+    (no key / API error) so the caller falls back to the single event's own mapping.
+    active/trialing outranks past_due.
+    """
+    if not settings.STRIPE_SECRET_KEY or not customer_id:
+        return None
+    try:
+        subs = stripe.Subscription.list(customer=customer_id, status="all", limit=100)
+    except Exception as e:
+        logger.warning("Failed to list subscriptions for entitlement re-derive (%s): %s", customer_id, e)
+        return None
+    best = None  # (rank, plan, status)
+    # auto_paging_iter walks every page — status="all" counts canceled subs too, so
+    # a heavy re-subscriber could exceed one 100-row page; don't miss a later entitled one.
+    for s in subs.auto_paging_iter():
+        sd = s.to_dict() if hasattr(s, "to_dict") else s
+        status = sd.get("status", "")
+        if status not in _ENTITLED_STATUSES:
+            continue
+        items = (sd.get("items") or {}).get("data") or []
+        price_id = ((items[0].get("price") or {}) if items else {}).get("id")
+        plan, local_status = _plan_for_status(status, PRICE_TO_PLAN.get(price_id, "pro"))
+        rank = 1 if status in ("active", "trialing") else 0  # active/trialing > past_due
+        if best is None or rank > best[0]:
+            best = (rank, plan, local_status)
+    if best is None:
+        return "free", "cancelled"
+    return best[1], best[2]
+
+
 def _extract_subscription_period(sd: dict) -> tuple[int | None, int | None]:
     """Return (start_ts, end_ts) unix timestamps for a Stripe Subscription dict.
 
@@ -439,7 +487,14 @@ def _handle_subscription_updated(stripe_sub, db: Session):
         logger.info("Stripe subscription updated but payment_source=%s, skipping for user=%s", sub.payment_source, user.id)
         return
 
-    sub.plan, sub.status = _plan_for_status(status, plan)
+    mapped_plan, mapped_status = _plan_for_status(status, plan)
+    if mapped_plan == "free":
+        # This subscription went terminal — but a multi-subscription customer may
+        # still hold another subscription that entitles them. Re-derive from the
+        # live list; only downgrade if nothing entitled remains. (Stripe-unreachable
+        # → None → fall back to this event's own mapping.)
+        mapped_plan, mapped_status = _customer_entitlement(customer_id) or (mapped_plan, mapped_status)
+    sub.plan, sub.status = mapped_plan, mapped_status
     sub.payment_source = "stripe"
     # NOTE: this handler deliberately does NOT touch current_period_*. The
     # paid-through window is advanced EXCLUSIVELY by _handle_invoice_paid (proof of
@@ -451,7 +506,10 @@ def _handle_subscription_updated(stripe_sub, db: Session):
     # grace, bounded by the last paid-through; a successful retry's invoice.paid
     # re-advances it.
     db.commit()
-    logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, plan, status)
+    # Log the PERSISTED values, not the event's raw plan/status: when the re-derive
+    # above overrides a terminal event (kept pro via another sub), the raw status would
+    # contradict the row — and these logs are the forensic source of truth.
+    logger.info("Subscription updated: user=%s plan=%s status=%s source=stripe", user.id, sub.plan, sub.status)
 
 
 def _handle_subscription_deleted(stripe_sub, db: Session):
@@ -467,10 +525,14 @@ def _handle_subscription_deleted(stripe_sub, db: Session):
         if _externally_managed(sub):
             logger.info("Stripe subscription deleted but payment_source=%s, skipping downgrade for user=%s", sub.payment_source, user.id)
             return
-        sub.plan = "free"
-        sub.status = "cancelled"
+        # A Stripe customer can hold multiple subscriptions. Deleting ONE must not
+        # downgrade the user while another still entitles them (forensic regression,
+        # user_id=188: an old failing sub was canceled while a newer paid sub stayed
+        # active). Re-derive entitlement from the customer's live list; only drop to
+        # free when nothing entitled remains. Stripe-unreachable → None → downgrade.
+        sub.plan, sub.status = _customer_entitlement(customer_id) or ("free", "cancelled")
         db.commit()
-        logger.info("Subscription cancelled: user=%s -> free", user.id)
+        logger.info("Subscription deleted: user=%s -> plan=%s status=%s", user.id, sub.plan, sub.status)
 
 
 def _handle_payment_failed(invoice, db: Session):

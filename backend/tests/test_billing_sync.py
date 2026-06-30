@@ -264,7 +264,10 @@ def test_subscription_updated_canceled_downgrades_to_free(registered_user):
         stripe_customer_id="cus_upd_canceled",
     )
     db = TestSession()
-    _handle_subscription_updated(_updated_event("cus_upd_canceled", "canceled"), db)
+    # No key → _customer_entitlement returns None offline → fall back to the event's
+    # own terminal mapping (free). Keeps the test deterministic and network-free.
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", ""):
+        _handle_subscription_updated(_updated_event("cus_upd_canceled", "canceled"), db)
     db.close()
     assert _sub_plan_status() == ("free", "cancelled")
 
@@ -276,7 +279,8 @@ def test_subscription_updated_unpaid_downgrades_to_free(registered_user):
         stripe_customer_id="cus_upd_unpaid",
     )
     db = TestSession()
-    _handle_subscription_updated(_updated_event("cus_upd_unpaid", "unpaid"), db)
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", ""):
+        _handle_subscription_updated(_updated_event("cus_upd_unpaid", "unpaid"), db)
     db.close()
     assert _sub_plan_status() == ("free", "cancelled")
 
@@ -288,7 +292,8 @@ def test_subscription_updated_incomplete_expired_downgrades_to_free(registered_u
         stripe_customer_id="cus_upd_incexp",
     )
     db = TestSession()
-    _handle_subscription_updated(_updated_event("cus_upd_incexp", "incomplete_expired"), db)
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", ""):
+        _handle_subscription_updated(_updated_event("cus_upd_incexp", "incomplete_expired"), db)
     db.close()
     assert _sub_plan_status() == ("free", "cancelled")
 
@@ -552,6 +557,229 @@ def test_payment_failed_marks_stripe_plan_past_due(registered_user):
     _handle_payment_failed({"customer": "cus_pf_stripe"}, db)
     db.close()
     assert _sub_status() == "past_due"
+
+
+# ── Multi-subscription customer: a terminal event on ONE subscription must not ──
+# downgrade a user who still has ANOTHER active subscription on the same Stripe
+# customer. Forensic regression for user_id=188 (Sinebabkin): an OLD failing sub
+# was canceled by Stripe (customer.subscription.deleted) while a NEWER, paid sub
+# was still active — the handler downgraded the whole customer to free.
+
+def _fake_remaining_sub(status="active", price_id="price_unknown", sub_id="sub_other"):
+    """A fake Stripe Subscription for stripe.Subscription.list(status='all') —
+    another subscription on the same customer that still entitles the user."""
+    m = MagicMock()
+    m.to_dict.return_value = {
+        "id": sub_id,
+        "status": status,
+        "items": {"data": [{"price": {"id": price_id}}]},
+    }
+    return m
+
+
+def _list_returning(*subs):
+    """side_effect for stripe.Subscription.list — returns the given fake subs for
+    any query (the entitlement re-derivation pages via auto_paging_iter)."""
+    def _list(**kwargs):
+        m = MagicMock()
+        m.data = list(subs)
+        m.auto_paging_iter.return_value = list(subs)
+        return m
+    return _list
+
+
+def test_subscription_deleted_keeps_pro_when_another_sub_active(registered_user):
+    """user_id=188 regression: customer has TWO subscriptions. Deleting the OLD
+    one must NOT downgrade the user while the OTHER is still active and paid."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_multi",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(_fake_remaining_sub(status="active"))):
+        _handle_subscription_deleted({"customer": "cus_del_multi", "id": "sub_old"}, db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_subscription_deleted_keeps_pro_when_remaining_sub_past_due(registered_user):
+    """Remaining entitlement may itself be past_due (dunning grace) — still keep
+    pro, mapped to past_due, rather than dropping to free."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_pastdue",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(_fake_remaining_sub(status="past_due"))):
+        _handle_subscription_deleted({"customer": "cus_del_pastdue", "id": "sub_old"}, db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "past_due")
+
+
+def test_subscription_deleted_downgrades_when_no_other_sub(registered_user):
+    """The guard is surgical: a genuine single-subscription cancellation (no other
+    entitled sub remains) still downgrades to free."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_single",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning()):  # no subscriptions remain
+        _handle_subscription_deleted({"customer": "cus_del_single", "id": "sub_only"}, db)
+    db.close()
+    assert _sub_plan_status() == ("free", "cancelled")
+
+
+def test_subscription_deleted_skips_crypto_plan(registered_user):
+    """Regression: an externally-managed (crypto) plan is immune to a Stripe
+    subscription.deleted event."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="crypto",
+        stripe_customer_id="cus_del_crypto",
+    )
+    db = TestSession()
+    _handle_subscription_deleted({"customer": "cus_del_crypto", "id": "sub_x"}, db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_subscription_updated_terminal_keeps_pro_when_another_sub_active(registered_user):
+    """A customer with two subscriptions: when the OLD one emits a terminal
+    (incomplete_expired) customer.subscription.updated, the user keeps pro because
+    the OTHER subscription is still active."""
+    from backend.routers.stripe_billing import _handle_subscription_updated
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_upd_multi",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(_fake_remaining_sub(status="active"))):
+        _handle_subscription_updated(_updated_event("cus_upd_multi", "incomplete_expired"), db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_subscription_deleted_active_outranks_past_due(registered_user):
+    """When MORE THAN ONE entitled sub remains, the active one must win over a
+    past_due one — exercises the rank tie-break (active/trialing > past_due).
+    past_due is listed FIRST so a naive 'first-entitled-wins' impl would fail."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_rank",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(
+                   _fake_remaining_sub(status="past_due", sub_id="sub_pd"),
+                   _fake_remaining_sub(status="active", sub_id="sub_new"))):
+        _handle_subscription_deleted({"customer": "cus_del_rank", "id": "sub_old"}, db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_subscription_deleted_keeps_pro_with_canceled_sub_in_list(registered_user):
+    """The realistic Stripe shape: the just-deleted sub still appears in
+    list(status='all') as 'canceled' alongside the still-good active one. The
+    non-entitled entry must be skipped, the active one selected → pro."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_mixed",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(
+                   _fake_remaining_sub(status="canceled", sub_id="sub_old"),
+                   _fake_remaining_sub(status="active", sub_id="sub_new"))):
+        _handle_subscription_deleted({"customer": "cus_del_mixed", "id": "sub_old"}, db)
+    db.close()
+    assert _sub_plan_status() == ("pro", "active")
+
+
+def test_subscription_deleted_downgrades_when_only_non_entitled_remain(registered_user):
+    """Proves the _ENTITLED_STATUSES filter (not just the empty-list path): when the
+    only remaining subs are non-entitled (canceled + incomplete_expired), downgrade."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_dead",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=_list_returning(
+                   _fake_remaining_sub(status="canceled", sub_id="sub_a"),
+                   _fake_remaining_sub(status="incomplete_expired", sub_id="sub_b"))):
+        _handle_subscription_deleted({"customer": "cus_del_dead", "id": "sub_a"}, db)
+    db.close()
+    assert _sub_plan_status() == ("free", "cancelled")
+
+
+# ── Stripe-unreachable fallback: _customer_entitlement returns None → the caller
+# falls back to a safe DOWNGRADE (never fails open to keep Pro). Two unreachable
+# paths: no API key configured, and the list call raising.
+
+def test_subscription_deleted_downgrades_when_no_stripe_key(registered_user):
+    """No STRIPE_SECRET_KEY → entitlement can't be re-derived → fall back to the
+    safe downgrade, NOT fail-open."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_nokey",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", ""):
+        _handle_subscription_deleted({"customer": "cus_del_nokey", "id": "sub_x"}, db)
+    db.close()
+    assert _sub_plan_status() == ("free", "cancelled")
+
+
+def test_subscription_deleted_downgrades_when_stripe_errors(registered_user):
+    """Stripe list raising → fall back to the safe downgrade, not fail-open."""
+    from backend.routers.stripe_billing import _handle_subscription_deleted
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_del_err",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=Exception("stripe down")):
+        _handle_subscription_deleted({"customer": "cus_del_err", "id": "sub_x"}, db)
+    db.close()
+    assert _sub_plan_status() == ("free", "cancelled")
+
+
+def test_subscription_updated_terminal_downgrades_when_stripe_errors(registered_user):
+    """A terminal subscription.updated with Stripe unreachable → fall back to the
+    event's own mapping (free), not fail-open to pro."""
+    from backend.routers.stripe_billing import _handle_subscription_updated
+    _configure_trader_sub(
+        plan="pro", status="active", payment_source="stripe",
+        stripe_customer_id="cus_upd_err",
+    )
+    db = TestSession()
+    with patch("backend.routers.stripe_billing.settings.STRIPE_SECRET_KEY", "sk_test_x"), \
+         patch("backend.routers.stripe_billing.stripe.Subscription.list",
+               side_effect=Exception("stripe down")):
+        _handle_subscription_updated(_updated_event("cus_upd_err", "canceled"), db)
+    db.close()
+    assert _sub_plan_status() == ("free", "cancelled")
 
 
 # ── checkout.session.completed must not clobber crypto/admin grants ───────────
