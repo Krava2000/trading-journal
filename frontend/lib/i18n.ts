@@ -914,6 +914,21 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.symbolCol": "Символ",
     "analytics.accountShort": "Счёт",
 
+    // analytics verdict — RU (first-draft copy; founder to tune voice)
+    "analytics.verdict.ribbon": "Составлено из {n} ваших сделок — это ВАШИ цифры, не общие советы",
+    "analytics.verdict.emotion": "«{best}» приносит тебе {bestPnl}. «{worst}» стоит {worstPnl}. Это твоя самая дорогая привычка.",
+    "analytics.verdict.emotionSingle": "«{best}» приносит тебе {bestPnl} — твоё лучшее состояние за столом.",
+    "analytics.verdict.rule": "Соблюдая «{best}» — {bestPnl}. Нарушая — {worstPnl}. Правило работает.",
+    "analytics.verdict.session": "Лучшая сессия — «{best}» ({bestPnl}). Худшая — «{worst}» ({worstPnl}).",
+    "analytics.verdict.sessionSingle": "Твоя сессия — «{best}»: {bestPnl}.",
+    "analytics.verdict.setup": "Твой сетап A+ — «{best}»: {bestPnl}, винрейт {wr}%.",
+    "analytics.verdict.none": "Ещё мало сделок для вердикта — добавь ещё немного, и мы назовём твою самую дорогую привычку.",
+    "analytics.verdict.drill": "Разобрать →",
+    "analytics.verdict.chipEmotion": "Эмоции",
+    "analytics.verdict.chipRule": "Правила",
+    "analytics.verdict.chipSession": "Сессии",
+    "analytics.verdict.chipSetup": "Сетап A+",
+
     // Calendar extra
     "calendar.weekdaysSun": "Вс,Пн,Вт,Ср,Чт,Пт,Сб",
     "calendar.resetSize": "Сбросить размер",
@@ -2776,6 +2791,21 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.dateLabel": "Date:",
     "analytics.symbolCol": "Symbol",
     "analytics.accountShort": "Account",
+
+    // analytics verdict — EN
+    "analytics.verdict.ribbon": "Built from {n} of your trades — these are YOUR numbers, not generic advice",
+    "analytics.verdict.emotion": "\"{best}\" makes you {bestPnl}. \"{worst}\" costs you {worstPnl}. That's your most expensive habit.",
+    "analytics.verdict.emotionSingle": "\"{best}\" makes you {bestPnl} — your best state at the desk.",
+    "analytics.verdict.rule": "Following \"{best}\": {bestPnl}. Breaking it: {worstPnl}. The rule pays.",
+    "analytics.verdict.session": "Best session — \"{best}\" ({bestPnl}). Worst — \"{worst}\" ({worstPnl}).",
+    "analytics.verdict.sessionSingle": "Your session — \"{best}\": {bestPnl}.",
+    "analytics.verdict.setup": "Your A+ setup — \"{best}\": {bestPnl}, {wr}% win rate.",
+    "analytics.verdict.none": "Not enough trades for a verdict yet — add a few more and we'll name your most expensive habit.",
+    "analytics.verdict.drill": "Break it down →",
+    "analytics.verdict.chipEmotion": "Emotions",
+    "analytics.verdict.chipRule": "Rules",
+    "analytics.verdict.chipSession": "Sessions",
+    "analytics.verdict.chipSetup": "A+ setup",
 
     // Calendar extra
     "calendar.weekdaysSun": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
