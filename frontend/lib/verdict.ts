@@ -38,7 +38,9 @@ function ruleCandidate(rules: RuleStat[], minSample: number): VerdictCandidate |
 }
 
 function setupCandidate(grades: TradeGrade[], minSample: number): VerdictCandidate | null {
-  const aplus = grades.find((g) => g.grade === "A+" && g.count >= minSample);
+  const aplus = grades
+    .filter((g) => g.grade === "A+" && g.count >= minSample)
+    .sort((a, b) => b.total_pnl - a.total_pnl)[0];
   if (!aplus) return null;
   return { dim: "setup", best: side(aplus.combo, aplus.total_pnl, aplus.win_rate, aplus.count), worst: null, impact: Math.abs(aplus.total_pnl) };
 }
