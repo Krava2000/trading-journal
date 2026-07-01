@@ -61,6 +61,16 @@ describe("computeVerdict", () => {
     expect(setup?.impact).toBe(6200);
   });
 
+  it("picks the highest-total_pnl A+ setup when several A+ setups exist", () => {
+    const a = base({ trade_grades: [
+      { combo: "OB + FVG", count: 18, wins: 13, losses: 5, win_rate: 72, total_pnl: 6200, avg_pnl: 344, profit_factor: 3.1, grade: "A+" },
+      { combo: "BOS + OB", count: 22, wins: 16, losses: 6, win_rate: 73, total_pnl: 9000, avg_pnl: 409, profit_factor: 3.4, grade: "A+" },
+    ] as any });
+    const setup = computeVerdict(a).chips.find((c) => c.dim === "setup");
+    expect(setup?.best.label).toBe("BOS + OB");
+    expect(setup?.best.pnl).toBe(9000);
+  });
+
   it("ranks the largest-impact dim first and dedupes to one chip per dim, max 3", () => {
     const a = base({
       discipline: { by_entry_quality: [], by_rule: [
