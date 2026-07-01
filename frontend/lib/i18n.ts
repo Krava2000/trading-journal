@@ -929,6 +929,12 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.verdict.chipSession": "Сессии",
     "analytics.verdict.chipSetup": "Сетап A+",
 
+    // Upsell card (free users in paid analytics tabs)
+    "analytics.upsell.titleLeak": "Открыть полный анализ — вернуть {leak}/мес",
+    "analytics.upsell.title": "Открыть полный анализ",
+    "analytics.upsell.body": "Вердикт называет ЧТО. Разборы — сетапы, промахи, дисциплина и ИИ — объясняют ПОЧЕМУ, по твоим сделкам.",
+    "analytics.upsell.cta": "Открыть Pro",
+
     // Calendar extra
     "calendar.weekdaysSun": "Вс,Пн,Вт,Ср,Чт,Пт,Сб",
     "calendar.resetSize": "Сбросить размер",
@@ -2806,6 +2812,12 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.verdict.chipRule": "Rules",
     "analytics.verdict.chipSession": "Sessions",
     "analytics.verdict.chipSetup": "A+ setup",
+
+    // Upsell card (free users in paid analytics tabs)
+    "analytics.upsell.titleLeak": "Unlock full analysis — win back {leak}/mo",
+    "analytics.upsell.title": "Unlock full analysis",
+    "analytics.upsell.body": "The verdict names WHAT. The breakdowns — setups, misses, discipline and AI — explain WHY, from your own trades.",
+    "analytics.upsell.cta": "Get Pro",
 
     // Calendar extra
     "calendar.weekdaysSun": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
