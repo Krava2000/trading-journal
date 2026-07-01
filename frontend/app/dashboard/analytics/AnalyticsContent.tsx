@@ -41,6 +41,7 @@ import { useAuthStore, isDemoUser } from "@/store/auth";
 import { computeVerdict, type VerdictDim } from "@/lib/verdict";
 import VerdictHero from "./VerdictHero";
 import ReceiptChips from "./ReceiptChips";
+import UpsellCard from "./UpsellCard";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 const TAB_VALUES: Tab[] = ["overview","confluences","missed","streaks","time","discipline","combo","ai","ai-diary","ai-mentor"];
@@ -727,8 +728,6 @@ function PnlHeatmap({ accountId, symbol, breakevenThreshold, minPnl, maxPnl }: {
   );
 }
 
-import PlanGate from "@/components/PlanGate";
-
 /* ── Combo Analysis Tab ──────────────────────────────────────────────────── */
 function comboApplyFilter(
   trades: Trade[],
@@ -1168,6 +1167,17 @@ function AnalyticsPageContent() {
   }, [emotionLabelsVerdict, sessionLabelsVerdict]);
   const verdict = useMemo(() => computeVerdict(a), [a]);
   const verdictOn = process.env.NEXT_PUBLIC_VERDICT_HERO !== "0";
+
+  // ── Access gate ─────────────────────────────────────────────────────────────
+  const { data: sub } = useMySubscription();
+  const isPro = ["pro", "gold", "max"].includes(sub?.plan ?? "free") || isMentorView;
+  const leakText = useMemo(() => {
+    const negs = verdict.chips
+      .map((c) => (c.worst && c.worst.pnl < 0 ? c.worst.pnl : c.best.pnl))
+      .filter((n) => n < 0);
+    return negs.length ? fmt(Math.min(...negs)) : null;
+  }, [verdict, fmt]);
+  const goUpgrade = useCallback(() => router.push("/dashboard/billing"), [router]);
   const dimToTab: Record<VerdictDim, Tab> = {
     emotion: "discipline", rule: "discipline", session: "discipline", setup: "confluences",
   };
@@ -1228,13 +1238,13 @@ function AnalyticsPageContent() {
           <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
             <TabsList variant="line">
               <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
-              <TabsTrigger value="confluences">{t("analytics.confluences")}</TabsTrigger>
-              <TabsTrigger value="missed">{t("analytics.missed")}</TabsTrigger>
-              <TabsTrigger value="discipline">{t("analytics.discipline")}</TabsTrigger>
-              <TabsTrigger value="combo">{t("analytics.combo")}</TabsTrigger>
-              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}</TabsTrigger>}
+              <TabsTrigger value="confluences">{t("analytics.confluences")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="missed">{t("analytics.missed")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="discipline">{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="combo">{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
             </TabsList>
           </div>
           <div className="flex items-center gap-2 flex-wrap md:shrink-0 order-2">
@@ -1254,6 +1264,10 @@ function AnalyticsPageContent() {
           </div>
         </div>
 
+        {!isPro && tab !== "overview" ? (
+          <div className="pt-4"><UpsellCard leakText={leakText} onUpgrade={goUpgrade} t={t} /></div>
+        ) : (
+          <>
         {/* ── OVERVIEW ─────────────────────────────────────────────────────────── */}
         <TabsContent value="overview">
           <div className="space-y-6 pt-4">
@@ -1889,6 +1903,8 @@ function AnalyticsPageContent() {
         <TabsContent value="ai-mentor">
           <AIMentorTab accountId={accountId} />
         </TabsContent>
+          </>
+        )}
       </Tabs>
     </div>
 
@@ -2354,9 +2370,7 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
 export default function AnalyticsPage() {
   return (
     <Suspense fallback={null}>
-      <PlanGate requiredPlan="pro">
-        <AnalyticsPageContent />
-      </PlanGate>
+      <AnalyticsPageContent />
     </Suspense>
   );
 }
