@@ -38,6 +38,9 @@ import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
 import { useAuthStore, isDemoUser } from "@/store/auth";
+import { computeVerdict, type VerdictDim } from "@/lib/verdict";
+import VerdictHero from "./VerdictHero";
+import ReceiptChips from "./ReceiptChips";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
 const TAB_VALUES: Tab[] = ["overview","confluences","missed","streaks","time","discipline","combo","ai","ai-diary","ai-mentor"];
@@ -1148,6 +1151,27 @@ function AnalyticsPageContent() {
   }, [timeStats, dayNames]);
 
 
+  // ── Verdict band ────────────────────────────────────────────────────────────
+  const emotionLabelsVerdict: Record<string, string> = useMemo(() => ({
+    confident: t("analytics.emo.confident"), calm: t("analytics.emo.calm"), focused: t("analytics.emo.focused"),
+    patient: t("analytics.emo.patient"), impatient: t("analytics.emo.impatient"), frustrated: t("analytics.emo.frustrated"),
+    anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
+  }), [t]);
+  const sessionLabelsVerdict: Record<string, string> = useMemo(() => ({
+    night: t("analytics.session.night"), morning: t("analytics.session.morning"),
+    day: t("analytics.session.day"), evening: t("analytics.session.evening"),
+  }), [t]);
+  const labelFor = useCallback((dim: VerdictDim, raw: string): string => {
+    if (dim === "emotion") return emotionLabelsVerdict[raw] || raw;
+    if (dim === "session") return sessionLabelsVerdict[raw] || raw;
+    return raw; // rule + setup are user strings
+  }, [emotionLabelsVerdict, sessionLabelsVerdict]);
+  const verdict = useMemo(() => computeVerdict(a), [a]);
+  const verdictOn = process.env.NEXT_PUBLIC_VERDICT_HERO !== "0";
+  const dimToTab: Record<VerdictDim, Tab> = {
+    emotion: "discipline", rule: "discipline", session: "discipline", setup: "confluences",
+  };
+
   const dayFilterFn = useCallback(
     (t: Trade) => tradeLocalParts(t).day === selectedDayIdx,
     [selectedDayIdx]
@@ -1187,6 +1211,16 @@ function AnalyticsPageContent() {
           className="w-[140px] sm:w-[260px]"
         />
       </div>
+
+      {/* Verdict band */}
+      {verdictOn && !isMentorView && (
+        <>
+          <VerdictHero hero={verdict.hero} totalTrades={a?.total_trades ?? 0}
+            equityCurve={a?.equity_curve ?? null} labelFor={labelFor} fmt={fmt} t={t} />
+          <ReceiptChips chips={verdict.chips} labelFor={labelFor} fmt={fmt} t={t}
+            onDrill={(dim) => setTab(dimToTab[dim])} />
+        </>
+      )}
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
