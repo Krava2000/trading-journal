@@ -1,5 +1,6 @@
 "use client";
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTrades, useAccounts, useAnalytics, useSymbols, useAIAnalysis, useGenerateAIAnalysis, useAIDiary, useGenerateAIDiary, useAIAnalysisHistory, useAIMentorHistory, useAIMentorRemaining, useAskMentor, useDeleteMentorMessage, useMySubscription, useRules, useAllRuleChecks, useConfluences, type AIAnalysisHistoryEntry } from "@/lib/queries";
 import MissedTab from "./MissedTab";
 import { PnlFilter, pnlFilterToParams, DEFAULT_PNL_FILTER, type PnlFilterState } from "@/components/PnlFilter";
@@ -39,6 +40,7 @@ import { useLangStore } from "@/store/lang";
 import { useAuthStore, isDemoUser } from "@/store/auth";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
+const TAB_VALUES: Tab[] = ["overview","confluences","missed","streaks","time","discipline","combo","ai","ai-diary","ai-mentor"];
 type SortDir = "asc" | "desc";
 
 function _pnl(t: Trade): number {
@@ -1080,7 +1082,17 @@ function AnalyticsPageContent() {
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
   const fmt = (n: number) => fmtCurrency(n);
-  const [tab, setTab] = useState<Tab>("overview");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlTab = searchParams.get("tab") as Tab | null;
+  const [tab, setTabState] = useState<Tab>(() => (urlTab && TAB_VALUES.includes(urlTab) ? urlTab : "overview"));
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    const params = new URLSearchParams(Array.from(searchParams.entries()));
+    params.set("tab", next);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [router, pathname, searchParams]);
   const filter = useDateAccountFilter();
   const { accountIds, setAccountIds, fromDate, setFromDate, toDate, setToDate } = filter;
   // CSV string for backend / child-prop API surface (undefined when no scope).
@@ -2307,8 +2319,10 @@ function AIMentorTab({ accountId }: { accountId?: string }) {
 
 export default function AnalyticsPage() {
   return (
-    <PlanGate requiredPlan="pro">
-      <AnalyticsPageContent />
-    </PlanGate>
+    <Suspense fallback={null}>
+      <PlanGate requiredPlan="pro">
+        <AnalyticsPageContent />
+      </PlanGate>
+    </Suspense>
   );
 }
