@@ -16,7 +16,7 @@ import {
 import { format } from "date-fns";
 import { fmtTradeTime, tradeLocalParts } from "@/lib/tradeTime";
 import { fmtPrice, fmtQty } from "@/lib/utils";
-import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send } from "lucide-react";
+import { X, GripVertical, RotateCcw, ChevronUp, ChevronDown, ChevronRight, Sparkles, BookOpen, MessageCircle, Send, LayoutDashboard, Layers, Target, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
@@ -1167,6 +1167,8 @@ function AnalyticsPageContent() {
   }, [emotionLabelsVerdict, sessionLabelsVerdict]);
   const verdict = useMemo(() => computeVerdict(a), [a]);
   const verdictOn = process.env.NEXT_PUBLIC_VERDICT_HERO !== "0";
+  const aplusCount = useMemo(() => (a?.trade_grades ?? []).filter((g) => g.grade === "A+").length, [a]);
+  const missedCount = a?.missed_stats?.total_missed ?? 0;
 
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
@@ -1237,11 +1239,11 @@ function AnalyticsPageContent() {
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
           <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
             <TabsList variant="line">
-              <TabsTrigger value="overview">{t("analytics.overview")}</TabsTrigger>
-              <TabsTrigger value="confluences">{t("analytics.confluences")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="missed">{t("analytics.missed")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="discipline">{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="combo">{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="overview" className="gap-1.5"><LayoutDashboard size={14} />{t("analytics.overview")}</TabsTrigger>
+              <TabsTrigger value="confluences" className="gap-1.5"><Layers size={14} />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-1">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="missed" className="gap-1.5"><Target size={14} />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-1">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="discipline" className="gap-1.5"><ShieldCheck size={14} />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="combo" className="gap-1.5"><SlidersHorizontal size={14} />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
               {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
               {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
               {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
