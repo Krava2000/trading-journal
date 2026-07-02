@@ -1155,20 +1155,6 @@ function AnalyticsPageContent() {
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
   const isPro = ["pro", "gold", "max"].includes(sub?.plan ?? "free") || isMentorView;
-  // Biggest single loss (magnitude) across emotion/session/rule/grade — the number
-  // the upsell CTA anchors on. Only free users see it; min 5 trades so it's a real
-  // pattern, not a one-off. Shown with the same currency convention as the rest of
-  // the page (see note in useCurrency about the page-wide native-vs-base assumption).
-  const leakText = useMemo(() => {
-    if (isPro || !a) return null;
-    const MIN = 5;
-    const losses: number[] = [];
-    for (const e of a.discipline?.by_emotion ?? []) if (e.total_pnl < 0 && e.count >= MIN) losses.push(e.total_pnl);
-    for (const s of a.discipline?.by_session ?? []) if (s.total_pnl < 0 && s.count >= MIN) losses.push(s.total_pnl);
-    for (const r of a.discipline?.by_rule ?? []) if (r.broken.pnl < 0 && r.broken.count >= MIN) losses.push(r.broken.pnl);
-    for (const g of a.trade_grades ?? []) if (g.total_pnl < 0 && g.count >= MIN) losses.push(g.total_pnl);
-    return losses.length ? fmt(Math.abs(Math.min(...losses))) : null;
-  }, [a, fmt, isPro]);
   const goUpgrade = useCallback(() => router.push("/dashboard/billing"), [router]);
 
   const dayFilterFn = useCallback(
@@ -1239,7 +1225,7 @@ function AnalyticsPageContent() {
         </TabsList>
 
         {!isPro && tab !== "overview" ? (
-          <div className="pt-4"><UpsellCard leakText={leakText} onUpgrade={goUpgrade} t={t} /></div>
+          <div className="pt-4"><UpsellCard tab={tab} onUpgrade={goUpgrade} t={t} /></div>
         ) : (
           <>
         {/* ── OVERVIEW ─────────────────────────────────────────────────────────── */}
