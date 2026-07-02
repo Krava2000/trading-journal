@@ -56,7 +56,7 @@ export function computeVerdict(
     d ? ruleCandidate(d.by_rule ?? [], minSample) : null,
     d ? contrastCandidate<SessionStat>("session", d.by_session ?? [], (r) => r.session, minSample) : null,
     setupCandidate(a.trade_grades ?? [], minSample),
-  ].filter((c): c is VerdictCandidate => c !== null && c.impact > 0);
+  ].filter((c): c is VerdictCandidate => c !== null && c.impact > 0 && !(c.worst === null && c.best.pnl < 0));
 
   candidates.sort((x, y) => y.impact - x.impact);
   const chips = candidates.slice(0, 3);
