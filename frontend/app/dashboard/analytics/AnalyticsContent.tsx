@@ -1239,14 +1239,14 @@ function AnalyticsPageContent() {
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
           <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
             <TabsList variant="line">
+              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
               <TabsTrigger value="overview" className="gap-1.5"><LayoutDashboard size={14} />{t("analytics.overview")}</TabsTrigger>
               <TabsTrigger value="confluences" className="gap-1.5"><Layers size={14} />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-1">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
               <TabsTrigger value="missed" className="gap-1.5"><Target size={14} />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-1">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
               <TabsTrigger value="discipline" className="gap-1.5"><ShieldCheck size={14} />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
               <TabsTrigger value="combo" className="gap-1.5"><SlidersHorizontal size={14} />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
             </TabsList>
           </div>
           <div className="flex items-center gap-2 flex-wrap md:shrink-0 order-2">
