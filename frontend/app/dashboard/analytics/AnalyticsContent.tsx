@@ -1150,8 +1150,6 @@ function AnalyticsPageContent() {
 
   // ── Verdict (used for leakText) ──────────────────────────────────────────────
   const verdict = useMemo(() => computeVerdict(a), [a]);
-  const aplusCount = useMemo(() => (a?.trade_grades ?? []).filter((g) => g.grade === "A+").length, [a]);
-  const missedCount = a?.missed_stats?.total_missed ?? 0;
 
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
@@ -1221,14 +1219,14 @@ function AnalyticsPageContent() {
 
         {/* Pill tabs */}
         <TabsList variant="pills">
-          {!isMentorView && <TabsTrigger value="ai" title={t("analytics.tip.ai")}><Sparkles className="size-[18px]" />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
-          {!isMentorView && <TabsTrigger value="ai-diary" title={t("analytics.tip.aiDiary")}><BookOpen className="size-[18px]" />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
-          {!isMentorView && <TabsTrigger value="ai-mentor" title={t("analytics.tip.aiMentor")}><MessageCircle className="size-[18px]" />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
-          <TabsTrigger value="overview" title={t("analytics.tip.overview")}><LayoutDashboard className="size-[18px]" />{t("analytics.overview")}</TabsTrigger>
-          <TabsTrigger value="confluences" title={t("analytics.tip.confluences")}><Layers className="size-[18px]" />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-0.5">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
-          <TabsTrigger value="missed" title={t("analytics.tip.missed")}><Target className="size-[18px]" />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-0.5">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
-          <TabsTrigger value="discipline" title={t("analytics.tip.discipline")}><ShieldCheck className="size-[18px]" />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
-          <TabsTrigger value="combo" title={t("analytics.tip.combo")}><SlidersHorizontal className="size-[18px]" />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
+          {!isMentorView && <TabsTrigger value="ai" title={t("analytics.tip.ai")}><Sparkles className="size-5" />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
+          {!isMentorView && <TabsTrigger value="ai-diary" title={t("analytics.tip.aiDiary")}><BookOpen className="size-5" />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
+          {!isMentorView && <TabsTrigger value="ai-mentor" title={t("analytics.tip.aiMentor")}><MessageCircle className="size-5" />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>}
+          <TabsTrigger value="overview" title={t("analytics.tip.overview")}><LayoutDashboard className="size-5" />{t("analytics.overview")}</TabsTrigger>
+          <TabsTrigger value="confluences" title={t("analytics.tip.confluences")}><Layers className="size-5" />{t("analytics.confluences")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
+          <TabsTrigger value="missed" title={t("analytics.tip.missed")}><Target className="size-5" />{t("analytics.missed")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
+          <TabsTrigger value="discipline" title={t("analytics.tip.discipline")}><ShieldCheck className="size-5" />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
+          <TabsTrigger value="combo" title={t("analytics.tip.combo")}><SlidersHorizontal className="size-5" />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-0.5 text-violet-300">PRO</Badge>}</TabsTrigger>
         </TabsList>
 
         {!isPro && tab !== "overview" ? (
