@@ -41,6 +41,7 @@ import { useAuthStore, isDemoUser } from "@/store/auth";
 import { computeVerdict, type VerdictDim } from "@/lib/verdict";
 import VerdictHero from "./VerdictHero";
 import ReceiptChips from "./ReceiptChips";
+import LeadsStrip, { type Lead } from "./LeadsStrip";
 import UpsellCard from "./UpsellCard";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
@@ -1169,6 +1170,12 @@ function AnalyticsPageContent() {
   const verdictOn = process.env.NEXT_PUBLIC_VERDICT_HERO !== "0";
   const aplusCount = useMemo(() => (a?.trade_grades ?? []).filter((g) => g.grade === "A+").length, [a]);
   const missedCount = a?.missed_stats?.total_missed ?? 0;
+  const leads: Lead[] = useMemo(() => [
+    { tab: "confluences", Icon: Layers, title: t("analytics.leads.setups"), value: aplusCount > 0 ? `${aplusCount} A+` : "" },
+    { tab: "missed", Icon: Target, title: t("analytics.leads.missed"), value: missedCount > 0 ? String(missedCount) : "" },
+    { tab: "combo", Icon: SlidersHorizontal, title: t("analytics.leads.combo"), value: "" },
+    { tab: "ai-mentor", Icon: MessageCircle, title: t("analytics.leads.aiMentor"), value: "" },
+  ], [t, aplusCount, missedCount]);
 
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
@@ -1231,6 +1238,7 @@ function AnalyticsPageContent() {
             equityCurve={a?.equity_curve ?? null} labelFor={labelFor} fmt={fmt} t={t} />
           <ReceiptChips chips={verdict.chips} labelFor={labelFor} fmt={fmt} t={t}
             onDrill={(dim) => setTab(dimToTab[dim])} />
+          <LeadsStrip header={t("analytics.leads.header")} leads={leads} onOpen={(tab) => setTab(tab as Tab)} />
         </>
       )}
 
