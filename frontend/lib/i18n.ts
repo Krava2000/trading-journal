@@ -935,6 +935,22 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.upsell.body": "Вердикт называет ЧТО. Разборы — сетапы, промахи, дисциплина и ИИ — объясняют ПОЧЕМУ, по твоим сделкам.",
     "analytics.upsell.cta": "Открыть Pro",
 
+    // Tab hover hints (title attr)
+    "analytics.tip.overview": "Ключевые метрики + тепловая карта: когда ты в плюсе",
+    "analytics.tip.confluences": "Авто-оценка A+->C: какие сетапы реально приносят деньги",
+    "analytics.tip.missed": "Вердикт: рано или поздно ты снимаешь отменённые сделки",
+    "analytics.tip.discipline": "Эмоции, правила и сессии — в реальных деньгах",
+    "analytics.tip.combo": "Фильтр: сетап + эмоция + правило + сессия",
+    "analytics.tip.ai": "ИИ читает твою статистику и называет утечку",
+    "analytics.tip.aiDiary": "ИИ разбирает твои записи и находит паттерны",
+    "analytics.tip.aiMentor": "Спроси ИИ про свои сделки — ответ по твоим данным",
+
+    // Tab intro lines (first line in each panel)
+    "analytics.intro.overview": "Общая картина: метрики, инструменты и время твоей торговли.",
+    "analytics.intro.confluences": "Твои комбинации сетапов, авто-оценка A+->C. Сортируй, чтобы найти прибыльные.",
+    "analytics.intro.missed": "Что было бы с отменёнными сделками — рано или поздно ты выходишь.",
+    "analytics.intro.discipline": "Как правила, эмоции и сессии двигают винрейт — в реальных деньгах.",
+
     // Calendar extra
     "calendar.weekdaysSun": "Вс,Пн,Вт,Ср,Чт,Пт,Сб",
     "calendar.resetSize": "Сбросить размер",
@@ -2818,6 +2834,22 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.upsell.title": "Unlock full analysis",
     "analytics.upsell.body": "The verdict names WHAT. The breakdowns — setups, misses, discipline and AI — explain WHY, from your own trades.",
     "analytics.upsell.cta": "Get Pro",
+
+    // Tab hover hints (title attr)
+    "analytics.tip.overview": "Key metrics + heatmap: when you're in profit",
+    "analytics.tip.confluences": "Auto-grades A+->C: which setups actually make money",
+    "analytics.tip.missed": "Verdict: are you cancelling trades too early or too late",
+    "analytics.tip.discipline": "Emotions, rules and sessions — in real dollars",
+    "analytics.tip.combo": "Filter: setup + emotion + rule + session",
+    "analytics.tip.ai": "AI reads your stats and names the leak",
+    "analytics.tip.aiDiary": "AI reads your notes and finds patterns",
+    "analytics.tip.aiMentor": "Ask AI about your trades — answered from your data",
+
+    // Tab intro lines (first line in each panel)
+    "analytics.intro.overview": "The big picture: your metrics, instruments and timing.",
+    "analytics.intro.confluences": "Your setup combos, auto-graded A+->C. Sort to find the profitable ones.",
+    "analytics.intro.missed": "What would've happened to cancelled trades — do you exit too early or too late.",
+    "analytics.intro.discipline": "How rules, emotions and sessions move your win rate — in real dollars.",
 
     // Calendar extra
     "calendar.weekdaysSun": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",

@@ -1239,14 +1239,14 @@ function AnalyticsPageContent() {
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
           <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
             <TabsList variant="line">
-              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5"><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5"><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5"><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              <TabsTrigger value="overview" className="gap-1.5"><LayoutDashboard size={14} />{t("analytics.overview")}</TabsTrigger>
-              <TabsTrigger value="confluences" className="gap-1.5"><Layers size={14} />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-1">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="missed" className="gap-1.5"><Target size={14} />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-1">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="discipline" className="gap-1.5"><ShieldCheck size={14} />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="combo" className="gap-1.5"><SlidersHorizontal size={14} />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5" title={t("analytics.tip.ai")}><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5" title={t("analytics.tip.aiDiary")}><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5" title={t("analytics.tip.aiMentor")}><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
+              <TabsTrigger value="overview" className="gap-1.5" title={t("analytics.tip.overview")}><LayoutDashboard size={14} />{t("analytics.overview")}</TabsTrigger>
+              <TabsTrigger value="confluences" className="gap-1.5" title={t("analytics.tip.confluences")}><Layers size={14} />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-1">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="missed" className="gap-1.5" title={t("analytics.tip.missed")}><Target size={14} />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-1">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="discipline" className="gap-1.5" title={t("analytics.tip.discipline")}><ShieldCheck size={14} />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
+              <TabsTrigger value="combo" className="gap-1.5" title={t("analytics.tip.combo")}><SlidersHorizontal size={14} />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
             </TabsList>
           </div>
           <div className="flex items-center gap-2 flex-wrap md:shrink-0 order-2">
@@ -1273,6 +1273,7 @@ function AnalyticsPageContent() {
         {/* ── OVERVIEW ─────────────────────────────────────────────────────────── */}
         <TabsContent value="overview">
           <div className="space-y-6 pt-4">
+            <p className="text-sm text-muted-foreground mb-3">{t("analytics.intro.overview")}</p>
             <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
               {[
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
@@ -1527,6 +1528,7 @@ function AnalyticsPageContent() {
         {/* ── CONFLUENCES ──────────────────────────────────────────────────────── */}
         <TabsContent value="confluences">
           <div className="space-y-6 pt-4">
+            <p className="text-sm text-muted-foreground mb-3">{t("analytics.intro.confluences")}</p>
             <div className="flex items-center gap-3">
               <span className="text-xs text-muted-foreground ml-auto">{a?.total_trades ?? 0} {t("overview.totalTrades").toLowerCase()}</span>
             </div>
@@ -1724,6 +1726,7 @@ function AnalyticsPageContent() {
 
         {/* ── MISSED TRADES ────────────────────────────────────────────────── */}
         <TabsContent value="missed">
+          <p className="text-sm text-muted-foreground mb-3 pt-4">{t("analytics.intro.missed")}</p>
           <MissedTab
             analytics={analytics}
             accountId={filter.params.accountId}
@@ -1735,6 +1738,7 @@ function AnalyticsPageContent() {
 
         {/* ── DISCIPLINE ────────────────────────────────────────────────────── */}
         <TabsContent value="discipline">
+          <p className="text-sm text-muted-foreground mb-3 pt-4">{t("analytics.intro.discipline")}</p>
           {(() => {
             const d = analytics?.discipline;
             if (!d) return <div className="text-center text-muted-foreground py-16"><p>{t("analytics.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataOverview")}</p></div>;
