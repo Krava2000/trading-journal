@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { ArrowRight, Loader2, Lock, Plus } from "lucide-react";
 
 import BacktestChart from "./_chart";
 import {
@@ -16,7 +16,7 @@ import {
 } from "./_panels";
 
 import PlanGate from "@/components/PlanGate";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Dialog,
@@ -1170,9 +1170,38 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
             </Card>
           )}
           {effectiveReadOnly && (
-            <Card className="p-3 md:col-span-2 flex items-center justify-center text-sm text-muted-foreground">
-              {readOnly ? t("backtest.demoReadOnly") : t("backtest.locked")}
-            </Card>
+            readOnly ? (
+              // Demo user: a loud register CTA sitting exactly where the trade
+              // panel would be — this is where they try (and fail) to place a
+              // trade, so it's the highest-intent spot to prompt sign-up. The
+              // small muted "read-only" line here was easy to miss entirely.
+              <Card className="p-6 md:col-span-2 flex flex-col items-center justify-center gap-3 border-primary/40 bg-primary/5 text-center">
+                <div className="flex size-11 items-center justify-center rounded-full bg-primary/10">
+                  <Lock className="size-5 text-primary" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold">{t("backtest.demoRegisterTitle")}</h3>
+                  <p className="text-sm text-muted-foreground max-w-sm">{t("backtest.demoRegisterBody")}</p>
+                </div>
+                <a href="/register" className={`${buttonVariants({ size: "lg" })} mt-1`}>
+                  {t("backtest.demoRegisterBtn")}
+                  <ArrowRight className="ml-1 size-4" />
+                </a>
+                {/* Returning users who are just poking around the demo need a
+                    way back to their own account — not everyone here is new. */}
+                <p className="text-xs text-muted-foreground">
+                  {t("backtest.demoHaveAccount")}{" "}
+                  <a href="/login" className="font-medium text-primary hover:underline">
+                    {t("demo.signIn")}
+                  </a>
+                </p>
+              </Card>
+            ) : (
+              // Locked (a real user hit game-over): keep the quiet "Reset" hint.
+              <Card className="p-3 md:col-span-2 flex items-center justify-center text-sm text-muted-foreground">
+                {t("backtest.locked")}
+              </Card>
+            )
           )}
         </div>
       )}

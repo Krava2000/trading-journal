@@ -202,6 +202,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <span className="hidden sm:inline">{t("demo.banner")}</span>
             <span className="sm:hidden">DEMO</span>
             <a href="/" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.backHome")}</a>
+            <a href="/login" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.signIn")}</a>
             <a href="/register" className="px-2 sm:px-3 py-0.5 bg-white text-blue-700 rounded-full text-[10px] sm:text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
           </div>
         )}
