@@ -160,6 +160,14 @@ html.light .tabs-scrollbar:hover::-webkit-scrollbar-thumb {
 html.light .tabs-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(71, 85, 105, 0.95);
 }
+.tabs-scrollbar { scroll-snap-type: x proximity; }
+.tabs-scrollbar > * { scroll-snap-align: start; }
+@media (max-width: 767px) {
+  .tabs-scrollbar {
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+}
 
 /* ─── TipTap editor styles ───────────────────────────────────────────────── */
 .tiptap {
