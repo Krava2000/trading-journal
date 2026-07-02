@@ -30,6 +30,7 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
+        cards: "!h-auto grid w-full grid-cols-2 gap-2 !rounded-none !bg-transparent !p-0 sm:grid-cols-3 lg:grid-cols-4",
       },
     },
     defaultVariants: {
@@ -62,6 +63,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        "group-data-[variant=cards]/tabs-list:!h-auto group-data-[variant=cards]/tabs-list:min-h-[64px] group-data-[variant=cards]/tabs-list:!flex-col group-data-[variant=cards]/tabs-list:!items-start group-data-[variant=cards]/tabs-list:!justify-start group-data-[variant=cards]/tabs-list:!px-3.5 group-data-[variant=cards]/tabs-list:!py-3 group-data-[variant=cards]/tabs-list:gap-1.5 group-data-[variant=cards]/tabs-list:rounded-xl group-data-[variant=cards]/tabs-list:border-border/60 group-data-[variant=cards]/tabs-list:bg-card/40 group-data-[variant=cards]/tabs-list:text-foreground/70 group-data-[variant=cards]/tabs-list:hover:border-primary/40 group-data-[variant=cards]/tabs-list:hover:bg-card/70 group-data-[variant=cards]/tabs-list:data-active:!border-primary group-data-[variant=cards]/tabs-list:data-active:!bg-card group-data-[variant=cards]/tabs-list:data-active:text-foreground",
         className
       )}
       {...props}

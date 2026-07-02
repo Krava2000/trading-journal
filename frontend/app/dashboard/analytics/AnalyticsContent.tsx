@@ -38,10 +38,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
 import { useAuthStore, isDemoUser } from "@/store/auth";
-import { computeVerdict, type VerdictDim } from "@/lib/verdict";
-import VerdictHero from "./VerdictHero";
-import ReceiptChips from "./ReceiptChips";
-import LeadsStrip, { type Lead } from "./LeadsStrip";
+import { computeVerdict } from "@/lib/verdict";
 import UpsellCard from "./UpsellCard";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
@@ -1151,31 +1148,10 @@ function AnalyticsPageContent() {
   }, [timeStats, dayNames]);
 
 
-  // ── Verdict band ────────────────────────────────────────────────────────────
-  const emotionLabelsVerdict: Record<string, string> = useMemo(() => ({
-    confident: t("analytics.emo.confident"), calm: t("analytics.emo.calm"), focused: t("analytics.emo.focused"),
-    patient: t("analytics.emo.patient"), impatient: t("analytics.emo.impatient"), frustrated: t("analytics.emo.frustrated"),
-    anxious: t("analytics.emo.anxious"), angry: t("analytics.emo.angry"), greedy: t("analytics.emo.greedy"),
-  }), [t]);
-  const sessionLabelsVerdict: Record<string, string> = useMemo(() => ({
-    night: t("analytics.session.night"), morning: t("analytics.session.morning"),
-    day: t("analytics.session.day"), evening: t("analytics.session.evening"),
-  }), [t]);
-  const labelFor = useCallback((dim: VerdictDim, raw: string): string => {
-    if (dim === "emotion") return emotionLabelsVerdict[raw] || raw;
-    if (dim === "session") return sessionLabelsVerdict[raw] || raw;
-    return raw; // rule + setup are user strings
-  }, [emotionLabelsVerdict, sessionLabelsVerdict]);
+  // ── Verdict (used for leakText) ──────────────────────────────────────────────
   const verdict = useMemo(() => computeVerdict(a), [a]);
-  const verdictOn = process.env.NEXT_PUBLIC_VERDICT_HERO !== "0";
   const aplusCount = useMemo(() => (a?.trade_grades ?? []).filter((g) => g.grade === "A+").length, [a]);
   const missedCount = a?.missed_stats?.total_missed ?? 0;
-  const leads: Lead[] = useMemo(() => [
-    { tab: "confluences", Icon: Layers, title: t("analytics.leads.setups"), value: aplusCount > 0 ? `${aplusCount} A+` : "" },
-    { tab: "missed", Icon: Target, title: t("analytics.leads.missed"), value: missedCount > 0 ? String(missedCount) : "" },
-    { tab: "combo", Icon: SlidersHorizontal, title: t("analytics.leads.combo"), value: "" },
-    { tab: "ai-mentor", Icon: MessageCircle, title: t("analytics.leads.aiMentor"), value: "" },
-  ], [t, aplusCount, missedCount]);
 
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
@@ -1187,9 +1163,6 @@ function AnalyticsPageContent() {
     return negs.length ? fmt(Math.min(...negs)) : null;
   }, [verdict, fmt]);
   const goUpgrade = useCallback(() => router.push("/dashboard/billing"), [router]);
-  const dimToTab: Record<VerdictDim, Tab> = {
-    emotion: "discipline", rule: "discipline", session: "discipline", setup: "confluences",
-  };
 
   const dayFilterFn = useCallback(
     (t: Trade) => tradeLocalParts(t).day === selectedDayIdx,
@@ -1231,48 +1204,32 @@ function AnalyticsPageContent() {
         />
       </div>
 
-      {/* Verdict band */}
-      {verdictOn && !isMentorView && (
-        <>
-          <VerdictHero hero={verdict.hero} totalTrades={a?.total_trades ?? 0}
-            equityCurve={a?.equity_curve ?? null} labelFor={labelFor} fmt={fmt} t={t} />
-          <ReceiptChips chips={verdict.chips} labelFor={labelFor} fmt={fmt} t={t}
-            onDrill={(dim) => setTab(dimToTab[dim])} />
-          <LeadsStrip header={t("analytics.leads.header")} leads={leads} onOpen={(tab) => setTab(tab as Tab)} />
-        </>
-      )}
-
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
-          <div className="tabs-scrollbar w-full md:min-w-0 md:flex-1 overflow-x-auto pb-1.5 order-1">
-            <TabsList variant="line">
-              {!isMentorView && <TabsTrigger value="ai" className="gap-1.5" title={t("analytics.tip.ai")}><Sparkles size={14} />{t("analytics.ai")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-diary" className="gap-1.5" title={t("analytics.tip.aiDiary")}><BookOpen size={14} />{t("analytics.aiDiary")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              {!isMentorView && <TabsTrigger value="ai-mentor" className="gap-1.5" title={t("analytics.tip.aiMentor")}><MessageCircle size={14} />{t("analytics.aiMentor")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>}
-              <TabsTrigger value="overview" className="gap-1.5" title={t("analytics.tip.overview")}><LayoutDashboard size={14} />{t("analytics.overview")}</TabsTrigger>
-              <TabsTrigger value="confluences" className="gap-1.5" title={t("analytics.tip.confluences")}><Layers size={14} />{t("analytics.confluences")}{aplusCount > 0 && <Badge variant="secondary" className="ml-1">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="missed" className="gap-1.5" title={t("analytics.tip.missed")}><Target size={14} />{t("analytics.missed")}{missedCount > 0 && <Badge variant="secondary" className="ml-1">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="discipline" className="gap-1.5" title={t("analytics.tip.discipline")}><ShieldCheck size={14} />{t("analytics.discipline")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-              <TabsTrigger value="combo" className="gap-1.5" title={t("analytics.tip.combo")}><SlidersHorizontal size={14} />{t("analytics.combo")}{!isPro && <Badge variant="secondary" className="ml-1 text-violet-300">PRO</Badge>}</TabsTrigger>
-            </TabsList>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap md:shrink-0 order-2">
-            <SymbolMultiSelect
-              allSymbols={allSymbols}
-              selected={symbolFilter}
-              onChange={setSymbolFilter}
-            />
-            <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
-            <span className="text-muted-foreground">—</span>
-            <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
-            {(fromDate || toDate || symbolFilter.size > 0) && (
-              <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
-                <X size={14} />
-              </Button>
-            )}
-          </div>
+        {/* Filters */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <SymbolMultiSelect allSymbols={allSymbols} selected={symbolFilter} onChange={setSymbolFilter} />
+          <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
+          <span className="text-muted-foreground">—</span>
+          <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
+          {(fromDate || toDate || symbolFilter.size > 0) && (
+            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
+              <X size={14} />
+            </Button>
+          )}
         </div>
+
+        {/* Block tabs */}
+        <TabsList variant="cards">
+          {!isMentorView && <TabsTrigger value="ai" title={t("analytics.tip.ai")}><span className="flex items-center gap-2 text-sm font-medium"><Sparkles className="size-[18px]" />{t("analytics.ai")}</span>{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</TabsTrigger>}
+          {!isMentorView && <TabsTrigger value="ai-diary" title={t("analytics.tip.aiDiary")}><span className="flex items-center gap-2 text-sm font-medium"><BookOpen className="size-[18px]" />{t("analytics.aiDiary")}</span>{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</TabsTrigger>}
+          {!isMentorView && <TabsTrigger value="ai-mentor" title={t("analytics.tip.aiMentor")}><span className="flex items-center gap-2 text-sm font-medium"><MessageCircle className="size-[18px]" />{t("analytics.aiMentor")}</span>{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</TabsTrigger>}
+          <TabsTrigger value="overview" title={t("analytics.tip.overview")}><span className="flex items-center gap-2 text-sm font-medium"><LayoutDashboard className="size-[18px]" />{t("analytics.overview")}</span></TabsTrigger>
+          <TabsTrigger value="confluences" title={t("analytics.tip.confluences")}><span className="flex items-center gap-2 text-sm font-medium"><Layers className="size-[18px]" />{t("analytics.confluences")}</span><span className="flex gap-1">{aplusCount > 0 && <Badge variant="secondary">{aplusCount} A+</Badge>}{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</span></TabsTrigger>
+          <TabsTrigger value="missed" title={t("analytics.tip.missed")}><span className="flex items-center gap-2 text-sm font-medium"><Target className="size-[18px]" />{t("analytics.missed")}</span><span className="flex gap-1">{missedCount > 0 && <Badge variant="secondary">{missedCount}</Badge>}{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</span></TabsTrigger>
+          <TabsTrigger value="discipline" title={t("analytics.tip.discipline")}><span className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="size-[18px]" />{t("analytics.discipline")}</span>{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</TabsTrigger>
+          <TabsTrigger value="combo" title={t("analytics.tip.combo")}><span className="flex items-center gap-2 text-sm font-medium"><SlidersHorizontal className="size-[18px]" />{t("analytics.combo")}</span>{!isPro && <Badge variant="secondary" className="text-violet-300">PRO</Badge>}</TabsTrigger>
+        </TabsList>
 
         {!isPro && tab !== "overview" ? (
           <div className="pt-4"><UpsellCard leakText={leakText} onUpgrade={goUpgrade} t={t} /></div>
