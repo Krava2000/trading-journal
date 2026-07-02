@@ -942,7 +942,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Tab hover hints (title attr)
     "analytics.tip.overview": "Ключевые метрики + тепловая карта: когда ты в плюсе",
-    "analytics.tip.confluences": "Авто-оценка A+->C: какие сетапы реально приносят деньги",
+    "analytics.tip.confluences": "Авто-оценка A+→C: какие сетапы реально приносят деньги",
     "analytics.tip.missed": "Вердикт: рано или поздно ты снимаешь отменённые сделки",
     "analytics.tip.discipline": "Эмоции, правила и сессии — в реальных деньгах",
     "analytics.tip.combo": "Фильтр: сетап + эмоция + правило + сессия",
@@ -952,7 +952,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Tab intro lines (first line in each panel)
     "analytics.intro.overview": "Общая картина: метрики, инструменты и время твоей торговли.",
-    "analytics.intro.confluences": "Твои комбинации сетапов, авто-оценка A+->C. Сортируй, чтобы найти прибыльные.",
+    "analytics.intro.confluences": "Твои комбинации сетапов, авто-оценка A+→C. Сортируй, чтобы найти прибыльные.",
     "analytics.intro.missed": "Что было бы с отменёнными сделками — рано или поздно ты выходишь.",
     "analytics.intro.discipline": "Как правила, эмоции и сессии двигают винрейт — в реальных деньгах.",
 
@@ -2847,7 +2847,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Tab hover hints (title attr)
     "analytics.tip.overview": "Key metrics + heatmap: when you're in profit",
-    "analytics.tip.confluences": "Auto-grades A+->C: which setups actually make money",
+    "analytics.tip.confluences": "Auto-grades A+→C: which setups actually make money",
     "analytics.tip.missed": "Verdict: are you cancelling trades too early or too late",
     "analytics.tip.discipline": "Emotions, rules and sessions — in real dollars",
     "analytics.tip.combo": "Filter: setup + emotion + rule + session",
@@ -2857,7 +2857,7 @@ export const translations: Record<Lang, Record<string, string>> = {
 
     // Tab intro lines (first line in each panel)
     "analytics.intro.overview": "The big picture: your metrics, instruments and timing.",
-    "analytics.intro.confluences": "Your setup combos, auto-graded A+->C. Sort to find the profitable ones.",
+    "analytics.intro.confluences": "Your setup combos, auto-graded A+→C. Sort to find the profitable ones.",
     "analytics.intro.missed": "What would've happened to cancelled trades — do you exit too early or too late.",
     "analytics.intro.discipline": "How rules, emotions and sessions move your win rate — in real dollars.",
 

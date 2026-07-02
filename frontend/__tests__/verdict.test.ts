@@ -74,6 +74,13 @@ describe("computeVerdict", () => {
     expect(setup?.best.pnl).toBe(9000);
   });
 
+  it("does not surface a lone all-negative dimension as a positive 'best' claim", () => {
+    const a = build({ discipline: { ...emptyDisc(), by_emotion: [emo("frustrated", -50, 8, 30)] } });
+    const { hero, chips } = computeVerdict(a);
+    expect(chips.some((c) => c.dim === "emotion")).toBe(false);
+    expect(hero).toBeNull();
+  });
+
   it("ranks the largest-impact dim first and dedupes to one chip per dim, max 3", () => {
     const rules: RuleStat[] = [
       { rule_id: 1, rule_name: "R", rule_color: "#fff",
