@@ -38,11 +38,14 @@ import { DatePicker } from "@/components/ui/date-picker";
 
 import { useLangStore } from "@/store/lang";
 import { useAuthStore, isDemoUser } from "@/store/auth";
-import { computeVerdict } from "@/lib/verdict";
 import UpsellCard from "./UpsellCard";
 
 type Tab = "overview" | "confluences" | "missed" | "streaks" | "time" | "discipline" | "combo" | "ai-diary" | "ai" | "ai-mentor";
-const TAB_VALUES: Tab[] = ["overview","confluences","missed","streaks","time","discipline","combo","ai","ai-diary","ai-mentor"];
+// Tabs that actually render a trigger + panel. "streaks"/"time" were long ago
+// folded into overview and have neither, so they must NOT be accepted from ?tab=.
+// AI tabs are hidden in mentor view.
+const BASE_TABS: Tab[] = ["overview", "confluences", "missed", "discipline", "combo"];
+const AI_TABS: Tab[] = ["ai", "ai-diary", "ai-mentor"];
 type SortDir = "asc" | "desc";
 
 function _pnl(t: Trade): number {
@@ -1086,7 +1089,8 @@ function AnalyticsPageContent() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab") as Tab | null;
-  const [tab, setTabState] = useState<Tab>(() => (urlTab && TAB_VALUES.includes(urlTab) ? urlTab : "overview"));
+  const validTabs: Tab[] = isMentorView ? BASE_TABS : [...BASE_TABS, ...AI_TABS];
+  const [tab, setTabState] = useState<Tab>(() => (urlTab && validTabs.includes(urlTab) ? urlTab : "overview"));
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     const params = new URLSearchParams(Array.from(searchParams.entries()));
@@ -1148,18 +1152,23 @@ function AnalyticsPageContent() {
   }, [timeStats, dayNames]);
 
 
-  // ── Verdict (used for leakText) ──────────────────────────────────────────────
-  const verdict = useMemo(() => computeVerdict(a), [a]);
-
   // ── Access gate ─────────────────────────────────────────────────────────────
   const { data: sub } = useMySubscription();
   const isPro = ["pro", "gold", "max"].includes(sub?.plan ?? "free") || isMentorView;
+  // Biggest single loss (magnitude) across emotion/session/rule/grade — the number
+  // the upsell CTA anchors on. Only free users see it; min 5 trades so it's a real
+  // pattern, not a one-off. Shown with the same currency convention as the rest of
+  // the page (see note in useCurrency about the page-wide native-vs-base assumption).
   const leakText = useMemo(() => {
-    const negs = verdict.chips
-      .map((c) => (c.worst && c.worst.pnl < 0 ? c.worst.pnl : c.best.pnl))
-      .filter((n) => n < 0);
-    return negs.length ? fmt(Math.min(...negs)) : null;
-  }, [verdict, fmt]);
+    if (isPro || !a) return null;
+    const MIN = 5;
+    const losses: number[] = [];
+    for (const e of a.discipline?.by_emotion ?? []) if (e.total_pnl < 0 && e.count >= MIN) losses.push(e.total_pnl);
+    for (const s of a.discipline?.by_session ?? []) if (s.total_pnl < 0 && s.count >= MIN) losses.push(s.total_pnl);
+    for (const r of a.discipline?.by_rule ?? []) if (r.broken.pnl < 0 && r.broken.count >= MIN) losses.push(r.broken.pnl);
+    for (const g of a.trade_grades ?? []) if (g.total_pnl < 0 && g.count >= MIN) losses.push(g.total_pnl);
+    return losses.length ? fmt(Math.abs(Math.min(...losses))) : null;
+  }, [a, fmt, isPro]);
   const goUpgrade = useCallback(() => router.push("/dashboard/billing"), [router]);
 
   const dayFilterFn = useCallback(
