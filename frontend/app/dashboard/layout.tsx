@@ -131,7 +131,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Group 2: Tools (spacing gap, no label)
   const toolItems = [
-    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: NavAnalytics, infoKey: "navInfo.analytics", requiredPlan: "pro" as const, sparkle: true },
+    // No requiredPlan: the analytics page self-gates per tab (Overview is free;
+    // other tabs show the upsell), so the nav must stay reachable for free users.
+    { href: "/dashboard/analytics", label: t("nav.analytics"), icon: NavAnalytics, infoKey: "navInfo.analytics", sparkle: true },
     { href: "/dashboard/backtest", label: t("nav.backtest"), icon: NavBacktest, infoKey: "navInfo.backtest", requiredPlan: "pro" as const },
     { href: "/dashboard/calculator", label: t("nav.calculator"), icon: NavCalc, infoKey: "navInfo.calculator" },
     { href: "/dashboard/economic-calendar", label: t("nav.economicCalendar"), icon: NavCalendarNews },
