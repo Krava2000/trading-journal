@@ -915,9 +915,20 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.accountShort": "Счёт",
 
     // Upsell card (free users in paid analytics tabs)
-    "analytics.upsell.titleLeak": "Открыть полный анализ — вернуть {leak}/мес",
-    "analytics.upsell.title": "Открыть полный анализ",
-    "analytics.upsell.body": "Вердикт называет ЧТО. Разборы — сетапы, промахи, дисциплина и ИИ — объясняют ПОЧЕМУ, по твоим сделкам.",
+    "analytics.upsell.confluences.title": "Какие сетапы приносят деньги",
+    "analytics.upsell.confluences.body": "Автооценка твоих комбинаций A+/C — видно, что работает, а что сливает счёт.",
+    "analytics.upsell.missed.title": "Рано снимаешь сделки или поздно?",
+    "analytics.upsell.missed.body": "Разбор отменённых сделок: сработали бы они — и не режешь ли ты прибыль.",
+    "analytics.upsell.discipline.title": "Что сливает твой счёт",
+    "analytics.upsell.discipline.body": "Как эмоции, правила и сессии влияют на результат — в реальных деньгах.",
+    "analytics.upsell.combo.title": "Найди свои лучшие сценарии",
+    "analytics.upsell.combo.body": "Фильтруй сделки по сетапу, эмоции, правилу и сессии — и находи, что приносит прибыль.",
+    "analytics.upsell.ai.title": "ИИ найдёт твою утечку",
+    "analytics.upsell.ai.body": "ИИ разбирает твою статистику и говорит, что работает, а что сливает счёт.",
+    "analytics.upsell.ai-diary.title": "ИИ-разбор твоего дневника",
+    "analytics.upsell.ai-diary.body": "ИИ читает твои записи и находит паттерны, которые мешают торговать в плюс.",
+    "analytics.upsell.ai-mentor.title": "Спроси ИИ про свои сделки",
+    "analytics.upsell.ai-mentor.body": "Задай вопрос о своей торговле — ИИ ответит по твоим сделкам, записям и правилам.",
     "analytics.upsell.cta": "Открыть Pro",
 
     // Tab hover hints (title attr)
@@ -2800,9 +2811,20 @@ export const translations: Record<Lang, Record<string, string>> = {
     "analytics.accountShort": "Account",
 
     // Upsell card (free users in paid analytics tabs)
-    "analytics.upsell.titleLeak": "Unlock full analysis — win back {leak}/mo",
-    "analytics.upsell.title": "Unlock full analysis",
-    "analytics.upsell.body": "The verdict names WHAT. The breakdowns — setups, misses, discipline and AI — explain WHY, from your own trades.",
+    "analytics.upsell.confluences.title": "Which setups make money",
+    "analytics.upsell.confluences.body": "Auto-grades your setup combos A+/C — see what works and what drains the account.",
+    "analytics.upsell.missed.title": "Cutting trades too early or too late?",
+    "analytics.upsell.missed.body": "A breakdown of your cancelled trades: would they have worked — and are you cutting winners short.",
+    "analytics.upsell.discipline.title": "What's draining your account",
+    "analytics.upsell.discipline.body": "How emotions, rules and sessions move your P&L — in real dollars.",
+    "analytics.upsell.combo.title": "Find your best scenarios",
+    "analytics.upsell.combo.body": "Filter trades by setup, emotion, rule and session — and find what actually pays.",
+    "analytics.upsell.ai.title": "AI finds your leak",
+    "analytics.upsell.ai.body": "AI reads your stats and tells you what works and what's bleeding money.",
+    "analytics.upsell.ai-diary.title": "AI reads your journal",
+    "analytics.upsell.ai-diary.body": "AI reads your notes and surfaces the patterns holding you back.",
+    "analytics.upsell.ai-mentor.title": "Ask AI about your trades",
+    "analytics.upsell.ai-mentor.body": "Ask anything about your trading — answered from your own trades, notes and rules.",
     "analytics.upsell.cta": "Get Pro",
 
     // Tab hover hints (title attr)

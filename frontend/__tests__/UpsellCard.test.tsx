@@ -2,11 +2,12 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import UpsellCard from "@/app/dashboard/analytics/UpsellCard";
 
-it("shows the leak-anchored title and fires onUpgrade", () => {
+it("renders the per-tab title/body for the active tab and fires onUpgrade", () => {
   const onUpgrade = jest.fn();
-  render(<UpsellCard leakText="-$3,100" onUpgrade={onUpgrade}
-    t={(k, p) => (k === "analytics.upsell.titleLeak" ? `win back ${p!.leak}/mo` : k)} />);
-  expect(screen.getByText("win back -$3,100/mo")).toBeInTheDocument();
+  // mock t echoes the key so we can assert the per-tab keys are used
+  render(<UpsellCard tab="missed" onUpgrade={onUpgrade} t={(k) => k} />);
+  expect(screen.getByText("analytics.upsell.missed.title")).toBeInTheDocument();
+  expect(screen.getByText("analytics.upsell.missed.body")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button"));
   expect(onUpgrade).toHaveBeenCalled();
 });
