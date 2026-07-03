@@ -79,3 +79,23 @@ export const IMPACT_COLOR: Record<EconomicEvent["impact"], string> = {
   low: "#eab308",
   holiday: "#6b7280",
 };
+
+/** Bucket events into tz-local day keys ("yyyy-MM-dd" → events sorted by time
+ *  ascending). Days without events get no key. Used by the trade calendar's
+ *  high-impact news markers. */
+export function bucketEventsByDay(
+  events: EconomicEvent[],
+  tz: string,
+): Map<string, EconomicEvent[]> {
+  const m = new Map<string, EconomicEvent[]>();
+  for (const e of events) {
+    const k = tzDayKey(e.event_time_utc, tz);
+    const bucket = m.get(k);
+    if (bucket) bucket.push(e);
+    else m.set(k, [e]);
+  }
+  for (const bucket of m.values()) {
+    bucket.sort((a, b) => a.event_time_utc.localeCompare(b.event_time_utc));
+  }
+  return m;
+}

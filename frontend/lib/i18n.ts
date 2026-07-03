@@ -953,6 +953,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "calendar.resizeHandle": "Изменить размер",
     "calendar.dragToResize": "Потяни чтобы изменить размер",
     "calendar.dragToReorder": "Перетащи для перестановки",
+    "calendar.newsHighImpact": "Новости с высоким влиянием",
+    "calendar.newsMore": "+{n} ещё",
 
     // TradeModal
     "modal.editTrade": "Редактировать сделку",
@@ -2854,6 +2856,8 @@ export const translations: Record<Lang, Record<string, string>> = {
     "calendar.resizeHandle": "Resize",
     "calendar.dragToResize": "Drag to resize",
     "calendar.dragToReorder": "Drag to reorder",
+    "calendar.newsHighImpact": "High-impact news",
+    "calendar.newsMore": "+{n} more",
 
     // TradeModal
     "modal.editTrade": "Edit trade",

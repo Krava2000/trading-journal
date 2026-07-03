@@ -4,15 +4,18 @@ import { Trade, Account } from "@/lib/types";
 import { tradePnL } from "@/lib/pnl";
 import {
   format, startOfMonth, endOfMonth, startOfWeek, endOfWeek,
-  eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths,
+  eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, addDays,
 } from "date-fns";
 import { ru, enUS } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Lock } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Megaphone } from "lucide-react";
 import { fmtTradeTime } from "@/lib/tradeTime";
 import { fmtPrice, fmtQty } from "@/lib/utils";
 import TradeModal from "@/components/TradeModal";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
+import { useEconomicEvents } from "@/lib/queries";
+import { bucketEventsByDay, tzTime } from "@/lib/economicCalendar";
+import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { PnLBadge } from "@/components/PnLBadge";
 import { useLangStore } from "@/store/lang";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -131,6 +134,32 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
     return eachDayOfInterval({ start, end });
   }, [currentMonth]);
 
+  // High-impact economic news for the visible grid — a small red marker in the
+  // day cells. The fetch window is padded ±1 day: grid bounds are browser-local
+  // midnights while bucketing is account-tz, so an event within a few hours of
+  // midnight could otherwise fall outside the window. 42+3 days stays well
+  // under the endpoint's 70-day cap. Errors or an empty table ⇒ no icons.
+  const { data: newsEvents = [] } = useEconomicEvents({
+    from: addDays(days[0], -1).toISOString(),
+    to: addDays(days[days.length - 1], 2).toISOString(),
+    impact: "high",
+  });
+
+  // Same default-tz rule as the economic-calendar page: first account with a
+  // timezone, else the browser zone. Used for day bucketing and tooltip times.
+  const newsTz = useMemo(
+    () =>
+      accounts.find((a) => a.timezone)?.timezone ||
+      Intl.DateTimeFormat().resolvedOptions().timeZone ||
+      "UTC",
+    [accounts],
+  );
+
+  const newsByDay = useMemo(
+    () => bucketEventsByDay(newsEvents, newsTz),
+    [newsEvents, newsTz],
+  );
+
   // Недельная статистика
   const weeks = useMemo(() => {
     const result: { days: Date[]; pnl: number; tradingDays: number }[] = [];
@@ -195,13 +224,17 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
               ))}
             </div>
 
-            {/* Days grid */}
+            {/* Days grid. Local TooltipProvider: the layout-level one has
+                delay=0, which makes the news tooltips flicker while sweeping
+                the mouse across cells — 120ms matches TradeModal. */}
+            <TooltipProvider delay={120}>
             <div className="grid grid-cols-7">
               {days.map((day, idx) => {
                 const inMonth = isSameMonth(day, currentMonth);
                 const stats = getDayStats(day);
                 const isToday = isSameDay(day, new Date());
                 const hasTrades = stats.tradeCount > 0;
+                const dayNews = inMonth ? newsByDay.get(format(day, "yyyy-MM-dd")) : undefined;
 
                 let bg = "";
                 if (inMonth && hasTrades) {
@@ -245,10 +278,37 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
                         </div>
                       </div>
                     )}
+
+                    {/* High-impact news marker. No stopPropagation: a click
+                        must bubble to the cell and open the day dialog. */}
+                    {dayNews && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          aria-label={t("calendar.newsHighImpact")}
+                          className="absolute bottom-0.5 right-0.5 sm:bottom-1 sm:right-1 text-red-500"
+                        >
+                          <Megaphone size={11} />
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="flex-col items-start gap-0.5">
+                          <span className="font-semibold">{t("calendar.newsHighImpact")}</span>
+                          {dayNews.slice(0, 8).map((e) => (
+                            <span key={e.id} className="tabular-nums">
+                              {tzTime(e.event_time_utc, newsTz)} · {e.currency} · {e.title}
+                            </span>
+                          ))}
+                          {dayNews.length > 8 && (
+                            <span className="opacity-70">
+                              {t("calendar.newsMore", { n: dayNews.length - 8 })}
+                            </span>
+                          )}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                   </div>
                 );
               })}
             </div>
+            </TooltipProvider>
           </div>
 
           {/* Weekly stats sidebar */}
