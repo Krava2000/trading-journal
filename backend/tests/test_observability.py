@@ -117,3 +117,40 @@ def test_set_sentry_user_does_not_send_username():
     sig = inspect.signature(set_sentry_user)
     assert list(sig.parameters.keys()) == ["user_id"], \
         "set_sentry_user must accept only user_id — username is PII"
+
+
+def test_before_send_scrubs_secrets_in_exception_frame_vars():
+    """Decrypted broker creds can sit in an exception frame's locals (e.g.
+    python-binance Client(api_secret=...) on the stack). Frame vars must be
+    scrubbed — the SDK's built-in scrubber misses api_secret."""
+    event = {
+        "exception": {"values": [{"stacktrace": {"frames": [
+            {"vars": {
+                "api_secret": "PLAINTEXT-SECRET",
+                "binance_api_secret": "PLAINTEXT-2",
+                "api_key": "PLAINTEXT-KEY",
+                "symbol": "BTCUSDT",  # harmless — must survive
+            }},
+        ]}}]},
+    }
+    out = _before_send(event, {})
+    fv = out["exception"]["values"][0]["stacktrace"]["frames"][0]["vars"]
+    assert fv["api_secret"] == "[Filtered]"
+    assert fv["binance_api_secret"] == "[Filtered]"
+    assert fv["api_key"] == "[Filtered]"
+    assert fv["symbol"] == "BTCUSDT"
+
+
+def test_before_send_scrubs_secrets_in_thread_frame_vars():
+    """attach_stacktrace on ERROR log events puts frames under `threads`."""
+    event = {
+        "threads": {"values": [{"stacktrace": {"frames": [
+            {"vars": {"password": "p", "mt5_password": "m", "access_token": "t", "ok": "keep"}},
+        ]}}]},
+    }
+    out = _before_send(event, {})
+    fv = out["threads"]["values"][0]["stacktrace"]["frames"][0]["vars"]
+    assert fv["password"] == "[Filtered]"
+    assert fv["mt5_password"] == "[Filtered]"
+    assert fv["access_token"] == "[Filtered]"
+    assert fv["ok"] == "keep"

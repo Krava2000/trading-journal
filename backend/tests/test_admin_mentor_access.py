@@ -141,3 +141,43 @@ def test_two_admins_view_independently():
     # both admins view the SAME user X — both correctly get X's data, no bleed
     assert {t["symbol"] for t in a1.get(f"/api/trades/?student_id={sx_id}").json()["items"]} == {"EURUSD"}
     assert {t["symbol"] for t in a2.get(f"/api/trades/?student_id={sx_id}").json()["items"]} == {"EURUSD"}
+
+
+def test_admin_cannot_edit_trade_via_student_id():
+    """Regression: PATCH /trades/{id} must scope ownership via get_current_user,
+    NOT the ?student_id= effective user. Previously the write path resolved
+    get_all_user_account_ids (→ get_effective_user), letting a mentor/admin
+    overwrite another user's trade — a read-only-invariant violation."""
+    trader, trader_id = _actor("trader", "trader@test.com")
+    admin, _ = _actor("admin", "admin@test.com", "admin1234", is_admin=True)
+
+    acc = trader.post("/api/accounts/", json=ACCOUNT_PAYLOAD).json()
+    tid = trader.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": acc["id"]}).json()["id"]
+
+    # Admin (viewing the trader) tries to overwrite the trader's trade.
+    r = admin.patch(
+        f"/api/trades/{tid}?student_id={trader_id}",
+        json={"profit_loss": 999999.0, "symbol": "HACKED"},
+    )
+    assert r.status_code == 404, r.text
+
+    # The trader's trade is untouched.
+    got = trader.get(f"/api/trades/{tid}").json()
+    assert got["symbol"] == "EURUSD"
+    assert got["profit_loss"] == 50.0
+
+
+def test_admin_cannot_delete_trade_via_student_id():
+    """DELETE /trades/{id} must not honor ?student_id= — mentor/admin view is
+    read-only, so the student's trade (and its image files) must survive."""
+    trader, trader_id = _actor("trader", "trader@test.com")
+    admin, _ = _actor("admin", "admin@test.com", "admin1234", is_admin=True)
+
+    acc = trader.post("/api/accounts/", json=ACCOUNT_PAYLOAD).json()
+    tid = trader.post("/api/trades/", json={**TRADE_PAYLOAD, "account_id": acc["id"]}).json()["id"]
+
+    r = admin.delete(f"/api/trades/{tid}?student_id={trader_id}")
+    assert r.status_code == 404, r.text
+
+    # Still there for the owner.
+    assert trader.get(f"/api/trades/{tid}").status_code == 200

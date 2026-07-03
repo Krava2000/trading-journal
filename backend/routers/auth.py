@@ -301,6 +301,12 @@ GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
 
+def _google_email_verified(idinfo: dict) -> bool:
+    """Google returns ``email_verified`` as a JSON bool; some flows stringify it."""
+    v = idinfo.get("email_verified")
+    return v is True or str(v).lower() == "true"
+
+
 def _upsert_google_user(db: Session, idinfo: dict, ref_code: Optional[str], request: Request) -> tuple[User, bool]:
     """Find-or-create a user from a VERIFIED Google id_token payload.
 
@@ -311,6 +317,15 @@ def _upsert_google_user(db: Session, idinfo: dict, ref_code: Optional[str], requ
     email = idinfo.get("email")
     if not email:
         raise HTTPException(status_code=400, detail="Email not provided by Google")
+
+    # verify_oauth2_token validates signature/iss/aud but NOT ownership of the
+    # address — that is what email_verified is for. Some Google Workspace /
+    # hosted-domain identities can present a token asserting an arbitrary email
+    # with email_verified=false; without this gate such a token would find-or-
+    # create (and log in as) a pre-existing password account with that email —
+    # account takeover / pre-emption. Require a Google-verified address.
+    if not _google_email_verified(idinfo):
+        raise HTTPException(status_code=403, detail="Google account email is not verified")
 
     user = db.query(User).filter(User.email == email).first()
     ref_consumed = False

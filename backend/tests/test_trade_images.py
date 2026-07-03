@@ -122,3 +122,19 @@ def test_partial_room_allows_only_remaining(client, auth_headers, account):
     # Exactly 1 more fits.
     r = client.post(f"/api/trades/{tid}/images", files=[_img_part("b0.png")], headers=auth_headers)
     assert r.status_code == 200, r.text
+
+
+def test_oversize_image_rejected(client, auth_headers, account, monkeypatch):
+    """An upload over the size cap is rejected with 400 — and the guard fires
+    from file.size before the whole body is pulled into memory."""
+    from backend.config import settings as cfg
+    monkeypatch.setattr(cfg, "MAX_UPLOAD_SIZE_MB", 1)
+    tid = _make_trade(client, auth_headers, account)
+    big = b"\x89PNG\r\n" + b"0" * 1_300_000  # ~1.3 MB > 1 MB cap
+    r = client.post(
+        f"/api/trades/{tid}/images",
+        files=[("files", ("big.png", big, "image/png"))],
+        headers=auth_headers,
+    )
+    assert r.status_code == 400
+    assert "too large" in r.json()["detail"].lower()

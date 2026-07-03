@@ -76,6 +76,33 @@ def _is_scrubbed_path(url: str) -> bool:
     return any(path.endswith(p) or p in path for p in _SCRUB_REQUEST_BODY_PATHS)
 
 
+def _scrub_frame_vars(event: dict) -> None:
+    """Mask secret-named locals in exception / thread stack frames.
+
+    Sentry keeps frame-local variables (``include_local_variables`` defaults
+    True). Broker sync code holds DECRYPTED credentials in locals — e.g.
+    python-binance's ``Client.__init__(api_secret=...)`` is on the stack during
+    its constructor ping, and ``password = account.mt5_password`` in mt5_sync —
+    so a raise there would otherwise ship the plaintext secret to Sentry. The
+    SDK's built-in EventScrubber is exact-name and misses ``api_secret``; reuse
+    our substring denylist (covers api_secret / *_api_secret / password /
+    token / …) on every frame's vars. Handles both ``exception`` (captured
+    exceptions) and ``threads`` (attach_stacktrace on log events)."""
+    for container_key in ("exception", "threads"):
+        container = event.get(container_key)
+        if not isinstance(container, dict):
+            continue
+        for value in container.get("values") or []:
+            if not isinstance(value, dict):
+                continue
+            stack = value.get("stacktrace")
+            if not isinstance(stack, dict):
+                continue
+            for frame in stack.get("frames") or []:
+                if isinstance(frame, dict) and isinstance(frame.get("vars"), dict):
+                    frame["vars"] = _scrub(frame["vars"])
+
+
 def _before_send(event: dict, hint: dict) -> Optional[dict]:
     # Drop expected auth-related HTTPExceptions — these are not bugs.
     exc_info = hint.get("exc_info") if hint else None
@@ -108,6 +135,9 @@ def _before_send(event: dict, hint: dict) -> Optional[dict]:
         req["data"] = _scrub(req["data"])
     if isinstance(event.get("extra"), (dict, list)):
         event["extra"] = _scrub(event["extra"])
+
+    # 4. Scrub decrypted secrets that may sit in exception stack-frame locals.
+    _scrub_frame_vars(event)
 
     return event
 

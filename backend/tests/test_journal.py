@@ -175,3 +175,18 @@ class TestJournalIsolation:
         resp = client.get("/api/journal/2026-03-18", headers=auth_headers)
         assert resp.status_code == 200
         assert resp.json()["content"] == "User1 note"
+
+
+def test_journal_oversize_image_rejected(client, auth_headers, monkeypatch):
+    """Journal image upload rejects an oversize file with 400 — guarded from
+    file.size before the whole body is read into memory."""
+    from backend.config import settings as cfg
+    monkeypatch.setattr(cfg, "MAX_UPLOAD_SIZE_MB", 1)
+    big = b"\x89PNG\r\n" + b"0" * 1_300_000  # ~1.3 MB > 1 MB cap
+    r = client.post(
+        "/api/journal/upload-image",
+        files={"file": ("big.png", big, "image/png")},
+        headers=auth_headers,
+    )
+    assert r.status_code == 400
+    assert "too large" in r.json()["detail"].lower()

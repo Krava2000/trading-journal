@@ -346,7 +346,7 @@ def test_google_login_endpoint_starts_ctrader_refresh_thread(client, registered_
 
     # The Google endpoint imports id_token lazily inside the handler, so we
     # patch the verifier at the import path it actually uses.
-    fake_idinfo = {"email": "trader@test.com", "name": "Trader"}
+    fake_idinfo = {"email": "trader@test.com", "name": "Trader", "email_verified": True}
     with patch("google.oauth2.id_token.verify_oauth2_token", return_value=fake_idinfo), \
          patch.object(auth_router, "_refresh_ctrader_tokens_for_user") as mock_refresh, \
          _patch_thread_isolated():
@@ -400,7 +400,7 @@ def test_google_callback_creates_session_and_redirects(client, monkeypatch):
     _config_google(monkeypatch)
     client.cookies.clear()
     client.cookies.set("g_oauth_state", "state123")
-    fake_idinfo = {"email": "gnew@test.com", "name": "G New"}
+    fake_idinfo = {"email": "gnew@test.com", "name": "G New", "email_verified": True}
     with patch("requests.post", return_value=_fake_token_response()), \
          patch("google.oauth2.id_token.verify_oauth2_token", return_value=fake_idinfo), \
          _patch_thread_isolated():
@@ -452,3 +452,45 @@ def test_google_callback_error_param_redirects_to_login(client, monkeypatch):
     assert resp.status_code in (302, 303, 307)
     assert "/login" in resp.headers["location"]
     assert not client.cookies.get("access_token")
+
+
+def test_google_login_rejects_unverified_email(client, monkeypatch):
+    """A Google id_token asserting email_verified=false must be rejected — else a
+    Workspace/hosted-domain token could take over a password account by email."""
+    monkeypatch.setattr(auth_router.settings, "GOOGLE_CLIENT_ID", "fake-google-client")
+    idinfo = {"email": "victim@test.com", "name": "V", "email_verified": False}
+    with patch("google.oauth2.id_token.verify_oauth2_token", return_value=idinfo), \
+         _patch_thread_isolated():
+        resp = client.post("/api/auth/google", json={"credential": "fake-id-token"})
+    assert resp.status_code == 403, resp.text
+    assert not client.cookies.get("access_token")
+    db = TestSession()
+    try:
+        assert db.query(User).filter(User.email == "victim@test.com").first() is None
+    finally:
+        db.close()
+
+
+def test_google_callback_rejects_unverified_email(client, monkeypatch):
+    """Same gate on the redirect callback: an unverified email lands back on
+    /login with no session and no account created."""
+    _config_google(monkeypatch)
+    client.cookies.clear()
+    client.cookies.set("g_oauth_state", "state123")
+    idinfo = {"email": "victim2@test.com", "name": "V2", "email_verified": False}
+    with patch("requests.post", return_value=_fake_token_response()), \
+         patch("google.oauth2.id_token.verify_oauth2_token", return_value=idinfo):
+        resp = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code", "state": "state123"},
+            follow_redirects=False,
+        )
+    assert resp.status_code in (302, 303, 307)
+    assert "/login" in resp.headers["location"]
+    assert "error" in resp.headers["location"]
+    assert not client.cookies.get("access_token")
+    db = TestSession()
+    try:
+        assert db.query(User).filter(User.email == "victim2@test.com").first() is None
+    finally:
+        db.close()

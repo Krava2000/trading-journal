@@ -199,6 +199,10 @@ async def upload_journal_image(
 
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Only images allowed")
+    # Reject oversize uploads before reading the whole part into memory;
+    # the len(data) check stays as a fallback when .size isn't populated.
+    if file.size is not None and file.size > max_bytes:
+        raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
     data = await file.read()
     if len(data) > max_bytes:
         raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")

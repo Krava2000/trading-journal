@@ -82,10 +82,22 @@ def get_all_user_account_ids(
     user: User = Depends(get_effective_user),
     db: Session = Depends(get_db),
 ) -> list[int]:
-    """Every account ID owned by the user, including backtest. Used by
-    single-trade endpoints (GET/PATCH/DELETE /trades/{id}) where the trade
-    row itself names the account, so the global include_backtest filter
-    doesn't apply."""
+    """Every account ID owned by the (possibly mentor-viewed) *effective* user,
+    including backtest. READ-ONLY use: GET /trades/{id} and the list/analytics
+    reads, where resolving the mentor-viewed student is intentional. Mutating
+    endpoints must NOT use this — see get_own_account_ids."""
+    return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
+
+
+def get_own_account_ids(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[int]:
+    """Every account ID owned by the AUTHENTICATED caller — resolved via
+    get_current_user, NEVER get_effective_user. Mutating single-trade
+    endpoints (PATCH/DELETE /trades/{id}) MUST scope by this: using
+    get_all_user_account_ids on a write would let a mentor/admin edit or delete
+    another user's trade via ?student_id= (mentor mode is read-only)."""
     return [a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()]
 
 
@@ -1485,7 +1497,7 @@ def get_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends
     return trade
 
 @router.patch("/{trade_id}", response_model=TradeOut)
-def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
+def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_own_account_ids)):
     check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
@@ -1532,7 +1544,7 @@ def update_trade(trade_id: int, data: TradeUpdate, db: Session = Depends(get_db)
     return trade
 
 @router.delete("/{trade_id}", status_code=204)
-def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_all_user_account_ids)):
+def delete_trade(trade_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user), user_account_ids: list[int] = Depends(get_own_account_ids)):
     check_not_demo(user)
     trade = db.query(Trade).filter(Trade.id == trade_id, Trade.account_id.in_(user_account_ids)).first()
     if not trade:
@@ -4216,6 +4228,11 @@ def upload_trade_images(
     for file in files:
         if not file.content_type or not file.content_type.startswith("image/"):
             raise HTTPException(status_code=400, detail=f"Only images allowed, got {file.content_type}")
+        # Reject oversize uploads BEFORE pulling the whole (disk-spooled) part
+        # into memory. Starlette populates .size from the parsed multipart part;
+        # the len(data) check stays as a fallback if .size is unavailable.
+        if file.size is not None and file.size > max_bytes:
+            raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
         data = file.file.read()
         if len(data) > max_bytes:
             raise HTTPException(status_code=400, detail=f"File too large (max {settings.MAX_UPLOAD_SIZE_MB}MB)")
