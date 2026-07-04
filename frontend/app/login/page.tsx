@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -13,12 +13,22 @@ import Logo from "@/components/Logo";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 
 export default function LoginPage() {
+  // useSearchParams требует Suspense boundary для prerender-стадии Next.js build.
+  return (
+    <Suspense fallback={null}>
+      <LoginPageInner />
+    </Suspense>
+  );
+}
+
+function LoginPageInner() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((s) => s.login);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const t = useT();
 
   async function handleSubmit(e: React.FormEvent) {
@@ -27,7 +37,11 @@ export default function LoginPage() {
     setError("");
     try {
       await login(username, password);
-      router.push("/dashboard");
+      // Возврат на страницу, с которой proxy.ts отправил на логин
+      // (/login?next=/dashboard/support). Только внутренние пути: одиночный
+      // ведущий слэш, иначе next=//evil.com стал бы open redirect.
+      const next = searchParams.get("next");
+      router.push(next && /^\/(?![/\\])/.test(next) ? next : "/dashboard");
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       setError(status === 429 ? t("auth.tooManyAttempts") : t("auth.loginError"));

@@ -9,6 +9,9 @@ from .database import get_db
 from .models import User
 from .config import settings
 
+# Lockstep with frontend/proxy.ts AUTH_COOKIE — the Next middleware treats the
+# presence of this cookie as "logged in" for its /dashboard|/admin gate, so a
+# rename here silently 301-bounces every logged-in user off the app.
 COOKIE_NAME = "access_token"
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)

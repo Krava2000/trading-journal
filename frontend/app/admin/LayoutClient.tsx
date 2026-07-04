@@ -1,0 +1,107 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter, usePathname } from "next/navigation";
+import Link from "next/link";
+import { useAuthStore } from "@/store/auth";
+import { useThemeStore } from "@/store/theme";
+import { useMentorStore } from "@/store/mentor";
+import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive, Menu, X, Handshake } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+const NAV = [
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/tickets", label: "Tickets", icon: MessageCircle },
+  { href: "/admin/crypto", label: "Crypto Payments", icon: Wallet },
+  { href: "/admin/payouts", label: "Partner Payouts", icon: Handshake },
+  { href: "/admin/feature-requests", label: "Feature Requests", icon: Lightbulb },
+  { href: "/admin/storage", label: "Storage", icon: HardDrive },
+];
+
+export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {
+  const { user, fetchMe } = useAuthStore();
+  const { theme } = useThemeStore();
+  const router = useRouter();
+  const pathname = usePathname();
+  const clearViewing = useMentorStore((s) => s.clearViewing);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // An admin landing in the admin section always ends any "View data" session,
+  // so admin pages never run with a lingering student_id if the admin navigated
+  // here (URL / Back to Dashboard) instead of using the banner's exit button.
+  // Gated on is_admin so a non-admin who transiently hits /admin (and is bounced
+  // to /dashboard below) keeps their own mentor viewing session intact.
+  useEffect(() => { if (user?.is_admin) clearViewing(); }, [clearViewing, user?.is_admin]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.classList.toggle("light", theme === "light");
+  }, [theme]);
+
+  useEffect(() => { fetchMe(); }, []);
+
+  useEffect(() => {
+    if (user && !user.is_admin) router.push("/dashboard");
+  }, [user, router]);
+
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  if (!user || !user.is_admin) return null;
+
+  return (
+    <div className="flex h-screen overflow-hidden">
+      {/* Mobile overlay */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} />
+      )}
+      <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen
+        fixed md:static inset-y-0 left-0 z-[70] transition-transform duration-200
+        ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
+      `}>
+        <div className="p-5 border-b border-sidebar-border flex items-center justify-between">
+          <div>
+            <h1 className="font-bold text-lg text-sidebar-foreground flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-red-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold shrink-0">A</div>
+              Admin Panel
+            </h1>
+            <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>
+          </div>
+          <button className="md:hidden text-sidebar-foreground/60" onClick={() => setMobileOpen(false)}>
+            <X size={20} />
+          </button>
+        </div>
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+          {NAV.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
+            return (
+              <Link key={href} href={href}
+                className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                  active ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                    : "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                }`}>
+                <Icon size={16} /> {label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="p-3">
+          <Link href="/dashboard">
+            <Button variant="ghost" className="w-full justify-start gap-3 text-sidebar-foreground/60">
+              <ArrowLeft size={16} /> Back to Dashboard
+            </Button>
+          </Link>
+        </div>
+      </aside>
+      <main className="flex-1 overflow-auto">
+        {/* Mobile top bar */}
+        <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
+          <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
+            <Menu size={20} />
+          </button>
+          <span className="font-semibold text-sm">Admin Panel</span>
+        </div>
+        {children}
+      </main>
+    </div>
+  );
+}
