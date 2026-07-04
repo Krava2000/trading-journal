@@ -13,9 +13,18 @@ export default function robots(): MetadataRoute.Robots {
         // tokenised URL. /demo is a POST-and-redirect bootstrap page.
         // Each of these pages also sets `robots: { index: false }` in a
         // layout as a belt-and-suspenders (see the *_layout.tsx files).
+        //
+        // NOTE: /dashboard and /admin are intentionally NOT disallowed here.
+        // They now 307-redirect to "/" for logged-out visitors (see proxy.ts).
+        // A URL blocked by robots.txt is never fetched, so a crawler would
+        // never SEE that redirect — and the stale /dashboard entry (indexed
+        // with the landing page's meta) would linger. Leaving them crawlable
+        // lets Yandex/Google consume the redirect and drop the entries. Once
+        // Search Console + Yandex Webmaster confirm both are excluded as
+        // "redirect", they MAY be re-added below in bare form ("/dashboard",
+        // "/admin" — no trailing slash, so the prefix also covers subpaths)
+        // purely to save crawl budget. That re-add has no correctness impact.
         disallow: [
-          "/dashboard/",
-          "/admin/",
           "/api/",
           "/verify-email",
           "/reset-password",
