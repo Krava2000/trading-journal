@@ -453,11 +453,36 @@ def _notify(user_id: int, resource: str = "all"):
 
 
 def _kill_mt5():
-    """Kill MT5 terminal process."""
+    """Force-kill the user-sync MT5 terminal.
+
+    Kills ONLY the user-sync terminal, by its EXE PATH (``MT5_TERMINAL_PATH``),
+    so a sync recovery never nukes the admin trade-copier's portable terminals
+    that run alongside on the same box (each under its own ``C:\\mt5_copier\\...``
+    path). Before the copier existed there was a single terminal and killing by
+    image name was safe; now ``taskkill /IM terminal64.exe`` would take the
+    copier's terminals down too (path-scoped comparison mirrors
+    ``copier.terminal.kill_terminal``: normalized, case-insensitive).
+
+    Falls back to image-name kill only when no terminal path is configured
+    (legacy single-terminal boxes without ``MT5_TERMINAL_PATH`` — no copier
+    expected there)."""
     import subprocess
+    path = (settings.MT5_TERMINAL_PATH or "").strip()
     try:
-        subprocess.run(["taskkill", "/F", "/IM", "terminal64.exe", "/T"],
-                       capture_output=True, timeout=5)
+        if path:
+            safe = path.replace("'", "''")
+            ps = ("Get-Process terminal64 -ErrorAction SilentlyContinue | "
+                  "Where-Object { $_.Path -and "
+                  f"([System.IO.Path]::GetFullPath($_.Path) -ieq [System.IO.Path]::GetFullPath('{safe}')) }} | "
+                  "Stop-Process -Force")
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                           capture_output=True, timeout=15)
+        else:
+            logger.warning("_kill_mt5: MT5_TERMINAL_PATH not set — killing terminal64 by "
+                           "image name; if the trade-copier runs on this box its terminals "
+                           "will be killed too. Set MT5_TERMINAL_PATH to scope the kill.")
+            subprocess.run(["taskkill", "/F", "/IM", "terminal64.exe", "/T"],
+                           capture_output=True, timeout=5)
     except Exception:
         pass
 
