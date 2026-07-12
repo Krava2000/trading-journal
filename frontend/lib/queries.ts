@@ -624,7 +624,8 @@ export interface CopierComponentDetail {
 }
 export interface CopierStatusData {
   master: { login: number; server: string; enabled: boolean } | null;
-  components: { component: string; state: string; detail: CopierComponentDetail | null; last_beat: string }[];
+  daemon_alive: boolean;
+  components: { component: string; state: string; detail: CopierComponentDetail | null; last_beat: string; stale: boolean }[];
   slaves: { id: number; name: string; enabled: boolean; risk_pct: number; margin_mode: string | null; open_copies: number }[];
   orphans: { id: number; slave_id: number; master_ticket: number; slave_ticket: number | null; symbol: string | null }[];
   missed: { id: number; slave_id: number; master_ticket: number; symbol: string | null }[];

@@ -598,6 +598,38 @@ def close_orphans(mt5, db, slave: CopierSlave) -> dict:
     return {"closed": closed, "failed": failed}
 
 
+def reconcile_slave_positions(mt5, db, slave: CopierSlave) -> dict:
+    """SLAVE-side reconcile: mark closed any of this slave's open/orphan position
+    map rows whose slave position no longer exists (closed manually on the slave,
+    or SL/TP fired while the daemon was down). The watcher's reconcile only sees
+    the MASTER side and marks rows 'orphan'; only this slave's own executor can
+    confirm the slave position is actually gone — so a phantom orphan (row says
+    orphan but the slave position was already closed) would otherwise linger.
+
+    IPC-safe: positions_get() None → leave the row untouched (never guess
+    'gone', mirroring _close_volume). A row whose slave position is STILL live is
+    left as-is — a genuine orphan (master gone, slave still holding) is closed
+    with a real order via close_orphans, never silently dropped here."""
+    closed = unverified = 0
+    rows = (db.query(CopierPositionMap)
+              .filter(CopierPositionMap.slave_id == slave.id,
+                      CopierPositionMap.kind == "position",
+                      CopierPositionMap.state.in_(("open", "orphan")))
+              .all())
+    for row in rows:
+        positions = mt5.positions_get(ticket=row.slave_ticket)
+        if positions is None:                       # IPC/terminal error — don't guess
+            unverified += 1
+            continue
+        if not positions:                           # () — authoritative "gone"
+            row.state = "closed"
+            closed += 1
+            log_event(db, "reconcile_closed", master_ticket=row.master_ticket,
+                      slave_id=slave.id, symbol=row.symbol, action="reconcile")
+    db.commit()
+    return {"closed": closed, "unverified": unverified}
+
+
 def process_commands(mt5, db, slave: CopierSlave) -> None:
     import json as _json
     from ..models import CopierCommand
@@ -704,9 +736,25 @@ def run_executor(slave_id: int, queue, stop_event) -> None:
                     last_beat = now
             return
 
+        # SLAVE-side reconcile at startup: clear phantom open/orphan rows whose
+        # slave position was actually closed while the daemon was down (the
+        # watcher's master-side reconcile can't see the slave book).
+        try:
+            reconcile_slave_positions(mt5, db, slave)
+        except Exception:
+            db.rollback()
+            logger.exception("[%s] startup reconcile failed", slave.name)
+
         last_house = 0.0
+        last_reconcile = time.monotonic()
         while not stop_event.is_set():
             now = time.monotonic()
+            if now - last_reconcile >= 30.0:     # periodic slave-side reconcile
+                try:
+                    reconcile_slave_positions(mt5, db, slave)
+                except Exception:
+                    db.rollback()
+                last_reconcile = now
             if now - last_house >= 3.0:
                 db.expire_all()                  # pick up enabled/risk_pct edits
                 slave = db.get(CopierSlave, slave_id)

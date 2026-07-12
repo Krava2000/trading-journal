@@ -360,3 +360,35 @@ def test_unmapped_excludes_mapped(client, admin_headers, db_session):
 
     r = client.get("/api/admin/copier/status", headers=admin_headers)
     assert "EURUSD" not in r.json()["unmapped_symbols"]
+
+
+def test_status_marks_stale_components(client, admin_headers, db_session):
+    """A heartbeat older than STATUS_STALE_S ⇒ stale=True (process is down),
+    so a stopped daemon can't keep reading 'ok'."""
+    from datetime import datetime, timezone, timedelta
+    from backend.models import CopierStatus
+    db_session.add(CopierStatus(component="supervisor", state="ok",
+                                last_beat=datetime.now(timezone.utc)))
+    db_session.add(CopierStatus(component="watcher", state="ok",
+                                last_beat=datetime.now(timezone.utc) - timedelta(seconds=120)))
+    db_session.commit()
+    body = client.get("/api/admin/copier/status", headers=admin_headers).json()
+    comps = {c["component"]: c for c in body["components"]}
+    assert comps["supervisor"]["stale"] is False
+    assert comps["watcher"]["stale"] is True
+    assert body["daemon_alive"] is True                 # supervisor beat is fresh
+
+
+def test_status_daemon_down_when_supervisor_stale(client, admin_headers, db_session):
+    from datetime import datetime, timezone, timedelta
+    from backend.models import CopierStatus
+    db_session.add(CopierStatus(component="supervisor", state="ok",
+                                last_beat=datetime.now(timezone.utc) - timedelta(seconds=120)))
+    db_session.commit()
+    body = client.get("/api/admin/copier/status", headers=admin_headers).json()
+    assert body["daemon_alive"] is False                # stale supervisor = daemon down
+
+
+def test_status_daemon_down_when_no_components(client, admin_headers):
+    body = client.get("/api/admin/copier/status", headers=admin_headers).json()
+    assert body["daemon_alive"] is False                # no supervisor row at all

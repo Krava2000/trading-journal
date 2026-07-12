@@ -429,3 +429,39 @@ def test_process_commands_malformed_args(db_session, slave):
     assert bad.status == "error"
     assert good.status == "done"                  # loop survived the bad row
     assert json.loads(good.result) == {"closed": 0, "failed": 0}
+
+
+def test_reconcile_slave_positions_clears_phantom_orphan(db_session, slave):
+    """Slave-side reconcile: a phantom row (state open/orphan but the slave
+    position is GONE) is marked closed; a real orphan whose slave position is
+    still LIVE is left for close_orphans (never silently dropped)."""
+    from backend.copier.executor import reconcile_slave_positions
+    from backend.models import CopierPositionMap as M
+    db_session.add(M(master_ticket=1, slave_id=slave.id, slave_ticket=101,
+                     kind="position", state="orphan", symbol="BTCUSD"))   # phantom (gone)
+    db_session.add(M(master_ticket=2, slave_id=slave.id, slave_ticket=102,
+                     kind="position", state="orphan", symbol="BTCUSD"))   # real (still live)
+    db_session.add(M(master_ticket=3, slave_id=slave.id, slave_ticket=103,
+                     kind="position", state="open", symbol="BTCUSD"))     # stale open (gone)
+    db_session.commit()
+    mt5 = _mt5()
+    mt5.positions_get.side_effect = lambda ticket=None, **k: (
+        [] if ticket in (101, 103) else [MagicMock(ticket=102)])
+    result = reconcile_slave_positions(mt5, db_session, slave)
+    assert result == {"closed": 2, "unverified": 0}
+    st = {r.master_ticket: r.state for r in db_session.query(M).all()}
+    assert st == {1: "closed", 2: "orphan", 3: "closed"}   # live orphan untouched
+
+
+def test_reconcile_slave_positions_none_leaves_rows(db_session, slave):
+    """positions_get None (IPC wedge) must NOT mass-close — rows left as-is."""
+    from backend.copier.executor import reconcile_slave_positions
+    from backend.models import CopierPositionMap as M
+    db_session.add(M(master_ticket=1, slave_id=slave.id, slave_ticket=101,
+                     kind="position", state="orphan", symbol="BTCUSD"))
+    db_session.commit()
+    mt5 = _mt5()
+    mt5.positions_get.return_value = None
+    result = reconcile_slave_positions(mt5, db_session, slave)
+    assert result == {"closed": 0, "unverified": 1}
+    assert db_session.query(M).one().state == "orphan"     # untouched

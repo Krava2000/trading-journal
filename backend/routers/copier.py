@@ -2,6 +2,7 @@
 MT5 work; this module must never import MetaTrader5."""
 import json
 import ntpath
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -19,6 +20,10 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/admin/copier", tags=["copier"])
+
+# A component's heartbeat older than this ⇒ its process is considered down.
+# The daemon beats every ~3s, so 20s = ~6 missed beats — a real stop, not a blip.
+STATUS_STALE_S = 20
 
 # copier_master is a singleton; the row id is pinned so two concurrent
 # first-time PUTs cannot both insert — the PK collision resolves the race
@@ -218,10 +223,22 @@ def delete_symbol_map(map_id: int, admin: User = Depends(require_admin),
 @router.get("/status")
 def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     m = _master(db)
+    now = datetime.now(timezone.utc)
+
+    def _stale(lb) -> bool:
+        if lb is None:
+            return True
+        if lb.tzinfo is None:                 # SQLite returns naive UTC
+            lb = lb.replace(tzinfo=timezone.utc)
+        return (now - lb).total_seconds() > STATUS_STALE_S
+
     components = [{"component": c.component, "state": c.state,
                    "detail": json.loads(c.detail) if c.detail else None,
-                   "last_beat": c.last_beat}
+                   "last_beat": c.last_beat, "stale": _stale(c.last_beat)}
                   for c in db.query(CopierStatus).all()]
+    # The daemon is "alive" only if the supervisor has beaten recently.
+    _sup = next((c for c in components if c["component"] == "supervisor"), None)
+    daemon_alive = bool(_sup and not _sup["stale"])
     slaves = []
     for s in db.query(CopierSlave).order_by(CopierSlave.id).all():
         open_count = (db.query(CopierPositionMap)
@@ -243,7 +260,7 @@ def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
                 if s and s not in mapped_symbols]
     return {"master": (None if not m else
                        {"login": m.login, "server": m.server, "enabled": m.enabled}),
-            "components": components, "slaves": slaves,
+            "components": components, "daemon_alive": daemon_alive, "slaves": slaves,
             "orphans": orphans, "missed": missed, "unmapped_symbols": unmapped}
 
 

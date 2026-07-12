@@ -51,7 +51,10 @@ function Field({ label, value, onChange, type = "text" }: {
   );
 }
 
-function StateBadge({ state }: { state: string }) {
+function StateBadge({ state, stale }: { state: string; stale?: boolean }) {
+  // A stale heartbeat means the process is down regardless of its last state —
+  // show "down" so a stopped daemon can't keep reading "ok".
+  if (stale) return <Badge variant="destructive">down</Badge>;
   const variant = state === "ok" ? "default"
     : state === "stopped" || state === "starting" ? "secondary"
     : "destructive";
@@ -203,8 +206,10 @@ function SlavesCard() {
       }
       setTestResult({ slaveId: s.id, text: "test enqueued — daemon not running?" });
     });
-  const compState = (id: number) =>
-    status?.components.find((c) => c.component === `slave_${id}`)?.state ?? "—";
+  const compBadge = (id: number) => {
+    const c = status?.components.find((x) => x.component === `slave_${id}`);
+    return <StateBadge state={c?.state ?? "—"} stale={c?.stale} />;
+  };
 
   return (
     <Card>
@@ -238,7 +243,7 @@ function SlavesCard() {
                     <td>{s.margin_mode === "netting"
                           ? <Badge variant="destructive">netting</Badge>
                           : (s.margin_mode ?? "—")}</td>
-                    <td><StateBadge state={compState(s.id)} /></td>
+                    <td>{compBadge(s.id)}</td>
                     <td>{st?.open_copies ?? 0}</td>
                     <td><Switch checked={s.enabled} disabled={busy}
                                 onCheckedChange={(v) => toggleSlave(s, v)} /></td>
@@ -379,9 +384,11 @@ export default function CopierPage() {
       <div className="flex items-center gap-3">
         <h1 className="text-2xl font-bold">Trade Copier</h1>
         {status?.master && (
-          <Badge variant={status.master.enabled ? "default" : "secondary"}>
-            {status.master.enabled ? "RUNNING" : "STOPPED"}
-          </Badge>
+          !status.master.enabled
+            ? <Badge variant="secondary">STOPPED</Badge>
+            : status.daemon_alive
+              ? <Badge variant="default">RUNNING</Badge>
+              : <Badge variant="destructive">ENABLED · DAEMON DOWN</Badge>
         )}
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -390,7 +397,7 @@ export default function CopierPage() {
             <CardContent className="pt-6">
               <div className="flex items-center justify-between">
                 <p className="font-medium">{c.component}</p>
-                <StateBadge state={c.state} />
+                <StateBadge state={c.state} stale={c.stale} />
               </div>
               <p className="text-xs text-muted-foreground mt-2">
                 beat: {new Date(c.last_beat).toLocaleTimeString()}
