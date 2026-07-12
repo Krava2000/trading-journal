@@ -14,7 +14,7 @@ from . import models
 from .config import settings
 from .logging_config import setup_logging
 from .observability import init_sentry
-from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, admin, subscription, tickets, stripe_billing, mentor, partner
+from .routers import auth, accounts, trades, tags, confluences, ws, trading, journal, rules, admin, subscription, tickets, stripe_billing, mentor, partner, copier
 import re
 
 setup_logging()
@@ -227,6 +227,7 @@ api_router.include_router(trading.router)
 api_router.include_router(journal.router)
 api_router.include_router(rules.router)
 api_router.include_router(admin.router)
+api_router.include_router(copier.router)
 api_router.include_router(subscription.router)
 api_router.include_router(tickets.router)
 api_router.include_router(stripe_billing.router)

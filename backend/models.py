@@ -684,3 +684,116 @@ class EconomicEvent(Base):
         Index("ix_econ_event_time_impact", "event_time_utc", "impact"),
         Index("ix_econ_currency", "currency"),
     )
+
+
+# ─── Admin trade copier (master → slaves mirror) ─────────────────────────────
+# Admin-only tooling; no user_id scoping. Backend and the copier daemon
+# communicate exclusively through these tables (config / commands / status /
+# log) — no HTTP or IPC between them.
+
+class CopierMaster(Base):
+    """Singleton config row for the master (source) account."""
+    __tablename__ = "copier_master"
+
+    id = Column(Integer, primary_key=True)
+    terminal_path = Column(String, nullable=False)           # ...\terminal64.exe
+    login = Column(BigInteger, nullable=False)
+    server = Column(String, nullable=False)
+    # Investor (read-only) password — the copier can never trade the master.
+    investor_password = Column(EncryptedString, nullable=False)
+    enabled = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    auto_close_orphans = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CopierSlave(Base):
+    __tablename__ = "copier_slaves"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    terminal_path = Column(String, nullable=False)
+    login = Column(BigInteger, nullable=False)
+    server = Column(String, nullable=False)
+    password = Column(EncryptedString, nullable=False)        # trade password
+    risk_pct = Column(Integer, default=100, nullable=False, server_default=text("100"))
+    deviation_points = Column(Integer, default=20, nullable=False, server_default=text("20"))
+    enabled = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    # Filled by the executor at connect; "netting" blocks copying (spec: hedging only).
+    margin_mode = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CopierSymbolMap(Base):
+    __tablename__ = "copier_symbol_map"
+    __table_args__ = (UniqueConstraint("slave_id", "master_symbol", name="uq_copier_symmap"),)
+
+    id = Column(Integer, primary_key=True)
+    slave_id = Column(Integer, ForeignKey("copier_slaves.id", ondelete="CASCADE"), nullable=False)
+    master_symbol = Column(String, nullable=False)
+    slave_symbol = Column(String, nullable=False)
+    source = Column(String, default="manual", nullable=False, server_default="manual")  # manual | auto
+
+
+class CopierPositionMap(Base):
+    """Copier memory: which slave ticket mirrors which master ticket.
+    state: open | closed | orphan (master side gone) | missed (never copied)."""
+    __tablename__ = "copier_position_map"
+    __table_args__ = (
+        UniqueConstraint("slave_id", "master_ticket", "kind", name="uq_copier_posmap"),
+        Index("ix_copier_posmap_state", "state"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    master_ticket = Column(BigInteger, nullable=False, index=True)
+    slave_id = Column(Integer, ForeignKey("copier_slaves.id", ondelete="CASCADE"), nullable=False)
+    slave_ticket = Column(BigInteger, nullable=True)          # NULL for missed
+    kind = Column(String, nullable=False)                     # position | pending
+    state = Column(String, default="open", nullable=False, server_default="open")
+    symbol = Column(String, nullable=True)
+    master_volume = Column(Float, nullable=True)
+    slave_volume = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CopierLog(Base):
+    __tablename__ = "copier_log"
+    __table_args__ = (Index("ix_copier_log_created", "created_at"),)
+
+    id = Column(Integer, primary_key=True)
+    event = Column(String, nullable=False)                    # position_opened, copy_open, error, ...
+    master_ticket = Column(BigInteger, nullable=True, index=True)
+    slave_id = Column(Integer, nullable=True, index=True)     # NULL = master-side entry
+    symbol = Column(String, nullable=True)
+    action = Column(String, nullable=True)                    # open | close | modify | ...
+    request = Column(Text, nullable=True)                     # JSON of the order_send request
+    retcode = Column(Integer, nullable=True)
+    error = Column(Text, nullable=True)
+    latency_ms = Column(Integer, nullable=True)
+    clamped = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class CopierCommand(Base):
+    """Admin UI → daemon queue. status: pending | running | done | error."""
+    __tablename__ = "copier_commands"
+
+    id = Column(Integer, primary_key=True)
+    cmd = Column(String, nullable=False)                      # test_connection | close_orphans | resync_slave
+    args = Column(Text, nullable=True)                        # JSON, e.g. {"slave_id": 3}
+    status = Column(String, default="pending", nullable=False, server_default="pending")
+    result = Column(Text, nullable=True)                      # JSON
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CopierStatus(Base):
+    """Heartbeat per daemon component: 'watcher' or 'slave_<id>' or 'supervisor'."""
+    __tablename__ = "copier_status"
+
+    id = Column(Integer, primary_key=True)
+    component = Column(String, unique=True, nullable=False)
+    state = Column(String, default="starting", nullable=False, server_default="starting")  # ok | error | starting | stopped
+    detail = Column(Text, nullable=True)                      # JSON: connected, equity, open count, last latency...
+    last_beat = Column(DateTime(timezone=True), server_default=func.now())

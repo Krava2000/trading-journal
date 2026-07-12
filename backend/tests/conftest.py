@@ -122,6 +122,15 @@ def client():
 
 
 @pytest.fixture
+def db_session():
+    db = TestSession()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture
 def registered_user(client):
     resp = client.post("/api/auth/register", json={
         "email": "trader@test.com",

@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # pick the last-used terminal).
     MT5_TERMINAL_PATH: str = ""
 
+    # ── Admin trade copier ────────────────────────────────────────────────
+    # One-way mirror master→slaves, admin-only. Gates the standalone daemon
+    # (`python -m backend.copier`) only — the admin router is always mounted.
+    # Keep OFF until copier terminals exist on the box.
+    COPIER_ENABLED: bool = False
+
     # ── Offsite backup to Google Drive (optional) ─────────────────────────
     # When enabled, every successful local dump is also uploaded to a Drive
     # folder shared with the service account, giving us a restore path even

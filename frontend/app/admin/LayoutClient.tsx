@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
 import { useMentorStore } from "@/store/mentor";
-import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive, Menu, X, Handshake } from "lucide-react";
+import { LayoutDashboard, Users, Lightbulb, ArrowLeft, MessageCircle, Wallet, HardDrive, Menu, X, Handshake, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/admin/payouts", label: "Partner Payouts", icon: Handshake },
   { href: "/admin/feature-requests", label: "Feature Requests", icon: Lightbulb },
   { href: "/admin/storage", label: "Storage", icon: HardDrive },
+  { href: "/admin/copier", label: "Trade Copier", icon: Copy },
 ];
 
 export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {

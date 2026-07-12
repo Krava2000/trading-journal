@@ -609,6 +609,76 @@ export function useAdminStorage() {
   });
 }
 
+// ── Admin: trade copier ──────────────────────────────────────────────────────
+export interface CopierSlave {
+  id: number; name: string; terminal_path: string; login: number; server: string;
+  risk_pct: number; deviation_points: number; enabled: boolean; margin_mode: string | null;
+}
+export interface CopierMasterData {
+  terminal_path: string; login: number; server: string;
+  enabled: boolean; auto_close_orphans: boolean; has_password: boolean;
+}
+export interface CopierComponentDetail {
+  connected?: boolean; enabled?: boolean; equity?: number | null;
+  positions?: number; pendings?: number; error?: string;
+}
+export interface CopierStatusData {
+  master: { login: number; server: string; enabled: boolean } | null;
+  components: { component: string; state: string; detail: CopierComponentDetail | null; last_beat: string }[];
+  slaves: { id: number; name: string; enabled: boolean; risk_pct: number; margin_mode: string | null; open_copies: number }[];
+  orphans: { id: number; slave_id: number; master_ticket: number; slave_ticket: number | null; symbol: string | null }[];
+  missed: { id: number; slave_id: number; master_ticket: number; symbol: string | null }[];
+  unmapped_symbols: string[];
+}
+export interface CopierLogItem {
+  id: number; event: string; master_ticket: number | null; slave_id: number | null;
+  symbol: string | null; action: string | null; retcode: number | null;
+  error: string | null; latency_ms: number | null; clamped: boolean; created_at: string;
+}
+
+export function useCopierStatus() {
+  return useQuery({
+    queryKey: ["copier", "status"],
+    queryFn: () => api.get<CopierStatusData>("/admin/copier/status").then((r) => r.data),
+    refetchInterval: 3000,
+  });
+}
+
+export function useCopierMaster() {
+  return useQuery({
+    queryKey: ["copier", "master"],
+    // Backend returns bare null (200) while the master is unconfigured.
+    queryFn: () => api.get<CopierMasterData | null>("/admin/copier/master").then((r) => r.data),
+  });
+}
+
+export function useCopierSlaves() {
+  return useQuery({
+    queryKey: ["copier", "slaves"],
+    queryFn: () => api.get<CopierSlave[]>("/admin/copier/slaves").then((r) => r.data),
+  });
+}
+
+export function useCopierSymbolMap() {
+  return useQuery({
+    queryKey: ["copier", "symbol-map"],
+    queryFn: () => api.get("/admin/copier/symbol-map").then((r) => r.data),
+  });
+}
+
+/** Page size the log endpoint is queried with; the page's Next-button
+ *  condition must use the same constant or pagination drifts. */
+export const COPIER_LOG_PAGE_SIZE = 50;
+
+export function useCopierLog(page: number, errorsOnly: boolean) {
+  return useQuery({
+    queryKey: ["copier", "log", page, errorsOnly],
+    queryFn: () => api.get<{ total: number; page: number; items: CopierLogItem[] }>(
+      `/admin/copier/log?page=${page}&errors_only=${errorsOnly}&page_size=${COPIER_LOG_PAGE_SIZE}`).then((r) => r.data),
+    refetchInterval: 5000,
+  });
+}
+
 export type AdminUsersSort = "created_at" | "last_activity_at" | "active_days" | "source";
 export type SortDir = "asc" | "desc";
 

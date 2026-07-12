@@ -72,6 +72,19 @@ taskkill //F //IM node.exe //T
 - `binance_sync.py` — On-demand sync: Binance Futures API, income-based trade reconstruction, SL/TP order matching, dedup by `binance_trade_id`
 - `ctrader_sync.py` / `ctrader_client.py` / `ctrader_oauth.py` — cTrader Open API integration. OAuth 2.0 + protobuf over TCP/TLS (server-to-server, no terminal). Sync thread polls every `CTRADER_SYNC_INTERVAL_MINUTES`, pulls deals, groups closing deals (each fill = one `Trade` by `ctrader_deal_id`), upserts per-user. Tokens are Fernet-encrypted; refresh tokens rotate on each use. Feature-flagged via `CTRADER_ENABLED` — default off until a Spotware app is registered and `CTRADER_CLIENT_ID/SECRET` are in `.env`
 
+#### Copier
+- `copier/` — Admin-only trade copier (master → slaves mirror). Standalone
+  daemon `python -m backend.copier` (NOT in the FastAPI lifespan): supervisor
+  + watcher (master terminal, investor password, 300ms poll) + one executor
+  per slave (own portable terminal each — the MetaTrader5 package binds one
+  terminal per process). Backend ↔ daemon communicate ONLY via DB tables
+  (`copier_*`): config, command queue, status heartbeats, copy log. Feature-
+  flagged `COPIER_ENABLED` (default off). Router `routers/copier.py` is
+  admin-only and never imports MetaTrader5. Copier terminals are portable
+  installs under C:\mt5_copier\ — fully isolated from the user-sync terminal;
+  copier code never calls `taskkill /IM terminal64.exe` (kills by exe path only).
+  Spec: docs/superpowers/specs/2026-07-09-trade-copier-design.md.
+
 #### Routers (`backend/routers/`)
 - `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`) dispatched through `sync_guard` (concurrent triggers for the same account are coalesced), plan-based account limits
 - `trades.py` — Server-side paginated trades, analytics endpoint (stats, equity curve, by_symbol, confluences, streaks, time_stats, discipline), symbol list, CSV/XLSX/ZIP import (MT5 + Binance + Bybit formats), trade images, filtering by account/symbol/date/status

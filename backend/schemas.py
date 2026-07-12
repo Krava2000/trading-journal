@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .models import AccountType, TradeDirection, TradeStatus
@@ -650,5 +650,76 @@ class EconomicEventOut(BaseModel):
     forecast: str | None = None
     previous: str | None = None
     model_config = {"from_attributes": True}
+
+
+# ─── Admin trade copier ──────────────────────────────────────────────────────
+
+class CopierMasterIn(BaseModel):
+    terminal_path: str = Field(min_length=1)
+    login: int = Field(ge=1)               # MT5 account number; 0/negative is a typo
+    server: str = Field(min_length=1)
+    investor_password: str | None = None   # None on update = keep existing
+    auto_close_orphans: bool = False
+
+
+class CopierMasterOut(BaseModel):
+    terminal_path: str
+    login: int
+    server: str
+    enabled: bool
+    auto_close_orphans: bool
+    has_password: bool
+
+    model_config = {"from_attributes": True}
+
+
+class CopierSlaveIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    terminal_path: str = Field(min_length=1)
+    login: int = Field(ge=1)
+    server: str = Field(min_length=1)
+    password: str | None = None            # required on create (router 400s if missing)
+    risk_pct: int = Field(default=100, ge=1, le=1000)
+    deviation_points: int = Field(default=20, ge=0, le=1000)
+
+
+class CopierSlaveUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    terminal_path: str | None = Field(default=None, min_length=1)
+    login: int | None = Field(default=None, ge=1)
+    server: str | None = Field(default=None, min_length=1)
+    password: str | None = None
+    risk_pct: int | None = Field(default=None, ge=1, le=1000)
+    deviation_points: int | None = Field(default=None, ge=0, le=1000)
+    enabled: bool | None = None
+
+
+class CopierSlaveOut(BaseModel):
+    id: int
+    name: str
+    terminal_path: str
+    login: int
+    server: str
+    risk_pct: int
+    deviation_points: int
+    enabled: bool
+    margin_mode: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class CopierSymbolMapIn(BaseModel):
+    slave_id: int
+    master_symbol: str = Field(min_length=1, max_length=32)
+    slave_symbol: str = Field(min_length=1, max_length=32)
+
+
+class CopierToggleIn(BaseModel):
+    enabled: bool
+
+
+class CopierCommandIn(BaseModel):
+    cmd: Literal["test_connection", "close_orphans", "resync_slave"]
+    args: dict = {}
 
 
