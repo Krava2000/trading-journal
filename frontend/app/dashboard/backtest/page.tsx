@@ -389,6 +389,18 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
   // visible, but no further trading is allowed until Reset. Same UI gating
   // path as ``readOnly`` (demo), via ``effectiveReadOnly`` below.
   const [locked, setLocked] = useState<boolean>(stored?.locked ?? false);
+  // Display timezone for every on-page timestamp (chart axis, crosshair,
+  // current-time readout, history table). Pure view preference — deliberately
+  // NOT part of BacktestSession, so a Reset keeps the user's chosen zone.
+  // Persisted per account. Default UTC (matches the raw candle time base).
+  const [displayTz, setDisplayTz] = useState<string>(() => {
+    if (typeof window === "undefined") return "UTC";
+    return window.localStorage.getItem(`backtest:tz:${account.id}`) || "UTC";
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(`backtest:tz:${account.id}`, displayTz);
+  }, [account.id, displayTz]);
   // Combined read-only: demo users OR a locked-out account. Children only
   // see this — they don't distinguish between the two reasons.
   const effectiveReadOnly = readOnly || locked;
@@ -1094,12 +1106,15 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         onStart={start}
         onRandomPeriod={randomPeriod}
         onReset={reset}
+        displayTz={displayTz}
+        onChangeDisplayTz={setDisplayTz}
       />
 
       {started && (
         <BacktestChart
           candles={candles}
           symbol={symbol}
+          displayTz={displayTz}
           visibleCount={visibleCount}
           partialBar={partialBar}
           loading={candlesQuery.isLoading}
@@ -1156,6 +1171,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
               timeframe={timeframe}
               onChangeTimeframe={setTimeframe}
               readOnly={effectiveReadOnly}
+              displayTz={displayTz}
             />
           </Card>
           {!effectiveReadOnly && (
@@ -1237,6 +1253,7 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         // their trade history. Only true demo users get fully un-clickable
         // rows (they'd hit 403s on any modal save attempt anyway).
         rowsClickable={!readOnly}
+        displayTz={displayTz}
       />
 
       <GameOverDialog

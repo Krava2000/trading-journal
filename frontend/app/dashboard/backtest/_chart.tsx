@@ -19,6 +19,7 @@ import {
   ISeriesApi,
   LineStyle,
   Time,
+  TickMarkType,
   UTCTimestamp,
   isBusinessDay,
   isUTCTimestamp,
@@ -213,6 +214,9 @@ export interface BacktestChartProps {
   // 403 these anyway via check_not_demo; this just keeps users out of dead
   // ends.
   readOnly?: boolean;
+  // Display timezone (IANA) for the time axis + crosshair. Candle times stay
+  // UTC — only the rendered labels shift. Defaults handled by the parent.
+  displayTz: string;
 }
 
 export default function BacktestChart({
@@ -241,6 +245,7 @@ export default function BacktestChart({
   onCloseOpenPosition,
   closedTrades,
   readOnly = false,
+  displayTz,
 }: BacktestChartProps) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -519,35 +524,61 @@ export default function BacktestChart({
     const chart = chartRef.current;
     if (!chart) return;
     const locale = lang === "ru" ? "ru-RU" : "en-US";
-    const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+    const tz = displayTz || "UTC";
+    // Built once per (lang, tz) change and closed over by the formatters —
+    // lightweight-charts calls tickMarkFormatter for every tick on every
+    // repaint, so per-call Intl allocation must be avoided.
+    const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: tz });
     const dateFmt = new Intl.DateTimeFormat(locale, {
-      day: "2-digit", month: "short", year: "2-digit", timeZone: "UTC",
+      day: "2-digit", month: "short", year: "2-digit", timeZone: tz,
     });
-    const formatTime = (time: Time): string => {
-      let ms: number;
-      let withClock = false;
-      if (isUTCTimestamp(time)) {
-        ms = (time as number) * 1000;
-        withClock = true;
-      } else if (isBusinessDay(time)) {
-        ms = Date.UTC(time.year, time.month - 1, time.day);
-      } else {
-        // Business-day string ("YYYY-MM-DD") fallback.
-        ms = Date.parse(time as string);
-        if (Number.isNaN(ms)) return String(time);
-      }
-      const d = new Date(ms);
-      const weekday = weekdayFmt.format(d);
-      const date = dateFmt.format(d);
-      if (!withClock) return `${weekday} · ${date}`;
-      const hh = String(d.getUTCHours()).padStart(2, "0");
-      const mm = String(d.getUTCMinutes()).padStart(2, "0");
-      return `${weekday} · ${date} · ${hh}:${mm}`;
+    const clockFmt = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: tz,
+    });
+    const secFmt = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: tz,
+    });
+    const yearFmt = new Intl.DateTimeFormat(locale, { year: "numeric", timeZone: tz });
+    const monthFmt = new Intl.DateTimeFormat(locale, { month: "short", timeZone: tz });
+    const dayFmt = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "short", timeZone: tz });
+
+    // lightweight-charts Time is UTCTimestamp (number) | BusinessDay | string.
+    // Backtest only feeds numeric times; the other branches are defensive.
+    const toMs = (time: Time): number | null => {
+      if (isUTCTimestamp(time)) return (time as number) * 1000;
+      if (isBusinessDay(time)) return Date.UTC(time.year, time.month - 1, time.day);
+      const ms = Date.parse(time as string);
+      return Number.isNaN(ms) ? null : ms;
     };
+
+    // Crosshair tooltip: "Mon · 07 Jan 26 · 14:00" (clock only for intraday).
+    const formatTime = (time: Time): string => {
+      const ms = toMs(time);
+      if (ms == null) return String(time);
+      const base = `${weekdayFmt.format(ms)} · ${dateFmt.format(ms)}`;
+      return isUTCTimestamp(time) ? `${base} · ${clockFmt.format(ms)}` : base;
+    };
+
+    // Axis tick labels: granularity is chosen by lightweight-charts via
+    // tickMarkType; we just render the corresponding piece in `tz`.
+    const tickMarkFormatter = (time: Time, tickMarkType: TickMarkType): string => {
+      const ms = toMs(time);
+      if (ms == null) return "";
+      switch (tickMarkType) {
+        case TickMarkType.Year: return yearFmt.format(ms);
+        case TickMarkType.Month: return monthFmt.format(ms);
+        case TickMarkType.DayOfMonth: return dayFmt.format(ms);
+        case TickMarkType.TimeWithSeconds: return secFmt.format(ms);
+        case TickMarkType.Time: return clockFmt.format(ms);
+        default: return clockFmt.format(ms);
+      }
+    };
+
     chart.applyOptions({
       localization: { locale, timeFormatter: formatTime },
+      timeScale: { tickMarkFormatter },
     });
-  }, [lang]);
+  }, [lang, displayTz]);
 
   // Re-apply price-axis precision when the user switches instrument mid-session.
   // createChart() runs once with an empty deps array, so without this the axis

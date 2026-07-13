@@ -11,6 +11,7 @@ import { TF_ORDER } from "@/lib/simulator";
 import { OpenPosition, OrderType, PendingOrder, computePnL } from "@/lib/backtest";
 import { Account, SimulatorTimeframe, Trade } from "@/lib/types";
 import { useT } from "@/lib/useT";
+import { TZ_PRESETS, tzShortOffset, tzWallClock } from "@/lib/timezones";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -250,6 +251,8 @@ export function SetupRow({
   onRandomPeriod,
   onReset,
   readOnly,
+  displayTz,
+  onChangeDisplayTz,
 }: {
   symbol: string;
   periodStart: string;
@@ -269,12 +272,21 @@ export function SetupRow({
   onStart: () => void;
   onRandomPeriod: () => void;
   onReset: () => void;
+  // Display timezone for on-page timestamps — a pure view preference, so the
+  // picker stays enabled even in readOnly/demo mode.
+  displayTz: string;
+  onChangeDisplayTz: (v: string) => void;
 }) {
   const t = useT();
   return (
     <Card className="p-3 flex-row flex-wrap items-end gap-3">
-      <div className="space-y-1">
-        <Label className="text-xs">{t("backtest.instrument")}</Label>
+      {/* Each control's label owns the gap via `mb-1`, NOT the wrapper via
+          `space-y-1`: base-ui Select/Combobox render a hidden trailing <input>,
+          which makes the trigger a `:not(:last-child)` so `space-y-*` adds a
+          phantom 4px margin-bottom to it — pushing it out of alignment with the
+          native <input type="date"> fields (which have no trailing sibling). */}
+      <div>
+        <Label className="text-xs mb-1">{t("backtest.instrument")}</Label>
         <InstrumentPicker
           value={symbol}
           onChange={onChangeSymbol}
@@ -282,8 +294,8 @@ export function SetupRow({
           disabled={readOnly}
         />
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs">{t("backtest.periodStart")}</Label>
+      <div>
+        <Label className="text-xs mb-1">{t("backtest.periodStart")}</Label>
         <Input
           type="date"
           value={periodStart}
@@ -292,8 +304,8 @@ export function SetupRow({
           disabled={readOnly}
         />
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs">{t("backtest.periodEnd")}</Label>
+      <div>
+        <Label className="text-xs mb-1">{t("backtest.periodEnd")}</Label>
         <Input
           type="date"
           value={periodEnd}
@@ -301,6 +313,25 @@ export function SetupRow({
           className="w-44"
           disabled={readOnly}
         />
+      </div>
+      {/* Display timezone — pure view preference, so it stays enabled even in
+          readOnly/demo mode (unlike the order controls). */}
+      <div>
+        <Label className="text-xs mb-1">{t("backtest.timezone")}</Label>
+        <Select value={displayTz} onValueChange={(v) => v && onChangeDisplayTz(v)}>
+          <SelectTrigger className="w-64">
+            <SelectValue>
+              {(v) => TZ_PRESETS.find((z) => z.v === v)?.label ?? v}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {TZ_PRESETS.map((z) => (
+              <SelectItem key={z.v} value={z.v} label={z.label}>
+                {z.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       {!readOnly && <Button onClick={onStart}>{t("backtest.start")}</Button>}
       {!started && !readOnly && (
@@ -338,6 +369,7 @@ export function ControlsCard({
   timeframe,
   onChangeTimeframe,
   readOnly,
+  displayTz,
 }: {
   visibleCount: number;
   total: number;
@@ -358,6 +390,7 @@ export function ControlsCard({
   // the seeded scene). TF picker stays — switching aggregations is a
   // useful "look at the same data differently" affordance even for demo.
   readOnly?: boolean;
+  displayTz: string;
 }) {
   const t = useT();
   const [playing, setPlaying] = useState(false);
@@ -475,7 +508,7 @@ export function ControlsCard({
         <div className="text-xs">
           <span className="text-muted-foreground">{t("backtest.currentTime")}: </span>
           <span className="tabular-nums">
-            {new Date(currentTime * 1000).toISOString().replace("T", " ").slice(0, 16)} UTC
+            {tzWallClock(currentTime * 1000, displayTz)} {tzShortOffset(currentTime * 1000, displayTz)}
           </span>
         </div>
       )}
@@ -819,6 +852,7 @@ export function HistoryCard({
   account,
   readOnly,
   rowsClickable = !readOnly,
+  displayTz,
 }: {
   history: Trade[];
   account: Account;
@@ -832,6 +866,7 @@ export function HistoryCard({
   // — used by the locked-account flow where the user kept trades but
   // can't mutate them.
   rowsClickable?: boolean;
+  displayTz: string;
 }) {
   const t = useT();
   const confirm = useConfirm();
@@ -876,7 +911,7 @@ export function HistoryCard({
                 onClick={rowsClickable ? () => setSelected(h) : undefined}
               >
                 <TableCell className="tabular-nums text-xs">
-                  {h.open_time.slice(0, 16).replace("T", " ")}
+                  {tzWallClock(h.open_time, displayTz)}
                 </TableCell>
                 <TableCell>{h.symbol}</TableCell>
                 <TableCell className={h.direction === "buy" ? "text-green-600" : "text-red-600"}>

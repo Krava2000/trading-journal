@@ -13,6 +13,7 @@ import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
 import { useMentorStore } from "@/store/mentor";
 import { setPendingImport } from "@/lib/pendingImport";
+import { TZ_PRESETS } from "@/lib/timezones";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -37,29 +38,6 @@ const emptyForm = {
   binance_api_key: "", binance_api_secret: "", binance_testnet: false,
   timezone: "UTC",
 };
-
-// Curated broker timezones, styled to match the picker in ReplayModal:
-// GMT±N (region / known brokers). Values are IANA names so DST is handled
-// automatically — that's why winter/summer offsets appear as a single entry.
-const TZ_PRESETS: Array<{ v: string; label: string }> = [
-  { v: "UTC",                 label: "UTC (crypto / Binance / Bybit)" },
-  { v: "Europe/Athens",       label: "GMT+2/+3 (MT5 EET — большинство MT5-брокеров)" },
-  { v: "Europe/Moscow",       label: "GMT+3 (Moscow, без перехода)" },
-  { v: "Europe/Kiev",         label: "GMT+2/+3 (Kyiv)" },
-  { v: "Europe/London",       label: "GMT+0/+1 (London)" },
-  { v: "Europe/Berlin",       label: "GMT+1/+2 (Central Europe)" },
-  { v: "America/New_York",    label: "GMT-5/-4 (New York — OANDA, NinjaTrader)" },
-  { v: "America/Chicago",     label: "GMT-6/-5 (Chicago — CME)" },
-  { v: "America/Los_Angeles", label: "GMT-8/-7 (US Pacific)" },
-  { v: "America/Sao_Paulo",   label: "GMT-3 (São Paulo)" },
-  { v: "Asia/Dubai",          label: "GMT+4 (Dubai)" },
-  { v: "Asia/Karachi",        label: "GMT+5 (Karachi)" },
-  { v: "Asia/Bangkok",        label: "GMT+7 (Bangkok / Jakarta)" },
-  { v: "Asia/Singapore",      label: "GMT+8 (Singapore / HK / China)" },
-  { v: "Asia/Tokyo",          label: "GMT+9 (Tokyo / Seoul)" },
-  { v: "Australia/Sydney",    label: "GMT+10/+11 (Sydney)" },
-  { v: "Pacific/Auckland",    label: "GMT+12/+13 (Auckland)" },
-];
 
 export default function AccountsPage() {
   const t = useT();
