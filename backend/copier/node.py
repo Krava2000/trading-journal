@@ -28,6 +28,7 @@ WEDGE_RECOVER_S = 60.0            # re-run ensure_ready after this long unreadab
 _MODIFY_KINDS = {"position_modified", "pending_modified"}
 _VOLUME_KINDS = {"position_opened", "pending_placed", "pending_filled"}
 _TERMINAL_KINDS = {"position_closed", "pending_deleted", "pending_filled"}
+_QUOTE_KINDS = {"pending_placed", "pending_modified"}
 
 
 class NodeState:
@@ -75,12 +76,11 @@ def execute_drain(mt5, db, node, inbound, armed, max_batch=64, _handle=handle_ev
             return
         if armed:
             _handle(mt5, db, node, ev)
-            # pending_filled can block up to FILL_SYNC_TIMEOUT_S (10s) inside
-            # fill-sync. Cap ONE such event per cycle so the loop returns to beat
-            # the heartbeat well within the supervisor's 30s staleness kill —
-            # otherwise several queued fills back-to-back (~30s) trip the watchdog
-            # mid-fill and kill_terminal a terminal that is deciding a market
-            # entry (review I2).
+            # pending_filled can block up to FILL_GRACE_S (~3s) in its
+            # observe-only grace poll. Cap ONE such event per cycle so several
+            # queued fills can't stack past the supervisor's 30s staleness
+            # kill between heartbeats (review I2; the forced market entry
+            # itself was removed by design — see _handle_pending_filled).
             if getattr(ev, "kind", None) == "pending_filled":
                 return
 
@@ -130,6 +130,15 @@ def watch_step(mt5, db, node, state: NodeState, child_queues: dict, now: float) 
                 si = mt5.symbol_info(ev.symbol)
                 contract = getattr(si, "trade_contract_size", None)
                 ev.data["master_contract"] = contract if (contract and contract > 0) else None
+            if ev.kind in _QUOTE_KINDS:
+                # Attach the parent quote for the executor-side normalizer.
+                # Unconditional: one event object fans out to every child and
+                # the watcher cannot know which children flagged the symbol.
+                tick = mt5.symbol_info_tick(ev.symbol)
+                bid = getattr(tick, "bid", 0) or 0
+                ask = getattr(tick, "ask", 0) or 0
+                if bid > 0 and ask > 0:
+                    ev.data["master_bid"], ev.data["master_ask"] = bid, ask
             log_event(db, ev.kind, parent_ticket=ev.ticket, node_id=node.id,
                       symbol=ev.symbol, request=json.dumps(ev.data))
             for q in child_queues.values():

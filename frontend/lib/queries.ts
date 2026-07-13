@@ -662,6 +662,7 @@ export interface CopierLogItem {
 }
 export interface CopierSymbolMapRow {
   id: number; node_id: number; parent_symbol: string; local_symbol: string; source: string;
+  normalize_price: boolean;
 }
 
 /** Tree structure for rendering (id/parent_id/name/login/server/enabled/risk_pct/
@@ -747,7 +748,8 @@ export function useCopierSymbolMap() {
 export function useUpsertCopierSymbolMap() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (m: { node_id: number; parent_symbol: string; local_symbol: string }) =>
+    mutationFn: (m: { node_id: number; parent_symbol: string; local_symbol: string;
+                      normalize_price?: boolean }) =>
       api.post("/admin/copier/symbol-map", m).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
   });

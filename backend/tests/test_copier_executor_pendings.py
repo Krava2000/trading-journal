@@ -68,6 +68,7 @@ def test_pending_modified_and_deleted(db_session, node):
     assert req["price"] == 1.085
 
     mt5.orders_get.return_value = [MagicMock(ticket=777)]
+    mt5.positions_get.return_value = []          # nothing filled on the node
     handle_event(mt5, db_session, node, Event("pending_deleted", 30, "EURUSD", {}))
     req = mt5.order_send.call_args.args[0]
     assert req["action"] == mt5.TRADE_ACTION_REMOVE and req["order"] == 777
@@ -87,9 +88,11 @@ def test_pending_filled_naturally_rekeys(db_session, node):
     assert row.kind == "position" and row.state == "open"
 
 
-def test_pending_filled_timeout_forces_market(db_session, node, monkeypatch):
+def test_pending_filled_lagging_leaves_pending_resting(db_session, node, monkeypatch):
+    """Master filled, node pending still live -> NOTHING is sent (forced entry
+    removed by design); row stays kind='pending' state='open'; lagging logged."""
     _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
     mt5 = _mt5()
     mt5.positions_get.return_value = []               # node pending never fills
     mt5.orders_get.return_value = [MagicMock(ticket=777)]
@@ -97,13 +100,28 @@ def test_pending_filled_timeout_forces_market(db_session, node, monkeypatch):
                  Event("pending_filled", 30, "EURUSD",
                        {"type": 0, "volume": 0.5, "sl": 1.08, "tp": 1.12,
                         "master_contract": 100000.0}))
-    actions = [c.args[0]["action"] for c in mt5.order_send.call_args_list]
-    assert actions == [mt5.TRADE_ACTION_REMOVE, mt5.TRADE_ACTION_DEAL]
-    # Two rows now: the closed pending mapping + the fresh market-position one.
-    old = db_session.query(CopierPositionMap).filter_by(kind="pending").one()
-    assert old.state == "closed"
-    row = db_session.query(CopierPositionMap).filter_by(kind="position", state="open").one()
-    assert row.node_ticket == 777  # ticket of the forced market order
+    mt5.order_send.assert_not_called()
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "pending" and row.state == "open"
+    assert db_session.query(CopierLog).filter_by(event="pending_fill_lagging").count() == 1
+
+
+def test_pending_filled_cancelled_on_node_closes_row_no_market(db_session, node, monkeypatch):
+    """Pending gone AND no position (cancelled/expired on the node): the old
+    code force-entered at market; now it only records the divergence."""
+    _pend_map(db_session, node)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
+    mt5 = _mt5()
+    mt5.positions_get.return_value = []
+    mt5.orders_get.return_value = []
+    handle_event(mt5, db_session, node,
+                 Event("pending_filled", 30, "EURUSD",
+                       {"type": 0, "volume": 0.5, "sl": 1.08, "tp": 1.12,
+                        "master_contract": 100000.0}))
+    mt5.order_send.assert_not_called()
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "pending" and row.state == "closed"
+    assert db_session.query(CopierLog).filter_by(event="pending_fill_divergence").count() == 1
 
 
 def test_close_orphans(db_session, node):
@@ -159,6 +177,7 @@ def test_process_commands_ignores_other_nodes(db_session, node):
 def test_pending_deleted_orders_get_none_keeps_mapping_open(db_session, node):
     _pend_map(db_session, node)
     mt5 = _mt5()
+    mt5.positions_get.return_value = []           # no fill on the node
     mt5.orders_get.return_value = None            # IPC error, not "gone"
     handle_event(mt5, db_session, node, Event("pending_deleted", 30, "EURUSD", {}))
     mt5.order_send.assert_not_called()
@@ -169,7 +188,7 @@ def test_pending_deleted_orders_get_none_keeps_mapping_open(db_session, node):
 
 def test_fill_sync_none_at_deadline_does_not_force_market(db_session, node, monkeypatch):
     _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
     mt5 = _mt5()
     mt5.positions_get.return_value = None         # deciding check is an IPC error
     handle_event(mt5, db_session, node,
@@ -185,7 +204,7 @@ def test_fill_sync_natural_fill_in_gap_rekeys_no_market(db_session, node, monkey
     """Pending gone at the deadline, but a position appears on the re-check:
     natural fill won the race → re-key to position, NO market order (no double)."""
     _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
     mt5 = _mt5()
     # loop sees empty (times out), re-check after 'orders gone' sees the fill.
     mt5.positions_get.side_effect = [[], [MagicMock(ticket=777)]]
@@ -197,25 +216,6 @@ def test_fill_sync_natural_fill_in_gap_rekeys_no_market(db_session, node, monkey
     mt5.order_send.assert_not_called()            # re-keyed, no REMOVE/DEAL
     row = db_session.query(CopierPositionMap).one()
     assert row.kind == "position" and row.state == "open"
-
-
-def test_fill_sync_cancelled_pending_forces_market(db_session, node, monkeypatch):
-    """Pending gone AND no position (cancelled/expired on the node) → master
-    DID fill, so a single market entry is the intended copy (DEAL only, no REMOVE)."""
-    _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
-    mt5 = _mt5()
-    mt5.positions_get.side_effect = [[], []]      # timeout empty, re-check still empty
-    mt5.orders_get.return_value = []              # pending gone, no fill
-    handle_event(mt5, db_session, node,
-                 Event("pending_filled", 30, "EURUSD",
-                       {"type": 0, "volume": 0.5, "sl": 1.08, "tp": 1.12,
-                        "master_contract": 100000.0}))
-    actions = [c.args[0]["action"] for c in mt5.order_send.call_args_list]
-    assert actions == [mt5.TRADE_ACTION_DEAL]     # no REMOVE (pending already gone)
-    old = db_session.query(CopierPositionMap).filter_by(kind="pending").one()
-    assert old.state == "closed"
-    assert db_session.query(CopierPositionMap).filter_by(kind="position", state="open").one()
 
 
 def test_pending_modify_no_symbol_info_skips_instead_of_guessing_digits(db_session, node):
@@ -294,7 +294,7 @@ def test_pending_placed_untracked_when_mapping_write_fails(db_session, node):
 
 def test_fill_sync_orders_get_none_at_deadline(db_session, node, monkeypatch):
     _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
     mt5 = _mt5()
     mt5.positions_get.return_value = []           # loop times out (empty, not None)
     mt5.orders_get.return_value = None            # re-check is an IPC error
@@ -310,7 +310,7 @@ def test_fill_sync_orders_get_none_at_deadline(db_session, node, monkeypatch):
 
 def test_fill_sync_natural_fill_positions_none_on_recheck(db_session, node, monkeypatch):
     _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("backend.copier.executor.FILL_GRACE_S", 0.0)
     mt5 = _mt5()
     mt5.positions_get.side_effect = [[], None]    # loop empty -> break; re-check None
     mt5.orders_get.return_value = []              # pending gone
@@ -322,25 +322,6 @@ def test_fill_sync_natural_fill_positions_none_on_recheck(db_session, node, monk
     row = db_session.query(CopierPositionMap).one()
     assert row.kind == "pending" and row.state == "open"
     assert db_session.query(CopierLog).filter_by(event="copy_failed").count() == 1
-
-
-def test_fill_sync_remove_fails_no_market(db_session, node, monkeypatch):
-    _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
-    mt5 = _mt5()
-    mt5.positions_get.return_value = []           # node pending never fills
-    mt5.orders_get.return_value = [MagicMock(ticket=777)]  # pending still live
-    mt5.order_send.return_value = MagicMock(retcode=10013, comment="rejected")  # REMOVE fails
-    handle_event(mt5, db_session, node,
-                 Event("pending_filled", 30, "EURUSD",
-                       {"type": 0, "volume": 0.5, "sl": 1.08, "tp": 1.12,
-                        "master_contract": 100000.0}))
-    actions = [c.args[0]["action"] for c in mt5.order_send.call_args_list]
-    assert actions == [mt5.TRADE_ACTION_REMOVE]   # REMOVE only, no forced DEAL
-    row = db_session.query(CopierPositionMap).one()
-    assert row.kind == "pending"
-    err = db_session.query(CopierLog).filter_by(event="copy_failed").one()
-    assert err.action == "fill_sync_remove"
 
 
 def test_resync_node_positions_get_none_leaves_all_open(db_session, node):
@@ -389,31 +370,6 @@ def test_resync_node_closes_stale_row(db_session, node):
     assert cmd.status == "done"
     assert json.loads(cmd.result) == {"stale_closed": 1, "unverified": 0}
     assert db_session.query(CopierLog).filter_by(event="copy_failed").count() == 0
-
-
-def test_fill_sync_remove_fails_because_filled_rekeys_no_market(db_session, node, monkeypatch):
-    """I6: the REMOVE failed (10036 invalid order status) BECAUSE the pending
-    just filled. The old code _fail'd and left the row kind='pending' — a live
-    node position stranded deaf to every later master event. It must re-check
-    positions_get and re-key to kind='position' — no market DEAL, no _fail."""
-    _pend_map(db_session, node)
-    monkeypatch.setattr("backend.copier.executor.FILL_SYNC_TIMEOUT_S", 0.0)
-    mt5 = _mt5()
-    # Poll sees no position (timeout); after the failed REMOVE the re-check
-    # DOES see the position (the pending filled in the race).
-    mt5.positions_get.side_effect = [[], [MagicMock(ticket=777)]]
-    mt5.orders_get.return_value = [MagicMock(ticket=777)]     # still live pre-REMOVE
-    mt5.order_send.return_value = MagicMock(retcode=10036, comment="invalid order status")
-    handle_event(mt5, db_session, node,
-                 Event("pending_filled", 30, "EURUSD",
-                       {"type": 0, "volume": 0.5, "sl": 1.08, "tp": 1.12,
-                        "master_contract": 100000.0}))
-    actions = [c.args[0]["action"] for c in mt5.order_send.call_args_list]
-    assert actions == [mt5.TRADE_ACTION_REMOVE]   # NO market DEAL fired
-    row = db_session.query(CopierPositionMap).one()
-    assert row.kind == "position" and row.state == "open"
-    assert db_session.query(CopierLog).filter_by(event="copy_failed").count() == 0
-    assert db_session.query(CopierLog).filter_by(event="pending_fill_synced").count() == 1
 
 
 def test_process_commands_malformed_args(db_session, node):
@@ -465,3 +421,114 @@ def test_reconcile_node_positions_none_leaves_rows(db_session, node):
     result = reconcile_node_positions(mt5, db_session, node)
     assert result == {"closed": 0, "unverified": 1}
     assert db_session.query(M).one().state == "orphan"     # untouched
+
+
+def test_master_close_removes_resting_pending(db_session, node):
+    """Master position closed while the node copy is still a resting pending:
+    the pending is REMOVEd (it must not survive to fill with no master)."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.orders_get.return_value = [MagicMock(ticket=777)]
+    handle_event(mt5, db_session, node, Event("position_closed", 30, "EURUSD", {}))
+    req = mt5.order_send.call_args.args[0]
+    assert req["action"] == mt5.TRADE_ACTION_REMOVE and req["order"] == 777
+    row = db_session.query(CopierPositionMap).one()
+    assert row.state == "closed"
+    assert db_session.query(CopierLog).filter_by(
+        event="pending_removed_master_closed").count() == 1
+
+
+def test_master_close_resting_pending_filled_in_gap_closes_position(db_session, node):
+    """Order already gone, position exists (node filled just before the master
+    closed): re-key and close the position like any tracked one."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.orders_get.return_value = []
+    mt5.positions_get.return_value = [MagicMock(ticket=777, symbol="EURUSD",
+                                                type=0, volume=0.5)]
+    handle_event(mt5, db_session, node, Event("position_closed", 30, "EURUSD", {}))
+    req = mt5.order_send.call_args.args[0]
+    assert req["action"] == mt5.TRADE_ACTION_DEAL and req["position"] == 777
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "position" and row.state == "closed"
+
+
+def test_master_close_remove_fails_because_filled_closes_position(db_session, node):
+    """REMOVE rejected (10036: it just filled) -> re-check, re-key, close.
+    Never leave a live node position stranded under a 'failed remove'."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.orders_get.return_value = [MagicMock(ticket=777)]
+    mt5.positions_get.return_value = [MagicMock(ticket=777, symbol="EURUSD",
+                                                type=0, volume=0.5)]
+    fail = MagicMock(retcode=10036, comment="invalid order status")
+    done = MagicMock(retcode=DONE, order=777, comment="ok")
+    mt5.order_send.side_effect = [fail, done]
+    handle_event(mt5, db_session, node, Event("position_closed", 30, "EURUSD", {}))
+    actions = [c.args[0]["action"] for c in mt5.order_send.call_args_list]
+    assert actions == [mt5.TRADE_ACTION_REMOVE, mt5.TRADE_ACTION_DEAL]
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "position" and row.state == "closed"
+
+
+def test_master_delete_after_node_filled_orphans_position(db_session, node):
+    """Reverse race: the node's pending filled FIRST, then the master cancelled
+    its own. The old code closed the row and stranded the position — it must
+    become a kind='position' state='orphan' row (admin panel + button)."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.positions_get.return_value = [MagicMock(ticket=777, symbol="EURUSD",
+                                                type=0, volume=0.5)]
+    mt5.orders_get.return_value = []              # full fill — no residual order
+    handle_event(mt5, db_session, node, Event("pending_deleted", 30, "EURUSD", {}))
+    mt5.order_send.assert_not_called()
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "position" and row.state == "orphan"
+    assert db_session.query(CopierLog).filter_by(event="pending_fill_reversed").count() == 1
+
+
+def test_master_delete_after_node_partial_fill_orphans_and_removes_residual(db_session, node):
+    """Node PARTIALLY filled when the master cancelled: a live residual order
+    shares the ticket with the position. The position is orphaned AND the
+    residual order is removed — neither may keep living untracked."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.positions_get.return_value = [MagicMock(ticket=777, symbol="EURUSD",
+                                                type=0, volume=0.2)]
+    mt5.orders_get.return_value = [MagicMock(ticket=777)]   # residual live order
+    handle_event(mt5, db_session, node, Event("pending_deleted", 30, "EURUSD", {}))
+    req = mt5.order_send.call_args.args[0]
+    assert req["action"] == mt5.TRADE_ACTION_REMOVE and req["order"] == 777
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "position" and row.state == "orphan"
+
+
+def test_modify_on_resting_pending_skipped(db_session, node):
+    """SL move while the node copy is still a resting pending: skip + log
+    (no third anchor convention; rare once prices are normalized)."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.positions_get.return_value = []
+    handle_event(mt5, db_session, node,
+                 Event("position_modified", 30, "EURUSD",
+                       {"sl": 1.081, "tp": 1.12, "price_open": 1.09}))
+    mt5.order_send.assert_not_called()
+    assert db_session.query(CopierLog).filter_by(
+        event="skipped_resting_pending").count() == 1
+
+
+def test_partial_close_rekeys_resting_pending_that_filled(db_session, node):
+    """Master partial while the node ticket is (already) a position under a
+    kind='pending' row: fallback re-keys, then the proportional close runs."""
+    _pend_map(db_session, node)
+    mt5 = _mt5()
+    mt5.positions_get.return_value = [MagicMock(ticket=777, symbol="EURUSD",
+                                                type=0, volume=0.5)]
+    handle_event(mt5, db_session, node,
+                 Event("position_partial_close", 30, "EURUSD",
+                       {"prev_volume": 1.0, "volume": 0.5}))
+    req = mt5.order_send.call_args.args[0]
+    assert req["action"] == mt5.TRADE_ACTION_DEAL
+    assert req["volume"] == pytest.approx(0.25)          # 0.5 * (1.0-0.5)/1.0
+    row = db_session.query(CopierPositionMap).one()
+    assert row.kind == "position" and row.state == "open"

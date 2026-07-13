@@ -34,7 +34,7 @@ def test_position_modified_sl_tp():
     ev = diff_snapshots(Snapshot({10: _pos(sl=1.0)}, {}),
                         Snapshot({10: _pos(sl=1.05, tp=1.2)}, {}))
     assert _kinds(ev) == [("position_modified", 10)]
-    assert ev[0].data == {"sl": 1.05, "tp": 1.2}
+    assert ev[0].data == {"sl": 1.05, "tp": 1.2, "price_open": 1.1}
 
 
 def test_position_partial_close():
@@ -94,3 +94,13 @@ def test_partial_fill_then_full_fill_emits_single_pending_filled():
     ev = diff_snapshots(partial, final)
     assert _kinds(ev) == [("pending_filled", 10)]
     assert ev[0].data["volume"] == 1.0
+
+
+def test_position_modified_carries_price_open():
+    """SL/TP-modify events carry the master's price_open so the executor can
+    translate stops as distances on normalize-flagged symbols."""
+    a = PosState(symbol="NAS100", type=0, volume=1.0, sl=0.0, tp=0.0, price_open=30000.0)
+    b = PosState(symbol="NAS100", type=0, volume=1.0, sl=29900.0, tp=0.0, price_open=30000.0)
+    evs = diff_snapshots(Snapshot(positions={1: a}), Snapshot(positions={1: b}))
+    assert _kinds(evs) == [("position_modified", 1)]
+    assert evs[0].data == {"sl": 29900.0, "tp": 0.0, "price_open": 30000.0}

@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock
 
-from backend.copier.symbols import resolve_symbol
+from backend.copier.symbols import resolve_symbol, resolve_symbol_flag
 from backend.models import CopierNode, CopierSymbolMap
 
 
@@ -79,3 +79,30 @@ def test_non_tradable_candidates_ignored(db_session):
     # trade_mode 0 = SYMBOL_TRADE_MODE_DISABLED — filtered out, leaving one.
     mt5.symbols_get.return_value = [_sym("EURUSDm"), _sym("EURUSD.old", trade_mode=0)]
     assert resolve_symbol(db_session, mt5, 1, "EURUSD") == "EURUSDm"
+
+
+def test_resolve_flag_explicit_row_carries_normalize(db_session):
+    _seed_node(db_session)
+    db_session.add(CopierSymbolMap(node_id=1, parent_symbol="NAS100",
+                                   local_symbol="US100.cash", source="manual",
+                                   normalize_price=True))
+    db_session.commit()
+    assert resolve_symbol_flag(db_session, MagicMock(), 1, "NAS100") == ("US100.cash", True)
+
+
+def test_resolve_flag_exact_name_defaults_false(db_session):
+    """Exact-name resolution has no map row to carry a flag -> normalize off.
+    Flagging such a symbol means creating an identity row (NAS100 -> NAS100)."""
+    mt5 = MagicMock()
+    mt5.symbol_info.return_value = _sym("EURUSD")
+    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD", False)
+
+
+def test_resolve_flag_auto_suffix_creates_row_normalize_false(db_session):
+    _seed_node(db_session)
+    mt5 = MagicMock()
+    mt5.symbol_info.return_value = None
+    mt5.symbols_get.return_value = [_sym("EURUSD.r")]
+    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD.r", False)
+    row = db_session.query(CopierSymbolMap).filter_by(node_id=1, parent_symbol="EURUSD").one()
+    assert row.source == "auto" and row.normalize_price is False

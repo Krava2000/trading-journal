@@ -38,7 +38,8 @@ def diff_snapshots(prev: Snapshot, curr: Snapshot) -> list[Event]:
                                     {"prev_volume": p.volume, "volume": pos.volume}))
             if (pos.sl, pos.tp) != (p.sl, p.tp):
                 events.append(Event("position_modified", ticket, pos.symbol,
-                                    {"sl": pos.sl, "tp": pos.tp}))
+                                    {"sl": pos.sl, "tp": pos.tp,
+                                     "price_open": pos.price_open}))
         elif ticket not in filled_tickets and ticket not in curr.pendings:
             # `ticket in curr.pendings` = a partially-filled pending: the order
             # is still live at reduced volume while a position with the same

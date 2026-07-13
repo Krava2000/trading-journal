@@ -468,3 +468,28 @@ def test_status_daemon_down_when_supervisor_stale(client, admin_headers, db_sess
 def test_status_daemon_down_when_no_components(client, admin_headers):
     body = client.get("/api/admin/copier/status", headers=admin_headers).json()
     assert body["daemon_alive"] is False                 # no supervisor row at all
+
+
+def test_symbol_map_normalize_price_roundtrip(client, admin_headers):
+    """normalize_price: defaults to False, settable on create, flippable on
+    upsert (an upsert WITHOUT the field resets it to the schema default False —
+    the UI always sends the current value)."""
+    r = client.post("/api/admin/copier/nodes", json=_node("np", login=704), headers=admin_headers)
+    nid = r.json()["id"]
+    r = client.post("/api/admin/copier/symbol-map",
+                    json={"node_id": nid, "parent_symbol": "NAS100",
+                          "local_symbol": "US100.cash", "normalize_price": True},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    rows = client.get("/api/admin/copier/symbol-map", headers=admin_headers).json()
+    row = next(x for x in rows if x["parent_symbol"] == "NAS100")
+    assert row["normalize_price"] is True
+
+    r = client.post("/api/admin/copier/symbol-map",
+                    json={"node_id": nid, "parent_symbol": "NAS100",
+                          "local_symbol": "US100.cash"},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    rows = client.get("/api/admin/copier/symbol-map", headers=admin_headers).json()
+    row = next(x for x in rows if x["parent_symbol"] == "NAS100")
+    assert row["normalize_price"] is False

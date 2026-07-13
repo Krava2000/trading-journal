@@ -12,7 +12,7 @@ import time
 from ..models import CopierNode, CopierPositionMap
 from .dblog import log_event, notify_admin
 from .events import Event
-from .symbols import resolve_symbol
+from .symbols import resolve_symbol_flag
 from .volume import compute_slave_volume
 
 logger = logging.getLogger(__name__)
@@ -22,8 +22,8 @@ _RETRYABLE = {10004, 10021, 10012, 10031}
 _INVALID_FILL = 10030
 _DONE_PARTIAL = 10010
 
-FILL_SYNC_TIMEOUT_S = 10.0
-FILL_SYNC_POLL_S = 0.5
+FILL_GRACE_S = 3.0        # observe-only window for near-simultaneous fills
+FILL_GRACE_POLL_S = 0.5
 _HEDGING_MARGIN_MODE = 2   # mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
 
 
@@ -55,6 +55,57 @@ def _is_filled(mt5, result) -> bool:
 
 def _round_price(value: float, digits: int) -> float:
     return round(value or 0.0, digits)
+
+
+MAX_NORM_OFFSET_FRAC = 0.02   # |offset| beyond 2% of price = mapping/quote problem
+
+
+def _snap_price(value: float, info) -> float:
+    """Tick-size snap for normalized prices: offset-shifted values can land
+    off-grid on instruments ticking at 0.1/0.25, where digit-rounding alone
+    keeps them invalid."""
+    if not value:
+        return 0.0
+    tick = getattr(info, "trade_tick_size", 0) or 0
+    if tick > 0:
+        value = round(value / tick) * tick
+    return round(value, info.digits)
+
+
+def _px(value: float, info, normalize: bool) -> float:
+    """Digit-round (legacy verbatim path) or tick-snap (normalized path)."""
+    return _snap_price(value, info) if normalize else _round_price(value, info.digits)
+
+
+def _quote_offset(mt5, db, node, ev: Event, symbol: str) -> float | None:
+    """node_mid - master_mid for a normalize-flagged pending event; the master
+    quote rides in ev.data (attached by the parent's watcher at emit time).
+    None = cannot normalize — the CALLER MUST SKIP the copy: a verbatim price
+    on a flagged symbol is exactly the misplacement this feature removes.
+    Logging/notify already done here."""
+    m_bid = ev.data.get("master_bid") or 0.0
+    m_ask = ev.data.get("master_ask") or 0.0
+    tick = mt5.symbol_info_tick(symbol)
+    n_bid = getattr(tick, "bid", 0.0) or 0.0
+    n_ask = getattr(tick, "ask", 0.0) or 0.0
+    if m_bid <= 0 or m_ask <= 0 or n_bid <= 0 or n_ask <= 0:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=symbol, action=ev.kind,
+                  error="normalize: master/node quote unavailable; not copying")
+        notify_admin("normalize_no_quotes",
+                     f"node={node.name} {symbol} master={ev.ticket}")
+        return None
+    master_mid = (m_bid + m_ask) / 2
+    offset = (n_bid + n_ask) / 2 - master_mid
+    if abs(offset) > MAX_NORM_OFFSET_FRAC * master_mid:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=symbol, action=ev.kind,
+                  error=f"normalize: offset {offset:.2f} exceeds "
+                        f"{MAX_NORM_OFFSET_FRAC:.0%} of price; check symbol mapping")
+        notify_admin("normalize_offset_too_large",
+                     f"node={node.name} {symbol} offset={offset:.2f} master={ev.ticket}")
+        return None
+    return offset
 
 
 def _snap_down(volume: float, step: float) -> float:
@@ -93,11 +144,12 @@ def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
         log_event(db, "duplicate_open_skipped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="open")
         return
-    symbol = resolve_symbol(db, mt5, node.id, ev.symbol)
-    if symbol is None:
+    resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
+    if resolved is None:
         log_event(db, "symbol_unmapped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="open")
         return
+    symbol, normalize = resolved
     mt5.symbol_select(symbol, True)
     info = mt5.symbol_info(symbol)
     tick = mt5.symbol_info_tick(symbol)
@@ -118,14 +170,30 @@ def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
                   symbol=symbol, action="open", error="computed volume is 0")
         return
     is_buy = ev.data["type"] == 0
+    entry_side = tick.ask if is_buy else tick.bid
+    sl = ev.data.get("sl") or 0.0
+    tp = ev.data.get("tp") or 0.0
+    if normalize and (sl or tp):
+        # Distance translation off the price_open anchor: exact on risk and
+        # needs no master tick (position_opened carries price_open).
+        anchor = ev.data.get("price_open") or 0.0
+        if anchor > 0:
+            if sl:
+                sl = entry_side + (sl - anchor)
+            if tp:
+                tp = entry_side + (tp - anchor)
+        else:
+            log_event(db, "normalize_no_anchor", parent_ticket=ev.ticket,
+                      node_id=node.id, symbol=symbol, action="open",
+                      error="master price_open missing; SL/TP copied verbatim")
     request = {
         "action": mt5.TRADE_ACTION_DEAL,
         "symbol": symbol,
         "volume": vol,
         "type": mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL,
-        "price": tick.ask if is_buy else tick.bid,
-        "sl": _round_price(ev.data.get("sl"), info.digits),
-        "tp": _round_price(ev.data.get("tp"), info.digits),
+        "price": entry_side,
+        "sl": _px(sl, info, normalize),
+        "tp": _px(tp, info, normalize),
         "deviation": node.deviation_points,
         "magic": ev.ticket,
         "comment": f"cp:{ev.ticket}",
@@ -166,23 +234,121 @@ def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
               latency_ms=int((time.monotonic() - started) * 1000))
 
 
+def _resting_fallback(mt5, db, node: CopierNode, ev: Event, notify: bool):
+    """A master POSITION event arrived but this node is still tracked as
+    kind='pending' (its copy hadn't filled when the master did — a designed
+    state since the forced market entry was removed). If the node ticket has
+    since become a live position, re-key and return the row so the caller
+    proceeds; otherwise skip the event. IPC None never guesses."""
+    row = _map_row(db, node.id, ev.ticket, "pending")
+    if row is None:
+        return None
+    positions = mt5.positions_get(ticket=row.node_ticket)
+    if positions is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action=ev.kind,
+                  error="positions_get returned None resolving resting pending; event skipped")
+        return None
+    if not positions:
+        log_event(db, "skipped_resting_pending", parent_ticket=ev.ticket,
+                  node_id=node.id, symbol=ev.symbol, action=ev.kind)
+        if notify:
+            notify_admin("skipped_resting_pending",
+                         f"node={node.name} {ev.kind} master={ev.ticket}")
+        return None
+    _rekey_filled_pending(db, node, ev, row)
+    return row if row.kind == "position" else None
+
+
+def _close_resting_pending(mt5, db, node: CopierNode, ev: Event) -> None:
+    """Master position closed while this node is still tracked as
+    kind='pending'. A resting limit must not survive its master's trade (it
+    would later fill into a position with no master counterpart): still an
+    order -> REMOVE it; filled in the gap -> re-key and close like any
+    position; IPC None -> leave untouched (never guess)."""
+    row = _map_row(db, node.id, ev.ticket, "pending")
+    if row is None:
+        return
+    orders = mt5.orders_get(ticket=row.node_ticket)
+    if orders is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action="close",
+                  error="orders_get returned None resolving resting pending; mapping left open")
+        notify_admin("close_check_failed", f"node={node.name} master={ev.ticket}")
+        return
+    if orders:
+        request = {"action": mt5.TRADE_ACTION_REMOVE, "order": row.node_ticket}
+        result = send_with_retry(mt5, request)
+        if result is not None and result.retcode == mt5.TRADE_RETCODE_DONE:
+            row.state = "closed"
+            db.commit()
+            log_event(db, "pending_removed_master_closed", parent_ticket=ev.ticket,
+                      node_id=node.id, symbol=ev.symbol, action="close")
+            return
+        # REMOVE may have failed BECAUSE the pending just filled — re-check
+        # (a confirmed DONE above is mutually exclusive with a fill).
+        positions = mt5.positions_get(ticket=row.node_ticket)
+        if positions:
+            _rekey_filled_pending(db, node, ev, row)
+            if row.kind == "position":
+                _close_volume(mt5, db, node, ev, row, None)
+            return
+        _fail(db, node, ev, "close_resting_pending", result, request)
+        return
+    positions = mt5.positions_get(ticket=row.node_ticket)
+    if positions is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action="close",
+                  error="positions_get returned None resolving resting pending; mapping left open")
+        notify_admin("close_check_failed", f"node={node.name} master={ev.ticket}")
+        return
+    if positions:
+        _rekey_filled_pending(db, node, ev, row)
+        if row.kind == "position":
+            _close_volume(mt5, db, node, ev, row, None)
+        return
+    row.state = "closed"
+    db.commit()
+    log_event(db, "already_closed", parent_ticket=ev.ticket, node_id=node.id,
+              symbol=ev.symbol, action="close")
+
+
 def _handle_modify(mt5, db, node: CopierNode, ev: Event) -> None:
     row = _map_row(db, node.id, ev.ticket, "position")
     if row is None:
-        return  # missed/orphaned master position — nothing to modify
-    symbol = resolve_symbol(db, mt5, node.id, ev.symbol) or ev.symbol
+        row = _resting_fallback(mt5, db, node, ev, notify=False)
+        if row is None:
+            return  # missed/orphaned master position or still-resting pending
+    resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
+    symbol, normalize = resolved if resolved is not None else (ev.symbol, False)
     info = mt5.symbol_info(symbol)
     if not info:
         # Guessing digits=5 would silently mis-round SL/TP on JPY/metals/
         # indices — skip the modify and surface it (mirrors _handle_open).
         _fail(db, node, ev, "modify", None, {"error": "no symbol info"})
         return
+    sl = ev.data.get("sl") or 0.0
+    tp = ev.data.get("tp") or 0.0
+    if normalize and (sl or tp):
+        anchor = ev.data.get("price_open") or 0.0
+        positions = mt5.positions_get(ticket=row.node_ticket)
+        if not anchor or positions is None or not positions:
+            # Without both anchors a translated stop cannot be computed, and a
+            # verbatim one would sit on the wrong quote basis — skip, surface.
+            _fail(db, node, ev, "modify", None,
+                  {"error": "normalize: master price_open or node position unavailable"})
+            return
+        node_open = positions[0].price_open
+        if sl:
+            sl = node_open + (sl - anchor)
+        if tp:
+            tp = node_open + (tp - anchor)
     request = {
         "action": mt5.TRADE_ACTION_SLTP,
         "position": row.node_ticket,
         "symbol": symbol,
-        "sl": _round_price(ev.data.get("sl"), info.digits),
-        "tp": _round_price(ev.data.get("tp"), info.digits),
+        "sl": _px(sl, info, normalize),
+        "tp": _px(tp, info, normalize),
     }
     result = send_with_retry(mt5, request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
@@ -257,7 +423,11 @@ def _close_volume(mt5, db, node: CopierNode, ev: Event, row, volume: float | Non
 def _handle_partial_close(mt5, db, node: CopierNode, ev: Event) -> None:
     row = _map_row(db, node.id, ev.ticket, "position")
     if row is None:
-        return
+        # notify=True: exposure-relevant — a still-resting node pending may
+        # later fill FULL size while the master already holds only a part.
+        row = _resting_fallback(mt5, db, node, ev, notify=True)
+        if row is None:
+            return
     prev, curr = ev.data["prev_volume"], ev.data["volume"]
     if prev <= 0 or curr >= prev:
         return
@@ -286,9 +456,10 @@ def _handle_partial_close(mt5, db, node: CopierNode, ev: Event) -> None:
 
 def _handle_close(mt5, db, node: CopierNode, ev: Event) -> None:
     row = _map_row(db, node.id, ev.ticket, "position")
-    if row is None:
+    if row is not None:
+        _close_volume(mt5, db, node, ev, row, None)
         return
-    _close_volume(mt5, db, node, ev, row, None)
+    _close_resting_pending(mt5, db, node, ev)
 
 
 def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
@@ -303,11 +474,12 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
         log_event(db, "duplicate_pending_skipped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="pending_place")
         return
-    symbol = resolve_symbol(db, mt5, node.id, ev.symbol)
-    if symbol is None:
+    resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
+    if resolved is None:
         log_event(db, "symbol_unmapped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="pending_place")
         return
+    symbol, normalize = resolved
     mt5.symbol_select(symbol, True)
     info = mt5.symbol_info(symbol)
     if not info:
@@ -326,21 +498,38 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
         log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
                   symbol=symbol, action="pending_place", error="computed volume is 0")
         return
+    price = ev.data["price"]
+    sl = ev.data.get("sl") or 0.0
+    tp = ev.data.get("tp") or 0.0
+    stoplimit = ev.data.get("stoplimit") or 0.0
+    offset = 0.0
+    if normalize:
+        off = _quote_offset(mt5, db, node, ev, symbol)
+        if off is None:
+            return
+        offset = off
+        price += offset
+        if sl:
+            sl += offset
+        if tp:
+            tp += offset
+        if stoplimit:
+            stoplimit += offset
     request = {
         "action": mt5.TRADE_ACTION_PENDING,
         "symbol": symbol,
         "volume": vol,
         "type": ev.data["type"],                     # same MT5 order-type enum
-        "price": _round_price(ev.data["price"], info.digits),
-        "sl": _round_price(ev.data.get("sl"), info.digits),
-        "tp": _round_price(ev.data.get("tp"), info.digits),
+        "price": _px(price, info, normalize),
+        "sl": _px(sl, info, normalize),
+        "tp": _px(tp, info, normalize),
         "magic": ev.ticket,
         "comment": f"cp:{ev.ticket}",
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
     }
-    if ev.data.get("stoplimit"):
-        request["stoplimit"] = _round_price(ev.data["stoplimit"], info.digits)
+    if stoplimit:
+        request["stoplimit"] = _px(stoplimit, info, normalize)
     result = send_with_retry(mt5, request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         _fail(db, node, ev, "pending_place", result, request)
@@ -365,39 +554,61 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
                      f"node={node.name} {symbol} master={ev.ticket} "
                      f"node_ticket={result.order}")
         return
+    logged = {**request, "normalize_offset": round(offset, 5)} if normalize else request
     log_event(db, "copy_pending", parent_ticket=ev.ticket, node_id=node.id,
               symbol=symbol, action="pending_place", retcode=result.retcode,
-              clamped=clamped)
+              request=json.dumps(logged, default=str), clamped=clamped)
 
 
 def _handle_pending_modified(mt5, db, node: CopierNode, ev: Event) -> None:
     row = _map_row(db, node.id, ev.ticket, "pending")
     if row is None:
         return
-    symbol = resolve_symbol(db, mt5, node.id, ev.symbol) or ev.symbol
+    resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
+    symbol, normalize = resolved if resolved is not None else (ev.symbol, False)
     info = mt5.symbol_info(symbol)
     if not info:
         # Guessing digits=5 would silently mis-round price/SL/TP on JPY/
         # metals/indices — skip the modify and surface it (mirrors _handle_open).
         _fail(db, node, ev, "pending_modify", None, {"error": "no symbol info"})
         return
+    price = ev.data["price"]
+    sl = ev.data.get("sl") or 0.0
+    tp = ev.data.get("tp") or 0.0
+    stoplimit = ev.data.get("stoplimit") or 0.0
+    offset = 0.0
+    if normalize:
+        # Fresh offset on every master touch — doubles as re-normalization
+        # when the cross-broker basis drifted since placement.
+        off = _quote_offset(mt5, db, node, ev, symbol)
+        if off is None:
+            return
+        offset = off
+        price += offset
+        if sl:
+            sl += offset
+        if tp:
+            tp += offset
+        if stoplimit:
+            stoplimit += offset
     request = {
         "action": mt5.TRADE_ACTION_MODIFY,
         "order": row.node_ticket,
-        "price": _round_price(ev.data["price"], info.digits),
-        "sl": _round_price(ev.data.get("sl"), info.digits),
-        "tp": _round_price(ev.data.get("tp"), info.digits),
+        "price": _px(price, info, normalize),
+        "sl": _px(sl, info, normalize),
+        "tp": _px(tp, info, normalize),
         "type_time": mt5.ORDER_TIME_GTC,
     }
-    if ev.data.get("stoplimit"):
-        request["stoplimit"] = _round_price(ev.data["stoplimit"], info.digits)
+    if stoplimit:
+        request["stoplimit"] = _px(stoplimit, info, normalize)
     result = send_with_retry(mt5, request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         _fail(db, node, ev, "pending_modify", result, request)
         return
+    logged = {**request, "normalize_offset": round(offset, 5)} if normalize else request
     log_event(db, "copy_pending_modify", parent_ticket=ev.ticket,
               node_id=node.id, symbol=symbol, action="pending_modify",
-              retcode=result.retcode)
+              retcode=result.retcode, request=json.dumps(logged, default=str))
 
 
 def _remove_pending(mt5, db, node, ev, row) -> bool:
@@ -427,6 +638,40 @@ def _remove_pending(mt5, db, node, ev, row) -> bool:
 def _handle_pending_deleted(mt5, db, node: CopierNode, ev: Event) -> None:
     row = _map_row(db, node.id, ev.ticket, "pending")
     if row is None:
+        return
+    positions = mt5.positions_get(ticket=row.node_ticket)
+    if positions is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action="pending_delete",
+                  error="positions_get returned None (terminal error); mapping left open")
+        notify_admin("pending_check_failed", f"node={node.name} master={ev.ticket}")
+        return
+    if positions:
+        # Reverse race: this node's copy filled BEFORE the master cancelled —
+        # a live position with no master counterpart. Surface it as an orphan
+        # (admin panel / close_orphans button); never silently close the row.
+        _rekey_filled_pending(db, node, ev, row)
+        if row.kind == "position":
+            row.state = "orphan"
+            db.commit()
+        # Partial fill leaves a residual live order on the SAME ticket next to
+        # the position — remove it: the master's pending is gone, nothing may
+        # keep filling on top of the orphaned position.
+        orders = mt5.orders_get(ticket=row.node_ticket)
+        if orders is None:
+            log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                      symbol=ev.symbol, action="pending_delete",
+                      error="orders_get returned None checking for residual partial-fill order")
+        elif orders:
+            request = {"action": mt5.TRADE_ACTION_REMOVE, "order": row.node_ticket}
+            result = send_with_retry(mt5, request)
+            if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
+                _fail(db, node, ev, "pending_delete_residual", result, request)
+        log_event(db, "pending_fill_reversed", parent_ticket=ev.ticket,
+                  node_id=node.id, symbol=ev.symbol, action="pending_delete",
+                  error="master cancelled its pending but the node copy already "
+                        "filled; node position marked orphan")
+        notify_admin("pending_fill_reversed", f"node={node.name} master={ev.ticket}")
         return
     if _remove_pending(mt5, db, node, ev, row) and row.state != "closed":
         row.state = "closed"
@@ -466,80 +711,66 @@ def _rekey_filled_pending(db, node: CopierNode, ev: Event, row) -> None:
 
 
 def _handle_pending_filled(mt5, db, node: CopierNode, ev: Event) -> None:
-    """Master pending filled. Wait for the node's own fill (same ticket in
-    positions), else force: remove pending + enter at market (fill-sync)."""
+    """Master pending filled. If this node's own pending filled too (hedging:
+    position ticket == order ticket), re-key the map row. Otherwise the node's
+    pending KEEPS RESTING at its own level — the old remove-and-enter-at-market
+    fill-sync was removed by explicit design (the copier must never chase a
+    fill with a market order). The short grace poll only absorbs
+    near-simultaneous fills so lagging alerts aren't false alarms; NO code
+    path here sends an order. A still-resting row is resolved later by
+    _resting_fallback / _close_resting_pending / _handle_pending_deleted."""
     row = _map_row(db, node.id, ev.ticket, "pending")
     if row is None:
         return
-    deadline = time.monotonic() + FILL_SYNC_TIMEOUT_S
+    deadline = time.monotonic() + FILL_GRACE_S
     while True:
         positions = mt5.positions_get(ticket=row.node_ticket)
         if positions:
             _rekey_filled_pending(db, node, ev, row)
             return
         if time.monotonic() >= deadline:
-            if positions is None:
-                # Terminal/IPC error on the deciding check — forcing a market
-                # entry now could DOUBLE exposure if the pending actually
-                # filled behind the error. Abort; admin sees it in the log.
-                log_event(db, "copy_failed", parent_ticket=ev.ticket,
-                          node_id=node.id, symbol=ev.symbol, action="fill_sync",
-                          error="positions_get returned None at fill-sync deadline; "
-                                "not forcing market entry")
-                notify_admin("fill_sync_unverified",
-                             f"node={node.name} master={ev.ticket}")
-                return
             break
-        time.sleep(FILL_SYNC_POLL_S)
-    # Timed out. Blindly remove-then-market-enter would DOUBLE exposure if the
-    # pending fills in the gap between check and remove, so re-check
-    # authoritatively — only a CONFIRMED removal (mutually exclusive with a
-    # fill) or a CONFIRMED no-position lets the market entry proceed.
+        time.sleep(FILL_GRACE_POLL_S)
+    if positions is None:
+        # IPC error on the deciding read — state unknown; leave the row for
+        # the fallbacks (never guess).
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action="fill_lag",
+                  error="positions_get returned None; node fill state unverified")
+        notify_admin("fill_lag_unverified", f"node={node.name} master={ev.ticket}")
+        return
     orders = mt5.orders_get(ticket=row.node_ticket)
     if orders is None:
         log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
-                  symbol=ev.symbol, action="fill_sync",
-                  error="orders_get returned None at fill-sync deadline; not forcing entry")
-        notify_admin("fill_sync_unverified", f"node={node.name} master={ev.ticket}")
+                  symbol=ev.symbol, action="fill_lag",
+                  error="orders_get returned None; node fill state unverified")
+        notify_admin("fill_lag_unverified", f"node={node.name} master={ev.ticket}")
         return
-    if not orders:
-        # Pending already gone — filled in the race, or cancelled/expired?
-        positions = mt5.positions_get(ticket=row.node_ticket)
-        if positions is None:
-            log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
-                      symbol=ev.symbol, action="fill_sync",
-                      error="positions_get None deciding natural fill; not forcing entry")
-            notify_admin("fill_sync_unverified", f"node={node.name} master={ev.ticket}")
-            return
-        if positions:                      # natural fill won the race — re-key, no market
-            _rekey_filled_pending(db, node, ev, row)
-            return
-        # gone with no position → cancelled/expired; master DID fill, so a
-        # market entry is the intended copy. Fall through.
-    else:
-        # Pending still live — remove it. A confirmed DONE proves it did not
-        # fill, so the market entry below cannot double up.
-        request = {"action": mt5.TRADE_ACTION_REMOVE, "order": row.node_ticket}
-        result = send_with_retry(mt5, request)
-        if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
-            # The REMOVE may have failed BECAUSE the pending just filled
-            # (e.g. 10036 invalid order status). Failing here would strand a
-            # live node position under kind="pending", deaf to every later
-            # master event. Re-check before declaring failure.
-            positions = mt5.positions_get(ticket=row.node_ticket)
-            if positions:                   # filled in the race — re-key, no market
-                _rekey_filled_pending(db, node, ev, row)
-                return
-            # None (IPC error — can't verify) or () (confirmed still-live /
-            # absent-without-position): genuine failure. Never force a market
-            # entry on an unverified state.
-            _fail(db, node, ev, "fill_sync_remove", result, request)
-            return
+    if orders:
+        # Designed state: master holds a position, this node's limit rests on.
+        log_event(db, "pending_fill_lagging", parent_ticket=ev.ticket,
+                  node_id=node.id, symbol=ev.symbol, action="fill_lag",
+                  error="master filled; node pending left resting (forced entry removed)")
+        notify_admin("pending_fill_lagging", f"node={node.name} master={ev.ticket}")
+        return
+    # Order gone and no position seen yet: one more position read decides
+    # filled-in-the-race vs cancelled/expired.
+    positions = mt5.positions_get(ticket=row.node_ticket)
+    if positions:
+        _rekey_filled_pending(db, node, ev, row)
+        return
+    if positions is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=ev.symbol, action="fill_lag",
+                  error="positions_get None deciding cancelled-vs-filled; row left open")
+        notify_admin("fill_lag_unverified", f"node={node.name} master={ev.ticket}")
+        return
     row.state = "closed"
     db.commit()
-    log_event(db, "pending_fill_forced", parent_ticket=ev.ticket,
-              node_id=node.id, symbol=ev.symbol, action="fill_sync")
-    _handle_open(mt5, db, node, Event("position_opened", ev.ticket, ev.symbol, ev.data))
+    log_event(db, "pending_fill_divergence", parent_ticket=ev.ticket,
+              node_id=node.id, symbol=ev.symbol, action="fill_lag",
+              error="master filled but node pending was cancelled/expired; node has no position")
+    notify_admin("pending_fill_divergence", f"node={node.name} master={ev.ticket}")
 
 
 def handle_event(mt5, db, node: CopierNode, ev: Event) -> None:

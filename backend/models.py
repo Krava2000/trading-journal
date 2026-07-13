@@ -740,6 +740,9 @@ class CopierSymbolMap(Base):
     parent_symbol = Column(String, nullable=False)   # symbol as seen on the parent
     local_symbol = Column(String, nullable=False)    # symbol on this node's broker
     source = Column(String, default="manual", nullable=False, server_default="manual")
+    # Translate this edge's pending prices + SL/TP into the node broker's quote
+    # basis (indices quote on different bases across brokers). Per-edge flag.
+    normalize_price = Column(Boolean, default=False, nullable=False, server_default=text("false"))
 
 
 class CopierPositionMap(Base):

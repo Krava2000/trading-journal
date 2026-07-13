@@ -92,6 +92,12 @@ taskkill //F //IM node.exe //T
   `CopierMaster`+`CopierSlave`; `CopierControl` is a singleton global arm
   switch (`armed=false` freezes every node — no apply, no emit) layered on top
   of each node's own `enabled` flag — copying needs BOTH armed and enabled.
+  Per-edge price normalization: `copier_symbol_map.normalize_price` translates
+  pending price/stoplimit/SL/TP by the live quote offset (node mid − parent
+  mid, capped at 2%) and market-copy SL/TP as distances from `price_open`
+  anchors; the fill-sync forced market entry was removed — a lagging node
+  pending keeps resting and is resolved by resting-pending fallbacks (see
+  docs/superpowers/specs/2026-07-13-copier-price-normalizer-design.md).
   Per-node reconcile (`reconcile_children`) is re-scoped to a node's **direct
   children only**, never a global query (an unscoped query would orphan and
   close live positions in unrelated subtrees). Status heartbeats are

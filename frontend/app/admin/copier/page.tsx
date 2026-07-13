@@ -401,6 +401,7 @@ function SymbolMapEditor({ tree, rows, unmapped }:
   const [nodeId, setNodeId] = useState<string>(children[0] ? String(children[0].id) : "");
   const [parentSym, setParentSym] = useState("");
   const [localSym, setLocalSym] = useState("");
+  const [normalize, setNormalize] = useState(false);
   const upsert = useUpsertCopierSymbolMap();
   const del = useDeleteCopierSymbolMap();
   const nodeName = (id: number) => tree.find((n) => n.id === id)?.name ?? `#${id}`;
@@ -408,8 +409,9 @@ function SymbolMapEditor({ tree, rows, unmapped }:
   const add = () => {
     if (!canAdd) return;
     upsert.mutate(
-      { node_id: Number(nodeId), parent_symbol: parentSym.trim(), local_symbol: localSym.trim() },
-      { onSuccess: () => { setParentSym(""); setLocalSym(""); } },
+      { node_id: Number(nodeId), parent_symbol: parentSym.trim(), local_symbol: localSym.trim(),
+        normalize_price: normalize },
+      { onSuccess: () => { setParentSym(""); setLocalSym(""); setNormalize(false); } },
     );
   };
   return (
@@ -418,6 +420,14 @@ function SymbolMapEditor({ tree, rows, unmapped }:
       {rows.map((r) => (
         <p key={r.id} className="text-muted-foreground flex items-center gap-2">
           <span>{nodeName(r.node_id)}: {r.parent_symbol} → {r.local_symbol} ({r.source})</span>
+          <button type="button" aria-label="toggle price normalization"
+                  title="Normalize prices: translate pending price / SL / TP into this node's quote basis (for symbols whose brokers quote different levels, e.g. indices). Toggling marks the row manual."
+                  className={r.normalize_price ? "text-primary font-medium" : "opacity-40 hover:opacity-100"}
+                  onClick={() => upsert.mutate({ node_id: r.node_id, parent_symbol: r.parent_symbol,
+                                                 local_symbol: r.local_symbol,
+                                                 normalize_price: !r.normalize_price })}>
+            ⇄{r.normalize_price ? " norm" : ""}
+          </button>
           <button type="button" aria-label="delete mapping"
                   className="text-destructive hover:underline" onClick={() => del.mutate(r.id)}>×</button>
         </p>
@@ -451,6 +461,12 @@ function SymbolMapEditor({ tree, rows, unmapped }:
             <Input className="w-36" placeholder="e.g. NAS100"
                    value={localSym} onChange={(e) => setLocalSym(e.target.value)} />
           </div>
+          <label className="flex items-center gap-1 text-xs pb-2 cursor-pointer select-none"
+                 title="Translate pending price / SL / TP into this node's quote basis (for indices whose brokers quote different levels)">
+            <input type="checkbox" checked={normalize}
+                   onChange={(e) => setNormalize(e.target.checked)} />
+            normalize price
+          </label>
           <Button size="sm" disabled={!canAdd || upsert.isPending} onClick={add}>Add mapping</Button>
         </div>
       )}

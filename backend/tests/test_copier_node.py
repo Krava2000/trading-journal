@@ -418,3 +418,37 @@ def test_put_failure_does_not_drop_later_events(db_session):
     # but the loop must continue: event 2 (closed) reaches every queue.
     assert [e.kind for e in good.items] == ["position_closed"]
     assert [e.kind for e in bad.items] == ["position_closed"]
+
+
+def test_pending_placed_carries_master_quote(db_session):
+    """The watcher attaches its own bid/ask to pending events so a child's
+    executor can normalize prices into its broker's quote basis."""
+    root = _node(db_session, id=1, parent_id=None)
+    _node(db_session, id=2, parent_id=1, enabled=True)
+    q = FakeQueue()
+    state = NodeState()
+    watch_step(_mt5_holding({}, login=1), db_session, root, state, {2: q}, now=0.0)  # reconcile
+    mt5 = _mt5_holding({}, login=1)
+    mt5.orders_get.return_value = [_order(60, type=2)]
+    mt5.symbol_info_tick.return_value = MagicMock(bid=30000.0, ask=30001.0)
+    watch_step(mt5, db_session, root, state, {2: q}, now=1.0)
+    assert [e.kind for e in q.items] == ["pending_placed"]
+    assert q.items[0].data["master_bid"] == 30000.0
+    assert q.items[0].data["master_ask"] == 30001.0
+
+
+def test_pending_placed_no_tick_omits_master_quote(db_session):
+    """No/zero quote -> keys ABSENT (executor's flag-on path then refuses to
+    copy instead of normalizing against garbage)."""
+    root = _node(db_session, id=1, parent_id=None)
+    _node(db_session, id=2, parent_id=1, enabled=True)
+    q = FakeQueue()
+    state = NodeState()
+    watch_step(_mt5_holding({}, login=1), db_session, root, state, {2: q}, now=0.0)
+    mt5 = _mt5_holding({}, login=1)
+    mt5.orders_get.return_value = [_order(61, type=2)]
+    mt5.symbol_info_tick.return_value = None
+    watch_step(mt5, db_session, root, state, {2: q}, now=1.0)
+    assert [e.kind for e in q.items] == ["pending_placed"]
+    assert "master_bid" not in q.items[0].data
+    assert "master_ask" not in q.items[0].data

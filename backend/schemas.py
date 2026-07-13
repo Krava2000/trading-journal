@@ -723,6 +723,7 @@ class CopierSymbolMapIn(BaseModel):
     node_id: int
     parent_symbol: str = Field(min_length=1, max_length=32)
     local_symbol: str = Field(min_length=1, max_length=32)
+    normalize_price: bool = False
 
 
 class CopierCommandIn(BaseModel):
