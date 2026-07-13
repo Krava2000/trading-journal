@@ -139,6 +139,29 @@ def test_status_shape(client, admin_headers):
                                 "unmapped_symbols", "daemon_alive", "armed"}
 
 
+def test_status_missed_carries_volume(client, admin_headers, db_session):
+    from backend.models import CopierPositionMap
+    node = _create(client, admin_headers, name="A", login=100)
+    db_session.add(CopierPositionMap(node_id=node["id"], parent_ticket=42,
+                                     kind="position", state="missed",
+                                     symbol="XAUUSD", parent_volume=0.7))
+    db_session.commit()
+    body = client.get("/api/admin/copier/status", headers=admin_headers).json()
+    (m,) = body["missed"]
+    assert (m["parent_ticket"], m["symbol"], m["parent_volume"]) == (42, "XAUUSD", 0.7)
+    assert "created_at" in m
+
+
+def test_copy_missed_command_accepted(client, admin_headers):
+    node = _create(client, admin_headers, name="B", login=101)
+    r = client.post("/api/admin/copier/command",
+                    json={"cmd": "copy_missed",
+                          "args": {"node_id": node["id"], "child_id": 5}},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    assert r.json()["status"] == "pending"
+
+
 def test_command_enqueue_and_read(client, admin_headers):
     node = _create(client, admin_headers, name="A", login=100)
     r = client.post("/api/admin/copier/command",

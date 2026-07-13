@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import {
-  COPIER_LOG_PAGE_SIZE, CopierComponentDetail, CopierNode, CopierStatusData,
-  CopierSymbolMapRow, CopierTreeNode, useCopierArm, useCopierLog, useCopierNodes, useCopierStatus,
-  useCopierSymbolMap, useCopierTree, useCreateCopierNode, useDeleteCopierNode,
-  useDeleteCopierSymbolMap, useUpdateCopierNode, useUpsertCopierSymbolMap,
+  COPIER_LOG_PAGE_SIZE, CopierComponentDetail, CopierLivePosition, CopierNode,
+  CopierStatusData, CopierSymbolMapRow, CopierTreeNode, useCopierArm, useCopierLog,
+  useCopierNodes, useCopierStatus, useCopierSymbolMap, useCopierTree,
+  useCreateCopierNode, useDeleteCopierNode, useDeleteCopierSymbolMap,
+  useUpdateCopierNode, useUpsertCopierSymbolMap,
 } from "@/lib/queries";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,31 @@ function useAction() {
 /** Abort a run() with a message that useAction's catch will surface inline. */
 function fail(detail: string): never {
   throw { response: { data: { detail } } };
+}
+
+/** POST a daemon command and poll for its result — the daemon picks commands
+ *  up from the DB queue every ~3 s; give up after 10 s (daemon not running). */
+async function runCopierCommand(cmd: string, args: Record<string, unknown>): Promise<string> {
+  const { data: c0 } = await api.post<{ id: number }>("/admin/copier/command", { cmd, args });
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const { data: c } = await api.get<{ status: string; result: unknown }>(
+      `/admin/copier/command/${c0.id}`);
+    if (c.status === "done" || c.status === "error") {
+      return c.result != null ? JSON.stringify(c.result) : c.status;
+    }
+  }
+  return "enqueued — daemon not running?";
+}
+
+const POSITION_TYPE: Record<number, string> = { 0: "buy", 1: "sell" };
+const PENDING_TYPE: Record<number, string> = {
+  2: "buy limit", 3: "sell limit", 4: "buy stop", 5: "sell stop",
+  6: "buy stop limit", 7: "sell stop limit",
+};
+
+function fmtNum(v: number | null | undefined, digits: number): string {
+  return v == null ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
 function Field({ label, value, onChange, type = "text" }: {
@@ -220,11 +246,90 @@ function NodeForm({ tree, editing, defaultParentId, onDone }: {
   );
 }
 
+/** Live holdings of one node, straight from its heartbeat detail. null
+ *  positions = terminal unreadable (NOT flat) — say so instead of "no
+ *  positions". */
+function PositionsPanel({ comp }: { comp: CopierStatusData["components"][number] | undefined }) {
+  if (!comp) {
+    return <p className="text-xs text-muted-foreground border rounded-lg p-3">
+      No heartbeat from this node&apos;s process yet — daemon not running?
+    </p>;
+  }
+  const d = comp.detail as CopierComponentDetail | null;
+  const positions = d?.positions;
+  const pendings = d?.pendings;
+  return (
+    <div className="border rounded-lg p-3 space-y-2 text-xs">
+      {comp.stale && (
+        <p className="text-amber-600 dark:text-amber-400">
+          Daemon down — data as of {new Date(comp.last_beat).toLocaleString()}
+        </p>
+      )}
+      {positions == null ? (
+        <p className="text-muted-foreground">Terminal not readable (disconnected or wrong login) — positions unknown.</p>
+      ) : positions.length === 0 ? (
+        <p className="text-muted-foreground">No open positions.</p>
+      ) : (
+        <table className="w-full">
+          <thead className="text-left text-muted-foreground">
+            <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Dir</th><th>Lots</th>
+                <th>Open</th><th>Now</th><th>SL</th><th>TP</th><th className="text-right">P/L</th></tr>
+          </thead>
+          <tbody>
+            {positions.map((p) => (
+              <tr key={p.ticket} className="border-t">
+                <td className="py-1">{p.ticket}</td>
+                <td className="font-medium">{p.symbol}</td>
+                <td className={p.type === 0 ? "text-green-500" : "text-red-500"}>
+                  {POSITION_TYPE[p.type] ?? p.type}
+                </td>
+                <td>{fmtNum(p.volume, 2)}</td>
+                <td>{fmtNum(p.price_open, 5)}</td>
+                <td>{fmtNum(p.price_current, 5)}</td>
+                <td>{p.sl ? fmtNum(p.sl, 5) : "—"}</td>
+                <td>{p.tp ? fmtNum(p.tp, 5) : "—"}</td>
+                <td className={`text-right ${(p.profit ?? 0) < 0 ? "text-red-500" : "text-green-500"}`}>
+                  {fmtNum(p.profit, 2)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {pendings != null && pendings.length > 0 && (
+        <>
+          <p className="font-medium">Pending orders ({pendings.length})</p>
+          <table className="w-full">
+            <thead className="text-left text-muted-foreground">
+              <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th>
+                  <th>Price</th><th>SL</th><th>TP</th></tr>
+            </thead>
+            <tbody>
+              {pendings.map((o) => (
+                <tr key={o.ticket} className="border-t">
+                  <td className="py-1">{o.ticket}</td>
+                  <td className="font-medium">{o.symbol}</td>
+                  <td>{PENDING_TYPE[o.type] ?? o.type}</td>
+                  <td>{fmtNum(o.volume, 2)}</td>
+                  <td>{fmtNum(o.price, 5)}</td>
+                  <td>{o.sl ? fmtNum(o.sl, 5) : "—"}</td>
+                  <td>{o.tp ? fmtNum(o.tp, 5) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
 interface CmdResult { nodeId: number; text: string; }
 
 function NodeRow({
   node, depth, childrenOf, status, busy, ancestorDisabled,
   onToggle, onEdit, onDelete, onAddChild, onTest, onResync, cmdResult,
+  posOpen, onTogglePositions,
 }: {
   node: CopierTreeNode; depth: number; childrenOf: Map<number, CopierTreeNode[]>;
   status: CopierStatusData | undefined; busy: boolean; ancestorDisabled: boolean;
@@ -235,10 +340,13 @@ function NodeRow({
   onTest: (id: number) => void;
   onResync: (id: number) => void;
   cmdResult: CmdResult | null;
+  posOpen: Set<number>;
+  onTogglePositions: (id: number) => void;
 }) {
   const kids = childrenOf.get(node.id) ?? [];
   const st = status?.nodes.find((n) => n.id === node.id);
   const comp = status?.components.find((c) => c.component === `node_${node.id}`);
+  const posCount = (comp?.detail as CopierComponentDetail | null)?.positions?.length;
   const selfOrAncestorDisabled = ancestorDisabled || !node.enabled;
   const idle = Boolean(status?.armed) && selfOrAncestorDisabled;
   const canDelete = kids.length === 0;
@@ -247,7 +355,12 @@ function NodeRow({
     <>
       <tr className="border-t align-top">
         <td className="py-2 font-medium">
-          <span style={{ marginLeft: depth * 18 }}>{depth > 0 ? "└ " : ""}{node.name}</span>
+          <span style={{ marginLeft: depth * 18 }}>
+            {depth > 0 ? "└ " : ""}
+            <button type="button" className="hover:underline"
+                    title="Show live positions on this account"
+                    onClick={() => onTogglePositions(node.id)}>{node.name}</button>
+          </span>
         </td>
         <td>{node.login} @ {node.server}</td>
         <td>{node.risk_pct}%</td>
@@ -270,6 +383,10 @@ function NodeRow({
           </div>
         </td>
         <td className="space-x-1 text-right whitespace-nowrap">
+          <Button size="sm" variant={posOpen.has(node.id) ? "secondary" : "outline"} disabled={busy}
+                  onClick={() => onTogglePositions(node.id)}>
+            Positions{posCount != null ? ` (${posCount})` : ""}
+          </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => onAddChild(node.id)}>+ Sub</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => onTest(node.id)}>Test</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => onResync(node.id)}>Resync</Button>
@@ -279,6 +396,13 @@ function NodeRow({
                   onClick={() => onDelete(node)}>Delete</Button>
         </td>
       </tr>
+      {posOpen.has(node.id) && (
+        <tr>
+          <td colSpan={8} className="pb-2">
+            <PositionsPanel comp={comp} />
+          </td>
+        </tr>
+      )}
       {cmdResult?.nodeId === node.id && (
         <tr>
           <td colSpan={8} className="pb-2 text-xs text-muted-foreground break-all">{cmdResult.text}</td>
@@ -288,7 +412,8 @@ function NodeRow({
         <NodeRow key={k.id} node={k} depth={depth + 1} childrenOf={childrenOf}
                  status={status} busy={busy} ancestorDisabled={selfOrAncestorDisabled}
                  onToggle={onToggle} onEdit={onEdit} onDelete={onDelete} onAddChild={onAddChild}
-                 onTest={onTest} onResync={onResync} cmdResult={cmdResult} />
+                 onTest={onTest} onResync={onResync} cmdResult={cmdResult}
+                 posOpen={posOpen} onTogglePositions={onTogglePositions} />
       ))}
     </>
   );
@@ -305,6 +430,14 @@ function TreeCard() {
   const deleteNode = useDeleteCopierNode();
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null);
   const [cmdResult, setCmdResult] = useState<CmdResult | null>(null);
+  const [posOpen, setPosOpen] = useState<Set<number>>(new Set());
+
+  const togglePositions = (id: number) =>
+    setPosOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
 
   const nodes = tree ?? [];
   const childrenOf = new Map<number, CopierTreeNode[]>();
@@ -324,20 +457,7 @@ function TreeCard() {
   const runCommand = (cmd: "test_connection" | "resync_node", nodeId: number) =>
     run(async () => {
       setCmdResult(null);
-      const { data: c0 } = await api.post<{ id: number }>(
-        "/admin/copier/command", { cmd, args: { node_id: nodeId } });
-      // The daemon picks the command up from the DB queue; poll until it
-      // reports, or give up after 10 s (daemon probably not running).
-      for (let i = 0; i < 10; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        const { data: c } = await api.get<{ status: string; result: unknown }>(
-          `/admin/copier/command/${c0.id}`);
-        if (c.status === "done" || c.status === "error") {
-          setCmdResult({ nodeId, text: c.result != null ? JSON.stringify(c.result) : c.status });
-          return;
-        }
-      }
-      setCmdResult({ nodeId, text: "enqueued — daemon not running?" });
+      setCmdResult({ nodeId, text: await runCopierCommand(cmd, { node_id: nodeId }) });
     });
 
   const editingId: number | null = formTarget && formTarget.mode === "edit" ? formTarget.id : null;
@@ -384,7 +504,8 @@ function TreeCard() {
                            onAddChild={(parentId) => setFormTarget({ mode: "new", parentId })}
                            onTest={(id) => runCommand("test_connection", id)}
                            onResync={(id) => runCommand("resync_node", id)}
-                           cmdResult={cmdResult} />
+                           cmdResult={cmdResult}
+                           posOpen={posOpen} onTogglePositions={togglePositions} />
                 ))}
               </tbody>
             </table>
@@ -479,6 +600,7 @@ function ProblemsCard({ tree }: { tree: CopierTreeNode[] }) {
   const { run, error, busy } = useAction();
   const { data: status } = useCopierStatus();
   const { data: symbolMap } = useCopierSymbolMap();
+  const [missedResult, setMissedResult] = useState<string | null>(null);
   const nodeName = (id: number) => tree.find((n) => n.id === id)?.name ?? `#${id}`;
   const closeOrphans = (nodeId: number) => {
     if (!confirm("Close ALL orphan positions on this node at market?")) return;
@@ -486,6 +608,32 @@ function ProblemsCard({ tree }: { tree: CopierTreeNode[] }) {
     run(() => api.post("/admin/copier/command", { cmd: "close_orphans", args: { node_id: nodeId } }));
   };
   const orphanNodes = [...new Set((status?.orphans ?? []).map((o) => o.node_id))];
+
+  // Missed, grouped per child node; each entry enriched with the live master
+  // position (direction / volume / price) from the PARENT's heartbeat.
+  const missed = status?.missed ?? [];
+  const missedByChild = new Map<number, typeof missed>();
+  for (const m of missed) {
+    if (!missedByChild.has(m.node_id)) missedByChild.set(m.node_id, []);
+    missedByChild.get(m.node_id)!.push(m);
+  }
+  const parentIdOf = (childId: number) => tree.find((n) => n.id === childId)?.parent_id ?? null;
+  const masterPosition = (childId: number, ticket: number): CopierLivePosition | undefined => {
+    const pid = parentIdOf(childId);
+    if (pid === null) return undefined;
+    const comp = status?.components.find((c) => c.component === `node_${pid}`);
+    return (comp?.detail as CopierComponentDetail | null)?.positions?.find((p) => p.ticket === ticket);
+  };
+  const copyMissed = (childId: number, count: number) => {
+    const pid = parentIdOf(childId);
+    if (pid === null) return;
+    if (!confirm(`Copy ${count} missed trade(s) to "${nodeName(childId)}" at market?`)) return;
+    run(async () => {
+      setMissedResult(null);
+      setMissedResult(`${nodeName(childId)}: ${await runCopierCommand(
+        "copy_missed", { node_id: pid, child_id: childId })}`);
+    });
+  };
   return (
     <Card>
       <CardHeader><CardTitle>Mappings & problems</CardTitle></CardHeader>
@@ -512,12 +660,38 @@ function ProblemsCard({ tree }: { tree: CopierTreeNode[] }) {
           ))}
         </div>
         <div>
-          <p className="font-medium mb-1">Missed ({status?.missed.length ?? 0}) — opened while copier was down, never copied</p>
-          {(status?.missed ?? []).map((m) => (
-            <p key={m.id} className="text-muted-foreground">
-              {nodeName(m.node_id)} · {m.symbol} · parent #{m.parent_ticket}
-            </p>
+          <p className="font-medium mb-1">Missed ({missed.length}) — on master, absent on node</p>
+          {missed.length === 0 && (
+            <p className="text-muted-foreground">none — every master position has a live copy</p>
+          )}
+          {[...missedByChild.entries()].map(([childId, rows]) => (
+            <div key={childId} className="mb-2">
+              {rows.map((m) => {
+                const live = masterPosition(childId, m.parent_ticket);
+                const dir = live ? (POSITION_TYPE[live.type] ?? String(live.type)) : null;
+                const vol = live?.volume ?? m.parent_volume;
+                return (
+                  <p key={m.id} className="text-muted-foreground">
+                    {nodeName(m.node_id)} · {m.symbol}
+                    {dir && <span className={live!.type === 0 ? " text-green-500" : " text-red-500"}> {dir}</span>}
+                    {vol != null && ` ${fmtNum(vol, 2)} lots`}
+                    {live && ` @ ${fmtNum(live.price_open, 5)}`}
+                    {" · parent #"}{m.parent_ticket}
+                  </p>
+                );
+              })}
+              <Button size="sm" variant="outline" className="mt-1"
+                      disabled={busy || !status?.armed}
+                      title={status?.armed ? undefined
+                        : "Arm the copier first — copying needs the global switch"}
+                      onClick={() => copyMissed(childId, rows.length)}>
+                Copy {rows.length} missed → {nodeName(childId)}
+              </Button>
+            </div>
           ))}
+          {missedResult && (
+            <p className="text-xs text-muted-foreground break-all mt-1">{missedResult}</p>
+          )}
         </div>
         <SymbolMapEditor tree={tree} rows={symbolMap ?? []} unmapped={status?.unmapped_symbols ?? []} />
       </CardContent>

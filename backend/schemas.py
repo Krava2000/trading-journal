@@ -727,7 +727,7 @@ class CopierSymbolMapIn(BaseModel):
 
 
 class CopierCommandIn(BaseModel):
-    cmd: Literal["test_connection", "close_orphans", "resync_node"]
+    cmd: Literal["test_connection", "close_orphans", "resync_node", "copy_missed"]
     args: dict = {}
 
 

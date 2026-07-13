@@ -9,9 +9,9 @@ import logging
 import math
 import time
 
-from ..models import CopierNode, CopierPositionMap
+from ..models import CopierControl, CopierNode, CopierPositionMap
 from .dblog import log_event, notify_admin
-from .events import Event
+from .events import Event, snapshot_from_mt5
 from .symbols import resolve_symbol_flag
 from .volume import compute_slave_volume
 
@@ -134,13 +134,15 @@ def _fail(db, node, ev, action, result, request):
 def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
     started = time.monotonic()
     # Idempotency: any existing row for this (node, parent ticket) means the
-    # open was already handled (or deliberately recorded as missed) — a
-    # redelivered event must not fire a second real order.
+    # open was already handled — a redelivered event must not fire a second
+    # real order. EXCEPT state='missed': that row records "not copied yet";
+    # the copy proceeds and on success the missed row itself is updated in
+    # place (uq_copier_posmap forbids a second position row).
     existing = (db.query(CopierPositionMap)
                   .filter_by(node_id=node.id, parent_ticket=ev.ticket,
                              kind="position")
                   .first())
-    if existing is not None:
+    if existing is not None and existing.state != "missed":
         log_event(db, "duplicate_open_skipped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="open")
         return
@@ -208,11 +210,18 @@ def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
     # requested `vol` (and result.volume may be absent), so record vol there.
     filled_vol = (getattr(result, "volume", None) if result.retcode == _DONE_PARTIAL else vol) or vol
     try:
-        db.add(CopierPositionMap(parent_ticket=ev.ticket, node_id=node.id,
-                                 node_ticket=result.order, kind="position",
-                                 state="open", symbol=ev.symbol,
-                                 parent_volume=ev.data["volume"],
-                                 node_volume=filled_vol))
+        if existing is not None:                 # the 'missed' row — fill it in
+            existing.node_ticket = result.order
+            existing.node_volume = filled_vol
+            existing.parent_volume = ev.data["volume"]
+            existing.symbol = ev.symbol
+            existing.state = "open"
+        else:
+            db.add(CopierPositionMap(parent_ticket=ev.ticket, node_id=node.id,
+                                     node_ticket=result.order, kind="position",
+                                     state="open", symbol=ev.symbol,
+                                     parent_volume=ev.data["volume"],
+                                     node_volume=filled_vol))
         db.commit()
     except Exception as exc:
         # The order IS live on the node broker; losing the mapping strands
@@ -829,6 +838,79 @@ def close_orphans(mt5, db, node: CopierNode) -> dict:
     return {"closed": closed, "failed": failed}
 
 
+def copy_missed(mt5, db, node: CopierNode, child_queues: dict,
+                child_id: int | None = None) -> dict:
+    """Admin command, runs on the PARENT process (it owns the live master data
+    and the queues to its children): for every 'missed' row of this node's
+    enabled children (optionally one child), synthesize a position_opened
+    event from FRESH terminal data and put it on that child's queue — the
+    child then copies through the normal open path (sizing, symbol map,
+    normalize, retries) and flips the missed row to open. Master tickets that
+    are gone flip the row to closed (cleanup).
+
+    Guards:
+    - global arm + node.enabled — matches "copying needs BOTH armed and
+      enabled": a disarmed child would silently discard the events, while a
+      DISABLED parent's children would actually apply them even though the
+      tree shows the subtree idle;
+    - snapshot login guard — never copy from a terminal a human re-logged
+      into another account;
+    - a child pending row still open/orphan for the same ticket skips the
+      copy: its resting order could fill at the broker on top of the market
+      copy (double exposure) — resolve it (close_orphans) first."""
+    ctrl = db.get(CopierControl, 1)
+    if not (ctrl and ctrl.armed):
+        return {"error": "copier is disarmed — arm it first"}
+    if not node.enabled:
+        return {"error": "this node is disabled — enable it first"}
+    snap = snapshot_from_mt5(mt5, node.login)
+    if snap is None:
+        return {"error": "terminal not readable (disconnected or wrong login)"}
+    children = db.query(CopierNode).filter_by(parent_id=node.id).all()
+    if child_id is not None:
+        children = [c for c in children if c.id == child_id]
+    enqueued = cleaned = skipped = 0
+    for child in children:
+        rows = (db.query(CopierPositionMap)
+                  .filter_by(node_id=child.id, kind="position", state="missed")
+                  .all())
+        queue = child_queues.get(child.id)
+        for row in rows:
+            pos = snap.positions.get(row.parent_ticket)
+            if pos is None:                       # master side gone — stale row
+                row.state = "closed"
+                cleaned += 1
+                continue
+            if not child.enabled or queue is None:
+                skipped += 1
+                continue
+            pending = (db.query(CopierPositionMap)
+                         .filter(CopierPositionMap.node_id == child.id,
+                                 CopierPositionMap.parent_ticket == row.parent_ticket,
+                                 CopierPositionMap.kind == "pending",
+                                 CopierPositionMap.state.in_(("open", "orphan")))
+                         .first())
+            if pending is not None:
+                skipped += 1
+                log_event(db, "copy_missed_skipped", parent_ticket=row.parent_ticket,
+                          node_id=child.id, symbol=row.symbol, action="copy_missed",
+                          error="child still has a live/orphan pending for this ticket — "
+                                "resolve it (close orphans) before copying at market")
+                continue
+            si = mt5.symbol_info(pos.symbol)
+            contract = getattr(si, "trade_contract_size", None)
+            data = {"type": pos.type, "volume": pos.volume, "sl": pos.sl,
+                    "tp": pos.tp, "price_open": pos.price_open,
+                    "master_contract": contract if (contract and contract > 0) else None}
+            log_event(db, "copy_missed_emit", parent_ticket=row.parent_ticket,
+                      node_id=child.id, symbol=pos.symbol, action="copy_missed",
+                      request=json.dumps(data))
+            queue.put(Event("position_opened", row.parent_ticket, pos.symbol, data))
+            enqueued += 1
+    db.commit()
+    return {"enqueued": enqueued, "cleaned": cleaned, "skipped": skipped}
+
+
 def reconcile_node_positions(mt5, db, node: CopierNode) -> dict:
     """NODE-side reconcile: mark closed any of this node's open/orphan position
     map rows whose node position no longer exists (closed manually on the node,
@@ -861,7 +943,7 @@ def reconcile_node_positions(mt5, db, node: CopierNode) -> dict:
     return {"closed": closed, "unverified": unverified}
 
 
-def process_commands(mt5, db, node: CopierNode) -> None:
+def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None) -> None:
     import json as _json
     from ..models import CopierCommand
     cmds = (db.query(CopierCommand)
@@ -883,6 +965,9 @@ def process_commands(mt5, db, node: CopierNode) -> None:
         try:
             if cmd.cmd == "close_orphans":
                 result = close_orphans(mt5, db, node)
+            elif cmd.cmd == "copy_missed":
+                result = copy_missed(mt5, db, node, child_queues or {},
+                                     args.get("child_id"))
             elif cmd.cmd == "test_connection":
                 ai = mt5.account_info()
                 result = {"connected": bool(ai), "login": getattr(ai, "login", None),

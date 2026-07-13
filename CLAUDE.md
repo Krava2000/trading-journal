@@ -101,7 +101,18 @@ taskkill //F //IM node.exe //T
   Per-node reconcile (`reconcile_children`) is re-scoped to a node's **direct
   children only**, never a global query (an unscoped query would orphan and
   close live positions in unrelated subtrees). Status heartbeats are
-  node-keyed (`node_<id>`, plus `supervisor`). Feature-flagged
+  node-keyed (`node_<id>`, plus `supervisor`) and carry the node's live
+  positions/pendings for the admin "Positions" view (null = terminal
+  unreadable, never an empty list). Missed = full divergence: `scan_missed`
+  runs at startup reconcile AND every 30s in the watcher (60s monotonic
+  first-seen age gate) — a live master position with no live child row (open
+  position or resting pending) flags/reflags `missed`; stale missed rows
+  auto-close. Admin `copy_missed` command (parent-executed, needs
+  armed+enabled) re-emits synthetic `position_opened` events with fresh
+  terminal data onto the target child queue; `_handle_open` fills a missed
+  row in place instead of skipping it (spec:
+  docs/superpowers/specs/2026-07-13-copier-missed-panel-live-positions-design.md).
+  Feature-flagged
   `COPIER_ENABLED` (default off). Router `routers/copier.py` is admin-only and
   never imports MetaTrader5. Copier terminals are portable installs under
   C:\mt5_copier\ — fully isolated from the user-sync terminal; copier code

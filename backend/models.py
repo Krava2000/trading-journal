@@ -747,7 +747,8 @@ class CopierSymbolMap(Base):
 
 class CopierPositionMap(Base):
     """Per-node mirror memory relative to its parent.
-    state: open | closed | orphan (parent side gone) | missed (never copied)."""
+    state: open | closed | orphan (parent side gone) | missed (on the parent,
+    no live copy on this node — never copied OR closed on this node only)."""
     __tablename__ = "copier_position_map"
     __table_args__ = (
         UniqueConstraint("node_id", "parent_ticket", "kind", name="uq_copier_posmap"),
@@ -790,7 +791,7 @@ class CopierCommand(Base):
     __tablename__ = "copier_commands"
 
     id = Column(Integer, primary_key=True)
-    cmd = Column(String, nullable=False)                      # test_connection | close_orphans | resync_node
+    cmd = Column(String, nullable=False)                      # test_connection | close_orphans | resync_node | copy_missed
     args = Column(Text, nullable=True)                        # JSON, e.g. {"node_id": 3}
     status = Column(String, default="pending", nullable=False, server_default="pending")
     result = Column(Text, nullable=True)                      # JSON

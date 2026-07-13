@@ -638,12 +638,27 @@ export interface CopierNodeUpdateInput {
   risk_pct?: number; deviation_points?: number; enabled?: boolean;
   auto_close_orphans?: boolean;
 }
+/** Live position/pending snapshot a node publishes in its heartbeat detail
+ *  (admin "Positions" view). `type` is the raw MT5 enum: positions 0 buy /
+ *  1 sell; pendings 2..7 (limit/stop/stop-limit). */
+export interface CopierLivePosition {
+  ticket: number; symbol: string; type: number; volume: number;
+  price_open: number; price_current: number | null; sl: number; tp: number;
+  profit: number | null;
+}
+export interface CopierLivePending {
+  ticket: number; symbol: string; type: number; volume: number;
+  price: number; sl: number; tp: number;
+}
 /** Best-effort shape of a heartbeat's `detail` blob. The daemon writes different
  *  keys per component (node vs supervisor) — treat fields as optional/unknown
- *  and read defensively; the canonical type in CopierStatusData is `unknown`. */
+ *  and read defensively; the canonical type in CopierStatusData is `unknown`.
+ *  positions/pendings: null = terminal unreadable right now (NOT flat). */
 export interface CopierComponentDetail {
   connected?: boolean; is_root?: boolean; enabled?: boolean; wedged?: boolean;
   equity?: number | null; error?: string; children?: Record<string, boolean>;
+  positions?: CopierLivePosition[] | null;
+  pendings?: CopierLivePending[] | null;
 }
 export interface CopierStatusData {
   armed: boolean;
@@ -652,7 +667,8 @@ export interface CopierStatusData {
   nodes: { id: number; name: string; parent_id: number | null; enabled: boolean;
            risk_pct: number; margin_mode: string | null; open_copies: number }[];
   orphans: { id: number; node_id: number; parent_ticket: number; node_ticket: number | null; symbol: string | null }[];
-  missed: { id: number; node_id: number; parent_ticket: number; symbol: string | null }[];
+  missed: { id: number; node_id: number; parent_ticket: number; symbol: string | null;
+            parent_volume: number | null; created_at: string | null }[];
   unmapped_symbols: string[];
 }
 export interface CopierLogItem {

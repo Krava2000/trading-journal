@@ -300,3 +300,189 @@ def test_open_untracked_when_mapping_write_fails(db_session, node):
     assert db_session.query(CopierPositionMap).count() == 0
     err = db_session.query(CopierLog).filter_by(event="copy_open_untracked").one()
     assert "555" in err.error
+
+
+# ── missed-row flip in _handle_open + copy_missed command ────────────────────
+import queue as queue_mod
+
+from backend.copier.executor import copy_missed, process_commands
+from backend.models import CopierCommand, CopierControl
+
+
+def _missed_row(db, node_id, ticket=10, symbol="EURUSD", volume=2.0):
+    row = CopierPositionMap(node_id=node_id, parent_ticket=ticket, kind="position",
+                            state="missed", symbol=symbol, parent_volume=volume)
+    db.add(row); db.commit(); return row
+
+
+def test_open_missed_row_copies_and_flips_in_place(db_session, node):
+    _missed_row(db_session, node.id)
+    mt5 = _mt5()
+    handle_event(mt5, db_session, node, _open_event(volume=1.0))
+    assert mt5.order_send.call_count == 1                    # real order fired
+    rows = db_session.query(CopierPositionMap).all()
+    assert len(rows) == 1                                    # updated, not inserted
+    row = rows[0]
+    assert (row.state, row.node_ticket, row.node_volume, row.parent_volume) == \
+        ("open", 555, 0.5, 1.0)
+
+
+def test_open_missed_row_failure_stays_missed(db_session, node):
+    _missed_row(db_session, node.id)
+    mt5 = _mt5()
+    mt5.order_send.return_value = MagicMock(retcode=10013, comment="rejected")
+    handle_event(mt5, db_session, node, _open_event())
+    assert db_session.query(CopierPositionMap).one().state == "missed"
+    assert db_session.query(CopierLog).filter_by(event="copy_failed").count() == 1
+
+
+def test_open_still_skipped_when_row_open(db_session, node):
+    db_session.add(CopierPositionMap(node_id=node.id, parent_ticket=10,
+                                     kind="position", state="open", node_ticket=9))
+    db_session.commit()
+    mt5 = _mt5()
+    handle_event(mt5, db_session, node, _open_event())
+    assert mt5.order_send.call_count == 0
+    assert db_session.query(CopierLog).filter_by(event="duplicate_open_skipped").count() == 1
+
+
+def _pos_obj(ticket=10, symbol="EURUSD", type=0, volume=1.5, sl=1.09, tp=1.12,
+             price_open=1.1):
+    p = MagicMock()
+    p.ticket, p.symbol, p.type, p.volume = ticket, symbol, type, volume
+    p.sl, p.tp, p.price_open = sl, tp, price_open
+    return p
+
+
+def _mt5_master(positions, login=1):
+    m = _mt5()
+    m.terminal_info.return_value = MagicMock(connected=True)
+    m.account_info.return_value = MagicMock(login=login)
+    m.positions_get.return_value = positions
+    m.orders_get.return_value = []
+    return m
+
+
+@pytest.fixture
+def family(db_session):
+    """Armed control + parent(login 1) with one enabled child(login 2)."""
+    db_session.add(CopierControl(id=1, armed=True))
+    parent = CopierNode(name="master", terminal_path="C:/m/terminal64.exe",
+                        login=1, server="S", password="pw", enabled=True)
+    db_session.add(parent); db_session.commit()
+    child = CopierNode(name="slave", terminal_path="C:/s/terminal64.exe",
+                       login=2, server="S", password="pw", enabled=True,
+                       parent_id=parent.id)
+    db_session.add(child); db_session.commit()
+    return parent, child
+
+
+def test_copy_missed_enqueues_fresh_event(db_session, family):
+    parent, child = family
+    _missed_row(db_session, child.id, ticket=10, volume=2.0)   # stale volume
+    q = queue_mod.Queue()
+    mt5 = _mt5_master([_pos_obj(ticket=10, volume=1.5)])
+    res = copy_missed(mt5, db_session, parent, {child.id: q})
+    assert res == {"enqueued": 1, "cleaned": 0, "skipped": 0}
+    ev = q.get_nowait()
+    assert ev.kind == "position_opened" and ev.ticket == 10
+    assert ev.data["volume"] == 1.5                          # FRESH master data
+    assert ev.data["master_contract"] == 100000.0
+    # The row flips to open only when the CHILD applies the event.
+    assert db_session.query(CopierPositionMap).one().state == "missed"
+    assert db_session.query(CopierLog).filter_by(event="copy_missed_emit").count() == 1
+
+
+def test_copy_missed_cleans_dead_tickets(db_session, family):
+    parent, child = family
+    _missed_row(db_session, child.id, ticket=99)             # gone from master
+    mt5 = _mt5_master([])
+    res = copy_missed(mt5, db_session, parent, {child.id: queue_mod.Queue()})
+    assert res == {"enqueued": 0, "cleaned": 1, "skipped": 0}
+    assert db_session.query(CopierPositionMap).one().state == "closed"
+
+
+def test_copy_missed_requires_armed(db_session, family):
+    parent, child = family
+    ctrl = db_session.get(CopierControl, 1)
+    ctrl.armed = False
+    db_session.commit()
+    res = copy_missed(_mt5_master([]), db_session, parent, {})
+    assert "disarmed" in res["error"]
+
+
+def test_copy_missed_requires_parent_enabled(db_session, family):
+    parent, child = family
+    parent.enabled = False
+    db_session.commit()
+    res = copy_missed(_mt5_master([]), db_session, parent, {})
+    assert "disabled" in res["error"]
+
+
+def test_copy_missed_login_guard(db_session, family):
+    parent, child = family
+    _missed_row(db_session, child.id)
+    mt5 = _mt5_master([_pos_obj()], login=777)               # re-logged terminal
+    res = copy_missed(mt5, db_session, parent, {child.id: queue_mod.Queue()})
+    assert "not readable" in res["error"]
+
+
+def test_copy_missed_skips_disabled_child_and_missing_queue(db_session, family):
+    parent, child = family
+    _missed_row(db_session, child.id, ticket=10)
+    mt5 = _mt5_master([_pos_obj(ticket=10)])
+    # No queue wired for the child (supervisor respawn window).
+    assert copy_missed(mt5, db_session, parent, {}) == \
+        {"enqueued": 0, "cleaned": 0, "skipped": 1}
+    child.enabled = False
+    db_session.commit()
+    assert copy_missed(mt5, db_session, parent, {child.id: queue_mod.Queue()}) == \
+        {"enqueued": 0, "cleaned": 0, "skipped": 1}
+    assert db_session.query(CopierPositionMap).one().state == "missed"  # untouched
+
+
+def test_copy_missed_child_id_filter(db_session, family):
+    parent, child = family
+    other = CopierNode(name="slave2", terminal_path="C:/s2/terminal64.exe",
+                       login=3, server="S", password="pw", enabled=True,
+                       parent_id=parent.id)
+    db_session.add(other); db_session.commit()
+    _missed_row(db_session, child.id, ticket=10)
+    _missed_row(db_session, other.id, ticket=10)
+    q1, q2 = queue_mod.Queue(), queue_mod.Queue()
+    mt5 = _mt5_master([_pos_obj(ticket=10)])
+    res = copy_missed(mt5, db_session, parent, {child.id: q1, other.id: q2},
+                      child_id=other.id)
+    assert res["enqueued"] == 1
+    assert q1.empty() and not q2.empty()
+
+
+def test_copy_missed_skips_pending_conflict(db_session, family):
+    # The child still holds a live/orphan pending for the same master ticket —
+    # a market copy on top could double the exposure when it fills. Skip.
+    parent, child = family
+    _missed_row(db_session, child.id, ticket=10)
+    db_session.add(CopierPositionMap(node_id=child.id, parent_ticket=10,
+                                     kind="pending", state="orphan", node_ticket=9))
+    db_session.commit()
+    q = queue_mod.Queue()
+    mt5 = _mt5_master([_pos_obj(ticket=10)])
+    res = copy_missed(mt5, db_session, parent, {child.id: q})
+    assert res == {"enqueued": 0, "cleaned": 0, "skipped": 1}
+    assert q.empty()
+    assert db_session.query(CopierLog).filter_by(event="copy_missed_skipped").count() == 1
+
+
+def test_process_commands_dispatches_copy_missed(db_session, family):
+    parent, child = family
+    _missed_row(db_session, child.id, ticket=10)
+    db_session.add(CopierCommand(cmd="copy_missed",
+                                 args=json.dumps({"node_id": parent.id})))
+    db_session.commit()
+    q = queue_mod.Queue()
+    process_commands(_mt5_master([_pos_obj(ticket=10)]), db_session, parent,
+                     {child.id: q})
+    cmd = db_session.query(CopierCommand).one()
+    assert cmd.status == "done"
+    assert json.loads(cmd.result)["enqueued"] == 1
+    assert not q.empty()

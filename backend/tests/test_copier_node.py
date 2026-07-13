@@ -452,3 +452,80 @@ def test_pending_placed_no_tick_omits_master_quote(db_session):
     assert [e.kind for e in q.items] == ["pending_placed"]
     assert "master_bid" not in q.items[0].data
     assert "master_ask" not in q.items[0].data
+
+
+# ─── _live_state (heartbeat positions) + periodic missed scan ────────────────
+
+from backend.copier.node import _live_state
+
+
+def test_live_state_reports_positions_and_filters_market_orders():
+    mt5 = MagicMock()
+    mt5.terminal_info.return_value = MagicMock(connected=True)
+    mt5.account_info.return_value = MagicMock(login=7)
+    p = MagicMock(ticket=100, symbol="XAUUSD", type=1, volume=0.5,
+                  price_open=2400.0, price_current=2390.0, sl=2410.0, tp=2350.0,
+                  profit=25.0)
+    o_pending = MagicMock(ticket=101, symbol="EURUSD", type=2, volume_current=1.0,
+                          price_open=1.09, sl=0.0, tp=0.0)
+    o_market = MagicMock(ticket=102, symbol="EURUSD", type=0, volume_current=1.0,
+                         price_open=1.10, sl=0.0, tp=0.0)   # transient market order
+    mt5.positions_get.return_value = [p]
+    mt5.orders_get.return_value = [o_pending, o_market]
+    live = _live_state(mt5, expected_login=7)
+    assert live["positions"] == [{"ticket": 100, "symbol": "XAUUSD", "type": 1,
+                                  "volume": 0.5, "price_open": 2400.0,
+                                  "price_current": 2390.0, "sl": 2410.0,
+                                  "tp": 2350.0, "profit": 25.0}]
+    assert [x["ticket"] for x in live["pendings"]] == [101]   # market order filtered
+
+
+def test_live_state_none_when_unreadable_or_wrong_login():
+    """None = unknown, never an empty list — an unreadable terminal must not
+    render as 'flat' in the admin positions view."""
+    mt5 = MagicMock()
+    mt5.terminal_info.return_value = MagicMock(connected=False)
+    assert _live_state(mt5, 7) is None
+    mt5.terminal_info.return_value = MagicMock(connected=True)
+    mt5.account_info.return_value = MagicMock(login=999)      # re-logged terminal
+    assert _live_state(mt5, 7) is None
+    mt5.account_info.return_value = MagicMock(login=7)
+    mt5.positions_get.return_value = None                     # IPC hiccup
+    mt5.orders_get.return_value = []
+    assert _live_state(mt5, 7) is None
+
+
+def test_watch_step_periodic_scan_age_gates_missed(db_session):
+    """A master position whose open never landed on the child (copy failed)
+    surfaces as missed — but only once first-seen >= MISSED_MIN_AGE_S, so an
+    in-flight open can't produce a transient missed row."""
+    root = _node(db_session, id=1, parent_id=None)
+    _node(db_session, id=2, parent_id=1, enabled=True)
+    q = FakeQueue()
+    state = NodeState()
+    watch_step(_mt5_holding({}), db_session, root, state, {2: q}, now=0.0)   # reconcile
+    mt5 = _mt5_holding({11: _pos()})
+    watch_step(mt5, db_session, root, state, {2: q}, now=1.0)   # open emitted, copy never lands
+    watch_step(mt5, db_session, root, state, {2: q}, now=31.0)  # scan: ticket first seen NOW
+    assert db_session.query(CopierPositionMap).filter_by(state="missed").count() == 0
+    watch_step(mt5, db_session, root, state, {2: q}, now=62.0)  # 31s old — still young
+    assert db_session.query(CopierPositionMap).filter_by(state="missed").count() == 0
+    watch_step(mt5, db_session, root, state, {2: q}, now=95.0)  # 64s old — missed
+    missed = db_session.query(CopierPositionMap).filter_by(state="missed").one()
+    assert (missed.parent_ticket, missed.node_id) == (11, 2)
+
+
+def test_watch_step_scan_cleans_missed_and_prunes_first_seen(db_session):
+    root = _node(db_session, id=1, parent_id=None)
+    _node(db_session, id=2, parent_id=1, enabled=True)
+    q = FakeQueue()
+    state = NodeState()
+    # Startup reconcile: ticket 10 never copied -> missed, first-seen seeded.
+    watch_step(_mt5_holding({10: _pos()}), db_session, root, state, {2: q}, now=0.0)
+    assert db_session.query(CopierPositionMap).filter_by(state="missed").count() == 1
+    assert 10 in state.missed_first_seen
+    # Master closes it -> next scan flips the row to closed and prunes tracking.
+    watch_step(_mt5_holding({}), db_session, root, state, {2: q}, now=31.0)
+    assert db_session.query(CopierPositionMap).filter_by(state="missed").count() == 0
+    assert db_session.query(CopierPositionMap).filter_by(state="closed").count() == 1
+    assert state.missed_first_seen == {}

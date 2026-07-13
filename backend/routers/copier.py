@@ -262,7 +262,8 @@ def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
                 "node_ticket": r.node_ticket, "symbol": r.symbol}
                for r in db.query(CopierPositionMap).filter_by(state="orphan").all()]
     missed = [{"id": r.id, "node_id": r.node_id, "parent_ticket": r.parent_ticket,
-               "symbol": r.symbol}
+               "symbol": r.symbol, "parent_volume": r.parent_volume,
+               "created_at": r.created_at}
               for r in db.query(CopierPositionMap).filter_by(state="missed").all()]
     mapped_symbols = {r[0] for r in db.query(CopierSymbolMap.parent_symbol).distinct().all()}
     unmapped = [s for s in
