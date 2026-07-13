@@ -691,68 +691,75 @@ class EconomicEvent(Base):
 # communicate exclusively through these tables (config / commands / status /
 # log) — no HTTP or IPC between them.
 
-class CopierMaster(Base):
-    """Singleton config row for the master (source) account."""
-    __tablename__ = "copier_master"
+class CopierNode(Base):
+    """One account in the copy tree. parent_id NULL = root (investor pw,
+    read-only source). Non-root = trade pw; risk_pct is relative to the
+    direct parent and compounds down the chain."""
+    __tablename__ = "copier_nodes"
+    __table_args__ = (Index("ix_copier_nodes_parent", "parent_id"),)
 
     id = Column(Integer, primary_key=True)
-    terminal_path = Column(String, nullable=False)           # ...\terminal64.exe
-    login = Column(BigInteger, nullable=False)
-    server = Column(String, nullable=False)
-    # Investor (read-only) password — the copier can never trade the master.
-    investor_password = Column(EncryptedString, nullable=False)
-    enabled = Column(Boolean, default=False, nullable=False, server_default=text("false"))
-    auto_close_orphans = Column(Boolean, default=False, nullable=False, server_default=text("false"))
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-
-
-class CopierSlave(Base):
-    __tablename__ = "copier_slaves"
-
-    id = Column(Integer, primary_key=True)
+    # RESTRICT: the DB refuses to delete a node that still has children; the
+    # router returns a friendly 400 first (delete-guard). Never CASCADE — a
+    # stray delete must not silently drop a whole subtree's config.
+    parent_id = Column(Integer, ForeignKey("copier_nodes.id", ondelete="RESTRICT"),
+                       nullable=True)
     name = Column(String, nullable=False)
     terminal_path = Column(String, nullable=False)
     login = Column(BigInteger, nullable=False)
     server = Column(String, nullable=False)
-    password = Column(EncryptedString, nullable=False)        # trade password
+    # Investor (read-only) pw for a root, trade pw for a non-root. Capability is
+    # verified at connect (executor/router), not by the column.
+    password = Column(EncryptedString, nullable=False)
     risk_pct = Column(Integer, default=100, nullable=False, server_default=text("100"))
     deviation_points = Column(Integer, default=20, nullable=False, server_default=text("20"))
     enabled = Column(Boolean, default=False, nullable=False, server_default=text("false"))
-    # Filled by the executor at connect; "netting" blocks copying (spec: hedging only).
+    auto_close_orphans = Column(Boolean, default=False, nullable=False, server_default=text("false"))
     margin_mode = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class CopierSymbolMap(Base):
-    __tablename__ = "copier_symbol_map"
-    __table_args__ = (UniqueConstraint("slave_id", "master_symbol", name="uq_copier_symmap"),)
+class CopierControl(Base):
+    """Singleton (id=1) global arm switch. armed=false freezes the whole
+    daemon: no node applies incoming events and no node emits to children.
+    Replaces the old master.enabled global stop."""
+    __tablename__ = "copier_control"
 
     id = Column(Integer, primary_key=True)
-    slave_id = Column(Integer, ForeignKey("copier_slaves.id", ondelete="CASCADE"), nullable=False)
-    master_symbol = Column(String, nullable=False)
-    slave_symbol = Column(String, nullable=False)
-    source = Column(String, default="manual", nullable=False, server_default="manual")  # manual | auto
+    armed = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CopierSymbolMap(Base):
+    __tablename__ = "copier_symbol_map"
+    __table_args__ = (UniqueConstraint("node_id", "parent_symbol", name="uq_copier_symmap"),)
+
+    id = Column(Integer, primary_key=True)
+    node_id = Column(Integer, ForeignKey("copier_nodes.id", ondelete="CASCADE"), nullable=False)
+    parent_symbol = Column(String, nullable=False)   # symbol as seen on the parent
+    local_symbol = Column(String, nullable=False)    # symbol on this node's broker
+    source = Column(String, default="manual", nullable=False, server_default="manual")
 
 
 class CopierPositionMap(Base):
-    """Copier memory: which slave ticket mirrors which master ticket.
-    state: open | closed | orphan (master side gone) | missed (never copied)."""
+    """Per-node mirror memory relative to its parent.
+    state: open | closed | orphan (parent side gone) | missed (never copied)."""
     __tablename__ = "copier_position_map"
     __table_args__ = (
-        UniqueConstraint("slave_id", "master_ticket", "kind", name="uq_copier_posmap"),
+        UniqueConstraint("node_id", "parent_ticket", "kind", name="uq_copier_posmap"),
         Index("ix_copier_posmap_state", "state"),
     )
 
     id = Column(Integer, primary_key=True)
-    master_ticket = Column(BigInteger, nullable=False, index=True)
-    slave_id = Column(Integer, ForeignKey("copier_slaves.id", ondelete="CASCADE"), nullable=False)
-    slave_ticket = Column(BigInteger, nullable=True)          # NULL for missed
-    kind = Column(String, nullable=False)                     # position | pending
+    parent_ticket = Column(BigInteger, nullable=False, index=True)
+    node_id = Column(Integer, ForeignKey("copier_nodes.id", ondelete="CASCADE"), nullable=False)
+    node_ticket = Column(BigInteger, nullable=True)
+    kind = Column(String, nullable=False)
     state = Column(String, default="open", nullable=False, server_default="open")
     symbol = Column(String, nullable=True)
-    master_volume = Column(Float, nullable=True)
-    slave_volume = Column(Float, nullable=True)
+    parent_volume = Column(Float, nullable=True)
+    node_volume = Column(Float, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -762,12 +769,12 @@ class CopierLog(Base):
     __table_args__ = (Index("ix_copier_log_created", "created_at"),)
 
     id = Column(Integer, primary_key=True)
-    event = Column(String, nullable=False)                    # position_opened, copy_open, error, ...
-    master_ticket = Column(BigInteger, nullable=True, index=True)
-    slave_id = Column(Integer, nullable=True, index=True)     # NULL = master-side entry
+    event = Column(String, nullable=False)
+    parent_ticket = Column(BigInteger, nullable=True, index=True)
+    node_id = Column(Integer, nullable=True, index=True)
     symbol = Column(String, nullable=True)
-    action = Column(String, nullable=True)                    # open | close | modify | ...
-    request = Column(Text, nullable=True)                     # JSON of the order_send request
+    action = Column(String, nullable=True)
+    request = Column(Text, nullable=True)
     retcode = Column(Integer, nullable=True)
     error = Column(Text, nullable=True)
     latency_ms = Column(Integer, nullable=True)
@@ -780,8 +787,8 @@ class CopierCommand(Base):
     __tablename__ = "copier_commands"
 
     id = Column(Integer, primary_key=True)
-    cmd = Column(String, nullable=False)                      # test_connection | close_orphans | resync_slave
-    args = Column(Text, nullable=True)                        # JSON, e.g. {"slave_id": 3}
+    cmd = Column(String, nullable=False)                      # test_connection | close_orphans | resync_node
+    args = Column(Text, nullable=True)                        # JSON, e.g. {"node_id": 3}
     status = Column(String, default="pending", nullable=False, server_default="pending")
     result = Column(Text, nullable=True)                      # JSON
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -789,7 +796,7 @@ class CopierCommand(Base):
 
 
 class CopierStatus(Base):
-    """Heartbeat per daemon component: 'watcher' or 'slave_<id>' or 'supervisor'."""
+    """Heartbeat per daemon component: 'node_<id>' or 'supervisor'."""
     __tablename__ = "copier_status"
 
     id = Column(Integer, primary_key=True)

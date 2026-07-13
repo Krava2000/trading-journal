@@ -52,7 +52,7 @@ taskkill //F //IM node.exe //T
 ### Backend structure (`backend/`)
 
 #### Core
-- `main.py` — FastAPI app. Broker syncs (MT5/Bybit/Binance) are **on-demand** (user-triggered), not background threads. Lifespan starts the background daemons: `db_backup`, `ctrader_sync` (optional poll loop, feature-flagged via `CTRADER_ENABLED`), `subscription_expiry`, `demo_reseed`, `partner_promotion`, `historical_refresh`. Runs DB column migrations on startup — raw `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, each block in AUTOCOMMIT (so one failed statement doesn't poison the rest), behind a DB-readiness retry
+- `main.py` — FastAPI app. Broker syncs (MT5/Bybit/Binance) are **on-demand** (user-triggered), not background threads. Lifespan starts the background daemons: `db_backup`, `ctrader_sync` (optional poll loop, feature-flagged via `CTRADER_ENABLED`), `subscription_expiry`, `demo_reseed`, `partner_promotion`, `historical_refresh`, `economic_calendar_refresh`. No startup DDL — the schema is managed by Alembic (see the Database migrations section; prod runs `alembic upgrade head` in `backend.bat` before uvicorn). At import it blocks on `_wait_for_db` (retries with backoff so a transient boot-time DB outage doesn't crash the process); `create_all` runs only behind an opt-in `DB_AUTO_CREATE=1` flag for local/one-off environments
 - `models.py` — SQLAlchemy ORM (see Models section below)
 - `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
 - `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID
@@ -73,17 +73,37 @@ taskkill //F //IM node.exe //T
 - `ctrader_sync.py` / `ctrader_client.py` / `ctrader_oauth.py` — cTrader Open API integration. OAuth 2.0 + protobuf over TCP/TLS (server-to-server, no terminal). Sync thread polls every `CTRADER_SYNC_INTERVAL_MINUTES`, pulls deals, groups closing deals (each fill = one `Trade` by `ctrader_deal_id`), upserts per-user. Tokens are Fernet-encrypted; refresh tokens rotate on each use. Feature-flagged via `CTRADER_ENABLED` — default off until a Spotware app is registered and `CTRADER_CLIENT_ID/SECRET` are in `.env`
 
 #### Copier
-- `copier/` — Admin-only trade copier (master → slaves mirror). Standalone
-  daemon `python -m backend.copier` (NOT in the FastAPI lifespan): supervisor
-  + watcher (master terminal, investor password, 300ms poll) + one executor
-  per slave (own portable terminal each — the MetaTrader5 package binds one
-  terminal per process). Backend ↔ daemon communicate ONLY via DB tables
-  (`copier_*`): config, command queue, status heartbeats, copy log. Feature-
-  flagged `COPIER_ENABLED` (default off). Router `routers/copier.py` is
-  admin-only and never imports MetaTrader5. Copier terminals are portable
-  installs under C:\mt5_copier\ — fully isolated from the user-sync terminal;
-  copier code never calls `taskkill /IM terminal64.exe` (kills by exe path only).
-  Spec: docs/superpowers/specs/2026-07-09-trade-copier-design.md.
+- `copier/` — Admin-only trade copier, generalised from a flat master→slaves
+  mirror into a **tree of accounts** ("chains"): a node can be both a slave
+  (of its parent) and a master (of its own children), so a trade cascades down
+  the tree. Standalone daemon `python -m backend.copier` (NOT in the FastAPI
+  lifespan): a supervisor spawns **one `run_node` process per `CopierNode`**,
+  each bound to that node's own portable terminal (the MetaTrader5 package
+  binds one terminal per process). A node runs the watcher-half (poll its own
+  terminal → diff → fan out to children) if it has children, and/or the
+  executor-half (drain its parent's queue → apply to its own terminal) if it
+  has a parent — root = watcher-half only (investor password, read-only),
+  leaf = executor-half only (trade password), intermediate = both halves in
+  one loop against one terminal. Transport is one in-memory `mp.Queue` **per
+  tree edge**, wired by the supervisor; a node process is retired and
+  respawned when its parent, connection, or child set drifts from what it was
+  spawned with. Backend ↔ daemon communicate ONLY via DB tables (`copier_*`):
+  `CopierNode` (self-referential `parent_id`, NULL = root) replaces the old
+  `CopierMaster`+`CopierSlave`; `CopierControl` is a singleton global arm
+  switch (`armed=false` freezes every node — no apply, no emit) layered on top
+  of each node's own `enabled` flag — copying needs BOTH armed and enabled.
+  Per-node reconcile (`reconcile_children`) is re-scoped to a node's **direct
+  children only**, never a global query (an unscoped query would orphan and
+  close live positions in unrelated subtrees). Status heartbeats are
+  node-keyed (`node_<id>`, plus `supervisor`). Feature-flagged
+  `COPIER_ENABLED` (default off). Router `routers/copier.py` is admin-only and
+  never imports MetaTrader5. Copier terminals are portable installs under
+  C:\mt5_copier\ — fully isolated from the user-sync terminal; copier code
+  never calls `taskkill /IM terminal64.exe` (kills by exe path only).
+  Spec: docs/superpowers/specs/2026-07-12-copier-cascade-multimaster-design.md
+  (supersedes the flat-topology
+  docs/superpowers/specs/2026-07-09-trade-copier-design.md). Prod
+  migration/runbook: plans/copier_prod_launch.md.
 
 #### Routers (`backend/routers/`)
 - `accounts.py` — Account CRUD, encrypt/decrypt API keys, mask on read (first 4 + last 4), sync triggers (`connect-mt5`, `connect-binance`, `connect-bybit`, `sync-all`) dispatched through `sync_guard` (concurrent triggers for the same account are coalesced), plan-based account limits
@@ -217,12 +237,13 @@ Schema history lives in Alembic (`backend/alembic/`); inspect it with
 `alembic -c backend/alembic.ini history` — do not trust prose summaries of the
 revision chain, they go stale.
 
-**TRANSITION STATE (until Phase C of plans/alembic_migrations.md lands):**
-prod does NOT run alembic yet — the legacy raw-DDL block in `backend/main.py`
-is still the active schema mechanism there. Until Phase C is deployed, every
-schema change MUST go to BOTH places: (1) `models.py` + autogenerated revision,
-AND (2) the raw `ADD COLUMN ...` block in `main.py`. A revision-only change is
-invisible on prod and will 500 with UndefinedColumn after deploy.
+**TRANSITION COMPLETE:** Phase C of `plans/alembic_migrations.md` has shipped
+(commit `5cb19f4`) — the legacy raw-DDL block in `backend/main.py` is gone
+(main.py carries no `ALTER TABLE`/`ADD COLUMN` block at all anymore). Prod
+applies `alembic upgrade head` in `backend.bat` before uvicorn starts,
+guarded by errorlevel so a failed migration never starts the app on a wrong
+schema. A schema change now goes to ONE place only: `models.py` + an
+autogenerated Alembic revision. There is no second place to mirror it.
 
 - Add/alter a column: edit `backend/models.py`, then
   `alembic -c backend/alembic.ini revision --autogenerate -m "verb_object"`.
@@ -234,15 +255,16 @@ invisible on prod and will 500 with UndefinedColumn after deploy.
   `... downgrade -1`. Current rev: `... current`. Drift check: `... check`.
 - Which DB gets which command:
   - Fresh/empty DB → `upgrade head`.
-  - Existing dev DB built by `create_all` + main.py DDL (already head-shaped,
-    no `alembic_version` table) → `alembic stamp head` once, then normal
-    `upgrade head` afterwards.
-  - PROD one-time cutover (Phase B) → `alembic stamp 6754edee5c3b` (the
-    baseline rev), then `alembic upgrade head`. NOT `stamp head` — that would
-    mark the parity revision applied without running its DDL. Full runbook:
-    plans/alembic_migrations.md Task 8.
-- Prod applies `alembic upgrade head` in `backend.bat` before uvicorn
-  (arrives with Phase C).
+  - Existing dev DB built pre-cutover (`create_all`/legacy DDL, already
+    head-shaped, no `alembic_version` table) → `alembic stamp head` once,
+    then normal `upgrade head` afterwards. `create_all` itself is now
+    opt-in via `DB_AUTO_CREATE=1` — tests are unaffected, `conftest.py`
+    builds its own schema on its own engine.
+  - Prod's own one-time cutover (Phase B, stamp-then-upgrade from the
+    pre-Alembic baseline) already happened; the historical runbook is
+    archived in `plans/alembic_migrations.md` Task 8 for reference if a
+    similar cutover is ever needed elsewhere (e.g. a new environment
+    seeded from an old dump).
 - `alembic.ini` must stay ASCII-only — configparser reads it in the OS locale
   encoding (cp1252 on Windows); non-ASCII comments break every command. Linux
   CI won't catch a violation; it detonates only on Windows (dev + prod).

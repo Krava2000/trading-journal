@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from backend.copier.supervisor import is_stale, prune_log
+from backend.copier.supervisor import build_edges, is_stale, node_respawn_reason, prune_log, wire_node
 from backend.models import CopierLog
 
 
@@ -25,14 +25,6 @@ def test_prune_log_deletes_only_old_rows(db_session):
     db_session.commit()
     assert prune_log(db_session, keep_days=90) == 1
     assert db_session.query(CopierLog).count() == 1
-
-
-def test_watcher_needs_respawn():
-    from backend.copier.supervisor import watcher_needs_respawn
-    assert watcher_needs_respawn(set(), {1}) is True
-    assert watcher_needs_respawn({1, 2}, {1}) is True
-    assert watcher_needs_respawn({1, 2}, {1, 2}) is False
-    assert watcher_needs_respawn(set(), set()) is False
 
 
 def test_escalate_backoff():
@@ -64,17 +56,69 @@ def test_startup_grace_covers_cold_recovery():
     assert STARTUP_GRACE_S > STALE_AFTER_S
 
 
-def test_connection_changed():
-    """I9: children read (terminal_path, login, server) from the DB once at
-    process start — an admin edit reaches the daemon only via retire+respawn,
-    and this is the decision that triggers it."""
-    from backend.copier.supervisor import connection_changed
-    spawned = (r"C:\mt5_copier\slave_1\terminal64.exe", 111, "Broker-Srv")
-    assert connection_changed(
-        spawned, (r"C:\mt5_copier\slave_1\terminal64.exe", 111, "Broker-Srv")) is False
-    assert connection_changed(
-        spawned, (r"C:\mt5_copier\slave_2\terminal64.exe", 111, "Broker-Srv")) is True   # path edit
-    assert connection_changed(
-        spawned, (r"C:\mt5_copier\slave_1\terminal64.exe", 222, "Broker-Srv")) is True   # login edit
-    assert connection_changed(
-        spawned, (r"C:\mt5_copier\slave_1\terminal64.exe", 111, "Other-Srv")) is True    # server edit
+class N:  # tiny stand-in for a CopierNode row
+    def __init__(self, id, parent_id):
+        self.id, self.parent_id = id, parent_id
+
+
+def test_build_edges_groups_children_by_parent():
+    nodes = [N(1, None), N(2, 1), N(3, 2), N(4, 2)]
+    assert build_edges(nodes) == {None: [1], 1: [2], 2: [3, 4]}
+
+
+def test_respawn_on_connection_change():
+    """Ported from the old connection_changed: children read (terminal_path,
+    login, server) from the DB once at process start — an admin edit reaches
+    the running daemon only through a retire+respawn. Connection is checked
+    first (highest-priority reason) inside node_respawn_reason."""
+    spawned = ("C:/mt5_copier/node_1/terminal64.exe", 111, "Broker-Srv")
+    assert node_respawn_reason(
+        1, 1, spawned, ("C:/mt5_copier/node_2/terminal64.exe", 111, "Broker-Srv"),
+        {2}, {2}) == "connection changed"                              # path edit
+    assert node_respawn_reason(
+        1, 1, spawned, ("C:/mt5_copier/node_1/terminal64.exe", 222, "Broker-Srv"),
+        {2}, {2}) == "connection changed"                              # login edit
+    assert node_respawn_reason(
+        1, 1, spawned, ("C:/mt5_copier/node_1/terminal64.exe", 111, "Other-Srv"),
+        {2}, {2}) == "connection changed"                              # server edit
+    assert node_respawn_reason(1, 1, spawned, spawned, {2}, {2}) is None   # unchanged
+
+
+def test_respawn_on_parent_change():
+    assert node_respawn_reason(spawned_parent=1, current_parent=9,
+                               spawned_conn=("p", 1, "S"), current_conn=("p", 1, "S"),
+                               spawned_children={2}, current_children={2}) == "parent changed"
+
+
+def test_respawn_on_parent_change_none_to_set():
+    # A node promoted from root (no parent) to a child must respawn — is_root
+    # flips inside run_node, changing capability checks and the startup path.
+    assert node_respawn_reason(None, 1, ("p", 1, "S"), ("p", 1, "S"),
+                               set(), set()) == "parent changed"
+
+
+def test_respawn_on_parent_change_set_to_none():
+    # And the reverse: reparenting a node to become the new root.
+    assert node_respawn_reason(1, None, ("p", 1, "S"), ("p", 1, "S"),
+                               set(), set()) == "parent changed"
+
+
+def test_respawn_on_child_set_change():
+    assert node_respawn_reason(1, 1, ("p", 1, "S"), ("p", 1, "S"), {2}, {2, 3}) == "child set changed"
+
+
+def test_no_respawn_when_stable():
+    assert node_respawn_reason(1, 1, ("p", 1, "S"), ("p", 1, "S"), {2}, {2}) is None
+
+
+def test_first_child_gained_triggers_respawn():          # {} -> {3}
+    assert node_respawn_reason(1, 1, ("p", 1, "S"), ("p", 1, "S"), set(), {3}) == "child set changed"
+
+
+def test_wire_node_root_no_inbound_maps_children_leaf_reverse():
+    q = {1: "q1", 2: "q2", 3: "q3"}
+    edges = {None: [1], 1: [2, 3]}
+    inbound, cmap = wire_node(N(1, None), edges, q)      # root
+    assert inbound is None and cmap == {2: "q2", 3: "q3"}
+    inbound2, cmap2 = wire_node(N(2, 1), edges, q)       # leaf
+    assert inbound2 == "q2" and cmap2 == {}

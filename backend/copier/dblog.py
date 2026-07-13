@@ -8,11 +8,11 @@ from ..models import CopierLog, CopierStatus
 logger = logging.getLogger(__name__)
 
 
-def log_event(db, event: str, *, master_ticket=None, slave_id=None, symbol=None,
+def log_event(db, event: str, *, parent_ticket=None, node_id=None, symbol=None,
               action=None, request=None, retcode=None, error=None,
               latency_ms=None, clamped=False) -> None:
     try:
-        db.add(CopierLog(event=event, master_ticket=master_ticket, slave_id=slave_id,
+        db.add(CopierLog(event=event, parent_ticket=parent_ticket, node_id=node_id,
                          symbol=symbol, action=action, request=request,
                          retcode=retcode, error=error, latency_ms=latency_ms,
                          clamped=clamped))

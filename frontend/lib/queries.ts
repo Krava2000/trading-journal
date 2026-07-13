@@ -610,31 +610,79 @@ export function useAdminStorage() {
 }
 
 // ── Admin: trade copier ──────────────────────────────────────────────────────
-export interface CopierSlave {
-  id: number; name: string; terminal_path: string; login: number; server: string;
-  risk_pct: number; deviation_points: number; enabled: boolean; margin_mode: string | null;
-}
-export interface CopierMasterData {
+/** Full node record — GET/POST/PUT `/admin/copier/nodes` (CopierNodeOut).
+ *  Includes connection fields (`terminal_path`, `has_password`, ...) that the
+ *  lighter `/tree` endpoint deliberately omits. */
+export interface CopierNode {
+  id: number; parent_id: number | null; name: string;
   terminal_path: string; login: number; server: string;
-  enabled: boolean; auto_close_orphans: boolean; has_password: boolean;
+  risk_pct: number; deviation_points: number; enabled: boolean;
+  auto_close_orphans: boolean; margin_mode: string | null; has_password: boolean;
 }
+/** Lightweight tree row — GET `/admin/copier/tree` (CopierTreeNodeOut). NOT a
+ *  superset of CopierNode: no terminal_path/deviation_points/auto_close_orphans/
+ *  has_password. Use `useCopierNodes()` when those are needed (e.g. edit prefill). */
+export interface CopierTreeNode {
+  id: number; parent_id: number | null; name: string;
+  login: number; server: string; enabled: boolean;
+  risk_pct: number; margin_mode: string | null;
+}
+export interface CopierNodeInput {
+  name: string; terminal_path: string; login: number; server: string;
+  password?: string | null; parent_id?: number | null;
+  risk_pct?: number; deviation_points?: number; auto_close_orphans?: boolean;
+}
+export interface CopierNodeUpdateInput {
+  name?: string; terminal_path?: string; login?: number; server?: string;
+  password?: string | null; parent_id?: number | null;
+  risk_pct?: number; deviation_points?: number; enabled?: boolean;
+  auto_close_orphans?: boolean;
+}
+/** Best-effort shape of a heartbeat's `detail` blob. The daemon writes different
+ *  keys per component (node vs supervisor) — treat fields as optional/unknown
+ *  and read defensively; the canonical type in CopierStatusData is `unknown`. */
 export interface CopierComponentDetail {
-  connected?: boolean; enabled?: boolean; equity?: number | null;
-  positions?: number; pendings?: number; error?: string;
+  connected?: boolean; is_root?: boolean; enabled?: boolean; wedged?: boolean;
+  equity?: number | null; error?: string; children?: Record<string, boolean>;
 }
 export interface CopierStatusData {
-  master: { login: number; server: string; enabled: boolean } | null;
+  armed: boolean;
   daemon_alive: boolean;
-  components: { component: string; state: string; detail: CopierComponentDetail | null; last_beat: string; stale: boolean }[];
-  slaves: { id: number; name: string; enabled: boolean; risk_pct: number; margin_mode: string | null; open_copies: number }[];
-  orphans: { id: number; slave_id: number; master_ticket: number; slave_ticket: number | null; symbol: string | null }[];
-  missed: { id: number; slave_id: number; master_ticket: number; symbol: string | null }[];
+  components: { component: string; state: string; detail: unknown; last_beat: string; stale: boolean }[];
+  nodes: { id: number; name: string; parent_id: number | null; enabled: boolean;
+           risk_pct: number; margin_mode: string | null; open_copies: number }[];
+  orphans: { id: number; node_id: number; parent_ticket: number; node_ticket: number | null; symbol: string | null }[];
+  missed: { id: number; node_id: number; parent_ticket: number; symbol: string | null }[];
   unmapped_symbols: string[];
 }
 export interface CopierLogItem {
-  id: number; event: string; master_ticket: number | null; slave_id: number | null;
+  id: number; event: string; parent_ticket: number | null; node_id: number | null;
   symbol: string | null; action: string | null; retcode: number | null;
   error: string | null; latency_ms: number | null; clamped: boolean; created_at: string;
+}
+export interface CopierSymbolMapRow {
+  id: number; node_id: number; parent_symbol: string; local_symbol: string; source: string;
+}
+
+/** Tree structure for rendering (id/parent_id/name/login/server/enabled/risk_pct/
+ *  margin_mode only — no secrets, no terminal_path). Polled so the tree reflects
+ *  daemon-driven state (e.g. margin_mode auto-detected on connect). */
+export function useCopierTree() {
+  return useQuery({
+    queryKey: ["copier", "tree"],
+    queryFn: () => api.get<CopierTreeNode[]>("/admin/copier/tree").then((r) => r.data),
+    refetchInterval: 5000,
+  });
+}
+
+/** Full node list, incl. terminal_path/deviation_points/auto_close_orphans/
+ *  has_password — used to prefill the edit form (the /tree payload can't). */
+export function useCopierNodes() {
+  return useQuery({
+    queryKey: ["copier", "nodes"],
+    queryFn: () => api.get<CopierNode[]>("/admin/copier/nodes").then((r) => r.data),
+    refetchInterval: 5000,
+  });
 }
 
 export function useCopierStatus() {
@@ -645,25 +693,71 @@ export function useCopierStatus() {
   });
 }
 
-export function useCopierMaster() {
+/** Just the global arm flag (GET /admin/copier/control) — cheaper than
+ *  useCopierStatus() when a caller only needs `armed`. The tree page itself
+ *  reads `armed` off useCopierStatus() since it already polls that. */
+export function useCopierControl() {
   return useQuery({
-    queryKey: ["copier", "master"],
-    // Backend returns bare null (200) while the master is unconfigured.
-    queryFn: () => api.get<CopierMasterData | null>("/admin/copier/master").then((r) => r.data),
+    queryKey: ["copier", "control"],
+    queryFn: () => api.get<{ armed: boolean }>("/admin/copier/control").then((r) => r.data),
   });
 }
 
-export function useCopierSlaves() {
-  return useQuery({
-    queryKey: ["copier", "slaves"],
-    queryFn: () => api.get<CopierSlave[]>("/admin/copier/slaves").then((r) => r.data),
+export function useCopierArm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (armed: boolean) => api.post("/admin/copier/arm", { armed }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
+  });
+}
+
+export function useCreateCopierNode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CopierNodeInput) =>
+      api.post<CopierNode>("/admin/copier/nodes", data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
+  });
+}
+
+export function useUpdateCopierNode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: CopierNodeUpdateInput }) =>
+      api.put<CopierNode>(`/admin/copier/nodes/${id}`, data).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
+  });
+}
+
+export function useDeleteCopierNode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/admin/copier/nodes/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
   });
 }
 
 export function useCopierSymbolMap() {
   return useQuery({
     queryKey: ["copier", "symbol-map"],
-    queryFn: () => api.get("/admin/copier/symbol-map").then((r) => r.data),
+    queryFn: () => api.get<CopierSymbolMapRow[]>("/admin/copier/symbol-map").then((r) => r.data),
+  });
+}
+
+export function useUpsertCopierSymbolMap() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (m: { node_id: number; parent_symbol: string; local_symbol: string }) =>
+      api.post("/admin/copier/symbol-map", m).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
+  });
+}
+
+export function useDeleteCopierSymbolMap() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/admin/copier/symbol-map/${id}`).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
   });
 }
 
@@ -671,11 +765,12 @@ export function useCopierSymbolMap() {
  *  condition must use the same constant or pagination drifts. */
 export const COPIER_LOG_PAGE_SIZE = 50;
 
-export function useCopierLog(page: number, errorsOnly: boolean) {
+export function useCopierLog(page: number, errorsOnly: boolean, nodeId?: number) {
   return useQuery({
-    queryKey: ["copier", "log", page, errorsOnly],
+    queryKey: ["copier", "log", page, errorsOnly, nodeId ?? null],
     queryFn: () => api.get<{ total: number; page: number; items: CopierLogItem[] }>(
-      `/admin/copier/log?page=${page}&errors_only=${errorsOnly}&page_size=${COPIER_LOG_PAGE_SIZE}`).then((r) => r.data),
+      `/admin/copier/log?page=${page}&errors_only=${errorsOnly}&page_size=${COPIER_LOG_PAGE_SIZE}`
+      + (nodeId != null ? `&node_id=${nodeId}` : "")).then((r) => r.data),
     refetchInterval: 5000,
   });
 }

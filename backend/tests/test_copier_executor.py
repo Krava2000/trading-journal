@@ -5,7 +5,7 @@ import pytest
 
 from backend.copier.events import Event
 from backend.copier.executor import handle_event, send_with_retry
-from backend.models import CopierLog, CopierPositionMap, CopierSlave
+from backend.models import CopierLog, CopierNode, CopierPositionMap
 
 
 DONE, REQUOTE, INVALID_FILL = 10009, 10004, 10030
@@ -29,13 +29,13 @@ def _mt5():
 
 
 @pytest.fixture
-def slave(db_session):
-    s = CopierSlave(name="s1", terminal_path="C:/x/terminal64.exe", login=2,
-                    server="S", password="pw", risk_pct=50, deviation_points=20,
-                    enabled=True)
-    db_session.add(s)
+def node(db_session):
+    n = CopierNode(name="s1", terminal_path="C:/x/terminal64.exe", login=2,
+                   server="S", password="pw", risk_pct=50, deviation_points=20,
+                   enabled=True)
+    db_session.add(n)
     db_session.commit()
-    return s
+    return n
 
 
 def _open_event(ticket=10, volume=1.0):
@@ -60,77 +60,77 @@ def test_send_with_retry_invalid_fill_switches_to_fok():
     assert mt5.order_send.call_args.args[0]["type_filling"] == mt5.ORDER_FILLING_FOK
 
 
-def test_open_copies_with_risk_pct_and_magic(db_session, slave):
+def test_open_copies_with_risk_pct_and_magic(db_session, node):
     mt5 = _mt5()
-    handle_event(mt5, db_session, slave, _open_event())
+    handle_event(mt5, db_session, node, _open_event())
     req = mt5.order_send.call_args.args[0]
     assert req["volume"] == 0.5                      # risk_pct 50
     assert req["magic"] == 10 and req["comment"] == "cp:10"
     assert req["sl"] == 1.09 and req["tp"] == 1.12
     row = db_session.query(CopierPositionMap).one()
-    assert (row.master_ticket, row.slave_ticket, row.kind, row.state) == (10, 555, "position", "open")
+    assert (row.parent_ticket, row.node_ticket, row.kind, row.state) == (10, 555, "position", "open")
     log = db_session.query(CopierLog).filter_by(event="copy_open").one()
-    assert log.slave_id == slave.id and log.retcode == DONE
+    assert log.node_id == node.id and log.retcode == DONE
 
 
-def test_open_unmapped_symbol_skips(db_session, slave):
+def test_open_unmapped_symbol_skips(db_session, node):
     mt5 = _mt5()
     mt5.symbol_info.return_value = None
     mt5.symbols_get.return_value = []                # resolution fails
-    handle_event(mt5, db_session, slave, _open_event())
+    handle_event(mt5, db_session, node, _open_event())
     mt5.order_send.assert_not_called()
     assert db_session.query(CopierLog).filter_by(event="symbol_unmapped").count() == 1
     assert db_session.query(CopierPositionMap).count() == 0
 
 
-def test_modify_uses_mapped_ticket(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_modify_uses_mapped_ticket(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
-    handle_event(mt5, db_session, slave,
+    handle_event(mt5, db_session, node,
                  Event("position_modified", 10, "EURUSD", {"sl": 1.095, "tp": 1.13}))
     req = mt5.order_send.call_args.args[0]
     assert req["action"] == mt5.TRADE_ACTION_SLTP
     assert req["position"] == 555 and req["sl"] == 1.095
 
 
-def test_modify_no_symbol_info_skips_instead_of_guessing_digits(db_session, slave):
+def test_modify_no_symbol_info_skips_instead_of_guessing_digits(db_session, node):
     """A blipped symbol_info() must NOT fall back to digits=5 — that silently
     mis-rounds SL/TP on JPY/metals/indices. Skip the modify and surface it
     (mirrors _handle_open's no-info guard)."""
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.symbol_info.return_value = None
     mt5.symbols_get.return_value = []            # symbol resolution finds nothing
-    handle_event(mt5, db_session, slave,
+    handle_event(mt5, db_session, node,
                  Event("position_modified", 10, "EURUSD", {"sl": 1.095, "tp": 1.13}))
     mt5.order_send.assert_not_called()
     err = db_session.query(CopierLog).filter_by(event="copy_failed").one()
     assert err.action == "modify"
 
 
-def test_modify_without_mapping_is_ignored(db_session, slave):
+def test_modify_without_mapping_is_ignored(db_session, node):
     mt5 = _mt5()
-    handle_event(mt5, db_session, slave,
+    handle_event(mt5, db_session, node,
                  Event("position_modified", 77, "EURUSD", {"sl": 1.0, "tp": 0.0}))
     mt5.order_send.assert_not_called()
 
 
-def test_partial_close_fraction(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_partial_close_fraction(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.positions_get.return_value = [MagicMock(ticket=555, symbol="EURUSD",
                                                 type=0, volume=0.5)]
-    # Master went 1.0 -> 0.4: close 60% -> slave closes 0.3 of 0.5.
-    handle_event(mt5, db_session, slave,
+    # Master went 1.0 -> 0.4: close 60% -> node closes 0.3 of 0.5.
+    handle_event(mt5, db_session, node,
                  Event("position_partial_close", 10, "EURUSD",
                        {"prev_volume": 1.0, "volume": 0.4}))
     req = mt5.order_send.call_args.args[0]
@@ -138,62 +138,62 @@ def test_partial_close_fraction(db_session, slave):
     assert req["type"] == mt5.ORDER_TYPE_SELL        # closing a buy
 
 
-def test_close_marks_map_closed(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_close_marks_map_closed(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.positions_get.return_value = [MagicMock(ticket=555, symbol="EURUSD",
                                                 type=0, volume=0.5)]
-    handle_event(mt5, db_session, slave, Event("position_closed", 10, "EURUSD", {}))
+    handle_event(mt5, db_session, node, Event("position_closed", 10, "EURUSD", {}))
     assert db_session.query(CopierPositionMap).one().state == "closed"
 
 
-def test_close_already_closed_is_not_an_error(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_close_already_closed_is_not_an_error(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
-    mt5.positions_get.return_value = []              # slave SL already fired
-    handle_event(mt5, db_session, slave, Event("position_closed", 10, "EURUSD", {}))
+    mt5.positions_get.return_value = []              # node SL already fired
+    handle_event(mt5, db_session, node, Event("position_closed", 10, "EURUSD", {}))
     mt5.order_send.assert_not_called()
     assert db_session.query(CopierPositionMap).one().state == "closed"
     assert db_session.query(CopierLog).filter_by(event="already_closed").count() == 1
 
 
-def test_open_failure_logs_error(db_session, slave):
+def test_open_failure_logs_error(db_session, node):
     mt5 = _mt5()
     mt5.order_send.return_value = MagicMock(retcode=10019, comment="no money")  # NO_MONEY
-    handle_event(mt5, db_session, slave, _open_event())
+    handle_event(mt5, db_session, node, _open_event())
     err = db_session.query(CopierLog).filter_by(event="copy_failed").one()
-    assert err.retcode == 10019 and err.slave_id == slave.id
+    assert err.retcode == 10019 and err.node_id == node.id
     assert db_session.query(CopierPositionMap).count() == 0
 
 
-def test_close_positions_get_none_keeps_mapping_open(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_close_positions_get_none_keeps_mapping_open(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.positions_get.return_value = None            # terminal/IPC error, NOT "gone"
-    handle_event(mt5, db_session, slave, Event("position_closed", 10, "EURUSD", {}))
+    handle_event(mt5, db_session, node, Event("position_closed", 10, "EURUSD", {}))
     mt5.order_send.assert_not_called()
     assert db_session.query(CopierPositionMap).one().state == "open"
     err = db_session.query(CopierLog).filter_by(event="copy_failed").one()
     assert "positions_get returned None" in err.error
 
 
-def test_partial_close_positions_get_none_keeps_mapping_open(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_partial_close_positions_get_none_keeps_mapping_open(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.positions_get.return_value = None            # terminal/IPC error, NOT "gone"
-    handle_event(mt5, db_session, slave,
+    handle_event(mt5, db_session, node,
                  Event("position_partial_close", 10, "EURUSD",
                        {"prev_volume": 1.0, "volume": 0.4}))
     mt5.order_send.assert_not_called()
@@ -203,19 +203,19 @@ def test_partial_close_positions_get_none_keeps_mapping_open(db_session, slave):
     assert "positions_get returned None" in err.error
 
 
-def test_duplicate_open_skipped(db_session, slave):
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+def test_duplicate_open_skipped(db_session, node):
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
-    handle_event(mt5, db_session, slave, _open_event())
+    handle_event(mt5, db_session, node, _open_event())
     mt5.order_send.assert_not_called()
     assert db_session.query(CopierLog).filter_by(event="duplicate_open_skipped").count() == 1
     assert db_session.query(CopierPositionMap).count() == 1
 
 
-def test_open_skipped_when_contract_unknown(db_session, slave):
+def test_open_skipped_when_contract_unknown(db_session, node):
     """A blipped symbol_info() must never fall back to guessing 100000 —
     the watcher already sends master_contract=None; the executor must skip
     sizing entirely rather than mis-size an XAUUSD/index/crypto order."""
@@ -223,32 +223,32 @@ def test_open_skipped_when_contract_unknown(db_session, slave):
     ev = Event("position_opened", 10, "EURUSD",
               {"type": 0, "volume": 1.0, "sl": 1.09, "tp": 1.12,
                "price_open": 1.1, "master_contract": None})
-    handle_event(mt5, db_session, slave, ev)
+    handle_event(mt5, db_session, node, ev)
     mt5.order_send.assert_not_called()
     err = db_session.query(CopierLog).filter_by(event="copy_failed").one()
     assert "master contract size unknown" in err.error
     assert db_session.query(CopierPositionMap).count() == 0
 
 
-def test_open_partial_fill_is_success(db_session, slave):
+def test_open_partial_fill_is_success(db_session, node):
     """retcode 10010 (TRADE_RETCODE_DONE_PARTIAL) is a real fill, not a
     failure — leaving it unmapped would strand live untracked exposure."""
     mt5 = _mt5()
     mt5.order_send.return_value = MagicMock(retcode=10010, order=555,
                                              volume=0.3, comment="partial")
-    handle_event(mt5, db_session, slave, _open_event(volume=1.0))
+    handle_event(mt5, db_session, node, _open_event(volume=1.0))
     row = db_session.query(CopierPositionMap).one()
-    assert (row.state, row.slave_ticket, row.slave_volume) == ("open", 555, 0.3)
+    assert (row.state, row.node_ticket, row.node_volume) == ("open", 555, 0.3)
     assert db_session.query(CopierLog).filter_by(event="copy_failed").count() == 0
 
 
-def test_full_close_partial_fill_keeps_remainder_open(db_session, slave):
+def test_full_close_partial_fill_keeps_remainder_open(db_session, node):
     """A full close that only PARTIALLY fills (10010, filled < requested) must
     keep the row open with the residual volume tracked — marking it closed
-    while live slave exposure remains is strictly worse than the base behavior
+    while live node exposure remains is strictly worse than the base behavior
     (which routed 10010 to _fail, leaving the row open for reconcile)."""
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
@@ -256,45 +256,45 @@ def test_full_close_partial_fill_keeps_remainder_open(db_session, slave):
                                                 type=0, volume=1.0)]
     mt5.order_send.return_value = MagicMock(retcode=10010, order=555,
                                              volume=0.6, comment="partial")
-    handle_event(mt5, db_session, slave, Event("position_closed", 10, "EURUSD", {}))
+    handle_event(mt5, db_session, node, Event("position_closed", 10, "EURUSD", {}))
     row = db_session.query(CopierPositionMap).one()
     assert row.state == "open"
-    assert row.slave_volume == 0.4                    # 1.0 requested, 0.6 filled
+    assert row.node_volume == 0.4                    # 1.0 requested, 0.6 filled
     assert db_session.query(CopierLog).filter_by(
         event="partial_close_incomplete").count() == 1
 
 
-def test_full_close_full_fill_closes(db_session, slave):
+def test_full_close_full_fill_closes(db_session, node):
     """Full close, full fill (default DONE, no result.volume attribute): the
     DONE path must decide 'closed' on the REQUESTED volume and NOT read
     result.volume (a naive fix would TypeError on the mock's auto-volume)."""
-    db_session.add(CopierPositionMap(master_ticket=10, slave_id=slave.id,
-                                     slave_ticket=555, kind="position",
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id,
+                                     node_ticket=555, kind="position",
                                      state="open", symbol="EURUSD"))
     db_session.commit()
     mt5 = _mt5()
     mt5.positions_get.return_value = [MagicMock(ticket=555, symbol="EURUSD",
                                                 type=0, volume=0.5)]
-    handle_event(mt5, db_session, slave, Event("position_closed", 10, "EURUSD", {}))
+    handle_event(mt5, db_session, node, Event("position_closed", 10, "EURUSD", {}))
     assert db_session.query(CopierPositionMap).one().state == "closed"
 
 
-def test_open_full_fill_records_requested_volume(db_session, slave):
+def test_open_full_fill_records_requested_volume(db_session, node):
     """On a full DONE open the mapping must record the computed volume, not
     the mock's auto-vivified result.volume (MagicMock.__float__ -> 1.0)."""
     mt5 = _mt5()
-    handle_event(mt5, db_session, slave, _open_event(volume=1.0))   # risk_pct 50
-    assert db_session.query(CopierPositionMap).one().slave_volume == 0.5
+    handle_event(mt5, db_session, node, _open_event(volume=1.0))   # risk_pct 50
+    assert db_session.query(CopierPositionMap).one().node_volume == 0.5
 
 
-def test_open_untracked_when_mapping_write_fails(db_session, slave):
+def test_open_untracked_when_mapping_write_fails(db_session, node):
     mt5 = _mt5()
     # First commit inside handle_event is the mapping write (the exact-name
     # symbol path performs no commit in resolve_symbol) -> it fails; the later
     # log_event commit "succeeds" (mock returns None).
     with patch.object(db_session, "commit",
                       side_effect=[Exception("db down"), None, None]):
-        handle_event(mt5, db_session, slave, _open_event())  # must not raise
+        handle_event(mt5, db_session, node, _open_event())  # must not raise
     db_session.commit()  # persist the log row the mocked no-op commit swallowed
     assert mt5.order_send.call_count == 1
     assert db_session.query(CopierPositionMap).count() == 0

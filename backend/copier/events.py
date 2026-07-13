@@ -36,13 +36,13 @@ class Snapshot:
 @dataclass(frozen=True)
 class Event:
     kind: str
-    ticket: int        # master ticket
+    ticket: int        # this node's ticket
     symbol: str
     data: dict
 
 
 def snapshot_from_mt5(mt5, expected_login: int) -> Snapshot | None:
-    """Capture master state. Returns None when the terminal is not connected
+    """Capture this node's terminal state. Returns None when the terminal is not connected
     OR not on the expected account — the caller MUST skip the cycle: an empty
     positions_get() on a disconnected terminal must never be read as
     "everything closed" (the classic copier disaster that flattens every

@@ -24,12 +24,18 @@ def upgraded_sqlite(tmp_path, monkeypatch):
     return url
 
 
+# c15cade00001 (cascade copier) retains the legacy copier_master/copier_slaves
+# tables for one release (rollback safety) after deleting their ORM models; a
+# follow-up cleanup revision drops them. Tolerate them here until then.
+LEGACY_RETAINED = {"copier_master", "copier_slaves"}
+
+
 def test_head_builds_all_tables(upgraded_sqlite):
     engine = create_engine(upgraded_sqlite)
     db_tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     model_tables = set(Base.metadata.tables) - {"alembic_version"}
     missing = model_tables - db_tables
-    extra = db_tables - model_tables
+    extra = db_tables - model_tables - LEGACY_RETAINED
     assert not missing and not extra, (
         f"Модели и миграции разошлись. Нет в БД: {missing}. Лишние в БД: {extra}. "
         "Запусти `alembic -c backend/alembic.ini revision --autogenerate -m ...` и закоммить ревизию."

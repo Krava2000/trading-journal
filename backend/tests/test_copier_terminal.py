@@ -80,7 +80,7 @@ def test_kill_terminal_is_slash_and_case_agnostic():
 
 
 def test_log_event_and_beat(db_session):
-    log_event(db_session, "copy_open", master_ticket=5, slave_id=1,
+    log_event(db_session, "copy_open", parent_ticket=5, node_id=1,
               symbol="EURUSD", action="open", retcode=10009, latency_ms=120)
     row = db_session.query(CopierLog).one()
     assert row.event == "copy_open" and row.retcode == 10009

@@ -654,48 +654,34 @@ class EconomicEventOut(BaseModel):
 
 # ─── Admin trade copier ──────────────────────────────────────────────────────
 
-class CopierMasterIn(BaseModel):
+class CopierNodeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
     terminal_path: str = Field(min_length=1)
     login: int = Field(ge=1)               # MT5 account number; 0/negative is a typo
     server: str = Field(min_length=1)
-    investor_password: str | None = None   # None on update = keep existing
+    password: str | None = None                 # required on create (router 400s)
+    parent_id: int | None = None                # None = root
+    risk_pct: int = Field(default=100, ge=1, le=1000)
+    deviation_points: int = Field(default=20, ge=0, le=1000)
     auto_close_orphans: bool = False
 
 
-class CopierMasterOut(BaseModel):
-    terminal_path: str
-    login: int
-    server: str
-    enabled: bool
-    auto_close_orphans: bool
-    has_password: bool
-
-    model_config = {"from_attributes": True}
-
-
-class CopierSlaveIn(BaseModel):
-    name: str = Field(min_length=1, max_length=64)
-    terminal_path: str = Field(min_length=1)
-    login: int = Field(ge=1)
-    server: str = Field(min_length=1)
-    password: str | None = None            # required on create (router 400s if missing)
-    risk_pct: int = Field(default=100, ge=1, le=1000)
-    deviation_points: int = Field(default=20, ge=0, le=1000)
-
-
-class CopierSlaveUpdate(BaseModel):
+class CopierNodeUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=64)
     terminal_path: str | None = Field(default=None, min_length=1)
     login: int | None = Field(default=None, ge=1)
     server: str | None = Field(default=None, min_length=1)
     password: str | None = None
+    parent_id: int | None = None                # note: cannot distinguish "set root" from "unchanged"; see router
     risk_pct: int | None = Field(default=None, ge=1, le=1000)
     deviation_points: int | None = Field(default=None, ge=0, le=1000)
     enabled: bool | None = None
+    auto_close_orphans: bool | None = None
 
 
-class CopierSlaveOut(BaseModel):
+class CopierNodeOut(BaseModel):
     id: int
+    parent_id: int | None
     name: str
     terminal_path: str
     login: int
@@ -703,23 +689,44 @@ class CopierSlaveOut(BaseModel):
     risk_pct: int
     deviation_points: int
     enabled: bool
+    auto_close_orphans: bool
+    margin_mode: str | None
+    has_password: bool
+
+    model_config = {"from_attributes": True}
+
+
+class CopierTreeNodeOut(BaseModel):
+    id: int
+    parent_id: int | None
+    name: str
+    login: int
+    server: str
+    enabled: bool
+    risk_pct: int
     margin_mode: str | None
 
     model_config = {"from_attributes": True}
 
 
+class CopierControlOut(BaseModel):
+    armed: bool
+
+    model_config = {"from_attributes": True}
+
+
+class CopierArmIn(BaseModel):
+    armed: bool
+
+
 class CopierSymbolMapIn(BaseModel):
-    slave_id: int
-    master_symbol: str = Field(min_length=1, max_length=32)
-    slave_symbol: str = Field(min_length=1, max_length=32)
-
-
-class CopierToggleIn(BaseModel):
-    enabled: bool
+    node_id: int
+    parent_symbol: str = Field(min_length=1, max_length=32)
+    local_symbol: str = Field(min_length=1, max_length=32)
 
 
 class CopierCommandIn(BaseModel):
-    cmd: Literal["test_connection", "close_orphans", "resync_slave"]
+    cmd: Literal["test_connection", "close_orphans", "resync_node"]
     args: dict = {}
 
 

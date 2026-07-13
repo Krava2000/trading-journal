@@ -1,4 +1,4 @@
-"""Per-slave symbol resolution: explicit map -> exact name -> suffix scan.
+"""Per-node symbol resolution: explicit map -> exact name -> suffix scan.
 
 Different brokers suffix the same instrument differently (EURUSD, EURUSD.r,
 EURUSDm). Ambiguity is NEVER guessed: zero or 2+ candidates -> None, the
@@ -14,27 +14,27 @@ logger = logging.getLogger(__name__)
 _TRADE_MODE_DISABLED = 0  # mt5.SYMBOL_TRADE_MODE_DISABLED
 
 
-def resolve_symbol(db, mt5, slave_id: int, master_symbol: str) -> str | None:
+def resolve_symbol(db, mt5, node_id: int, parent_symbol: str) -> str | None:
     row = (db.query(CopierSymbolMap)
-             .filter_by(slave_id=slave_id, master_symbol=master_symbol)
+             .filter_by(node_id=node_id, parent_symbol=parent_symbol)
              .first())
     if row:
-        return row.slave_symbol
+        return row.local_symbol
 
-    info = mt5.symbol_info(master_symbol)
+    info = mt5.symbol_info(parent_symbol)
     if info is not None and info.trade_mode != _TRADE_MODE_DISABLED:
-        return master_symbol
+        return parent_symbol
 
-    candidates = [s for s in (mt5.symbols_get(f"{master_symbol}*") or ())
+    candidates = [s for s in (mt5.symbols_get(f"{parent_symbol}*") or ())
                   if s.trade_mode != _TRADE_MODE_DISABLED]
     if len(candidates) != 1:
-        logger.warning("symbol_unmapped slave=%s %s -> %d candidates",
-                       slave_id, master_symbol, len(candidates))
+        logger.warning("symbol_unmapped node=%s %s -> %d candidates",
+                       node_id, parent_symbol, len(candidates))
         return None
 
     resolved = candidates[0].name
-    db.add(CopierSymbolMap(slave_id=slave_id, master_symbol=master_symbol,
-                           slave_symbol=resolved, source="auto"))
+    db.add(CopierSymbolMap(node_id=node_id, parent_symbol=parent_symbol,
+                           local_symbol=resolved, source="auto"))
     db.commit()
-    logger.info("symbol auto-mapped slave=%s %s -> %s", slave_id, master_symbol, resolved)
+    logger.info("symbol auto-mapped node=%s %s -> %s", node_id, parent_symbol, resolved)
     return resolved

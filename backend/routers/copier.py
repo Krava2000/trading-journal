@@ -11,12 +11,12 @@ from sqlalchemy.orm import Session
 from ..auth import require_admin
 from ..database import get_db
 from ..models import (
-    CopierCommand, CopierLog, CopierMaster, CopierPositionMap, CopierSlave,
+    CopierCommand, CopierControl, CopierLog, CopierNode, CopierPositionMap,
     CopierStatus, CopierSymbolMap, User,
 )
 from ..schemas import (
-    CopierCommandIn, CopierMasterIn, CopierMasterOut, CopierSlaveIn,
-    CopierSlaveOut, CopierSlaveUpdate, CopierSymbolMapIn, CopierToggleIn,
+    CopierArmIn, CopierCommandIn, CopierControlOut, CopierNodeIn,
+    CopierNodeOut, CopierNodeUpdate, CopierSymbolMapIn, CopierTreeNodeOut,
 )
 
 router = APIRouter(prefix="/admin/copier", tags=["copier"])
@@ -25,14 +25,10 @@ router = APIRouter(prefix="/admin/copier", tags=["copier"])
 # The daemon beats every ~3s, so 20s = ~6 missed beats — a real stop, not a blip.
 STATUS_STALE_S = 20
 
-# copier_master is a singleton; the row id is pinned so two concurrent
-# first-time PUTs cannot both insert — the PK collision resolves the race
-# and the loser retries as an update.
-_MASTER_ID = 1
-
-
-def _master(db: Session) -> CopierMaster | None:
-    return db.get(CopierMaster, _MASTER_ID)
+# copier_control is a singleton; the row id is pinned so two concurrent
+# first-time arm POSTs cannot both insert — the PK collision resolves the
+# race and the loser retries as an update.
+_CONTROL_ID = 1
 
 
 def _norm_path(p: str) -> str:
@@ -43,166 +39,181 @@ def _norm_path(p: str) -> str:
     return ntpath.normcase(ntpath.normpath(p)) if p else p
 
 
-def _validate_slave_identity(db: Session, terminal_path: str, login: int,
-                              server: str, exclude_id: int | None) -> None:
-    """Guard against money-scale one-field admin mistakes:
-    - slave login+server == master's -> self-copy feedback loop (each copied
-      open is re-seen as a new master open -> runaway).
-    - slave login+server == another slave's -> the supervisor spawns one
-      executor per row, both logged into the same real account -> every
-      master open copied twice (2x size).
-    - terminal_path shared with the master or another slave -> two processes
-      re-logging one terminal -> wrong-account fills. Compared normalized."""
+def _ancestors(db: Session, node_id: int) -> list[CopierNode]:
+    """Walk parent chain from node_id upward; returns the list of ancestor rows."""
+    out, seen, cur = [], set(), db.get(CopierNode, node_id)
+    while cur and cur.parent_id is not None and cur.parent_id not in seen:
+        seen.add(cur.parent_id)
+        cur = db.get(CopierNode, cur.parent_id)
+        if cur:
+            out.append(cur)
+    return out
+
+
+def _would_cycle(db: Session, node_id: int, new_parent_id: int) -> bool:
+    """True if making new_parent_id the parent of node_id closes a loop:
+    node_id itself is new_parent, or node_id is an ancestor of new_parent."""
+    if new_parent_id == node_id:
+        return True
+    cur, seen = db.get(CopierNode, new_parent_id), set()
+    while cur is not None and cur.parent_id is not None:
+        if cur.parent_id == node_id:
+            return True
+        if cur.parent_id in seen:
+            break
+        seen.add(cur.parent_id)
+        cur = db.get(CopierNode, cur.parent_id)
+    return False
+
+
+def _validate_identity(db: Session, terminal_path: str, login: int, server: str,
+                        parent_id: int | None, exclude_id: int | None) -> None:
+    """Carry forward the money-scale guards (review I3): unique terminal_path,
+    unique login+server, and account != any ancestor's (self-copy loop)."""
     tp = _norm_path(terminal_path)
-    m = _master(db)
-    if m and login == m.login and (server or "") == (m.server or ""):
-        raise HTTPException(400, "slave login+server must differ from the master (self-copy loop)")
-    if m and tp == _norm_path(m.terminal_path):
-        raise HTTPException(400, "terminal_path collides with the master terminal")
-    for other in db.query(CopierSlave).all():
+    for other in db.query(CopierNode).all():
         if exclude_id is not None and other.id == exclude_id:
             continue
         if tp == _norm_path(other.terminal_path):
-            raise HTTPException(400, "terminal_path already used by another slave")
+            raise HTTPException(400, "terminal_path already used by another node")
         if login == other.login and (server or "") == (other.server or ""):
-            raise HTTPException(400, "login+server already used by another slave (would double-copy)")
+            raise HTTPException(400, "login+server already used by another node (would double-copy)")
+    if parent_id is not None:
+        for anc in ([db.get(CopierNode, parent_id)] + _ancestors(db, parent_id)):
+            if anc and login == anc.login and (server or "") == (anc.server or ""):
+                raise HTTPException(400, "node account must differ from every ancestor (self-copy loop)")
 
 
-def _validate_master_identity(db: Session, terminal_path: str, login: int,
-                               server: str) -> None:
-    """Symmetric to _validate_slave_identity: editing the master onto a
-    slave's terminal_path (two processes re-logging one terminal ->
-    wrong-account fills) or a slave's login+server (self-copy loop) must be
-    rejected too. No-op on first setup (no slaves yet)."""
-    tp = _norm_path(terminal_path)
-    for s in db.query(CopierSlave).all():
-        if tp == _norm_path(s.terminal_path):
-            raise HTTPException(400, "terminal_path collides with a slave terminal")
-        if login == s.login and (server or "") == (s.server or ""):
-            raise HTTPException(400, "master login+server must differ from every slave (self-copy loop)")
+def _node_out(n: CopierNode) -> CopierNodeOut:
+    """CopierNodeOut.has_password is computed (not a column) — build it
+    explicitly rather than relying on response_model's from_attributes, which
+    would AttributeError on a raw ORM row."""
+    return CopierNodeOut(
+        id=n.id, parent_id=n.parent_id, name=n.name, terminal_path=n.terminal_path,
+        login=n.login, server=n.server, risk_pct=n.risk_pct,
+        deviation_points=n.deviation_points, enabled=n.enabled,
+        auto_close_orphans=n.auto_close_orphans, margin_mode=n.margin_mode,
+        has_password=bool(n.password),
+    )
 
 
-@router.get("/master", response_model=CopierMasterOut | None)
-def get_master(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    m = _master(db)
-    if not m:
-        return None
-    return CopierMasterOut(terminal_path=m.terminal_path, login=m.login,
-                           server=m.server, enabled=m.enabled,
-                           auto_close_orphans=m.auto_close_orphans,
-                           has_password=bool(m.investor_password))
+@router.get("/nodes", response_model=list[CopierNodeOut])
+def list_nodes(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return [_node_out(n) for n in db.query(CopierNode).order_by(CopierNode.id).all()]
 
 
-@router.put("/master")
-def put_master(data: CopierMasterIn, admin: User = Depends(require_admin),
-               db: Session = Depends(get_db)):
-    m = _master(db)
-    _validate_master_identity(db, data.terminal_path, data.login, data.server)
-    if not m:
-        if not data.investor_password:
-            raise HTTPException(400, "investor_password required on first setup")
-        m = CopierMaster(id=_MASTER_ID, terminal_path=data.terminal_path,
-                         login=data.login, server=data.server,
-                         investor_password=data.investor_password,
-                         auto_close_orphans=data.auto_close_orphans)
-        db.add(m)
-        try:
-            db.commit()
-            return {"ok": True}
-        except IntegrityError:
-            db.rollback()      # a concurrent PUT won the insert — apply as update
-            m = _master(db)
-            if m is None:
-                raise HTTPException(409, "master row in flux; retry")
-    m.terminal_path, m.login, m.server = data.terminal_path, data.login, data.server
-    m.auto_close_orphans = data.auto_close_orphans
-    if data.investor_password:                 # write-only; empty = keep
-        m.investor_password = data.investor_password
-    db.commit()
-    return {"ok": True}
-
-
-@router.post("/toggle")
-def toggle(data: CopierToggleIn, admin: User = Depends(require_admin),
-           db: Session = Depends(get_db)):
-    m = _master(db)
-    if not m:
-        raise HTTPException(404, "master not configured")
-    m.enabled = data.enabled
-    db.commit()
-    return {"enabled": m.enabled}
-
-
-@router.get("/slaves", response_model=list[CopierSlaveOut])
-def list_slaves(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return db.query(CopierSlave).order_by(CopierSlave.id).all()
-
-
-@router.post("/slaves", response_model=CopierSlaveOut)
-def create_slave(data: CopierSlaveIn, admin: User = Depends(require_admin),
-                 db: Session = Depends(get_db)):
+@router.post("/nodes", response_model=CopierNodeOut)
+def create_node(data: CopierNodeIn, admin: User = Depends(require_admin),
+                db: Session = Depends(get_db)):
     if not data.password:
         raise HTTPException(400, "password required")
-    s = CopierSlave(**data.model_dump())
-    _validate_slave_identity(db, s.terminal_path, s.login, s.server, exclude_id=None)
-    db.add(s)
+    if data.parent_id is not None and db.get(CopierNode, data.parent_id) is None:
+        raise HTTPException(404, "parent not found")
+    _validate_identity(db, data.terminal_path, data.login, data.server,
+                       data.parent_id, exclude_id=None)
+    n = CopierNode(**data.model_dump())
+    db.add(n)
+    db.commit()
+    db.refresh(n)
+    return _node_out(n)
+
+
+@router.put("/nodes/{node_id}", response_model=CopierNodeOut)
+def update_node(node_id: int, data: CopierNodeUpdate, admin: User = Depends(require_admin),
+                db: Session = Depends(get_db)):
+    s = db.get(CopierNode, node_id)
+    if not s:
+        raise HTTPException(404, "node not found")
+    raw = data.model_dump(exclude_unset=True)
+    had_password = bool(raw.get("password"))
+    if not raw.get("password"):
+        raw.pop("password", None)               # write-only; empty = keep
+    parent_given = "parent_id" in raw
+    new_parent = raw.pop("parent_id", None)     # may legitimately be None (demote to root)
+    for k, v in raw.items():                    # non-parent fields: None means "unset", skip
+        if v is not None:
+            setattr(s, k, v)
+    if parent_given:
+        if new_parent is not None:
+            if db.get(CopierNode, new_parent) is None:
+                raise HTTPException(404, "parent not found")
+            if _would_cycle(db, s.id, new_parent):
+                raise HTTPException(400, "parent change would create a cycle")
+        if (s.parent_id is None) != (new_parent is None) and not had_password:
+            raise HTTPException(400, "re-enter the password for the new role (root=investor / non-root=trade)")
+        s.parent_id = new_parent
+    _validate_identity(db, s.terminal_path, s.login, s.server, s.parent_id, exclude_id=s.id)
     db.commit()
     db.refresh(s)
-    return s
+    return _node_out(s)
 
 
-@router.put("/slaves/{slave_id}", response_model=CopierSlaveOut)
-def update_slave(slave_id: int, data: CopierSlaveUpdate,
-                 admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    s = db.get(CopierSlave, slave_id)
-    if not s:
-        raise HTTPException(404, "slave not found")
-    patch = data.model_dump(exclude_unset=True)
-    if patch.get("password") in ("", None):
-        patch.pop("password", None)                # write-only; empty = keep
-    # Explicit nulls are never meaningful on this model — drop them so a stray
-    # {"name": null} can't 500 on a NOT NULL constraint.
-    patch = {k: v for k, v in patch.items() if v is not None}
-    for k, v in patch.items():
-        setattr(s, k, v)
-    _validate_slave_identity(db, s.terminal_path, s.login, s.server, exclude_id=s.id)
-    db.commit()
-    db.refresh(s)
-    return s
-
-
-@router.delete("/slaves/{slave_id}")
-def delete_slave(slave_id: int, admin: User = Depends(require_admin),
-                 db: Session = Depends(get_db)):
-    s = db.get(CopierSlave, slave_id)
-    if not s:
-        raise HTTPException(404, "slave not found")
-    db.delete(s)                                   # symbol_map/pos_map cascade
+@router.delete("/nodes/{node_id}")
+def delete_node(node_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    n = db.get(CopierNode, node_id)
+    if not n:
+        raise HTTPException(404, "node not found")
+    if db.query(CopierNode).filter_by(parent_id=node_id).first():
+        raise HTTPException(400, "reparent or delete child accounts first")
+    db.delete(n)                                    # symbol_map/pos_map cascade
     # The daemon's heartbeat row is keyed by component name, not FK — remove it
-    # too, or /status renders a phantom card for the deleted slave forever.
+    # too, or /status renders a phantom card for the deleted node forever.
     db.query(CopierStatus).filter(
-        CopierStatus.component == f"slave_{slave_id}").delete(synchronize_session=False)
+        CopierStatus.component == f"node_{node_id}").delete(synchronize_session=False)
     db.commit()
     return {"ok": True}
+
+
+@router.get("/tree", response_model=list[CopierTreeNodeOut])
+def get_tree(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return db.query(CopierNode).order_by(CopierNode.id).all()
+
+
+@router.post("/arm", response_model=CopierControlOut)
+def set_armed(data: CopierArmIn, admin: User = Depends(require_admin),
+             db: Session = Depends(get_db)):
+    c = db.get(CopierControl, _CONTROL_ID)
+    if not c:
+        c = CopierControl(id=_CONTROL_ID, armed=data.armed)
+        db.add(c)
+        try:
+            db.commit()
+            db.refresh(c)
+            return c
+        except IntegrityError:
+            db.rollback()      # a concurrent POST won the insert — apply as update
+            c = db.get(CopierControl, _CONTROL_ID)
+            if c is None:
+                raise HTTPException(409, "control row in flux; retry")
+    c.armed = data.armed
+    db.commit()
+    db.refresh(c)
+    return c
+
+
+@router.get("/control", response_model=CopierControlOut)
+def get_control(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    c = db.get(CopierControl, _CONTROL_ID)
+    return CopierControlOut(armed=bool(c.armed) if c else False)
 
 
 @router.get("/symbol-map")
 def list_symbol_map(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    rows = db.query(CopierSymbolMap).order_by(CopierSymbolMap.slave_id).all()
-    return [{"id": r.id, "slave_id": r.slave_id, "master_symbol": r.master_symbol,
-             "slave_symbol": r.slave_symbol, "source": r.source} for r in rows]
+    rows = db.query(CopierSymbolMap).order_by(CopierSymbolMap.node_id).all()
+    return [{"id": r.id, "node_id": r.node_id, "parent_symbol": r.parent_symbol,
+             "local_symbol": r.local_symbol, "source": r.source} for r in rows]
 
 
 @router.post("/symbol-map")
 def upsert_symbol_map(data: CopierSymbolMapIn, admin: User = Depends(require_admin),
                       db: Session = Depends(get_db)):
-    if not db.get(CopierSlave, data.slave_id):
-        raise HTTPException(404, "slave not found")   # would otherwise 500 on the FK
+    if not db.get(CopierNode, data.node_id):
+        raise HTTPException(404, "node not found")   # would otherwise 500 on the FK
     row = (db.query(CopierSymbolMap)
-             .filter_by(slave_id=data.slave_id, master_symbol=data.master_symbol)
+             .filter_by(node_id=data.node_id, parent_symbol=data.parent_symbol)
              .first())
     if row:
-        row.slave_symbol, row.source = data.slave_symbol, "manual"
+        row.local_symbol, row.source = data.local_symbol, "manual"
     else:
         db.add(CopierSymbolMap(**data.model_dump(), source="manual"))
     db.commit()
@@ -222,7 +233,6 @@ def delete_symbol_map(map_id: int, admin: User = Depends(require_admin),
 
 @router.get("/status")
 def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    m = _master(db)
     now = datetime.now(timezone.utc)
 
     def _stale(lb) -> bool:
@@ -239,48 +249,48 @@ def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     # The daemon is "alive" only if the supervisor has beaten recently.
     _sup = next((c for c in components if c["component"] == "supervisor"), None)
     daemon_alive = bool(_sup and not _sup["stale"])
-    slaves = []
-    for s in db.query(CopierSlave).order_by(CopierSlave.id).all():
+    nodes = []
+    for n in db.query(CopierNode).order_by(CopierNode.id).all():
         open_count = (db.query(CopierPositionMap)
-                        .filter_by(slave_id=s.id, state="open").count())
-        slaves.append({"id": s.id, "name": s.name, "enabled": s.enabled,
-                       "risk_pct": s.risk_pct, "margin_mode": s.margin_mode,
-                       "open_copies": open_count})
-    orphans = [{"id": r.id, "slave_id": r.slave_id, "master_ticket": r.master_ticket,
-                "slave_ticket": r.slave_ticket, "symbol": r.symbol}
+                        .filter_by(node_id=n.id, state="open").count())
+        nodes.append({"id": n.id, "parent_id": n.parent_id, "name": n.name,
+                      "enabled": n.enabled, "risk_pct": n.risk_pct,
+                      "margin_mode": n.margin_mode, "open_copies": open_count})
+    orphans = [{"id": r.id, "node_id": r.node_id, "parent_ticket": r.parent_ticket,
+                "node_ticket": r.node_ticket, "symbol": r.symbol}
                for r in db.query(CopierPositionMap).filter_by(state="orphan").all()]
-    missed = [{"id": r.id, "slave_id": r.slave_id, "master_ticket": r.master_ticket,
+    missed = [{"id": r.id, "node_id": r.node_id, "parent_ticket": r.parent_ticket,
                "symbol": r.symbol}
               for r in db.query(CopierPositionMap).filter_by(state="missed").all()]
-    mapped_symbols = {r[0] for r in db.query(CopierSymbolMap.master_symbol).distinct().all()}
+    mapped_symbols = {r[0] for r in db.query(CopierSymbolMap.parent_symbol).distinct().all()}
     unmapped = [s for s in
                 (row[0] for row in db.query(CopierLog.symbol)
                                      .filter(CopierLog.event == "symbol_unmapped")
                                      .distinct().limit(200).all())
                 if s and s not in mapped_symbols]
-    return {"master": (None if not m else
-                       {"login": m.login, "server": m.server, "enabled": m.enabled}),
-            "components": components, "daemon_alive": daemon_alive, "slaves": slaves,
-            "orphans": orphans, "missed": missed, "unmapped_symbols": unmapped}
+    control = db.get(CopierControl, _CONTROL_ID)
+    return {"components": components, "daemon_alive": daemon_alive, "nodes": nodes,
+            "orphans": orphans, "missed": missed, "unmapped_symbols": unmapped,
+            "armed": bool(control.armed) if control else False}
 
 
 @router.get("/log")
 def get_log(page: int = 1, page_size: int = 50, errors_only: bool = False,
-            slave_id: int | None = None, admin: User = Depends(require_admin),
-            db: Session = Depends(get_db)):
+           node_id: int | None = None, admin: User = Depends(require_admin),
+           db: Session = Depends(get_db)):
     page = max(1, page)
     page_size = min(max(1, page_size), 200)
     q = db.query(CopierLog)
     if errors_only:
         q = q.filter(CopierLog.error.isnot(None))
-    if slave_id is not None:
-        q = q.filter(CopierLog.slave_id == slave_id)
+    if node_id is not None:
+        q = q.filter(CopierLog.node_id == node_id)
     total = q.count()
     rows = (q.order_by(CopierLog.id.desc())
              .offset((page - 1) * page_size).limit(page_size).all())
     return {"total": total, "page": page,
-            "items": [{"id": r.id, "event": r.event, "master_ticket": r.master_ticket,
-                       "slave_id": r.slave_id, "symbol": r.symbol, "action": r.action,
+            "items": [{"id": r.id, "event": r.event, "parent_ticket": r.parent_ticket,
+                       "node_id": r.node_id, "symbol": r.symbol, "action": r.action,
                        "retcode": r.retcode, "error": r.error,
                        "latency_ms": r.latency_ms, "clamped": r.clamped,
                        "created_at": r.created_at} for r in rows]}
