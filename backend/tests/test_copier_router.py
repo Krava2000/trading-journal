@@ -461,20 +461,40 @@ def test_status_open_copies_counts_node_position_map(client, admin_headers, db_s
     assert row["open_copies"] == 1
 
 
+def test_status_orphan_components_hidden(client, admin_headers, db_session):
+    """Heartbeat rows are keyed by component name, not by FK, so a key the
+    daemon no longer writes lingers forever and renders as a permanent "down"
+    card. Two real cases: the pre-cascade flat-copier keys ('watcher',
+    'slave_<id>') left behind by the node-tree migration, and a node deleted
+    straight in the DB (bypassing delete_node's cleanup)."""
+    from backend.models import CopierStatus
+    node = _create(client, admin_headers, name="live", login=705)
+    db_session.add(CopierStatus(component="supervisor", state="ok"))
+    db_session.add(CopierStatus(component=f"node_{node['id']}", state="ok"))
+    db_session.add(CopierStatus(component="watcher", state="ok"))      # legacy flat copier
+    db_session.add(CopierStatus(component="slave_1", state="ok"))      # legacy flat copier
+    db_session.add(CopierStatus(component="node_99999", state="ok"))   # node long gone
+    db_session.commit()
+    body = client.get("/api/admin/copier/status", headers=admin_headers).json()
+    assert {c["component"] for c in body["components"]} == {
+        "supervisor", f"node_{node['id']}"}
+
+
 def test_status_marks_stale_components(client, admin_headers, db_session):
     """A heartbeat older than STATUS_STALE_S ⇒ stale=True (process is down),
     so a stopped daemon can't keep reading 'ok'."""
     from datetime import datetime, timezone, timedelta
     from backend.models import CopierStatus
+    node = _create(client, admin_headers, name="stale", login=706)
     db_session.add(CopierStatus(component="supervisor", state="ok",
                                 last_beat=datetime.now(timezone.utc)))
-    db_session.add(CopierStatus(component="node_1", state="ok",
+    db_session.add(CopierStatus(component=f"node_{node['id']}", state="ok",
                                 last_beat=datetime.now(timezone.utc) - timedelta(seconds=120)))
     db_session.commit()
     body = client.get("/api/admin/copier/status", headers=admin_headers).json()
     comps = {c["component"]: c for c in body["components"]}
     assert comps["supervisor"]["stale"] is False
-    assert comps["node_1"]["stale"] is True
+    assert comps[f"node_{node['id']}"]["stale"] is True
     assert body["daemon_alive"] is True                 # supervisor beat is fresh
 
 

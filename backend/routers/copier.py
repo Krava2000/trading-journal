@@ -244,10 +244,16 @@ def status(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
             lb = lb.replace(tzinfo=timezone.utc)
         return (now - lb).total_seconds() > STATUS_STALE_S
 
+    # Heartbeat rows are keyed by component name, not by FK, so a key nothing
+    # beats anymore survives forever and renders as a permanent "down" card:
+    # the pre-cascade flat-copier keys ('watcher'/'slave_<id>'), or a node
+    # deleted straight in the DB. Report only keys the daemon can still write.
+    live = {"supervisor"} | {f"node_{i}" for (i,) in db.query(CopierNode.id).all()}
     components = [{"component": c.component, "state": c.state,
                    "detail": json.loads(c.detail) if c.detail else None,
                    "last_beat": c.last_beat, "stale": _stale(c.last_beat)}
-                  for c in db.query(CopierStatus).all()]
+                  for c in db.query(CopierStatus).all()
+                  if c.component in live]
     # The daemon is "alive" only if the supervisor has beaten recently.
     _sup = next((c for c in components if c["component"] == "supervisor"), None)
     daemon_alive = bool(_sup and not _sup["stale"])

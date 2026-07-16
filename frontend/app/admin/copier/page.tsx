@@ -809,7 +809,11 @@ export default function CopierPage() {
                   <StateBadge state={c.state} stale={c.stale} />
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  beat: {new Date(c.last_beat).toLocaleTimeString()}
+                  {/* A stale beat can be days old — show the full date so it can't
+                      be mistaken for one that stopped earlier today. */}
+                  beat: {c.stale
+                    ? new Date(c.last_beat).toLocaleString()
+                    : new Date(c.last_beat).toLocaleTimeString()}
                   {d?.equity != null && ` · equity ${d.equity}`}
                   {d?.error && ` · ${d.error}`}
                 </p>
