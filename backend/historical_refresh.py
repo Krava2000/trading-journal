@@ -6,6 +6,25 @@ Dukascopy in chunks, and saves them via ``historical_data.save_candles``.
 After the full cycle it sleeps ``REFRESH_INTERVAL_SEC`` (24h) and repeats —
 that's the daily "add today's bars" loop.
 
+Refresh state (why restarts don't re-download)
+----------------------------------------------
+The parquet outer min/max alone can't tell "missing" from "the source has
+nothing there": an index whose history starts Jan 2 (Jan 1 holiday) shows a
+permanent head gap, and a W1/MN1 file always trails ``target_end`` until
+the current period completes. Deriving gaps purely from the file therefore
+re-fetched those dead ranges on every cycle — every backend restart
+re-downloaded bars that were already on disk.
+
+``{STORAGE_DIR}/refresh_state.json`` fixes that: per ``(symbol, tf)`` it
+records ``checked_until`` (the target_end the tail was last checked
+against — at most one tail fetch per pair per day, so a restart minutes
+after a completed cycle fetches nothing) and ``head_checked_to`` +
+``head_floor`` (the head was probed down to TARGET_START; the source's
+first bar is head_floor — don't probe again unless TARGET_START moves
+earlier or someone trims the stored head). State only advances after an
+error-free pass, and a missing/corrupt file just means one full re-check —
+the daemon can never be permanently disabled by it.
+
 Why a background thread (and not a cron job)
 -------------------------------------------
 - One deploy unit, no external scheduler needed.
@@ -30,11 +49,13 @@ entry point so the test suite doesn't try to fetch from Dukascopy.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import dukascopy_service as ds
 from . import historical_data as hd
@@ -64,46 +85,122 @@ def _target_end() -> datetime:
     return today_midnight - timedelta(seconds=1)
 
 
-def _gaps_for(symbol: str, tf: str) -> list[tuple[datetime, datetime]]:
-    """Return ranges in ``[TARGET_START, yesterday]`` not yet on disk.
+# ── Refresh state (see module docstring) ──────────────────────────────────────
+
+_STATE_FILENAME = "refresh_state.json"
+
+
+def _state_path() -> Path:
+    # Resolved at call time so tests that repoint hd.STORAGE_DIR are honored.
+    return hd.STORAGE_DIR / _STATE_FILENAME
+
+
+def _load_state() -> dict:
+    """Read the state file; any problem (missing, corrupt, wrong shape)
+    degrades to ``{}`` — i.e. behave like a first boot and re-check
+    everything once. The daemon must never be wedged by its own state."""
+    try:
+        raw = json.loads(_state_path().read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        logger.warning("Refresh state unreadable (%s); re-checking everything", e)
+        return {}
+
+
+def _save_state(state: dict) -> None:
+    """Atomic-ish write (tmp + rename), mirroring save_candles. State is an
+    optimization — a failed write is logged, never raised."""
+    try:
+        path = _state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as e:
+        logger.warning("Failed to write refresh state: %s", e)
+
+
+def _parse_iso(value) -> datetime | None:
+    """Lenient ISO parse for state fields — garbage returns None, which
+    reads as 'never checked' and triggers a (harmless) re-check."""
+    try:
+        dt = datetime.fromisoformat(value)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _gaps_for(symbol: str, tf: str, target_end: datetime,
+              pair_state: dict) -> list[tuple[datetime, datetime, str]]:
+    """Return ``(start, end, kind)`` ranges in ``[TARGET_START, yesterday]``
+    still worth fetching, where kind is ``head``/``tail``/``full``.
 
     Two kinds of gap:
     - **Head**: stored range starts later than TARGET_START. Happens on
       first run (no data yet) or when the user manually trims history.
+      Probed at most once per TARGET_START (``head_checked_to``): if the
+      source's history simply begins later (``head_floor``), the range is
+      permanently empty and re-fetching it every cycle is pure waste.
     - **Tail**: stored range ends before yesterday. Happens daily — every
-      24h cycle picks up the latest bar.
+      24h cycle picks up the latest bar. Checked at most once per
+      ``target_end`` (``checked_until``): W1/MN1 trail by design while the
+      current period forms, so without that memory every restart re-fetched
+      the newest already-stored bar.
     Both are fetched in one daemon pass.
     """
-    target_end = _target_end()
     rng = hd.stored_range(symbol, tf)
+    checked_until = _parse_iso(pair_state.get("checked_until"))
+    head_checked_to = _parse_iso(pair_state.get("head_checked_to"))
+    head_floor = _parse_iso(pair_state.get("head_floor"))
     if rng is None:
-        return [(TARGET_START, target_end)]
+        # Nothing on disk. Full backfill — but at most one attempt per
+        # target_end, so an instrument the source has no data for at all
+        # costs one probe per day, not one per restart.
+        if checked_until is not None and target_end <= checked_until:
+            return []
+        return [(TARGET_START, target_end, "full")]
     lo, hi = rng
-    gaps: list[tuple[datetime, datetime]] = []
+    gaps: list[tuple[datetime, datetime, str]] = []
     # 1-day slack so we don't refetch when we're already within yesterday.
     if lo > TARGET_START + timedelta(days=1):
-        gaps.append((TARGET_START, lo))
-    if hi + timedelta(days=1) < target_end:
-        gaps.append((hi, target_end))
+        head_done = (
+            head_checked_to is not None
+            and head_checked_to <= TARGET_START      # window didn't move earlier
+            and head_floor is not None
+            and lo <= head_floor + timedelta(days=1)  # head wasn't trimmed since
+        )
+        if not head_done:
+            gaps.append((TARGET_START, lo, "head"))
+    if hi + timedelta(days=1) < target_end and (
+        checked_until is None or target_end > checked_until
+    ):
+        gaps.append((hi, target_end, "tail"))
     return gaps
 
 
-def _fill_gap(symbol: str, tf: str, start: datetime, end: datetime) -> int:
+def _fill_gap(symbol: str, tf: str, start: datetime, end: datetime) -> tuple[int, bool]:
     """Iterate the gap in TF-appropriate chunks, fetching + persisting each.
-    Returns total bars saved. Logs per-chunk so a multi-hour backfill is
-    observable in the server log."""
+    Returns ``(bars_saved, ok)`` — ok is False when any chunk errored or the
+    stop event interrupted, so the caller doesn't record the range as
+    checked and the next cycle retries it. Empty fetches are ok=True: "the
+    source has nothing here" is exactly what's worth remembering. Logs
+    per-chunk so a multi-hour backfill is observable in the server log."""
     chunk_days = hd.BACKFILL_CHUNK_DAYS.get(tf, 30)
     cur = start
     saved = 0
+    had_error = False
     while cur < end:
         if _stop_event.is_set():
-            return saved
+            return saved, False
         chunk_end = min(cur + timedelta(days=chunk_days), end)
         try:
             df = ds.fetch_native(symbol, tf, cur, chunk_end)
         except Exception as e:
             logger.warning("[%s/%s] fetch failed (%s → %s): %s",
                            symbol, tf, cur.date(), chunk_end.date(), e)
+            had_error = True
             cur = chunk_end
             continue
         if df is None or df.empty:
@@ -114,13 +211,14 @@ def _fill_gap(symbol: str, tf: str, start: datetime, end: datetime) -> int:
         except Exception as e:
             logger.warning("[%s/%s] save failed (%s → %s): %s",
                            symbol, tf, cur.date(), chunk_end.date(), e)
+            had_error = True
             cur = chunk_end
             continue
         saved += len(df)
         logger.info("[%s/%s] +%d bars (%s → %s, file=%d total)",
                     symbol, tf, len(df), cur.date(), chunk_end.date(), rows)
         cur = chunk_end
-    return saved
+    return saved, not had_error
 
 
 def _any_backtest_account_exists(session_factory=None) -> bool:
@@ -157,13 +255,40 @@ def _run_cycle() -> None:
     logger.info("Historical refresh start: %d symbols × %d TFs",
                 len(symbols), len(_TF_ORDER_COARSE_FIRST))
     started = datetime.now()
+    state = _load_state()
     for tf in _TF_ORDER_COARSE_FIRST:
         for symbol in symbols:
             if _stop_event.is_set():
                 return
-            gaps = _gaps_for(symbol, tf)
-            for (gap_start, gap_end) in gaps:
-                _fill_gap(symbol, tf, gap_start, gap_end)
+            # Per-pair target_end: a multi-hour backfill can cross midnight,
+            # and pairs processed after it should check the fresh day.
+            target_end = _target_end()
+            key = f"{symbol}/{tf}"
+            raw = state.get(key)
+            pair_state = dict(raw) if isinstance(raw, dict) else {}
+            gaps = _gaps_for(symbol, tf, target_end, pair_state)
+            dirty = False
+            for (gap_start, gap_end, kind) in gaps:
+                _, ok = _fill_gap(symbol, tf, gap_start, gap_end)
+                if not ok:
+                    continue  # errored/interrupted — leave the range eligible
+                if kind in ("tail", "full"):
+                    pair_state["checked_until"] = target_end.isoformat()
+                if kind in ("head", "full"):
+                    # Whatever lo the file has now IS the source's floor for
+                    # this window — remember it so the dead range below it
+                    # isn't re-probed every cycle.
+                    rng_after = hd.stored_range(symbol, tf)
+                    pair_state["head_checked_to"] = TARGET_START.isoformat()
+                    pair_state["head_floor"] = (
+                        rng_after[0].isoformat() if rng_after else None
+                    )
+                dirty = True
+            if dirty:
+                # Persist per pair, not per cycle: the initial backfill runs
+                # for hours and a crash shouldn't forget finished pairs.
+                state[key] = pair_state
+                _save_state(state)
     elapsed = datetime.now() - started
     logger.info("Historical refresh complete in %s", elapsed)
 
