@@ -238,8 +238,10 @@ function guessDirection(value: string): "buy" | "sell" | null {
 const MAPPABLE_FIELDS = [
   { key: "symbol", labelKey: "trades.fieldSymbol", hintKey: "trades.hintSymbol", required: true },
   { key: "direction", labelKey: "trades.fieldDirection", hintKey: "trades.hintDirection", required: true },
-  { key: "entry_price", labelKey: "trades.fieldBuyPrice", hintKey: "trades.hintBuyPrice", required: true },
-  { key: "exit_price", labelKey: "trades.fieldSellPrice", hintKey: "trades.hintSellPrice", required: false },
+  // Entry/exit, NOT buy/sell: the importer stores these columns verbatim and
+  // never swaps them by direction, so buy/sell labels invert every short.
+  { key: "entry_price", labelKey: "trades.fieldEntryPrice", hintKey: "trades.hintEntryPrice", required: true },
+  { key: "exit_price", labelKey: "trades.fieldExitPrice", hintKey: "trades.hintExitPrice", required: false },
   { key: "lots", labelKey: "trades.fieldLots", hintKey: "trades.hintLots", required: true },
   { key: "profit_loss", labelKey: "trades.fieldPnL", hintKey: "trades.hintPnL", required: false },
   { key: "commission", labelKey: "trades.fieldCommission", hintKey: "trades.hintCommission", required: false },
