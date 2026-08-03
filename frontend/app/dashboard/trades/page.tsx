@@ -16,6 +16,7 @@ import { useT } from "@/lib/useT";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { consumePendingImport } from "@/lib/pendingImport";
+import { MAPPABLE_FIELDS } from "@/lib/importFields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -234,22 +235,8 @@ function guessDirection(value: string): "buy" | "sell" | null {
   return null;
 }
 
-// Mappable fields — must match backend _MAPPABLE_FIELDS
-const MAPPABLE_FIELDS = [
-  { key: "symbol", labelKey: "trades.fieldSymbol", hintKey: "trades.hintSymbol", required: true },
-  { key: "direction", labelKey: "trades.fieldDirection", hintKey: "trades.hintDirection", required: true },
-  { key: "entry_price", labelKey: "trades.fieldBuyPrice", hintKey: "trades.hintBuyPrice", required: true },
-  { key: "exit_price", labelKey: "trades.fieldSellPrice", hintKey: "trades.hintSellPrice", required: false },
-  { key: "lots", labelKey: "trades.fieldLots", hintKey: "trades.hintLots", required: true },
-  { key: "profit_loss", labelKey: "trades.fieldPnL", hintKey: "trades.hintPnL", required: false },
-  { key: "commission", labelKey: "trades.fieldCommission", hintKey: "trades.hintCommission", required: false },
-  { key: "swap", labelKey: "trades.fieldSwap", hintKey: "trades.hintSwap", required: false },
-  { key: "open_time", labelKey: "trades.fieldOpenTime", hintKey: "trades.hintOpenTime", required: true },
-  { key: "close_time", labelKey: "trades.fieldCloseTime", hintKey: "trades.hintCloseTime", required: false },
-  { key: "stop_loss", labelKey: "trades.fieldStopLoss", hintKey: "trades.hintStopLoss", required: false },
-  { key: "take_profit", labelKey: "trades.fieldTakeProfit", hintKey: "trades.hintTakeProfit", required: false },
-  { key: "external_id", labelKey: "trades.fieldExternalId", hintKey: "trades.hintExternalId", required: false },
-];
+// Mappable fields — must match backend _MAPPABLE_FIELDS.
+// Extracted to lib/importFields.ts so tests can assert label semantics.
 
 type ImportStep = "upload" | "mapping" | "done";
 
