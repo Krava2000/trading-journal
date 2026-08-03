@@ -4102,7 +4102,10 @@ def import_mapped(
         sl = _float(row, "stop_loss")
         tp = _float(row, "take_profit")
         close_time = _parse_dt(_cell(row, "close_time"))
-        commission = _float(row, "commission") or 0
+        # Stored negative (cost) so net PnL = profit_loss + commission + swap
+        # works — broker files usually list the fee as a positive number.
+        # Swap stays verbatim: positive swap is legitimate income.
+        commission = -abs(_float(row, "commission") or 0)
         swap = _float(row, "swap") or 0
 
         status = "closed" if (exit_price or pl is not None or close_time) else "open"

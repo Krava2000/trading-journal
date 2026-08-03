@@ -971,7 +971,9 @@ class TestImportMapped:
         assert t.take_profit == pytest.approx(2380.0)
         assert t.lots == pytest.approx(0.5)
         assert t.profit_loss == pytest.approx(1250.0)
-        assert t.commission == pytest.approx(12.5)
+        # File lists the fee as a positive cost (12.50) — stored negative so
+        # net = pnl + commission + swap treats it as a cost.
+        assert t.commission == pytest.approx(-12.5)
         assert t.source == "import"
 
         # Second trade: EURUSD sell
@@ -980,6 +982,49 @@ class TestImportMapped:
 
         # Third trade: no close_time → still imported
         assert trades[2].close_time is None
+        db.close()
+
+    def test_commission_sign_normalized(self, client, auth_headers, account):
+        """Broker files usually list commission as a positive cost; the system
+        stores commission negative (net = pnl + commission + swap), so the
+        mapped import must flip positive fees and keep already-negative ones.
+        Swap is copied verbatim — positive swap is legitimate income."""
+        import json
+        header = "ticker,side,entry,size,pnl,fee,swp,opened"
+        rows = [
+            "XAUUSD,buy,2350.00,0.5,100.00,7.50,-1.25,2026-03-20 10:00:00",
+            "EURUSD,sell,1.1050,1.0,-40.00,-2.00,3.00,2026-03-21 08:00:00",
+        ]
+        csv_bytes = ("\n".join([header] + rows)).encode("utf-8-sig")
+        mapping = {
+            "symbol": "ticker", "direction": "side", "entry_price": "entry",
+            "lots": "size", "profit_loss": "pnl", "commission": "fee",
+            "swap": "swp", "open_time": "opened",
+        }
+        resp = client.post(
+            f"/api/trades/import-mapped?account_id={account['id']}&currency=USD"
+            f"&mapping={json.dumps(mapping)}"
+            f"&direction_values={json.dumps(_CUSTOM_DIR_VALUES)}",
+            files={"file": ("fees.csv", io.BytesIO(csv_bytes), "text/csv")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200
+        db = TestSession()
+        from backend.models import Trade
+        trades = (
+            db.query(Trade)
+            .filter(Trade.account_id == account["id"])
+            .order_by(Trade.open_time.asc())
+            .all()
+        )
+        assert len(trades) == 2
+        # Positive fee in file → stored as a negative cost
+        assert trades[0].commission == pytest.approx(-7.5)
+        # Already-negative fee → kept negative, not flipped back
+        assert trades[1].commission == pytest.approx(-2.0)
+        # Swap keeps the file's sign in both directions
+        assert trades[0].swap == pytest.approx(-1.25)
+        assert trades[1].swap == pytest.approx(3.0)
         db.close()
 
     def test_direction_all_buy(self, client, auth_headers, account):
