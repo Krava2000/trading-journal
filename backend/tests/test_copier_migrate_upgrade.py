@@ -1,8 +1,9 @@
 """End-to-end structural test for the c15cade00001 (copier_cascade_nodes)
 revision: seeds the legacy (pre-cascade) copier_* schema in a disposable
-SQLite DB, runs the REAL `alembic upgrade head`, and proves the child-table
-FK was re-pointed from copier_slaves to copier_nodes (review C1) — the exact
-thing a stale FK would reject on a brand-new node's first position-map row.
+SQLite DB, runs the REAL `alembic upgrade` through the copier revisions, and
+proves the child-table FK was re-pointed from copier_slaves to copier_nodes
+(review C1) — the exact thing a stale FK would reject on a brand-new node's
+first position-map row.
 
 This is the riskiest artifact in the copier-cascade rewrite (a destructive
 restructure of a live real-money DB), so it exercises the actual Alembic
@@ -153,7 +154,13 @@ def test_upgrade_repoints_child_fk_to_nodes(tmp_path, monkeypatch):
     # upgraded_sqlite fixture.
     monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
     cfg = Config(str(ALEMBIC_INI))
-    command.upgrade(cfg, "head")
+    # Pinned to the last copier revision, NOT "head": this disposable DB
+    # holds only the copier tables, so it can run exactly the copier
+    # revisions (c15cade00001..e55a16e320d8). "head" is a moving target —
+    # the first later revision touching a non-copier table (507c92def905's
+    # UPDATE on trades) explodes on this partial schema. Full-chain
+    # upgrade-to-head coverage lives in test_migrations.py.
+    command.upgrade(cfg, "e55a16e320d8")
 
     eng2 = create_engine(url)
     with eng2.begin() as c:
