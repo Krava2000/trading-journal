@@ -32,6 +32,8 @@ def scrub(text: str) -> str:
 
 # code -> (frontend code, safe English message)
 _BINANCE_CODES: dict[int, tuple[str, str]] = {
+    -1003: ("binance_rate_limited",
+            "Binance rate limit hit — too many requests. Wait a few minutes and run the sync again."),
     -2015: ("binance_invalid_key_ip_perms",
             "Binance rejected the key: invalid API key, IP restriction, or insufficient permissions."),
     -2014: ("binance_bad_signature", "Invalid Binance API key or secret."),

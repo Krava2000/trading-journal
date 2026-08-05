@@ -846,6 +846,200 @@ def test_fetch_futures_trades_filters_small_pnl():
     assert len(trades) == 0
 
 
+# ── Mixed-keys upsert (prod CompileError regression) ─────────────────────
+
+def test_upload_trades_mixed_notes_rows(client, auth_headers):
+    """Prod crash 2026-08-05: a needs_review trade (notes set) sorted first
+    plus a normal trade (no notes key) crashed the whole upsert with
+    CompileError('INSERT value for column trades.notes is explicitly
+    rendered as a boundparameter...'). Mixed rows must upload fine."""
+    resp = client.post("/api/accounts/", json={
+        "name": "Mixed Notes Test", "initial_balance": 10000.0,
+    }, headers=auth_headers)
+    acc_id = resp.json()["id"]
+
+    from backend.binance_sync import _upload_trades
+    from backend.tests.conftest import TestSession
+    from backend.models import Trade
+
+    base = {
+        "symbol": "BTCUSDT", "direction": "buy", "status": "closed",
+        "entry_price": 0.0, "exit_price": 0.0, "lots": 0.0,
+        "profit_loss": 50.0, "commission": 0.0, "swap": 0.0,
+        "open_time": datetime(2026, 8, 1, tzinfo=timezone.utc),
+        "close_time": datetime(2026, 8, 1, tzinfo=timezone.utc),
+    }
+    trades = [
+        {**base, "binance_trade_id": "f_inc_mixed_1",
+         "notes": "[Auto-sync] Direction unknown - please verify"},
+        {**base, "binance_trade_id": "f_inc_mixed_2"},
+    ]
+
+    db = TestSession()
+    new_count = _upload_trades(db, acc_id, trades)
+    assert new_count == 2
+
+    t1 = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_mixed_1").first()
+    t2 = db.query(Trade).filter(Trade.binance_trade_id == "f_inc_mixed_2").first()
+    assert t1.notes == "[Auto-sync] Direction unknown - please verify"
+    assert t2.notes is None
+    db.close()
+
+
+# ── Rate-limit / IP-ban handling (-1003) ─────────────────────────────────
+
+_BAN_MSG = ("Way too many requests; IP(45.77.88.42) banned until {until}. "
+            "Please use the websocket for live updates to avoid bans.")
+
+
+def _exc_1003(until_ms=None, msg=None):
+    import json as _json
+    from binance.exceptions import BinanceAPIException
+
+    class _Resp:
+        text = ""
+        status_code = 418
+
+    if msg is None:
+        msg = _BAN_MSG.format(until=until_ms)
+    return BinanceAPIException(_Resp(), 418, _json.dumps({"code": -1003, "msg": msg}))
+
+
+def _future_ms(minutes=5):
+    return int((datetime.now(timezone.utc) + timedelta(minutes=minutes)).timestamp() * 1000)
+
+
+@pytest.fixture(autouse=True)
+def _reset_binance_rate_limit():
+    from backend import binance_sync
+    setattr(binance_sync, "_ban_until_ms", 0)
+    yield
+    setattr(binance_sync, "_ban_until_ms", 0)
+
+
+def test_record_rate_limit_parses_ban_until():
+    from backend import binance_sync
+    until = _future_ms()
+    assert binance_sync._record_rate_limit(_exc_1003(until)) is True
+    assert binance_sync._rate_limit_active_until() == until
+
+
+def test_record_rate_limit_without_timestamp_backs_off():
+    """A plain 429 -1003 ('Too much request weight used', no ban timestamp)
+    must still start a short cooldown — hammering after a 429 escalates to
+    an IP ban."""
+    from backend import binance_sync
+    exc = _exc_1003(msg="Too much request weight used; current limit is 2400")
+    assert binance_sync._record_rate_limit(exc) is True
+    assert binance_sync._rate_limit_active_until() > 0
+
+
+def test_record_rate_limit_ignores_other_codes():
+    from backend import binance_sync
+    from backend.tests.test_safe_errors_wiring import _binance_exc
+    assert binance_sync._record_rate_limit(_binance_exc(-2015, "bad key")) is False
+    assert binance_sync._rate_limit_active_until() == 0
+
+
+def test_record_rate_limit_expired_ban_does_not_gate():
+    """A ban timestamp in the past must not lock syncs out forever."""
+    from backend import binance_sync
+    past = int((datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp() * 1000)
+    binance_sync._record_rate_limit(_exc_1003(past))
+    assert binance_sync._rate_limit_active_until() == 0
+    binance_sync._check_rate_limit_gate()  # must not raise
+
+
+def test_fetch_futures_trades_rate_limit_aborts_and_gates():
+    """-1003 on the first income call must abort the fetch with a typed error
+    (not be swallowed into a silent 0-trade 'success') and start the global
+    cooldown so the next fetch fails fast WITHOUT touching the API."""
+    from backend import binance_sync
+    from backend.binance_sync import _fetch_futures_trades
+
+    date_from = datetime.now(timezone.utc) - timedelta(days=1)
+    mock_client = MagicMock()
+    mock_client.futures_income_history.side_effect = _exc_1003(_future_ms())
+
+    with pytest.raises(binance_sync.BinanceRateLimitError):
+        _fetch_futures_trades(mock_client, date_from)
+
+    fresh = MagicMock()
+    with pytest.raises(binance_sync.BinanceRateLimitError):
+        _fetch_futures_trades(fresh, date_from)
+    fresh.futures_income_history.assert_not_called()
+
+
+def test_fetch_futures_trades_rate_limit_in_user_trades_aborts():
+    """-1003 inside the per-symbol userTrades chunk loop must abort the whole
+    fetch — the old warn-and-continue kept firing requests while banned,
+    which extends the ban."""
+    from backend import binance_sync
+    from backend.binance_sync import _fetch_futures_trades
+
+    ts_close = int((datetime.now(timezone.utc) - timedelta(hours=1)).timestamp() * 1000)
+    date_from = datetime.now(timezone.utc) - timedelta(days=1)
+
+    mock_client = MagicMock()
+    mock_client.futures_income_history.side_effect = lambda **kw: {
+        "REALIZED_PNL": [
+            {"symbol": "BTCUSDT", "income": "500.0", "time": ts_close, "tranId": "rl01"},
+        ],
+        "COMMISSION": [],
+    }.get(kw.get("incomeType"), [])
+    mock_client.futures_account_trades.side_effect = _exc_1003(_future_ms())
+    mock_client.futures_get_all_orders.return_value = []
+
+    with pytest.raises(binance_sync.BinanceRateLimitError):
+        _fetch_futures_trades(mock_client, date_from)
+    assert binance_sync._rate_limit_active_until() > 0
+
+
+def test_sync_one_fails_fast_while_banned():
+    """While the IP ban is active, _sync_one must raise immediately — before
+    creating a client or firing a single request (requests during a ban
+    extend it, and the ban is shared by every account on this server)."""
+    from backend import binance_sync
+    binance_sync._record_rate_limit(_exc_1003(_future_ms()))
+
+    acc = MagicMock()
+    acc.name = "banned-acc"
+    acc.id = 7
+    with pytest.raises(binance_sync.BinanceRateLimitError):
+        binance_sync._sync_one(MagicMock(), acc, {}, days=30)
+
+
+def test_sync_accounts_now_rate_limited_sets_error_and_stops():
+    """A rate-limit abort must surface as a safe error dict in sync status
+    (state=error, code=binance_rate_limited, no IP leak) and skip the
+    remaining accounts — the ban is per-IP, not per-account."""
+    from backend import binance_sync
+
+    acc = MagicMock()
+    acc.name = "acc1"
+    acc.user_id = 1
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = acc
+
+    calls = {"n": 0}
+
+    def _boom(*a, **kw):
+        calls["n"] += 1
+        raise binance_sync.BinanceRateLimitError(_future_ms())
+
+    with patch("backend.database.SessionLocal", return_value=db), \
+         patch.object(binance_sync, "_sync_one", side_effect=_boom), \
+         patch.object(binance_sync, "_notify"):
+        binance_sync.sync_accounts_now([1, 2], days=30)
+
+    status = binance_sync.get_status()
+    assert status["state"] == "error"
+    assert status["error"]["code"] == "binance_rate_limited"
+    assert "45.77.88.42" not in str(status["error"])
+    assert calls["n"] == 1  # second account skipped — same IP, same ban
+
+
 # ── Encryption of Binance fields ──────────────────────────────────────────
 
 def test_binance_keys_encrypted_in_db(client, auth_headers):

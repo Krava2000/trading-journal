@@ -9,6 +9,31 @@ def _as_cols(conflict_column) -> list:
     return conflict_column if isinstance(conflict_column, (list, tuple)) else [conflict_column]
 
 
+def _uniform_rows(Model, rows: list) -> list:
+    """Normalize heterogeneous key sets for a multi-row INSERT...VALUES.
+
+    SQLAlchemy takes the column list from the FIRST row: a later row missing
+    one of those keys raises CompileError when the column has no default
+    (the 2026-08-05 Binance-sync prod crash on ``trades.notes``), and a key
+    absent from the first row is silently dropped for every row that does
+    carry it. Fill missing keys with None — but only for columns WITHOUT a
+    default, so SQLAlchemy's per-row default handling stays intact.
+    """
+    union: set = set()
+    for r in rows:
+        union.update(r)
+    if all(len(r) == len(union) for r in rows):
+        return rows
+    cols = Model.__table__.columns
+    fill = {k for k in union
+            if k in cols and cols[k].default is None and cols[k].server_default is None}
+    out = []
+    for r in rows:
+        missing = fill.difference(r)
+        out.append({**r, **dict.fromkeys(missing)} if missing else r)
+    return out
+
+
 def upsert(db: Session, Model, rows: list, conflict_column, update_fields: list) -> None:
     """INSERT OR UPDATE — works with PostgreSQL and SQLite.
 
@@ -22,7 +47,7 @@ def upsert(db: Session, Model, rows: list, conflict_column, update_fields: list)
     else:
         from sqlalchemy.dialects.sqlite import insert as _insert
 
-    stmt = _insert(Model).values(rows)
+    stmt = _insert(Model).values(_uniform_rows(Model, rows))
     stmt = stmt.on_conflict_do_update(
         index_elements=_as_cols(conflict_column),
         set_={f: getattr(stmt.excluded, f) for f in update_fields},
@@ -40,7 +65,7 @@ def insert_ignore(db: Session, Model, rows: list, conflict_column) -> int:
     else:
         from sqlalchemy.dialects.sqlite import insert as _insert
 
-    stmt = _insert(Model).values(rows).on_conflict_do_nothing(index_elements=_as_cols(conflict_column))
+    stmt = _insert(Model).values(_uniform_rows(Model, rows)).on_conflict_do_nothing(index_elements=_as_cols(conflict_column))
     result = db.execute(stmt)
     return result.rowcount
 

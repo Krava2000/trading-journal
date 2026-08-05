@@ -5,6 +5,7 @@ Supports USDM futures (linear perpetuals) — same as Bybit sync scope.
 """
 
 import logging
+import re
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -44,6 +45,66 @@ def _update_status(**kwargs):
 def get_status() -> dict:
     with _status_lock:
         return dict(sync_status)
+
+
+# ── Rate-limit / IP-ban guard (-1003) ─────────────────────────────────────
+# Binance bans by IP, so every account synced from this server shares one
+# ban — and any request sent while banned EXTENDS it. One sighting freezes
+# all Binance API traffic process-wide until the ban expires.
+_ban_lock = threading.Lock()
+_ban_until_ms: int = 0
+
+_BAN_UNTIL_RE = re.compile(r"banned until (\d{10,})")
+
+
+class BinanceRateLimitError(Exception):
+    """Binance -1003 (too many requests / IP ban) — aborts the sync run.
+
+    ``code`` mirrors BinanceAPIException.code so safe_broker_error maps this
+    to the same user-facing error without importing python-binance.
+    """
+    code = -1003
+
+    def __init__(self, until_ms: int):
+        self.until_ms = until_ms
+        wait_s = max(0, until_ms - int(time.time() * 1000) + 999) // 1000
+        super().__init__(f"Binance rate limit / IP ban active — retry in ~{wait_s}s")
+
+
+def _record_rate_limit(exc: Exception) -> bool:
+    """True if ``exc`` is Binance -1003; starts the global cooldown.
+
+    Hard bans carry "banned until <ms>" in the message; a plain 429 variant
+    doesn't, and gets a fixed backoff (keeping up the pace after a 429 is
+    exactly what escalates it into an IP ban).
+    """
+    global _ban_until_ms
+    if getattr(exc, "code", None) != -1003 and "-1003" not in str(exc):
+        return False
+    m = _BAN_UNTIL_RE.search(str(exc))
+    until_ms = int(m.group(1)) if m else int(time.time() * 1000) + 60_000
+    with _ban_lock:
+        _ban_until_ms = max(_ban_until_ms, until_ms)
+    return True
+
+
+def _rate_limit_active_until() -> int:
+    """Ban-expiry timestamp (ms) while the cooldown is active, else 0."""
+    with _ban_lock:
+        return _ban_until_ms if _ban_until_ms > int(time.time() * 1000) else 0
+
+
+def _check_rate_limit_gate():
+    until = _rate_limit_active_until()
+    if until:
+        raise BinanceRateLimitError(until)
+
+
+def _abort_if_rate_limited(exc: Exception):
+    """Convert a caught -1003 into an aborting BinanceRateLimitError."""
+    if _record_rate_limit(exc):
+        raise BinanceRateLimitError(_rate_limit_active_until()
+                                    or int(time.time() * 1000)) from exc
 
 
 def _notify(user_id: int, resource: str = "all"):
@@ -140,6 +201,7 @@ def _reconstruct_segments(fills: list) -> list:
 
 def _fetch_futures_trades(client, date_from: datetime) -> list:
     """Fetch closed USDM futures trades from Binance using orders + income."""
+    _check_rate_limit_gate()
     start_ms = int(date_from.timestamp() * 1000)
     trades = []
 
@@ -202,6 +264,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 comm_map[key] = comm_map.get(key, 0) - abs(float(c.get("income", 0)))
             logger.info(f"[Futures] Fetched {len(commissions)} commission entries")
         except Exception as e:
+            _abort_if_rate_limited(e)
             logger.warning(f"[Futures] Failed to fetch commissions: {e}")
 
         # 3. Group income by symbol + minute
@@ -262,6 +325,9 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             trade_mins = trade_minutes_by_symbol.get(symbol, set())
             chunk_start = trades_start_ms
             while chunk_start < now_ms:
+                # Stop promptly once ANY parallel worker recorded a ban —
+                # requests sent while banned extend the ban.
+                _check_rate_limit_gate()
                 chunk_end = min(chunk_start + chunk_7d, now_ms)
                 chunk_min_start = chunk_start // 60000
                 chunk_min_end = chunk_end // 60000
@@ -283,6 +349,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                     try:
                         batch = client.futures_account_trades(**params)
                     except Exception as e:
+                        _abort_if_rate_limited(e)
                         logger.warning(f"[Futures] Failed to fetch userTrades for {symbol} chunk: {e}")
                         break
                     if not batch:
@@ -319,6 +386,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
             trade_mins = trade_minutes_by_symbol.get(symbol, set())
             chunk_start = orders_start_ms
             while chunk_start < now_ms:
+                _check_rate_limit_gate()
                 chunk_end = min(chunk_start + chunk_7d, now_ms)
                 # Skip chunks where no trades happened (no income in this 7-day window)
                 chunk_min_start = chunk_start // 60000
@@ -358,6 +426,7 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                             break
                         last_order_id = int(orders[-1]["orderId"])
                 except Exception as e:
+                    _abort_if_rate_limited(e)
                     logger.warning(f"[Futures] Failed to fetch orders for {symbol} chunk: {e}")
                 chunk_start = chunk_end
 
@@ -380,6 +449,8 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                         sl_tp_orders[sym] = sym_orders
                     if sym_segments:
                         segments_by_symbol[sym] = sym_segments
+                except BinanceRateLimitError:
+                    raise
                 except Exception as e:
                     logger.warning(f"[Futures] Symbol fetch failed: {e}")
 
@@ -463,7 +534,13 @@ def _fetch_futures_trades(client, date_from: datetime) -> list:
                 trade_data["notes"] = "[Auto-sync] Direction unknown - please verify"
             trades.append(trade_data)
 
+    except BinanceRateLimitError:
+        raise
     except Exception as e:
+        # -1003 must NOT be swallowed into a silent 0-trade "success":
+        # abort the sync so the user sees an honest rate-limit error and the
+        # cooldown gate blocks further requests until the ban expires.
+        _abort_if_rate_limited(e)
         logger.error(f"[Futures] Failed to fetch trades: {e}", exc_info=True)
 
     logger.info(f"[Futures] Fetched {len(trades)} trades")
@@ -509,9 +586,11 @@ def _upload_trades(db, account_id: int, trades: list) -> int:
             "close_time": t["close_time"],
             "binance_trade_id": trade_id,
             "session": _calc_session(t.get("open_time"), acct_tz),
+            # Always present so every row shares one key set — a mixed set
+            # (some rows with notes, some without) crashes the multi-row
+            # VALUES compile for defaultless columns.
+            "notes": t.get("notes"),
         }
-        if t.get("notes"):
-            row["notes"] = t["notes"]
         rows.append(row)
 
     if not rows:
@@ -578,6 +657,10 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     t0 = time.monotonic()
     name = account.name
 
+    # Fail fast while a -1003 IP ban is active: any request during the ban
+    # extends it, and the ban covers every account behind this server's IP.
+    _check_rate_limit_gate()
+
     try:
         from binance.client import Client
     except ImportError:
@@ -619,6 +702,9 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
             db.commit()
             logger.info(f"[Binance][{name}] Balance updated: {futures_account.get('totalWalletBalance', 0)}")
     except Exception as e:
+        # Trades are already saved — don't fail the sync, but do record a
+        # -1003 so the next sync waits the ban out instead of extending it.
+        _record_rate_limit(e)
         logger.warning(f"[Binance][{name}] Failed to update balance: {e}")
 
     last_synced[account.id] = datetime.now(timezone.utc)
@@ -652,6 +738,13 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
             _update_status(current_account=account.name, accounts_done=i)
             new = _sync_one(db, account, last_synced, days=days)
             _notify(account.user_id, "all")
+        except BinanceRateLimitError as e:
+            # IP-wide ban: the remaining accounts would hit the same wall,
+            # and every extra request extends the ban — stop the whole run.
+            logger.error(f"[Binance][{account.name if account else aid}] Rate-limited: {e} — skipping remaining accounts")
+            sentry_sdk.capture_exception(e)
+            err = safe_broker_error(e, "binance")
+            break
         except Exception as e:
             logger.error(f"[Binance][{account.name if account else aid}] FAILED: {e}", exc_info=True)
             sentry_sdk.capture_exception(e)

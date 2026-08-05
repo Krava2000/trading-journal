@@ -39,6 +39,14 @@ def test_binance_unknown_code_is_generic_no_raw_text():
     assert out.get("params", {}).get("code") == -9999
 
 
+def test_binance_1003_rate_limit_maps_and_strips_ip():
+    raw = ("Way too many requests; IP(45.77.88.42) banned until 1785943245298. "
+           "Please use the websocket for live updates to avoid bans.")
+    out = safe_broker_error(_binance_exc(-1003, raw), "binance")
+    assert out["code"] == "binance_rate_limited"
+    assert "45.77.88.42" not in out["message"]
+
+
 def test_mt5_auth_failed_classified():
     out = safe_broker_error(RuntimeError("No account info: (-6, 'Terminal: Authorization failed')"), "mt5")
     assert out["code"] == "mt5_auth_failed"
