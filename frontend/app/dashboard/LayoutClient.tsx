@@ -8,7 +8,7 @@ import api from "@/lib/api";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useThemeStore } from "@/store/theme";
 import { LogOut, LogIn, Check, Info, X, Shield, Lock, Settings, PanelLeftClose, PanelLeftOpen, Mail } from "lucide-react";
-import { NavOverview, NavJournal, NavTrades, NavSetups, NavRules, NavAnalytics, NavBacktest, NavCalc, NavGuide, NavMentor, NavBilling, NavSupport, NavImport, NavAI, NavPartner, NavCalendarNews } from "@/components/navIcons";
+import { NavOverview, NavJournal, NavTrades, NavSetups, NavRules, NavAnalytics, NavBacktest, NavCalc, NavGuide, NavMentor, NavBilling, NavSupport, NavImport, NavAI, NavPartner, NavCalendarNews, type NavIconProps } from "@/components/navIcons";
 import { IconAI } from "@/components/landing/icons";
 import { useMentorStore } from "@/store/mentor";
 import { usePaywallStore } from "@/store/paywall";
@@ -45,6 +45,18 @@ const NAV_ANIM: Record<string, string> = {
   "/dashboard/partner": NAV_POP,
 };
 const navAnim = (href: string) => NAV_ANIM[href] ?? NAV_POP;
+
+type NavItem = {
+  href: string;
+  label: string;
+  icon: React.ComponentType<NavIconProps>;
+  infoKey?: string;
+  requiredPlan?: "pro";
+  sparkle?: boolean;
+  showBadge?: boolean;
+  badgeColor?: "blue" | "green" | "violet";
+  present?: boolean;
+};
 
 const ACCENTS: { value: AccentColor; label: string; swatch: string }[] = [
   { value: "blue", label: "Blue", swatch: "#3b82f6" },
@@ -121,7 +133,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
   const isPro = plan === "pro" || plan === "gold" || plan === "max" || isAdminView;
 
   // Group 1: Trading (with section label)
-  const tradingItems = [
+  const tradingItems: NavItem[] = [
     { href: "/dashboard", label: t("nav.overview"), icon: NavOverview, infoKey: "navInfo.overview" },
     { href: "/dashboard/journal", label: t("nav.journal"), icon: NavJournal, infoKey: "navInfo.journal" },
     { href: "/dashboard/trades", label: t("nav.trades"), icon: NavTrades, infoKey: "navInfo.trades" },
@@ -130,7 +142,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
   ];
 
   // Group 2: Tools (spacing gap, no label)
-  const toolItems = [
+  const toolItems: NavItem[] = [
     // No requiredPlan: the analytics page self-gates per tab (Overview is free;
     // other tabs show the upsell), so the nav must stay reachable for free users.
     { href: "/dashboard/analytics", label: t("nav.analytics"), icon: NavAnalytics, infoKey: "navInfo.analytics", sparkle: true },
@@ -141,7 +153,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
   ];
 
   // Group 3: Bottom utility (larger gap)
-  const utilItems = [
+  const utilItems: NavItem[] = [
     ...(!viewingStudentId ? [{ href: "/dashboard/mentor", label: t("nav.mentor"), icon: NavMentor, requiredPlan: "pro" as const }] : []),
     ...(!isPro ? [{ href: "/dashboard/billing", label: t("nav.billing"), icon: NavBilling, infoKey: "navInfo.billing" }] : []),
     ...(!viewingStudentId ? [{ href: "/dashboard/support", label: t("nav.support"), icon: NavSupport, infoKey: "navInfo.support" }] : []),
@@ -201,7 +213,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
           <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-1.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 sm:gap-4 px-2 whitespace-nowrap">
             <span className="hidden sm:inline">{t("demo.banner")}</span>
             <span className="sm:hidden">DEMO</span>
-            <a href="/" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.backHome")}</a>
+            <Link href="/" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.backHome")}</Link>
             <a href="/login" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.signIn")}</a>
             <a href="/register" className="px-2 sm:px-3 py-0.5 bg-white text-blue-700 rounded-full text-[10px] sm:text-xs font-semibold hover:bg-white/90 transition-colors">{t("demo.signUp")}</a>
           </div>
@@ -248,7 +260,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
                   <p className="px-3 pt-1 pb-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-neutral-500">{group.label}</p>
                 )}
                 <div className="space-y-1">
-                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, badgeColor, present }: any) => {
+                  {group.items.map(({ href, label, icon: Icon, infoKey, requiredPlan: rp, sparkle, showBadge, badgeColor, present }) => {
                     const active = pathname === href;
                     const locked = rp && !isPro;
                     return (

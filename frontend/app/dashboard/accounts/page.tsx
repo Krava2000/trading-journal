@@ -217,9 +217,10 @@ export default function AccountsPage() {
           });
           importCount = importRes.data.imported ?? 0;
           queryClient.invalidateQueries({ queryKey: ["trades"] });
-        } catch (err: any) {
-          importError = err?.response?.data?.detail || "Import failed";
-          importErrorStatus = err?.response?.status ?? 0;
+        } catch (err) {
+          const resp = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response;
+          importError = typeof resp?.data?.detail === "string" && resp.data.detail ? resp.data.detail : "Import failed";
+          importErrorStatus = resp?.status ?? 0;
         }
       }
 
@@ -603,13 +604,13 @@ export default function AccountsPage() {
       {(() => {
         if (accounts.length === 0) return null;
         const mt5Accounts = accounts.filter(a => a.mt5_login);
-        const binanceAccounts = accounts.filter(a => (a as any).binance_api_key);
-        const bybitAccounts = accounts.filter(a => (a as any).bybit_api_key && !a.mt5_login);
+        const binanceAccounts = accounts.filter(a => a.binance_api_key);
+        const bybitAccounts = accounts.filter(a => a.bybit_api_key && !a.mt5_login);
         const ctraderAccounts = accounts.filter(a => !!a.ctrader_account_id);
         const otherAccounts = accounts.filter(a =>
           !a.mt5_login
-          && !(a as any).binance_api_key
-          && !(a as any).bybit_api_key
+          && !a.binance_api_key
+          && !a.bybit_api_key
           && !a.ctrader_account_id
         );
         const sections = [

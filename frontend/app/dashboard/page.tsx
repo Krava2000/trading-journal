@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useT } from "@/lib/useT";
+import { useLocalStoragePref } from "@/lib/useLocalStoragePref";
 
 // Net-result chart: aggregation period + which metric the bars show.
 type PnlPeriod = "day" | "week" | "month";
@@ -160,24 +161,13 @@ export default function DashboardPage() {
   const openImport = () => { setWelcomeOpen(false); router.push("/dashboard/accounts"); };
   const [editTrade, setEditTrade] = useState<Trade | null>(null);
   const [expandedChart, setExpandedChart] = useState<string | null>(null);
-  // Net-result chart period + metric. Initialise to defaults so the server and
-  // first client render agree — reading localStorage in the initialiser renders
-  // the persisted value on the client but the default on the server (no
-  // localStorage), which is a hydration mismatch. Restore prefs after mount.
-  const [pnlPeriod, setPnlPeriod] = useState<PnlPeriod>("day");
-  const [pnlMetric, setPnlMetric] = useState<PnlMetric>("pnl");
-  useEffect(() => {
-    try {
-      const p = localStorage.getItem(PNL_PERIOD_STORAGE);
-      if (p === "week" || p === "month") setPnlPeriod(p);
-      const m = localStorage.getItem(PNL_METRIC_STORAGE);
-      if (m === "winrate" || m === "count" || m === "rr") setPnlMetric(m);
-    } catch { /* ignore (SSR or storage disabled) */ }
-  }, []);
-  // Persist on change (in the handler, not a watcher effect, so the mount-time
-  // default never clobbers the stored value before the restore effect reads it).
-  const changePeriod = (p: PnlPeriod) => { setPnlPeriod(p); try { localStorage.setItem(PNL_PERIOD_STORAGE, p); } catch { /* ignore */ } };
-  const changeMetric = (m: PnlMetric) => { setPnlMetric(m); try { localStorage.setItem(PNL_METRIC_STORAGE, m); } catch { /* ignore */ } };
+  // Net-result chart period + metric, persisted per browser. The pref hook is
+  // hydration-safe: the server renders the defaults and the stored value swaps
+  // in right after hydration, with junk values falling back on read.
+  const [pnlPeriodRaw, changePeriod] = useLocalStoragePref(PNL_PERIOD_STORAGE);
+  const [pnlMetricRaw, changeMetric] = useLocalStoragePref(PNL_METRIC_STORAGE);
+  const pnlPeriod: PnlPeriod = pnlPeriodRaw === "week" || pnlPeriodRaw === "month" ? pnlPeriodRaw : "day";
+  const pnlMetric: PnlMetric = pnlMetricRaw === "winrate" || pnlMetricRaw === "count" || pnlMetricRaw === "rr" ? pnlMetricRaw : "pnl";
   const qc = useQueryClient();
   const t = useT();
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
@@ -510,12 +500,12 @@ function DashboardCalendar({
     return new Date();
   });
   const [inited, setInited] = useState(!!initialLatestTrade);
-  useEffect(() => {
-    if (!inited && initialLatestTrade) {
-      setMonth(new Date(initialLatestTrade.close_time || initialLatestTrade.open_time));
-      setInited(true);
-    }
-  }, [inited, initialLatestTrade]);
+  // The latest trade can arrive after mount (client-side fetch): jump the
+  // month once when it does ("adjust state during render", no effect pass).
+  if (!inited && initialLatestTrade) {
+    setMonth(new Date(initialLatestTrade.close_time || initialLatestTrade.open_time));
+    setInited(true);
+  }
 
   const fromDate = format(subDays(startOfMonth(month), 10), "yyyy-MM-dd");
   const toDate = format(addDays(endOfMonth(month), 10), "yyyy-MM-dd");

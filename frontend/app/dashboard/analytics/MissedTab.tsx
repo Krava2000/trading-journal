@@ -1,5 +1,6 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { useLocalStoragePref } from "@/lib/useLocalStoragePref";
 import { format } from "date-fns";
 import { fmtTradeTime } from "@/lib/tradeTime";
 import type { Trade, Analytics } from "@/lib/types";
@@ -36,18 +37,17 @@ export default function MissedTab({ analytics, accountId, fromDate, toDate, onTr
   const { data: missedTrades = [] } = useMissedTrades(accountId, fromDate, toDate);
 
   // ── Verdict thresholds (user-controlled) ───────────────────────────────
-  const [minTrades, setMinTrades] = useState<number>(DEFAULT_MIN_TRADES);
-  const [thresholdPct, setThresholdPct] = useState<number>(DEFAULT_THRESHOLD_PCT);
-  useEffect(() => {
-    try {
-      const m = localStorage.getItem(VERDICT_MIN_KEY);
-      const th = localStorage.getItem(VERDICT_THRESHOLD_KEY);
-      if (m) setMinTrades(Math.max(1, parseInt(m, 10) || DEFAULT_MIN_TRADES));
-      if (th) setThresholdPct(Math.max(0, Math.min(100, parseInt(th, 10) || DEFAULT_THRESHOLD_PCT)));
-    } catch { /* SSR or storage disabled — fall back to defaults */ }
-  }, []);
-  useEffect(() => { try { localStorage.setItem(VERDICT_MIN_KEY, String(minTrades)); } catch {} }, [minTrades]);
-  useEffect(() => { try { localStorage.setItem(VERDICT_THRESHOLD_KEY, String(thresholdPct)); } catch {} }, [thresholdPct]);
+  // Persisted per browser via the hydration-safe pref hook; clamped on read.
+  const [minTradesRaw, setMinTradesRaw] = useLocalStoragePref(VERDICT_MIN_KEY);
+  const [thresholdPctRaw, setThresholdPctRaw] = useLocalStoragePref(VERDICT_THRESHOLD_KEY);
+  const minTrades = minTradesRaw
+    ? Math.max(1, parseInt(minTradesRaw, 10) || DEFAULT_MIN_TRADES)
+    : DEFAULT_MIN_TRADES;
+  const thresholdPct = thresholdPctRaw
+    ? Math.max(0, Math.min(100, parseInt(thresholdPctRaw, 10) || DEFAULT_THRESHOLD_PCT))
+    : DEFAULT_THRESHOLD_PCT;
+  const setMinTrades = (n: number) => setMinTradesRaw(String(n));
+  const setThresholdPct = (n: number) => setThresholdPctRaw(String(n));
 
   // ── Combo filter state ─────────────────────────────────────────────────
   // All multi-select. Setup uses AND semantics — selecting 4H + Fib05 returns

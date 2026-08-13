@@ -88,7 +88,26 @@ export function AIFilterPanel({
   const t = useT();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Anchor position is measured in the click handler (refs must not be read
+  // during render) and kept for the lifetime of the popover.
+  const [posStyle, setPosStyle] = useState<React.CSSProperties | null>(null);
   const btnRef = useRef<HTMLDivElement>(null);
+
+  const toggleDropdown = () => {
+    if (!dropdownOpen && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+      const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
+      setPosStyle(
+        flipUp
+          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
+          : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH }
+      );
+    }
+    setDropdownOpen((v) => !v);
+  };
 
   const toggleSymbol = (s: string) => {
     filter.setSelectedSymbols(
@@ -123,7 +142,7 @@ export function AIFilterPanel({
           <div className="flex-1 min-w-[140px]" ref={btnRef}>
             <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
             <button
-              onClick={() => setDropdownOpen((v) => !v)}
+              onClick={toggleDropdown}
               className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between"
             >
               <span className={`truncate ${filter.selectedSymbols.length ? "text-foreground" : "text-muted-foreground"}`}>
@@ -131,16 +150,7 @@ export function AIFilterPanel({
               </span>
               <ChevronDown size={14} className="text-muted-foreground shrink-0" />
             </button>
-            {dropdownOpen && btnRef.current && (() => {
-              const rect = btnRef.current!.getBoundingClientRect();
-              const spaceBelow = window.innerHeight - rect.bottom - 8;
-              const spaceAbove = rect.top - 8;
-              const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
-              const maxH = Math.max(160, Math.min(320, flipUp ? spaceAbove : spaceBelow));
-              const posStyle = flipUp
-                ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: rect.width, maxHeight: maxH }
-                : { top: rect.bottom + 4, left: rect.left, width: rect.width, maxHeight: maxH };
-              return (
+            {dropdownOpen && posStyle && (
                 <>
                   <div className="fixed inset-0 z-[100]" onClick={() => { setDropdownOpen(false); setSearch(""); }} />
                   <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
@@ -169,8 +179,7 @@ export function AIFilterPanel({
                     </div>
                   </div>
                 </>
-              );
-            })()}
+            )}
           </div>
           {(filter.dateFrom || filter.dateTo || filter.selectedSymbols.length > 0) && (
             <button

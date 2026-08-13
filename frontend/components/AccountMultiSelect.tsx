@@ -16,7 +16,26 @@ export function AccountMultiSelect({ accounts, selected, onChange, className }: 
   const t = useT();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Anchor position is measured in the click handler (refs must not be read
+  // during render) and kept for the lifetime of the popover.
+  const [posStyle, setPosStyle] = useState<React.CSSProperties | null>(null);
   const btnRef = useRef<HTMLDivElement>(null);
+
+  const toggleOpen = () => {
+    if (!open && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+      const maxH = Math.max(160, Math.min(360, flipUp ? spaceAbove : spaceBelow));
+      setPosStyle(
+        flipUp
+          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: Math.max(rect.width, 220), maxHeight: maxH }
+          : { top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 220), maxHeight: maxH }
+      );
+    }
+    setOpen((v) => !v);
+  };
 
   const real = accounts.filter((a) => !a.is_backtest);
   const backtest = accounts.filter((a) => a.is_backtest);
@@ -52,7 +71,7 @@ export function AccountMultiSelect({ accounts, selected, onChange, className }: 
     <div className={`relative ${className ?? ""}`} ref={btnRef}>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleOpen}
         className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-left flex items-center justify-between gap-2"
       >
         <span className={`truncate ${selected.size > 0 ? "text-foreground" : "text-muted-foreground"}`}>
@@ -60,16 +79,7 @@ export function AccountMultiSelect({ accounts, selected, onChange, className }: 
         </span>
         <ChevronDown size={14} className="text-muted-foreground shrink-0" />
       </button>
-      {open && btnRef.current && (() => {
-        const rect = btnRef.current!.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        const flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
-        const maxH = Math.max(160, Math.min(360, flipUp ? spaceAbove : spaceBelow));
-        const posStyle = flipUp
-          ? { bottom: window.innerHeight - rect.top + 4, left: rect.left, width: Math.max(rect.width, 220), maxHeight: maxH }
-          : { top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 220), maxHeight: maxH };
-        return (
+      {open && posStyle && (
           <>
             <div className="fixed inset-0 z-[100]" onClick={() => { setOpen(false); setSearch(""); }} />
             <div className="fixed rounded-lg border border-border bg-popover shadow-xl z-[101] flex flex-col" style={posStyle}>
@@ -120,8 +130,7 @@ export function AccountMultiSelect({ accounts, selected, onChange, className }: 
               </div>
             </div>
           </>
-        );
-      })()}
+      )}
     </div>
   );
 }

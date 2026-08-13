@@ -45,7 +45,13 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
     if (user && !user.is_admin) router.push("/dashboard");
   }, [user, router]);
 
-  useEffect(() => { setMobileOpen(false); }, [pathname]);
+  // Close the mobile drawer on navigation ("adjust state during render" —
+  // avoids the extra effect-driven render pass).
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    setMobileOpen(false);
+  }
 
   if (!user || !user.is_admin) return null;
 

@@ -9,11 +9,13 @@ import Logo from "@/components/Logo";
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
+  // No token in the URL can never verify — start in "error" instead of
+  // flipping state synchronously inside the effect.
+  const [status, setStatus] = useState<"loading" | "success" | "error">(token ? "loading" : "error");
   const t = useT();
 
   useEffect(() => {
-    if (!token) { setStatus("error"); return; }
+    if (!token) return;
     api.get(`/auth/verify-email?token=${token}`)
       .then(() => setStatus("success"))
       .catch(() => setStatus("error"));

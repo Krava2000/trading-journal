@@ -209,6 +209,13 @@ function ResizableChart({
 /* ── Trades List Modal (reusable) ──────────────────────────────────────────── */
 type ITSortKey = "open_time" | "profit_loss" | "lots" | "entry_price" | "exit_price";
 
+const SortIcon = ({ col, sortKey, sortDir }: { col: ITSortKey; sortKey: ITSortKey; sortDir: SortDir }) => {
+  if (sortKey !== col) return <ChevronDown className="w-3 h-3 text-muted-foreground inline ml-0.5" />;
+  return sortDir === "desc"
+    ? <ChevronDown className="w-3 h-3 text-blue-400 inline ml-0.5" />
+    : <ChevronUp className="w-3 h-3 text-blue-400 inline ml-0.5" />;
+};
+
 function TradesListModal({
   title,
   baseTrades,
@@ -271,13 +278,6 @@ function TradesListModal({
     else { setSortKey(col); setSortDir("desc"); }
   }
 
-  const SortIcon = ({ col }: { col: ITSortKey }) => {
-    if (sortKey !== col) return <ChevronDown className="w-3 h-3 text-muted-foreground inline ml-0.5" />;
-    return sortDir === "desc"
-      ? <ChevronDown className="w-3 h-3 text-blue-400 inline ml-0.5" />
-      : <ChevronUp className="w-3 h-3 text-blue-400 inline ml-0.5" />;
-  };
-
   const accountMap = useMemo(() => {
     const m: Record<number, string> = {};
     accounts.forEach((a) => (m[a.id] = a.name));
@@ -331,19 +331,19 @@ function TradesListModal({
                 <TableHead className="text-left">{t("analytics.accountCol")}</TableHead>
                 <TableHead className="text-left">{t("analytics.dirCol")}</TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("entry_price")}>
-                  {t("trades.entry")}<SortIcon col="entry_price" />
+                  {t("trades.entry")}<SortIcon col="entry_price" sortKey={sortKey} sortDir={sortDir} />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("exit_price")}>
-                  {t("trades.exit")}<SortIcon col="exit_price" />
+                  {t("trades.exit")}<SortIcon col="exit_price" sortKey={sortKey} sortDir={sortDir} />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("lots")}>
-                  {t("trades.lots")}<SortIcon col="lots" />
+                  {t("trades.lots")}<SortIcon col="lots" sortKey={sortKey} sortDir={sortDir} />
                 </TableHead>
                 <TableHead className="text-right cursor-pointer select-none" onClick={() => handleSort("profit_loss")}>
-                  {t("trades.pnl")}<SortIcon col="profit_loss" />
+                  {t("trades.pnl")}<SortIcon col="profit_loss" sortKey={sortKey} sortDir={sortDir} />
                 </TableHead>
                 <TableHead className="text-left cursor-pointer select-none" onClick={() => handleSort("open_time")}>
-                  {t("trades.date")}<SortIcon col="open_time" />
+                  {t("trades.date")}<SortIcon col="open_time" sortKey={sortKey} sortDir={sortDir} />
                 </TableHead>
                 <TableHead className="text-center">R</TableHead>
               </TableRow>

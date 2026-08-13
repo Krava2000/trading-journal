@@ -133,9 +133,13 @@ function TemplateManagerModal({
     },
   });
 
-  useEffect(() => {
+  // Reset the edit form each time the modal opens ("adjust state during
+  // render" — avoids the effect-driven double render).
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
     if (open) { setEditingId(null); setSaved(false); }
-  }, [open]);
+  }
 
   function startEdit(tpl: { id: number; name: string; content: string }) {
     setEditingId(tpl.id);
@@ -277,6 +281,22 @@ function DayEditor({
   const { data: userTemplates = [] } = useJournalTemplates();
   const deleteTemplateMut = useDeleteTemplate();
 
+  // These refs are declared before the editor/autosave closures that capture
+  // them: a closure capturing a not-yet-declared ref makes the React compiler
+  // treat it as a frozen value and reject later `.current` writes.
+  const skipAutosave = useRef(false);
+  const prevDateRef = useRef(date);
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveRef = useRef(() => {});
+
+  // Debounced autosave — 2s after last change
+  const triggerAutosave = useCallback(() => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(() => {
+      autoSaveRef.current();
+    }, 2000);
+  }, []);
+
   const editor = useEditor({
     immediatelyRender: false,
     editable: !isMentorView,
@@ -325,29 +345,24 @@ function DayEditor({
     },
   });
 
-  // Debounced autosave — 2s after last change
-  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const triggerAutosave = useCallback(() => {
-    if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
-    autosaveTimer.current = setTimeout(() => {
-      autoSaveRef.current();
-    }, 2000);
-  }, []);
-
-  const autoSaveRef = useRef(() => {});
-  autoSaveRef.current = () => {
-    if (!editor || upsert.isPending) return;
-    const html = editor.getHTML();
-    const content = html === "<p></p>" ? "" : html;
-    upsert.mutateAsync({ date, content, mood }).then(() => {
-      setSaved(true);
-      setSaveError("");
-      setTimeout(() => setSaved(false), 2000);
-    }).catch((e) => {
-      const status = (e as { response?: { status?: number } })?.response?.status;
-      setSaveError(status === 413 ? t("textBudget.exceeded") : t("modal.saveError"));
-    });
-  };
+  // Latest-ref pattern: the assignment lives in an effect because refs must
+  // not be written during render. The autosave timer fires ≥2s later, long
+  // after the effect has committed the fresh closure.
+  useEffect(() => {
+    autoSaveRef.current = () => {
+      if (!editor || upsert.isPending) return;
+      const html = editor.getHTML();
+      const content = html === "<p></p>" ? "" : html;
+      upsert.mutateAsync({ date, content, mood }).then(() => {
+        setSaved(true);
+        setSaveError("");
+        setTimeout(() => setSaved(false), 2000);
+      }).catch((e) => {
+        const status = (e as { response?: { status?: number } })?.response?.status;
+        setSaveError(status === 413 ? t("textBudget.exceeded") : t("modal.saveError"));
+      });
+    };
+  });
 
   // Autosave on mood change
   useEffect(() => {
@@ -403,8 +418,10 @@ function DayEditor({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [showMyTemplates]);
 
-  const skipAutosave = useRef(false);
-  const prevDateRef = useRef(date);
+  /* eslint-disable react-hooks/set-state-in-effect -- Seeding the new day's
+     mood/saved/empty state is inseparable from this effect: the previous-day
+     flush must read the PRE-switch `mood`, and the TipTap content swap is
+     external-system work that must stay in an effect. */
   useEffect(() => {
     // Flush save for previous day before switching
     if (prevDateRef.current !== date && editor && autosaveTimer.current) {
@@ -440,6 +457,7 @@ function DayEditor({
       }
     }
   }, [date, notes, editor]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   async function handleSave() {
     if (!editor) return;
@@ -657,8 +675,11 @@ function DayEditor({
 function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
   const [dragging, setDragging] = useState(false);
   const startX = useRef(0);
+  // Latest-ref pattern via effect: refs must not be written during render.
   const onResizeRef = useRef(onResize);
-  onResizeRef.current = onResize;
+  useEffect(() => {
+    onResizeRef.current = onResize;
+  });
 
   const onMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -703,10 +724,12 @@ export default function JournalPage() {
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
   const isDemo = isDemoUser(user);
-  const demoDate = (() => {
+  // Lazy state: Date.now() may not run in the render body (purity rule), and
+  // pinning "2 days ago" at mount also stops it drifting across midnight.
+  const [demoDate] = useState(() => {
     const d = new Date(Date.now() - 2 * 86400000);
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-  })();
+  });
   const [currentMonth, setCurrentMonth] = useState(() => isDemo ? new Date(demoDate + "T12:00:00") : new Date());
   const [selectedDate, setSelectedDate] = useState(() => isDemo ? demoDate : format(new Date(), "yyyy-MM-dd"));
   const [secondDate, setSecondDate] = useState<string | null>(null);
@@ -736,19 +759,20 @@ export default function JournalPage() {
   const { data: allTags = [] } = useJournalTags();
   const { data: tradesData } = useTrades({ pageSize: 1000, sortDir: "asc" });
 
-  // Auto-navigate to latest entry month if current month is empty (skip for demo)
+  // Auto-navigate to latest entry month if current month is empty (skip for
+  // demo). Runs as an "adjust state during render" step once the latest-date
+  // query lands; todayMonth is pinned at mount (Date.now is impure in render).
   const { data: latestDate } = useLatestJournalDate();
-  const didAutoNav = useRef(false);
-  useEffect(() => {
-    if (isDemo || didAutoNav.current || !latestDate) return;
-    const todayMonth = format(new Date(), "yyyy-MM");
+  const [todayMonth] = useState(() => format(new Date(), "yyyy-MM"));
+  const [didAutoNav, setDidAutoNav] = useState(false);
+  if (!isDemo && !didAutoNav && latestDate) {
     const latestMonth = latestDate.slice(0, 7);
     if (todayMonth !== latestMonth) {
-      didAutoNav.current = true;
+      setDidAutoNav(true);
       setCurrentMonth(new Date(latestDate + "T12:00:00"));
       setSelectedDate(latestDate);
     }
-  }, [latestDate, isDemo]);
+  }
   const allTrades = tradesData?.items ?? [];
 
   const notesByDate = Object.fromEntries(notes.map((n) => [n.date, n]));

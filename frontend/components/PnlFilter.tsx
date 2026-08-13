@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/lib/useT";
@@ -38,11 +38,15 @@ function NumberField({
   value, onCommit, min,
 }: { value: number; onCommit: (n: number) => void; min?: number }) {
   const [draft, setDraft] = useState(String(value));
-  const focusedRef = useRef(false);
+  const [focused, setFocused] = useState(false);
 
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(String(value));
-  }, [value]);
+  // Re-sync the draft when the committed value changes externally, but never
+  // clobber what the user is currently typing ("adjust state during render").
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    if (!focused) setDraft(String(value));
+  }
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -61,8 +65,8 @@ function NumberField({
       min={min}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
-      onFocus={() => { focusedRef.current = true; }}
-      onBlur={() => { focusedRef.current = false; }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       className="w-24 h-9"
     />
   );

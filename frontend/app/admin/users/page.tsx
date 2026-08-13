@@ -103,6 +103,16 @@ function DateCell({ userId, value, field }: { userId: number; value: string | nu
   );
 }
 
+function SortIcon({ col, sort, sortDir }: { col: AdminUsersSort; sort: AdminUsersSort; sortDir: SortDir }) {
+  if (sort !== col) {
+    // Faded double-arrow tells users the column is sortable before they hover —
+    // without this, "Registered" looks like plain text whenever another column
+    // is the active sort.
+    return <ChevronsUpDown size={11} className="inline ml-1 opacity-40" />;
+  }
+  return sortDir === "desc" ? <ArrowDown size={11} className="inline ml-1" /> : <ArrowUp size={11} className="inline ml-1" />;
+}
+
 function ManualCell({ userId, value }: { userId: number; value: boolean }) {
   const [loading, setLoading] = useState(false);
   const qc = useQueryClient();
@@ -151,16 +161,6 @@ export default function AdminUsersPage() {
     setPage(1);
   }
 
-  function SortIcon({ col }: { col: AdminUsersSort }) {
-    if (sort !== col) {
-      // Faded double-arrow tells users the column is sortable before they hover —
-      // without this, "Registered" looks like plain text whenever another column
-      // is the active sort.
-      return <ChevronsUpDown size={11} className="inline ml-1 opacity-40" />;
-    }
-    return sortDir === "desc" ? <ArrowDown size={11} className="inline ml-1" /> : <ArrowUp size={11} className="inline ml-1" />;
-  }
-
   return (
     <div className="p-3 sm:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -193,24 +193,24 @@ export default function AdminUsersPage() {
                 <th className="text-center p-3">Plan End</th>
                 <th className="text-center p-3" title="Sort: paying users (Stripe / crypto) first, then admin-granted, then free">
                   <button onClick={() => toggleSort("source")} className="hover:text-foreground transition-colors">
-                    Source<SortIcon col="source" />
+                    Source<SortIcon col="source" sort={sort} sortDir={sortDir} />
                   </button>
                 </th>
                 <th className="text-right p-3">Accounts</th>
                 <th className="text-right p-3">Trades</th>
                 <th className="text-right p-3" title="Distinct UTC days the user opened the app since the feature rolled out">
                   <button onClick={() => toggleSort("active_days")} className="hover:text-foreground transition-colors">
-                    Active days<SortIcon col="active_days" />
+                    Active days<SortIcon col="active_days" sort={sort} sortDir={sortDir} />
                   </button>
                 </th>
                 <th className="text-left p-3">
                   <button onClick={() => toggleSort("created_at")} className="hover:text-foreground transition-colors">
-                    Registered<SortIcon col="created_at" />
+                    Registered<SortIcon col="created_at" sort={sort} sortDir={sortDir} />
                   </button>
                 </th>
                 <th className="text-left p-3">
                   <button onClick={() => toggleSort("last_activity_at")} className="hover:text-foreground transition-colors">
-                    Last activity<SortIcon col="last_activity_at" />
+                    Last activity<SortIcon col="last_activity_at" sort={sort} sortDir={sortDir} />
                   </button>
                 </th>
               </tr>

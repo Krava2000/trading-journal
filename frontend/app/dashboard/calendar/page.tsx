@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useState, useMemo, useRef, useCallback, useSyncExternalStore } from "react";
 import api from "@/lib/api";
 import { useTrades, useAccounts, useAnalytics } from "@/lib/queries";
 import { Trade, Account } from "@/lib/types";
@@ -38,40 +38,55 @@ const DEFAULTS: SizesMap = {
   timeperf: { width: null, height: 180 },
 };
 
+// Sizes live in a module-level store backed by localStorage and read through
+// useSyncExternalStore: the server snapshot is DEFAULTS, the first client read
+// lazily loads the saved sizes, and React swaps them in right after hydration
+// without a mismatch (replaces the old load-in-effect + setState pattern).
+let sizesCache: SizesMap | null = null;
+const sizeListeners = new Set<() => void>();
+
+const readSizes = (): SizesMap => {
+  if (sizesCache !== null) return sizesCache;
+  let loaded: SizesMap;
+  try {
+    const saved = localStorage.getItem("chartSizes");
+    loaded = saved ? { ...DEFAULTS, ...JSON.parse(saved) } : { ...DEFAULTS };
+  } catch {
+    loaded = { ...DEFAULTS };
+  }
+  sizesCache = loaded;
+  return loaded;
+};
+const readServerSizes = (): SizesMap => DEFAULTS;
+const subscribeSizes = (cb: () => void) => {
+  sizeListeners.add(cb);
+  return () => sizeListeners.delete(cb);
+};
+const writeSizes = (next: SizesMap, persist: boolean) => {
+  sizesCache = next;
+  // Live drag updates skip the localStorage write: the resize handle coalesces
+  // them to one per animation frame, and a synchronous JSON.stringify +
+  // localStorage write per mousemove (~60/sec) was measurably janky.
+  // Persistence happens once on mouseup via setSize.
+  if (persist) {
+    try { localStorage.setItem("chartSizes", JSON.stringify(next)); } catch { /* ignore */ }
+  }
+  sizeListeners.forEach((l) => l());
+};
+
 function useChartSizes() {
-  const [sizes, setSizes] = useState<SizesMap>({ ...DEFAULTS });
+  const sizes = useSyncExternalStore(subscribeSizes, readSizes, readServerSizes);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("chartSizes");
-      if (saved) setSizes({ ...DEFAULTS, ...JSON.parse(saved) });
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  // Live update during a resize drag: state only, NO localStorage write. The
-  // handle coalesces these to one per animation frame; persistence happens once
-  // on mouseup via setSize. Without this split every mousemove did a synchronous
-  // JSON.stringify + localStorage write (~60/sec).
   const setSizeLive = useCallback((id: string, size: ChartSize) => {
-    setSizes((prev) => ({ ...prev, [id]: size }));
+    writeSizes({ ...readSizes(), [id]: size }, false);
   }, []);
 
   const setSize = useCallback((id: string, size: ChartSize) => {
-    setSizes((prev) => {
-      const next = { ...prev, [id]: size };
-      localStorage.setItem("chartSizes", JSON.stringify(next));
-      return next;
-    });
+    writeSizes({ ...readSizes(), [id]: size }, true);
   }, []);
 
   const resetSize = useCallback((id: string) => {
-    setSizes((prev) => {
-      const next = { ...prev, [id]: DEFAULTS[id] ?? { width: null, height: 160 } };
-      localStorage.setItem("chartSizes", JSON.stringify(next));
-      return next;
-    });
+    writeSizes({ ...readSizes(), [id]: DEFAULTS[id] ?? { width: null, height: 160 } }, true);
   }, []);
 
   return { sizes, setSize, setSizeLive, resetSize };
@@ -245,14 +260,13 @@ export default function CalendarPage() {
   const recentTradesAll = useMemo(() => recentData?.items ?? [], [recentData]);
   const openTrades = useMemo(() => openData?.items ?? [], [openData]);
 
-  // Jump to the month of the most recent trade once on first load.
-  useEffect(() => {
-    if (!initedMonth && recentTradesAll.length > 0) {
-      const latest = recentTradesAll[0];
-      setCurrentMonth(new Date(latest.close_time || latest.open_time));
-      setInitedMonth(true);
-    }
-  }, [recentTradesAll, initedMonth]);
+  // Jump to the month of the most recent trade once on first load ("adjust
+  // state during render" — skips the wasted commit+refetch of an effect pass).
+  if (!initedMonth && recentTradesAll.length > 0) {
+    const latest = recentTradesAll[0];
+    setCurrentMonth(new Date(latest.close_time || latest.open_time));
+    setInitedMonth(true);
+  }
 
   // Month-scoped fetch. Pad ±10 days: the calendar grid renders partial
   // weeks from neighbouring months, and a trade opened late on the 31st

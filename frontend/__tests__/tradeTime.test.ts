@@ -5,14 +5,17 @@ import {
   wallClockToUtcIso,
   utcIsoToWallClock,
 } from "@/lib/tradeTime";
+import type { Trade } from "@/lib/types";
+
+type TradeTimeFields = Pick<Trade, "open_time" | "close_time" | "account_timezone">;
 
 // Helper: build a minimal trade-shaped object.
-const trade = (overrides: Partial<{ open_time: string; close_time: string | null; account_timezone: string }>) => ({
+const trade = (overrides: Partial<TradeTimeFields>): TradeTimeFields => ({
   open_time: "2026-05-17T12:00:00Z",
-  close_time: null as string | null,
+  close_time: null,
   account_timezone: "UTC",
   ...overrides,
-}) as any;
+});
 
 describe("toAccountTime", () => {
   test("UTC noon → 19:00 previous day in New York EST (January, no DST)", () => {

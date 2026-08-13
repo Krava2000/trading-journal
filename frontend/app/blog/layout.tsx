@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Sun, Moon, Menu, X } from "lucide-react";
 import { LazyMotion, MotionConfig, domAnimation } from "motion/react";
@@ -8,27 +8,38 @@ import { useT } from "@/lib/useT";
 import Logo from "@/components/Logo";
 import { useLangStore } from "@/store/lang";
 
+// The root layout's inline <script> applies the dark/light class from
+// localStorage before hydration, so the <html> class list is the source of
+// truth for the blog theme. useSyncExternalStore reads it hydration-safely
+// (server snapshot = dark) and re-renders via MutationObserver when the
+// toggle below rewrites the classes.
+const subscribeRootClass = (cb: () => void) => {
+  const obs = new MutationObserver(cb);
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => obs.disconnect();
+};
+const readRootDark = () => {
+  const root = document.documentElement;
+  return root.classList.contains("dark") || !root.classList.contains("light");
+};
+const serverDark = () => true;
+
 export default function BlogLayout({ children }: { children: React.ReactNode }) {
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [dark, setDark] = useState(true);
+  const dark = useSyncExternalStore(subscribeRootClass, readRootDark, serverDark);
   const t = useT();
   const { lang, setLang } = useLangStore();
 
-  useEffect(() => {
-    const root = document.documentElement;
-    setDark(root.classList.contains("dark") || !root.classList.contains("light"));
-  }, []);
+  const setDark = (v: boolean) => {
+    document.documentElement.classList.toggle("dark", v);
+    document.documentElement.classList.toggle("light", !v);
+  };
 
   // Set lang attribute for SEO (Yandex weights this heavily)
   useEffect(() => {
     document.documentElement.lang = lang === "ru" ? "ru" : "en";
     return () => { document.documentElement.lang = "en"; };
   }, [lang]);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    document.documentElement.classList.toggle("light", !dark);
-  }, [dark]);
 
   const navBg = dark ? "bg-[#0a0a0f]/80" : "bg-[#e8e8ec]/80";
   const navBorder = dark ? "border-white/5" : "border-gray-300/50";
