@@ -108,6 +108,42 @@ def _quote_offset(mt5, db, node, ev: Event, symbol: str) -> float | None:
     return offset
 
 
+def _entry_shift(db, node, ev: Event, symbol: str, entry_offset: float) -> float | None:
+    """Signed per-edge manual entry shift for a pending event. Mirror
+    semantics: stored X>0 = "easier fill" -> +X on buy types (even enum),
+    -X on sell types (odd). None = misconfiguration (magnitude out of scale,
+    or side unknowable) — the CALLER MUST SKIP the copy, a verbatim price on
+    an offset edge is exactly the miss this feature exists to remove.
+    Logging/notify already done here. Zero offset short-circuits to 0.0."""
+    if not entry_offset:
+        return 0.0
+    master_price = ev.data.get("price") or 0.0
+    if master_price <= 0:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=symbol, action=ev.kind,
+                  error="entry offset configured but master price missing; not copying")
+        notify_admin("entry_offset_no_price",
+                     f"node={node.name} {symbol} master={ev.ticket}")
+        return None
+    if abs(entry_offset) > MAX_NORM_OFFSET_FRAC * master_price:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=symbol, action=ev.kind,
+                  error=f"entry offset {entry_offset} exceeds "
+                        f"{MAX_NORM_OFFSET_FRAC:.0%} of price; check symbol map")
+        notify_admin("entry_offset_too_large",
+                     f"node={node.name} {symbol} offset={entry_offset} master={ev.ticket}")
+        return None
+    otype = ev.data.get("type")
+    if otype is None:
+        log_event(db, "copy_failed", parent_ticket=ev.ticket, node_id=node.id,
+                  symbol=symbol, action=ev.kind,
+                  error="entry offset configured but order side unknown; not copying")
+        notify_admin("entry_offset_no_side",
+                     f"node={node.name} {symbol} master={ev.ticket}")
+        return None
+    return entry_offset if otype % 2 == 0 else -entry_offset
+
+
 def _snap_down(volume: float, step: float) -> float:
     if step <= 0:
         return 0.0
@@ -151,7 +187,7 @@ def _handle_open(mt5, db, node: CopierNode, ev: Event) -> None:
         log_event(db, "symbol_unmapped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="open")
         return
-    symbol, normalize = resolved
+    symbol, normalize, _ = resolved
     mt5.symbol_select(symbol, True)
     info = mt5.symbol_info(symbol)
     tick = mt5.symbol_info_tick(symbol)
@@ -329,7 +365,7 @@ def _handle_modify(mt5, db, node: CopierNode, ev: Event) -> None:
         if row is None:
             return  # missed/orphaned master position or still-resting pending
     resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
-    symbol, normalize = resolved if resolved is not None else (ev.symbol, False)
+    symbol, normalize, _ = resolved if resolved is not None else (ev.symbol, False, 0.0)
     info = mt5.symbol_info(symbol)
     if not info:
         # Guessing digits=5 would silently mis-round SL/TP on JPY/metals/
@@ -488,7 +524,7 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
         log_event(db, "symbol_unmapped", parent_ticket=ev.ticket,
                   node_id=node.id, symbol=ev.symbol, action="pending_place")
         return
-    symbol, normalize = resolved
+    symbol, normalize, entry_offset = resolved
     mt5.symbol_select(symbol, True)
     info = mt5.symbol_info(symbol)
     if not info:
@@ -524,12 +560,21 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
             tp += offset
         if stoplimit:
             stoplimit += offset
+    shift = _entry_shift(db, node, ev, symbol, entry_offset)
+    if shift is None:
+        return
+    price += shift
+    if stoplimit:
+        stoplimit += shift
+    # Shifted values can land off-grid on 0.1/0.25-tick instruments — snap
+    # them like normalized ones; untouched SL/TP keep the legacy rounding.
+    snap = normalize or shift != 0.0
     request = {
         "action": mt5.TRADE_ACTION_PENDING,
         "symbol": symbol,
         "volume": vol,
         "type": ev.data["type"],                     # same MT5 order-type enum
-        "price": _px(price, info, normalize),
+        "price": _px(price, info, snap),
         "sl": _px(sl, info, normalize),
         "tp": _px(tp, info, normalize),
         "magic": ev.ticket,
@@ -538,7 +583,7 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
         "type_filling": mt5.ORDER_FILLING_IOC,
     }
     if stoplimit:
-        request["stoplimit"] = _px(stoplimit, info, normalize)
+        request["stoplimit"] = _px(stoplimit, info, snap)
     result = send_with_retry(mt5, request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         _fail(db, node, ev, "pending_place", result, request)
@@ -563,7 +608,13 @@ def _handle_pending_placed(mt5, db, node: CopierNode, ev: Event) -> None:
                      f"node={node.name} {symbol} master={ev.ticket} "
                      f"node_ticket={result.order}")
         return
-    logged = {**request, "normalize_offset": round(offset, 5)} if normalize else request
+    logged = dict(request)
+    if normalize:
+        logged["normalize_offset"] = round(offset, 5)
+    if shift:
+        # Applied SIGNED shift — deliberately NOT the column name entry_offset:
+        # the stored X is unsigned-semantic (0.2 shifts a sell by -0.2).
+        logged["entry_shift"] = round(shift, 5)
     log_event(db, "copy_pending", parent_ticket=ev.ticket, node_id=node.id,
               symbol=symbol, action="pending_place", retcode=result.retcode,
               request=json.dumps(logged, default=str), clamped=clamped)
@@ -574,7 +625,7 @@ def _handle_pending_modified(mt5, db, node: CopierNode, ev: Event) -> None:
     if row is None:
         return
     resolved = resolve_symbol_flag(db, mt5, node.id, ev.symbol)
-    symbol, normalize = resolved if resolved is not None else (ev.symbol, False)
+    symbol, normalize, entry_offset = resolved if resolved is not None else (ev.symbol, False, 0.0)
     info = mt5.symbol_info(symbol)
     if not info:
         # Guessing digits=5 would silently mis-round price/SL/TP on JPY/
@@ -600,21 +651,36 @@ def _handle_pending_modified(mt5, db, node: CopierNode, ev: Event) -> None:
             tp += offset
         if stoplimit:
             stoplimit += offset
+    shift = _entry_shift(db, node, ev, symbol, entry_offset)
+    if shift is None:
+        return
+    price += shift
+    if stoplimit:
+        stoplimit += shift
+    # Shifted values can land off-grid on 0.1/0.25-tick instruments — snap
+    # them like normalized ones; untouched SL/TP keep the legacy rounding.
+    snap = normalize or shift != 0.0
     request = {
         "action": mt5.TRADE_ACTION_MODIFY,
         "order": row.node_ticket,
-        "price": _px(price, info, normalize),
+        "price": _px(price, info, snap),
         "sl": _px(sl, info, normalize),
         "tp": _px(tp, info, normalize),
         "type_time": mt5.ORDER_TIME_GTC,
     }
     if stoplimit:
-        request["stoplimit"] = _px(stoplimit, info, normalize)
+        request["stoplimit"] = _px(stoplimit, info, snap)
     result = send_with_retry(mt5, request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         _fail(db, node, ev, "pending_modify", result, request)
         return
-    logged = {**request, "normalize_offset": round(offset, 5)} if normalize else request
+    logged = dict(request)
+    if normalize:
+        logged["normalize_offset"] = round(offset, 5)
+    if shift:
+        # Applied SIGNED shift — deliberately NOT the column name entry_offset:
+        # the stored X is unsigned-semantic (0.2 shifts a sell by -0.2).
+        logged["entry_shift"] = round(shift, 5)
     log_event(db, "copy_pending_modify", parent_ticket=ev.ticket,
               node_id=node.id, symbol=symbol, action="pending_modify",
               retcode=result.retcode, request=json.dumps(logged, default=str))

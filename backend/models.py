@@ -743,6 +743,10 @@ class CopierSymbolMap(Base):
     # Translate this edge's pending prices + SL/TP into the node broker's quote
     # basis (indices quote on different bases across brokers). Per-edge flag.
     normalize_price = Column(Boolean, default=False, nullable=False, server_default=text("false"))
+    # Manual per-edge entry shift for child pendings (spread compensation).
+    # Mirror semantics: X>0 = easier fill — executor applies +X to buys,
+    # -X to sells. Entry price + stoplimit only; never SL/TP or market copies.
+    entry_offset = Column(Float, default=0.0, nullable=False, server_default=text("0"))
 
 
 class CopierPositionMap(Base):

@@ -724,6 +724,8 @@ class CopierSymbolMapIn(BaseModel):
     parent_symbol: str = Field(min_length=1, max_length=32)
     local_symbol: str = Field(min_length=1, max_length=32)
     normalize_price: bool = False
+    # Mirror-semantics entry shift (X>0 = easier fill: buys +X, sells -X).
+    entry_offset: float = Field(default=0.0, ge=-1e6, le=1e6, allow_inf_nan=False)
 
 
 class CopierCommandIn(BaseModel):

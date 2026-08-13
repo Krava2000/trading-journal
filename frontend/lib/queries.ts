@@ -679,6 +679,8 @@ export interface CopierLogItem {
 export interface CopierSymbolMapRow {
   id: number; node_id: number; parent_symbol: string; local_symbol: string; source: string;
   normalize_price: boolean;
+  /** Mirror-semantics entry shift: X>0 = easier fill (buys +X, sells −X). */
+  entry_offset: number;
 }
 
 /** Tree structure for rendering (id/parent_id/name/login/server/enabled/risk_pct/
@@ -764,8 +766,11 @@ export function useCopierSymbolMap() {
 export function useUpsertCopierSymbolMap() {
   const qc = useQueryClient();
   return useMutation({
+    // All row fields REQUIRED by design: the upsert endpoint resets omitted
+    // fields to schema defaults, so a call site that forgets one silently
+    // wipes it — make that a compile error instead.
     mutationFn: (m: { node_id: number; parent_symbol: string; local_symbol: string;
-                      normalize_price?: boolean }) =>
+                      normalize_price: boolean; entry_offset: number }) =>
       api.post("/admin/copier/symbol-map", m).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["copier"] }),
   });

@@ -1,3 +1,6 @@
+import pytest
+
+
 def _node(name="A", login=100, terminal=None, server="S", password="pw",
           parent_id=None, **extra):
     body = {"name": name, "terminal_path": terminal or f"C:/mt5_copier/{name}/terminal64.exe",
@@ -536,3 +539,34 @@ def test_symbol_map_normalize_price_roundtrip(client, admin_headers):
     rows = client.get("/api/admin/copier/symbol-map", headers=admin_headers).json()
     row = next(x for x in rows if x["parent_symbol"] == "NAS100")
     assert row["normalize_price"] is False
+
+
+def test_symbol_map_entry_offset_roundtrip(client, admin_headers):
+    """entry_offset: defaults to 0, settable, upsert WITHOUT the field resets
+    to 0 (same contract as normalize_price — the UI always sends the current
+    value), garbage magnitudes are rejected."""
+    r = client.post("/api/admin/copier/nodes", json=_node("eo", login=705), headers=admin_headers)
+    nid = r.json()["id"]
+    r = client.post("/api/admin/copier/symbol-map",
+                    json={"node_id": nid, "parent_symbol": "XAUUSD",
+                          "local_symbol": "XAUUSD", "entry_offset": 0.2},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    rows = client.get("/api/admin/copier/symbol-map", headers=admin_headers).json()
+    row = next(x for x in rows if x["parent_symbol"] == "XAUUSD")
+    assert row["entry_offset"] == pytest.approx(0.2)
+
+    r = client.post("/api/admin/copier/symbol-map",
+                    json={"node_id": nid, "parent_symbol": "XAUUSD",
+                          "local_symbol": "XAUUSD"},
+                    headers=admin_headers)
+    assert r.status_code == 200
+    rows = client.get("/api/admin/copier/symbol-map", headers=admin_headers).json()
+    row = next(x for x in rows if x["parent_symbol"] == "XAUUSD")
+    assert row["entry_offset"] == 0.0
+
+    r = client.post("/api/admin/copier/symbol-map",
+                    json={"node_id": nid, "parent_symbol": "XAUUSD",
+                          "local_symbol": "XAUUSD", "entry_offset": 1e7},
+                    headers=admin_headers)
+    assert r.status_code == 422

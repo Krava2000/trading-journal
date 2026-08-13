@@ -87,7 +87,7 @@ def test_resolve_flag_explicit_row_carries_normalize(db_session):
                                    local_symbol="US100.cash", source="manual",
                                    normalize_price=True))
     db_session.commit()
-    assert resolve_symbol_flag(db_session, MagicMock(), 1, "NAS100") == ("US100.cash", True)
+    assert resolve_symbol_flag(db_session, MagicMock(), 1, "NAS100") == ("US100.cash", True, 0.0)
 
 
 def test_resolve_flag_exact_name_defaults_false(db_session):
@@ -95,7 +95,7 @@ def test_resolve_flag_exact_name_defaults_false(db_session):
     Flagging such a symbol means creating an identity row (NAS100 -> NAS100)."""
     mt5 = MagicMock()
     mt5.symbol_info.return_value = _sym("EURUSD")
-    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD", False)
+    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD", False, 0.0)
 
 
 def test_resolve_flag_auto_suffix_creates_row_normalize_false(db_session):
@@ -103,6 +103,15 @@ def test_resolve_flag_auto_suffix_creates_row_normalize_false(db_session):
     mt5 = MagicMock()
     mt5.symbol_info.return_value = None
     mt5.symbols_get.return_value = [_sym("EURUSD.r")]
-    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD.r", False)
+    assert resolve_symbol_flag(db_session, mt5, 1, "EURUSD") == ("EURUSD.r", False, 0.0)
     row = db_session.query(CopierSymbolMap).filter_by(node_id=1, parent_symbol="EURUSD").one()
     assert row.source == "auto" and row.normalize_price is False
+
+
+def test_resolve_flag_explicit_row_carries_entry_offset(db_session):
+    _seed_node(db_session)
+    db_session.add(CopierSymbolMap(node_id=1, parent_symbol="XAUUSD",
+                                   local_symbol="XAUUSD", source="manual",
+                                   entry_offset=0.2))
+    db_session.commit()
+    assert resolve_symbol_flag(db_session, MagicMock(), 1, "XAUUSD") == ("XAUUSD", False, 0.2)

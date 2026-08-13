@@ -98,6 +98,11 @@ taskkill //F //IM node.exe //T
   anchors; the fill-sync forced market entry was removed — a lagging node
   pending keeps resting and is resolved by resting-pending fallbacks (see
   docs/superpowers/specs/2026-07-13-copier-price-normalizer-design.md).
+  Per-edge manual entry offset: `copier_symbol_map.entry_offset` shifts child
+  pending entries with mirror semantics (X>0 = easier fill: buys +X, sells −X;
+  stop-limit shifts both prices; SL/TP and market copies untouched; guarded at
+  2% of master price; spec:
+  docs/superpowers/specs/2026-08-13-copier-entry-offset-design.md).
   Per-node reconcile (`reconcile_children`) is re-scoped to a node's **direct
   children only**, never a global query (an unscoped query would orphan and
   close live positions in unrelated subtrees). Status heartbeats are

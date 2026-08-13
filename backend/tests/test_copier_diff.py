@@ -62,6 +62,7 @@ def test_pending_placed_modified_deleted():
                         Snapshot({}, {20: _pend(price=1.08)}))
     assert _kinds(ev) == [("pending_modified", 20)]
     assert ev[0].data["price"] == 1.08
+    assert ev[0].data["type"] == 2      # side rides along for the entry offset
     assert _kinds(diff_snapshots(Snapshot({}, {20: _pend()}), EMPTY)) == [("pending_deleted", 20)]
 
 

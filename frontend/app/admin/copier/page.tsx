@@ -516,6 +516,30 @@ function TreeCard() {
   );
 }
 
+/** Inline editor for a map row's entry offset. Commits on Enter/blur; the
+ *  key at the call site re-seeds local state once the server confirms. */
+function OffsetCell({ row, onSave }: {
+  row: CopierSymbolMapRow; onSave: (v: number) => void;
+}) {
+  const [val, setVal] = useState(String(row.entry_offset ?? 0));
+  const commit = () => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) { setVal(String(row.entry_offset ?? 0)); return; }
+    if (n !== row.entry_offset) onSave(n);
+  };
+  return (
+    <input
+      type="number" step="0.01" aria-label="entry offset"
+      title="Entry offset: buys +X, sells −X (X>0 = fills easier). 0 = off. Master 4010 sell + X 0.2 → child 4009.8."
+      className="w-20 border rounded px-1 py-0.5 text-xs bg-transparent"
+      value={val}
+      onChange={(e) => setVal(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+    />
+  );
+}
+
 function SymbolMapEditor({ tree, rows, unmapped }:
   { tree: CopierTreeNode[]; rows: CopierSymbolMapRow[]; unmapped: string[] }) {
   const children = tree.filter((n) => n.parent_id !== null);   // only non-root nodes map symbols
@@ -523,16 +547,19 @@ function SymbolMapEditor({ tree, rows, unmapped }:
   const [parentSym, setParentSym] = useState("");
   const [localSym, setLocalSym] = useState("");
   const [normalize, setNormalize] = useState(false);
+  const [offset, setOffset] = useState("");
   const upsert = useUpsertCopierSymbolMap();
   const del = useDeleteCopierSymbolMap();
   const nodeName = (id: number) => tree.find((n) => n.id === id)?.name ?? `#${id}`;
-  const canAdd = !!nodeId && parentSym.trim().length > 0 && localSym.trim().length > 0;
+  const offsetNum = offset.trim() === "" ? 0 : Number(offset);
+  const canAdd = !!nodeId && parentSym.trim().length > 0 && localSym.trim().length > 0
+    && Number.isFinite(offsetNum);
   const add = () => {
     if (!canAdd) return;
     upsert.mutate(
       { node_id: Number(nodeId), parent_symbol: parentSym.trim(), local_symbol: localSym.trim(),
-        normalize_price: normalize },
-      { onSuccess: () => { setParentSym(""); setLocalSym(""); setNormalize(false); } },
+        normalize_price: normalize, entry_offset: offsetNum },
+      { onSuccess: () => { setParentSym(""); setLocalSym(""); setNormalize(false); setOffset(""); } },
     );
   };
   return (
@@ -541,16 +568,28 @@ function SymbolMapEditor({ tree, rows, unmapped }:
       {rows.map((r) => (
         <p key={r.id} className="text-muted-foreground flex items-center gap-2">
           <span>{nodeName(r.node_id)}: {r.parent_symbol} → {r.local_symbol} ({r.source})</span>
+          {/* Row controls freeze while a save is in flight: an OffsetCell
+              blur-commit + immediate click on ⇄/× would otherwise fire a
+              second whole-row write with the stale cached row (lost update). */}
           <button type="button" aria-label="toggle price normalization"
+                  disabled={upsert.isPending || del.isPending}
                   title="Normalize prices: translate pending price / SL / TP into this node's quote basis (for symbols whose brokers quote different levels, e.g. indices). Toggling marks the row manual."
                   className={r.normalize_price ? "text-primary font-medium" : "opacity-40 hover:opacity-100"}
                   onClick={() => upsert.mutate({ node_id: r.node_id, parent_symbol: r.parent_symbol,
                                                  local_symbol: r.local_symbol,
-                                                 normalize_price: !r.normalize_price })}>
+                                                 normalize_price: !r.normalize_price,
+                                                 entry_offset: r.entry_offset })}>
             ⇄{r.normalize_price ? " norm" : ""}
           </button>
+          <OffsetCell key={`${r.id}:${r.entry_offset}`} row={r}
+            onSave={(v) => upsert.mutate({ node_id: r.node_id, parent_symbol: r.parent_symbol,
+                                           local_symbol: r.local_symbol,
+                                           normalize_price: r.normalize_price,
+                                           entry_offset: v })} />
           <button type="button" aria-label="delete mapping"
-                  className="text-destructive hover:underline" onClick={() => del.mutate(r.id)}>×</button>
+                  disabled={upsert.isPending || del.isPending}
+                  className="text-destructive hover:underline disabled:opacity-40"
+                  onClick={() => del.mutate(r.id)}>×</button>
         </p>
       ))}
       {children.length === 0 ? (
@@ -582,6 +621,12 @@ function SymbolMapEditor({ tree, rows, unmapped }:
             <Input className="w-36" placeholder="e.g. NAS100"
                    value={localSym} onChange={(e) => setLocalSym(e.target.value)} />
           </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Entry offset</Label>
+            <Input className="w-24" type="number" step="0.01" placeholder="0.00"
+                   title="Buys +X, sells −X (X>0 = fills easier). 0 = off."
+                   value={offset} onChange={(e) => setOffset(e.target.value)} />
+          </div>
           <label className="flex items-center gap-1 text-xs pb-2 cursor-pointer select-none"
                  title="Translate pending price / SL / TP into this node's quote basis (for indices whose brokers quote different levels)">
             <input type="checkbox" checked={normalize}
@@ -591,7 +636,7 @@ function SymbolMapEditor({ tree, rows, unmapped }:
           <Button size="sm" disabled={!canAdd || upsert.isPending} onClick={add}>Add mapping</Button>
         </div>
       )}
-      {upsert.isError && <p className="text-destructive text-xs mt-1">Failed to add mapping — check the node and symbol names.</p>}
+      {upsert.isError && <p className="text-destructive text-xs mt-1">Failed to save mapping — check the node, symbol names and entry offset.</p>}
     </div>
   );
 }

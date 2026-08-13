@@ -12,8 +12,8 @@ def diff_snapshots(prev: Snapshot, curr: Snapshot) -> list[Event]:
             c = curr.pendings[ticket]
             if (c.price, c.sl, c.tp, c.stoplimit) != (pend.price, pend.sl, pend.tp, pend.stoplimit):
                 events.append(Event("pending_modified", ticket, c.symbol,
-                                    {"price": c.price, "sl": c.sl, "tp": c.tp,
-                                     "stoplimit": c.stoplimit}))
+                                    {"type": c.type, "price": c.price, "sl": c.sl,
+                                     "tp": c.tp, "stoplimit": c.stoplimit}))
         elif ticket in curr.positions:
             # Hedging: position ticket == the order ticket that opened it.
             pos = curr.positions[ticket]

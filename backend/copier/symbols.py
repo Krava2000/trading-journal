@@ -14,20 +14,20 @@ logger = logging.getLogger(__name__)
 _TRADE_MODE_DISABLED = 0  # mt5.SYMBOL_TRADE_MODE_DISABLED
 
 
-def resolve_symbol_flag(db, mt5, node_id: int, parent_symbol: str) -> tuple[str, bool] | None:
-    """(local_symbol, normalize_price) for this edge, or None when unmapped.
-    normalize_price is True only via an explicit map row — exact-name and
-    auto-suffix resolutions default to False (the admin flags an edge by
-    creating/editing its row, identity rows included)."""
+def resolve_symbol_flag(db, mt5, node_id: int, parent_symbol: str) -> tuple[str, bool, float] | None:
+    """(local_symbol, normalize_price, entry_offset) for this edge, or None
+    when unmapped. Flags/offset are carried only by an explicit map row —
+    exact-name and auto-suffix resolutions default to (False, 0.0) (the admin
+    flags an edge by creating/editing its row, identity rows included)."""
     row = (db.query(CopierSymbolMap)
              .filter_by(node_id=node_id, parent_symbol=parent_symbol)
              .first())
     if row:
-        return row.local_symbol, bool(row.normalize_price)
+        return row.local_symbol, bool(row.normalize_price), float(row.entry_offset or 0.0)
 
     info = mt5.symbol_info(parent_symbol)
     if info is not None and info.trade_mode != _TRADE_MODE_DISABLED:
-        return parent_symbol, False
+        return parent_symbol, False, 0.0
 
     candidates = [s for s in (mt5.symbols_get(f"{parent_symbol}*") or ())
                   if s.trade_mode != _TRADE_MODE_DISABLED]
@@ -41,7 +41,7 @@ def resolve_symbol_flag(db, mt5, node_id: int, parent_symbol: str) -> tuple[str,
                            local_symbol=resolved, source="auto"))
     db.commit()
     logger.info("symbol auto-mapped node=%s %s -> %s", node_id, parent_symbol, resolved)
-    return resolved, False
+    return resolved, False, 0.0
 
 
 def resolve_symbol(db, mt5, node_id: int, parent_symbol: str) -> str | None:

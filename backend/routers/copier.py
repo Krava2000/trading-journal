@@ -202,7 +202,8 @@ def list_symbol_map(admin: User = Depends(require_admin), db: Session = Depends(
     rows = db.query(CopierSymbolMap).order_by(CopierSymbolMap.node_id).all()
     return [{"id": r.id, "node_id": r.node_id, "parent_symbol": r.parent_symbol,
              "local_symbol": r.local_symbol, "source": r.source,
-             "normalize_price": r.normalize_price} for r in rows]
+             "normalize_price": r.normalize_price,
+             "entry_offset": r.entry_offset} for r in rows]
 
 
 @router.post("/symbol-map")
@@ -216,6 +217,7 @@ def upsert_symbol_map(data: CopierSymbolMapIn, admin: User = Depends(require_adm
     if row:
         row.local_symbol, row.source = data.local_symbol, "manual"
         row.normalize_price = data.normalize_price
+        row.entry_offset = data.entry_offset
     else:
         db.add(CopierSymbolMap(**data.model_dump(), source="manual"))
     db.commit()
