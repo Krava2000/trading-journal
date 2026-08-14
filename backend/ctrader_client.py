@@ -45,6 +45,7 @@ def _lazy_imports() -> dict:
     from ctrader_open_api import Client, EndPoints, Protobuf, TcpProtocol
     from ctrader_open_api.messages import OpenApiMessages_pb2 as pb
     from ctrader_open_api.messages import OpenApiCommonMessages_pb2 as pb_common
+    from twisted.application.internet import ClientService
     from twisted.internet import reactor, threads
 
     _TWISTED_LAZY = {
@@ -56,6 +57,7 @@ def _lazy_imports() -> dict:
         "pb_common": pb_common,
         "reactor": reactor,
         "threads": threads,
+        "ClientService": ClientService,
     }
     return _TWISTED_LAZY
 
@@ -176,6 +178,8 @@ class CTraderClient:
 
     # Context-manager plumbing ────────────────────────────────────────────────
 
+    _CONNECT_TIMEOUT = 20.0
+
     def __enter__(self) -> "CTraderClient":
         _ensure_reactor_running()
         lazy = _lazy_imports()
@@ -192,21 +196,49 @@ class CTraderClient:
 
         # startService kicks off the TCP+TLS handshake on the reactor thread
         lazy["reactor"].callFromThread(self._client.startService)
-        if not self._connected_evt.wait(timeout=20):
-            raise CTraderError("Timed out connecting to cTrader Open API")
-
-        self._app_auth()
-        self._account_auth()
+        try:
+            if not self._connected_evt.wait(timeout=self._CONNECT_TIMEOUT):
+                raise CTraderError("Timed out connecting to cTrader Open API")
+            self._app_auth()
+            self._account_auth()
+        except BaseException:
+            # ``with`` never calls __exit__ when __enter__ raises — tear down
+            # here or the started service reconnects forever (see _shutdown).
+            self._shutdown()
+            raise
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self._shutdown()
+
+    def _shutdown(self) -> None:
+        """Force-stop the underlying service. Idempotent.
+
+        Spotware's ``Client.stopService`` override silently no-ops while the
+        connection is momentarily down (``if self.running and self.isConnected``),
+        but a started ClientService keeps auto-reconnecting until stopped — so
+        relying on the override leaks a zombie connection that reconnects
+        forever. Worse, ``TcpProtocol._send_queue`` is class-level state shared
+        by every connection in the process, so zombies steal outbound messages
+        from live clients and every later sync times out, leaking one more
+        zombie per cycle. Call the twisted ``ClientService`` base directly: it
+        closes a live connection AND cancels the retry loop unconditionally.
+        """
+        client, self._client = self._client, None
+        if client is None:
+            return
         lazy = _lazy_imports()
-        if self._client is not None:
+
+        def _stop() -> None:
             try:
-                lazy["reactor"].callFromThread(self._client.stopService)
+                lazy["ClientService"].stopService(client)
             except Exception:
-                logger.debug("stopService failed during __exit__", exc_info=True)
-        self._client = None
+                logger.debug("cTrader stopService failed", exc_info=True)
+
+        try:
+            lazy["reactor"].callFromThread(_stop)
+        except Exception:
+            logger.debug("cTrader teardown dispatch failed", exc_info=True)
 
     # Reactor callbacks ───────────────────────────────────────────────────────
 
