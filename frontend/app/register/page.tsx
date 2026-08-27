@@ -104,7 +104,7 @@ function RegisterPageInner() {
 
   if (registered) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center p-4">
         <Card className="w-full max-w-sm">
           <CardHeader className="text-center">
             <Link href="/" className="flex items-center justify-center gap-2 mb-4">
@@ -131,7 +131,7 @@ function RegisterPageInner() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center">
+    <div className="min-h-screen flex items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <Link href="/" className="flex items-center justify-center gap-2 mb-4">

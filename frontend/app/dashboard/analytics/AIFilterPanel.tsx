@@ -131,15 +131,15 @@ export function AIFilterPanel({
 
       {filter.filterMode === "filtered" && (
         <div className="flex flex-wrap gap-2 items-end">
-          <div className="flex-1 min-w-[120px]">
+          <div className="flex-none w-full sm:flex-1 sm:w-auto sm:min-w-[120px]">
             <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateFrom")}</label>
             <Input type="date" value={filter.dateFrom} onChange={(e) => filter.setDateFrom(e.target.value)} className="text-sm h-9" />
           </div>
-          <div className="flex-1 min-w-[120px]">
+          <div className="flex-none w-full sm:flex-1 sm:w-auto sm:min-w-[120px]">
             <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiDateTo")}</label>
             <Input type="date" value={filter.dateTo} onChange={(e) => filter.setDateTo(e.target.value)} className="text-sm h-9" />
           </div>
-          <div className="flex-1 min-w-[140px]" ref={btnRef}>
+          <div className="flex-none w-full sm:flex-1 sm:w-auto sm:min-w-[140px]" ref={btnRef}>
             <label className="text-xs text-muted-foreground mb-1 block">{t("analytics.aiSymbol")}</label>
             <button
               onClick={toggleDropdown}

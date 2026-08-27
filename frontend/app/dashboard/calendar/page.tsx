@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { useT } from "@/lib/useT";
 import { useCurrency } from "@/lib/useCurrency";
 import { chartDateFormatters } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 // ── Chart size persistence ────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ function ResizableCard({
   children: React.ReactNode;
 }) {
   const t = useT();
+  const isMobile = useIsMobile();
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -153,12 +155,12 @@ function ResizableCard({
   return (
     <Card
       ref={containerRef}
-      className="relative"
+      className="relative max-md:w-full max-w-full"
       style={{
-        width: size.width ? size.width : undefined,
-        flexShrink: size.width ? 0 : undefined,
-        flex: size.width ? "none" : "1 1 0%",
-        minWidth: 220,
+        width: !isMobile && size.width ? size.width : undefined,
+        flexShrink: !isMobile && size.width ? 0 : undefined,
+        flex: !isMobile && size.width ? "none" : "1 1 0%",
+        minWidth: isMobile ? 0 : 220,
       }}
     >
       {children}
@@ -170,7 +172,7 @@ function ResizableCard({
           size="icon-xs"
           onClick={() => onReset(id)}
           title={t("calendar.resetSize")}
-          className="absolute top-2 right-8 text-muted-foreground hover:text-foreground z-10"
+          className="hidden md:inline-flex absolute top-2 right-8 text-muted-foreground hover:text-foreground z-10"
         >
           <RotateCcw size={11} />
         </Button>
@@ -180,7 +182,7 @@ function ResizableCard({
       <div
         onMouseDown={onMouseDown}
         title={t("calendar.resizeHandle")}
-        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 text-muted-foreground hover:text-foreground transition-colors rounded-br-xl select-none"
+        className="absolute bottom-0 right-0 w-5 h-5 cursor-se-resize hidden md:flex items-end justify-end p-1 text-muted-foreground hover:text-foreground transition-colors rounded-br-xl select-none"
       >
         <GripHorizontal size={12} style={{ transform: "rotate(45deg)" }} />
       </div>
@@ -369,9 +371,9 @@ export default function CalendarPage() {
   }
 
   return (
-    <div className="p-5 space-y-4">
+    <div className="p-3 sm:p-5 space-y-4">
       {/* Top row — flex so cards can have independent widths */}
-      <div className="flex gap-4 items-start flex-wrap">
+      <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-start md:flex-wrap">
         <ChartCard id="daily" title="Net daily P&L" hasData={dailyPnl.length > 0}
           renderChart={(h) => renderDailyPnl(h)}
           renderExpanded={() => renderDailyPnl(400)}
@@ -414,7 +416,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Bottom row */}
-      <div className="flex gap-4 items-start">
+      <div className="flex flex-col lg:flex-row gap-4 items-stretch lg:items-start">
         <div className="flex-1 min-w-0">
           <TradeCalendar
             trades={trades}
@@ -425,7 +427,7 @@ export default function CalendarPage() {
           />
         </div>
 
-        <div className="space-y-4" style={{ flexShrink: 0 }}>
+        <div className="space-y-4 w-full lg:w-auto" style={{ flexShrink: 0 }}>
           <ChartCard id="drawdown" title="Drawdown" hasData={drawdownData.length > 0}
             renderChart={(h) => renderDrawdown(h)}
             renderExpanded={() => renderDrawdown(400)}

@@ -11,6 +11,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import UnderlineExt from "@tiptap/extension-underline";
 import ResizableImage from "@/components/ResizableImage";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import api from "@/lib/api";
 import { useAuthStore, isDemoUser } from "@/store/auth";
 import { Trade, Account, DailyNote } from "@/lib/types";
@@ -42,25 +43,25 @@ const MOOD_KEYS = [
 function Toolbar({ editor, onImageUpload, showImageBtn = true }: { editor: Editor | null; onImageUpload: () => void; showImageBtn?: boolean }) {
   if (!editor) return null;
   const btn = (active: boolean) =>
-    `p-1.5 rounded transition-colors ${active ? "bg-blue-600 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
+    `p-2 rounded transition-colors shrink-0 ${active ? "bg-blue-600 text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`;
 
   return (
-    <div className="flex items-center gap-0.5 flex-wrap border-b border-border pb-2 mb-2">
-      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btn(editor.isActive("heading", { level: 1 }))}><Heading1 size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btn(editor.isActive("heading", { level: 2 }))}><Heading2 size={14} /></button>
-      <Separator orientation="vertical" className="h-4 mx-0.5" />
-      <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} className={btn(editor.isActive("bold"))}><Bold size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} className={btn(editor.isActive("italic"))}><Italic size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} className={btn(editor.isActive("underline"))}><UnderlineIcon size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} className={btn(editor.isActive("strike"))}><Strikethrough size={14} /></button>
-      <Separator orientation="vertical" className="h-4 mx-0.5" />
-      <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={14} /></button>
-      <Separator orientation="vertical" className="h-4 mx-0.5" />
-      {showImageBtn && <button type="button" onClick={onImageUpload} className={btn(false)} title="Insert photo"><ImageIcon size={14} /></button>}
-      <Separator orientation="vertical" className="h-4 mx-0.5" />
-      <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={14} /></button>
-      <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={14} /></button>
+    <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar border-b border-border pb-2 mb-2 shrink-0">
+      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()} className={btn(editor.isActive("heading", { level: 1 }))}><Heading1 size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} className={btn(editor.isActive("heading", { level: 2 }))}><Heading2 size={16} /></button>
+      <Separator orientation="vertical" className="h-4 mx-0.5 shrink-0" />
+      <button type="button" onClick={() => editor.chain().focus().toggleBold().run()} className={btn(editor.isActive("bold"))}><Bold size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleItalic().run()} className={btn(editor.isActive("italic"))}><Italic size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleUnderline().run()} className={btn(editor.isActive("underline"))}><UnderlineIcon size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleStrike().run()} className={btn(editor.isActive("strike"))}><Strikethrough size={16} /></button>
+      <Separator orientation="vertical" className="h-4 mx-0.5 shrink-0" />
+      <button type="button" onClick={() => editor.chain().focus().toggleBulletList().run()} className={btn(editor.isActive("bulletList"))}><List size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().toggleOrderedList().run()} className={btn(editor.isActive("orderedList"))}><ListOrdered size={16} /></button>
+      <Separator orientation="vertical" className="h-4 mx-0.5 shrink-0" />
+      {showImageBtn && <button type="button" onClick={onImageUpload} className={btn(false)} title="Insert photo"><ImageIcon size={16} /></button>}
+      <Separator orientation="vertical" className="h-4 mx-0.5 shrink-0" />
+      <button type="button" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} className={`${btn(false)} disabled:opacity-30`}><Undo size={16} /></button>
+      <button type="button" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} className={`${btn(false)} disabled:opacity-30`}><Redo size={16} /></button>
     </div>
   );
 }
@@ -724,6 +725,7 @@ export default function JournalPage() {
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
   const isDemo = isDemoUser(user);
+  const isMobile = useIsMobile();
   // Lazy state: Date.now() may not run in the render body (purity rule), and
   // pinning "2 days ago" at mount also stops it drifting across midnight.
   const [demoDate] = useState(() => {
@@ -791,9 +793,13 @@ export default function JournalPage() {
 
   const days = eachDayOfInterval({ start: startOfMonth(currentMonth), end: endOfMonth(currentMonth) });
   const firstDayOfWeek = (getDay(days[0]) + 6) % 7;
+  // Split compare view is desktop-only — a mobile viewport doesn't have room
+  // for two panes side by side. secondDate itself is left alone so resizing
+  // back up to desktop restores the pane.
+  const splitActive = secondDate !== null && !isMobile;
 
   return (
-    <div className="p-3 sm:p-6 flex flex-col md:flex-row gap-4 md:gap-6 h-[calc(100dvh-56px)] md:h-[calc(100vh-0px)] overflow-y-auto md:overflow-hidden">
+    <div className="p-3 sm:p-6 flex flex-col md:flex-row gap-4 md:gap-6 h-[calc(100dvh-var(--app-top)-var(--app-bottom))] md:h-[calc(100vh-0px)] overflow-y-auto md:overflow-hidden">
       {/* Left: calendar */}
       <div className="w-full md:w-72 flex-shrink-0 flex flex-col gap-3 md:gap-4 md:overflow-y-auto">
         <Card size="sm" className="p-0">
@@ -822,7 +828,7 @@ export default function JournalPage() {
                 const dateStr = format(day, "yyyy-MM-dd");
                 const note = notesByDate[dateStr];
                 const isSelected = dateStr === selectedDate;
-                const isSecond = dateStr === secondDate;
+                const isSecond = splitActive && dateStr === secondDate;
                 const isToday = dateStr === format(new Date(), "yyyy-MM-dd");
                 const hasNote = !!note?.content && note.content !== "<p></p>";
                 const hasMood = note?.mood != null;
@@ -930,7 +936,7 @@ export default function JournalPage() {
 
         {/* Trades for selected days */}
         <div className="contents">
-        {[...new Set([selectedDate, secondDate].filter(Boolean))].map((d) => {
+        {[...new Set([selectedDate, splitActive ? secondDate : null].filter(Boolean))].map((d) => {
           const dt = allTrades.filter((t) => {
             const td = t.open_time.slice(0, 10);
             const cd = t.close_time?.slice(0, 10);
@@ -975,7 +981,7 @@ export default function JournalPage() {
 
       {/* Right: editor(s) */}
       <div ref={containerRef} className="flex-1 flex gap-0 overflow-hidden min-h-[600px] md:min-h-0">
-        <div style={{ width: secondDate ? `${splitRatio}%` : "100%" }} className="flex min-w-0">
+        <div style={{ width: splitActive ? `${splitRatio}%` : "100%" }} className="flex min-w-0">
           <DayEditor
             key={selectedDate}
             date={selectedDate}
@@ -985,7 +991,7 @@ export default function JournalPage() {
             showClose={false}
           />
         </div>
-        {secondDate && (
+        {splitActive && (
           <>
             <div className="flex-shrink-0 flex items-center px-1">
               <ResizeDivider onResize={handleSplitResize} />

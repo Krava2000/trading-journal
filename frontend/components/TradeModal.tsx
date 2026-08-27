@@ -509,7 +509,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
       )}
 
       <Dialog open={!showReplay && !showShare} onOpenChange={(open) => { if (!open && !showReplay && !showShare) onClose(); }}>
-        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true}>
+        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-4xl max-h-[90vh] flex flex-col overflow-hidden" showCloseButton={true} fullScreenOnMobile>
           <DialogHeader>
             <DialogTitle>{trade ? t("modal.editTrade") : t("modal.newTrade")}</DialogTitle>
           </DialogHeader>
@@ -522,7 +522,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
               <div className="px-4 py-2.5">
                 <span className="font-medium text-muted-foreground uppercase tracking-wide text-xs">{t("modal.tradeData")}</span>
               </div>
-            <div className="grid grid-cols-4 gap-2 px-4 pb-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-4 pb-4">
               {/* Счёт + Символ + Направление в одну строку */}
               <div className="col-span-2">
                 <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.accountLabel")}</Label>
@@ -617,7 +617,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
                 const acctTz = accounts.find((a) => a.id === Number(form.account_id))?.timezone;
                 if (!acctTz) return null;
                 return (
-                  <div className="col-span-4 text-[10px] text-muted-foreground -mt-1">
+                  <div className="col-span-2 sm:col-span-4 text-[10px] text-muted-foreground -mt-1">
                     {t("modal.timeTzHint", { tz: acctTz })}
                   </div>
                 );
@@ -626,9 +626,9 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
             </div>
 
             {/* ── Main fields ──────────────────────────────────────────────── */}
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
               {/* Конфлюэнсы */}
-              <div className="col-span-4">
+              <div className="sm:col-span-4">
                 <Label className="text-xs text-muted-foreground mb-1">{t("modal.confluences")}</Label>
                 <div className="relative" ref={confDropdownRef}>
                   <Button

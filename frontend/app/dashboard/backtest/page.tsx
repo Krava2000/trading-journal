@@ -217,7 +217,7 @@ function BacktestInner() {
   return (
     <div className="space-y-4 pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <Label className="text-sm text-muted-foreground">
             {t("backtest.account")}
           </Label>
@@ -225,7 +225,7 @@ function BacktestInner() {
             value={String(activeAccount.id)}
             onValueChange={(v) => setAccountId(Number(v))}
           >
-            <SelectTrigger className="w-56">
+            <SelectTrigger className="w-full sm:w-56">
               <SelectValue>
                 {(v) => backtestAccounts.find((a) => String(a.id) === v)?.name ?? ""}
               </SelectValue>

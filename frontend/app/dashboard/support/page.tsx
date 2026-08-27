@@ -102,7 +102,7 @@ export default function SupportPage() {
         <div className="text-center py-12 text-muted-foreground">Loading...</div>
       ) : tickets.length === 0 && !showForm ? (
         <Card>
-          <CardContent className="p-12 text-center">
+          <CardContent className="p-6 sm:p-12 text-center">
             <HelpCircle size={40} className="mx-auto mb-3 text-muted-foreground/40" />
             <p className="font-medium">{t("ticket.noTickets")}</p>
             <p className="text-sm text-muted-foreground mt-1">{t("ticket.noTicketsDesc")}</p>

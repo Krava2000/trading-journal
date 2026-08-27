@@ -131,7 +131,7 @@ export function CreateAccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("backtest.newAccount")}</DialogTitle>
         </DialogHeader>
@@ -207,7 +207,7 @@ function InstrumentPicker({
       autoHighlight
       disabled={disabled}
     >
-      <ComboboxTrigger className="w-40" disabled={disabled}>
+      <ComboboxTrigger className="w-full sm:w-40" disabled={disabled}>
         <ComboboxValue />
       </ComboboxTrigger>
       <ComboboxPortal>
@@ -279,12 +279,18 @@ export function SetupRow({
 }) {
   const t = useT();
   return (
-    <Card className="p-3 flex-row flex-wrap items-end gap-3">
+    <Card className="p-3 flex-col sm:flex-row items-stretch sm:items-end sm:flex-wrap gap-3">
       {/* Each control's label owns the gap via `mb-1`, NOT the wrapper via
           `space-y-1`: base-ui Select/Combobox render a hidden trailing <input>,
           which makes the trigger a `:not(:last-child)` so `space-y-*` adds a
           phantom 4px margin-bottom to it — pushing it out of alignment with the
-          native <input type="date"> fields (which have no trailing sibling). */}
+          native <input type="date"> fields (which have no trailing sibling).
+          Mobile: column stack with `items-stretch` so each field (and the
+          action buttons) becomes a full-width row — required for the
+          `w-full sm:w-*` controls below to actually resolve to a real width;
+          a row-direction flex-wrap parent leaves their wrapper `<div>`
+          shrink-to-fit, which collapses a `width:100%` descendant back to
+          its intrinsic content size instead of filling the row. */}
       <div>
         <Label className="text-xs mb-1">{t("backtest.instrument")}</Label>
         <InstrumentPicker
@@ -300,7 +306,7 @@ export function SetupRow({
           type="date"
           value={periodStart}
           onChange={(e) => onChangePeriodStart(e.target.value)}
-          className="w-44"
+          className="w-full sm:w-44"
           disabled={readOnly}
         />
       </div>
@@ -310,7 +316,7 @@ export function SetupRow({
           type="date"
           value={periodEnd}
           onChange={(e) => onChangePeriodEnd(e.target.value)}
-          className="w-44"
+          className="w-full sm:w-44"
           disabled={readOnly}
         />
       </div>
@@ -319,7 +325,7 @@ export function SetupRow({
       <div>
         <Label className="text-xs mb-1">{t("backtest.timezone")}</Label>
         <Select value={displayTz} onValueChange={(v) => v && onChangeDisplayTz(v)}>
-          <SelectTrigger className="w-64">
+          <SelectTrigger className="w-full sm:w-64">
             <SelectValue>
               {(v) => TZ_PRESETS.find((z) => z.v === v)?.label ?? v}
             </SelectValue>
@@ -584,7 +590,7 @@ export function OrderForm({
           </Button>
         </div>
       </div>
-      <div className={`grid ${orderType === "limit" ? "grid-cols-4" : "grid-cols-3"} gap-2`}>
+      <div className={`grid ${orderType === "limit" ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3"} gap-2`}>
         <div className="space-y-1">
           <Label className="text-xs">{t("backtest.lots")}</Label>
           <Input type="number" step="0.01" min="0.01" value={lots} onChange={(e) => setLots(e.target.value)} />

@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useIsMobile } from "@/hooks/useIsMobile";
 import {
   FibIcon,
   HorizontalLineIcon,
@@ -248,6 +249,7 @@ export default function BacktestChart({
   displayTz,
 }: BacktestChartProps) {
   const t = useT();
+  const isMobile = useIsMobile();
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Parent of both the chart container AND the SVG overlay. We attach the
   // drawing click listener here so it catches clicks on either child —
@@ -1455,7 +1457,7 @@ export default function BacktestChart({
     : [];
 
   return (
-    <Card className="p-2 relative" style={{ height: chartHeight }}>
+    <Card className="p-2 relative" style={{ height: isMobile ? Math.min(chartHeight, 340) : chartHeight }}>
       <div className="flex h-full gap-1">
         {/* Entire drawing toolbar is hidden for demo viewers — no need for
             granular per-section flags since the whole component disappears.
@@ -1739,7 +1741,7 @@ export default function BacktestChart({
       </div>
       <div
         onMouseDown={onResizeStart}
-        className="absolute left-0 right-0 bottom-0 h-2 cursor-ns-resize group flex items-center justify-center"
+        className="hidden md:flex absolute left-0 right-0 bottom-0 h-2 cursor-ns-resize group items-center justify-center"
         title={t("backtest.resizeHandle")}
       >
         <div className="h-1 w-12 rounded-full bg-muted-foreground/30 group-hover:bg-muted-foreground/70 transition-colors" />
@@ -2003,7 +2005,12 @@ function DrawingToolbar({
     { id: "text", icon: Type, label: t("backtest.draw.text") },
   ];
   return (
-    <div className="flex flex-col gap-1 py-1 px-1 border-r border-border bg-card/50 rounded-md">
+    // Drawing tools are mouse-only this pass (39 mouse handlers across this
+    // file + _drawing_ui.tsx — converting them to pointer events is a
+    // follow-up). Hiding the toolbar below `md` avoids advertising buttons
+    // that can't actually draw on touch; everything else on this page works
+    // on mobile.
+    <div className="hidden md:flex flex-col gap-1 py-1 px-1 border-r border-border bg-card/50 rounded-md">
       {tools.map(({ id, icon: Icon, label }) => (
         <Button
           key={id}

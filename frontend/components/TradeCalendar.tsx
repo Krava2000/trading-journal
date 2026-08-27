@@ -381,7 +381,28 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
           </DialogHeader>
 
           <div className="overflow-y-auto flex-1">
-            <table className="w-full text-sm">
+            <div className="md:hidden space-y-2">
+              {selectedDay?.trades.map((t) => (
+                <button key={t.id} type="button" onClick={() => setEditTrade(t)}
+                  className="w-full text-left border border-border rounded-lg p-3 active:bg-muted/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm flex items-center gap-2">
+                      {t.symbol}
+                      <Badge variant={t.direction === "buy" ? "default" : "destructive"} className="text-[10px]">
+                        {t.direction.toUpperCase()}
+                      </Badge>
+                    </span>
+                    <span className={`font-semibold text-sm ${
+                      t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"
+                    }`}>{t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1">
+                    {fmtPrice(t.entry_price)} → {fmtPrice(t.exit_price)} · {fmtQty(t.lots)}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <table className="w-full text-sm hidden md:table">
               <thead className="sticky top-0 bg-popover">
                 <tr className="border-b border-border text-xs text-muted-foreground uppercase">
                   <th className="text-left px-4 py-2">{t("cancelled.symbol")}</th>
@@ -446,7 +467,28 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
           </DialogHeader>
 
           <div className="overflow-y-auto flex-1">
-            <table className="w-full text-sm">
+            <div className="md:hidden space-y-2">
+              {selectedWeek?.trades.map((t) => (
+                <button key={t.id} type="button" onClick={() => setEditTrade(t)}
+                  className="w-full text-left border border-border rounded-lg p-3 active:bg-muted/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm flex items-center gap-2">
+                      {t.symbol}
+                      <Badge variant={t.direction === "buy" ? "default" : "destructive"} className="text-[10px]">
+                        {t.direction.toUpperCase()}
+                      </Badge>
+                    </span>
+                    <span className={`font-semibold text-sm ${
+                      t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-500" : "text-red-500"
+                    }`}>{t.net_pnl != null ? fmtAbs(t.net_pnl, t.currency) : "—"}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-1">
+                    {fmtTradeTime(t, "dd.MM", t.close_time ? "close" : "open")} · {fmtPrice(t.entry_price)} → {fmtPrice(t.exit_price)} · {fmtQty(t.lots)}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <table className="w-full text-sm hidden md:table">
               <thead className="sticky top-0 bg-popover">
                 <tr className="border-b border-border text-xs text-muted-foreground uppercase">
                   <th className="text-left px-4 py-2">{t("trades.date")}</th>

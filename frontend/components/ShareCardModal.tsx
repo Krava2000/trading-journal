@@ -19,21 +19,32 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-const PREVIEW_W = 360; // card is 1080 → scale 1/3 for the preview
-
 export default function ShareCardModal({ trade, open, onClose }: { trade: Trade; open: boolean; onClose: () => void }) {
   const t = useT();
   const lang = useLangStore((s) => s.lang);
   const { format } = useCurrency();
   const cardRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const [show, setShow] = useState<ShareShow>(() => loadSharePrefs());
   const [showSettings, setShowSettings] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Card renders at a fixed 1080px; the preview scales it down to fit its
+  // container, capped at 360 (the original fixed preview size) so desktop
+  // is unchanged — only narrow dialogs (mobile: DialogContent goes
+  // max-sm:w-screen) shrink it further to avoid overflow.
+  const [previewW, setPreviewW] = useState(360);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => { saveSharePrefs(show); }, [show]);
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  useEffect(() => {
+    const el = previewRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setPreviewW(Math.min(360, el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!showSettings) return;
@@ -111,7 +122,7 @@ export default function ShareCardModal({ trade, open, onClose }: { trade: Trade;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-[460px]" showCloseButton={true}>
+      <DialogContent className="sm:max-w-[460px]" showCloseButton={true}>
         <DialogHeader>
           <div className="flex items-center justify-between pr-8">
             <DialogTitle>{t("share.title")}</DialogTitle>
@@ -135,9 +146,9 @@ export default function ShareCardModal({ trade, open, onClose }: { trade: Trade;
           </div>
         </DialogHeader>
 
-        <div className="flex justify-center py-2">
-          <div style={{ width: PREVIEW_W, height: PREVIEW_W, overflow: "hidden" }}>
-            <div style={{ transform: `scale(${PREVIEW_W / 1080})`, transformOrigin: "top left" }}>
+        <div ref={previewRef} className="w-full flex justify-center py-2">
+          <div style={{ width: previewW, height: previewW, overflow: "hidden" }}>
+            <div style={{ transform: `scale(${previewW / 1080})`, transformOrigin: "top left" }}>
               <TradeShareCard ref={cardRef} {...cardProps} />
             </div>
           </div>

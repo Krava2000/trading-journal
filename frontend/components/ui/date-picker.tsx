@@ -36,8 +36,15 @@ function DatePicker({
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect()
       const calWidth = 288 // approximate calendar width
+      const calHeight = 340 // approximate calendar height
       const left = Math.min(rect.left, window.innerWidth - calWidth - 8)
-      setPos({ top: rect.bottom + 4, left: Math.max(8, left) })
+      // Open below by default; flip above when there is no room below
+      // (bottom half of a phone screen), and clamp to the viewport top.
+      let top = rect.bottom + 4
+      if (top + calHeight > window.innerHeight - 8) {
+        top = Math.max(8, rect.top - calHeight - 4)
+      }
+      setPos({ top, left: Math.max(8, left) })
     }
     setOpen(true)
   }

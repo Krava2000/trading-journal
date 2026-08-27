@@ -22,9 +22,10 @@ function ImageNodeView({ node, updateAttributes, deleteNode, selected }: NodeVie
   const startX = useRef(0);
   const startW = useRef(0);
 
-  const onMouseDown = useCallback((e: React.MouseEvent) => {
+  const onPointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     setResizing(true);
     startX.current = e.clientX;
     startW.current = containerRef.current?.offsetWidth ?? (parseInt(width) || 400);
@@ -32,17 +33,17 @@ function ImageNodeView({ node, updateAttributes, deleteNode, selected }: NodeVie
 
   useEffect(() => {
     if (!resizing) return;
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
       const diff = e.clientX - startX.current;
       const newW = Math.max(100, startW.current + diff);
       updateAttributes({ width: `${newW}px` });
     };
     const onUp = () => setResizing(false);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
     };
   }, [resizing, updateAttributes]);
 
@@ -71,7 +72,7 @@ function ImageNodeView({ node, updateAttributes, deleteNode, selected }: NodeVie
 
         {/* Resize handle — bottom right */}
         <div
-          onMouseDown={onMouseDown}
+          onPointerDown={onPointerDown}
           className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize bg-blue-500 rounded-tl-md opacity-0 group-hover:opacity-80 transition-opacity"
           style={{ touchAction: "none" }}
         />

@@ -4,6 +4,7 @@ export const translations: Record<Lang, Record<string, string>> = {
   ru: {
     // Nav
     "nav.overview": "Обзор",
+    "nav.more": "Ещё",
     "nav.trades": "Сделки",
     "nav.calendar": "Календарь",
     "nav.analytics": "Аналитика",
@@ -19,6 +20,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.featureRequest": "Запрос функции",
     "nav.settings": "Настройки",
     "nav.economicCalendar": "Календарь событий",
+    "nav.bottomNav": "Навигация",
     // Share card
     "share.button": "Поделиться",
     "share.title": "Поделиться сделкой",
@@ -199,6 +201,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.allInstruments": "Все инструменты",
     "trades.allAccounts": "Все счета",
     "trades.cancelled": "Отменённые",
+    "trades.filters": "Фильтры",
     "filters.allAccounts": "Все счета (без бэктеста)",
     "filters.accountsReal": "Реальные",
     "filters.accountsBacktest": "Бэк-тест",
@@ -776,6 +779,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trading.defaultVol": "Объём по умолчанию",
     "trading.riskInUsd": "Риск в $",
     "trading.save": "Сохранить",
+    "trading.ticket": "Тикет",
     "trading.openPositions": "Открытые позиции",
     "trading.pendingOrders": "Отложенные",
     "trading.refresh": "Обновить",
@@ -1905,6 +1909,7 @@ export const translations: Record<Lang, Record<string, string>> = {
   en: {
     // Nav
     "nav.overview": "Overview",
+    "nav.more": "More",
     "nav.trades": "Trades",
     "nav.calendar": "Calendar",
     "nav.analytics": "Analytics",
@@ -1920,6 +1925,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "nav.featureRequest": "Feature Request",
     "nav.settings": "Settings",
     "nav.economicCalendar": "Economic Calendar",
+    "nav.bottomNav": "Navigation",
     // Share card
     "share.button": "Share",
     "share.title": "Share trade",
@@ -2100,6 +2106,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trades.allInstruments": "All instruments",
     "trades.allAccounts": "All accounts",
     "trades.cancelled": "Cancelled",
+    "trades.filters": "Filters",
     "filters.allAccounts": "All accounts (no backtest)",
     "filters.accountsReal": "Real",
     "filters.accountsBacktest": "Backtest",
@@ -2678,6 +2685,7 @@ export const translations: Record<Lang, Record<string, string>> = {
     "trading.defaultVol": "Default volume",
     "trading.riskInUsd": "Risk in $",
     "trading.save": "Save",
+    "trading.ticket": "Ticket",
     "trading.openPositions": "Open positions",
     "trading.pendingOrders": "Pending",
     "trading.refresh": "Refresh",

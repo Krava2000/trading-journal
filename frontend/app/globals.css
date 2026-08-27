@@ -122,44 +122,6 @@ select:not([multiple]) {
   background: transparent;
 }
 
-/* Horizontal scrollbar for tab strips — clearly visible track + thumb */
-.tabs-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.6) rgba(148, 163, 184, 0.12);
-}
-.tabs-scrollbar::-webkit-scrollbar {
-  height: 6px;
-}
-.tabs-scrollbar::-webkit-scrollbar-track {
-  background: rgba(148, 163, 184, 0.12);
-  border-radius: 99px;
-}
-.tabs-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.6);
-  border-radius: 99px;
-  transition: background 150ms ease;
-}
-.tabs-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.8);
-}
-.tabs-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 1);
-}
-html.light .tabs-scrollbar {
-  scrollbar-color: rgba(71, 85, 105, 0.55) rgba(71, 85, 105, 0.12);
-}
-html.light .tabs-scrollbar::-webkit-scrollbar-track {
-  background: rgba(71, 85, 105, 0.12);
-}
-html.light .tabs-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(71, 85, 105, 0.55);
-}
-html.light .tabs-scrollbar:hover::-webkit-scrollbar-thumb {
-  background: rgba(71, 85, 105, 0.75);
-}
-html.light .tabs-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.95);
-}
 /* ─── TipTap editor styles ───────────────────────────────────────────────── */
 .tiptap {
   outline: none;
@@ -252,6 +214,39 @@ html.light .tabs-scrollbar::-webkit-scrollbar-thumb:hover {
   }
   html {
     @apply font-sans;
+  }
+}
+
+/* ─── Mobile foundation ────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Kill the legacy tap delay / accidental double-tap zoom on controls. */
+  button, [role="button"], a, input, select, textarea, label {
+    touch-action: manipulation;
+  }
+}
+
+/* Mobile chrome heights for the dashboard shell. Pages inside the shell size
+   full-height layouts with calc(100dvh - var(--app-top) - var(--app-bottom))
+   instead of hardcoding the top-bar/bottom-nav pixel heights. 0 on md+. */
+.app-shell {
+  --app-top: 0px;
+  --app-bottom: 0px;
+}
+@media (max-width: 767px) {
+  .app-shell {
+    --app-top: 56px; /* mobile top bar */
+    --app-bottom: calc(56px + env(safe-area-inset-bottom)); /* bottom nav */
+  }
+}
+
+/* Hide the scrollbar but keep scrolling — horizontal tab/chip strips. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 

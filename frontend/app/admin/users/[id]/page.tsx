@@ -99,7 +99,7 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
       </div>
       <Card>
         <CardContent className="p-5 space-y-3">
-          <div className="grid grid-cols-2 gap-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
             <div><span className="text-muted-foreground">User ID:</span> <span className="font-medium">{user.id}</span></div>
             <div><span className="text-muted-foreground">Registered:</span> <span className="font-medium">{format(new Date(user.created_at), "dd.MM.yyyy HH:mm")}</span></div>
             <div><span className="text-muted-foreground">Accounts:</span> <span className="font-medium">{user.account_count}</span></div>
@@ -114,8 +114,8 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
             <div className="space-y-2">
               {user.accounts.map((acc: { id: number; name: string; account_type: string; is_backtest?: boolean; initial_balance: number; current_balance: number | null; trade_count: number }) => (
                 <div key={acc.id} className="flex items-center justify-between text-sm py-2 border-b border-border/50 last:border-0">
-                  <div>
-                    <span className="font-medium">{acc.name}</span>
+                  <div className="min-w-0">
+                    <span className="font-medium truncate inline-block max-w-full">{acc.name}</span>
                     {/* Backtest takes precedence — it's a workspace mode, not
                         a broker classification. is_backtest accounts always
                         carry an account_type (defaulted to "real"), but the
@@ -258,7 +258,7 @@ function PartnerSection({
     <Card>
       <CardContent className="p-5 space-y-4">
         <p className="text-sm font-semibold text-muted-foreground">Partner</p>
-        <div className="grid grid-cols-2 gap-4 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
             <span className="text-muted-foreground">Referral code:</span>
             <span className="ml-2 font-mono font-medium">{referralCode ?? "—"}</span>
@@ -267,7 +267,7 @@ function PartnerSection({
             <span className="text-muted-foreground">Referrals:</span>
             <span className="ml-2 font-medium">{referralsCount}</span>
           </div>
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <span className="text-muted-foreground">Total earned:</span>
             <span className="ml-2 font-medium">${totalEarned.toFixed(2)}</span>
           </div>

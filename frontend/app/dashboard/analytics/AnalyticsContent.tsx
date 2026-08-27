@@ -25,6 +25,7 @@ import { useCurrency } from "@/lib/useCurrency";
 import { useAIFilter, AIFilterPanel } from "./AIFilterPanel";
 import { PnLBadge } from "@/components/PnLBadge";
 import { useDateAccountFilter, parseAccountIdCsv } from "@/lib/useDateAccountFilter";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,7 @@ function ResizableChart({
   dragProps?: DragProps;
 }) {
   const t = useT();
+  const isMobile = useIsMobile();
   const storageKey = `chart-size-${id}`;
   const [height, setHeight] = useState(() => {
     if (typeof window === "undefined") return defaultHeight;
@@ -154,7 +156,7 @@ function ResizableChart({
     <Card
       ref={containerRef}
       className="relative select-none p-5 pb-3"
-      style={{ width, maxWidth: "100%", boxSizing: "border-box" }}
+      style={{ width: isMobile ? "100%" : width, maxWidth: "100%", boxSizing: "border-box" }}
       {...dragProps}
       onDragStart={(e) => {
         if (resizing.current) { e.preventDefault(); return; }
@@ -182,7 +184,7 @@ function ResizableChart({
       </div>
       {subtitle && <p className="text-xs text-muted-foreground mb-3">{subtitle}</p>}
       {!subtitle && <div className="mb-3" />}
-      {children(height)}
+      {children(isMobile ? Math.min(height, 260) : height)}
       {/* Corner resize handle */}
       <div
         onMouseDown={(e) => {
@@ -195,7 +197,7 @@ function ResizableChart({
           setWidth(currentW);
           e.preventDefault();
         }}
-        className="absolute bottom-0 right-0 w-6 h-6 cursor-se-resize flex items-end justify-end p-1 group"
+        className="hidden md:flex absolute bottom-0 right-0 w-6 h-6 cursor-se-resize items-end justify-end p-1 group"
         title={t("calendar.dragToResize")}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" className="text-muted-foreground group-hover:text-blue-400 transition-colors" fill="currentColor">
@@ -1202,9 +1204,11 @@ function AnalyticsPageContent() {
         {/* Filters */}
         <div className="flex items-center gap-2 flex-wrap justify-end">
           <SymbolMultiSelect allSymbols={allSymbols} selected={symbolFilter} onChange={setSymbolFilter} />
-          <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
-          <span className="text-muted-foreground">—</span>
-          <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
+          <div className="flex items-center gap-2">
+            <DatePicker value={fromDate} onChange={setFromDate} placeholder={t("trades.from")} className="w-[130px]" />
+            <span className="text-muted-foreground">—</span>
+            <DatePicker value={toDate} onChange={setToDate} placeholder={t("trades.to")} className="w-[130px]" />
+          </div>
           {(fromDate || toDate || symbolFilter.size > 0) && (
             <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setSymbolFilter(new Set()); }}>
               <X size={14} />
@@ -1232,7 +1236,7 @@ function AnalyticsPageContent() {
         <TabsContent value="overview">
           <div className="space-y-6 pt-4">
             <p className="text-sm text-muted-foreground mb-3">{t("analytics.intro.overview")}</p>
-            <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
               {[
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
                 { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
@@ -1250,7 +1254,7 @@ function AnalyticsPageContent() {
               ))}
             </div>
 
-            <div className="grid grid-cols-3 xl:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
               <Card className="text-center py-3">
                 <CardContent className="p-0">
                   <p className="text-xs text-muted-foreground mb-1">{t("analytics.winRateLong")}</p>

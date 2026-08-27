@@ -204,7 +204,7 @@ function NodeForm({ tree, editing, defaultParentId, onDone }: {
     });
 
   return (
-    <div className="grid grid-cols-2 gap-3 border rounded-lg p-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded-lg p-4">
       <Field label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
       <div className="space-y-1">
         <Label className="text-xs">Parent (empty = root / investor account)</Label>
@@ -237,8 +237,8 @@ function NodeForm({ tree, editing, defaultParentId, onDone }: {
                 onCheckedChange={(v) => setForm({ ...form, auto_close_orphans: v })} />
         <Label className="text-xs">Auto-close orphans on this node</Label>
       </div>
-      {error && <p className="col-span-2 text-sm text-destructive">{error}</p>}
-      <div className="col-span-2 flex gap-2">
+      {error && <p className="sm:col-span-2 text-sm text-destructive">{error}</p>}
+      <div className="sm:col-span-2 flex gap-2">
         <Button size="sm" onClick={save} disabled={busy}>{isEdit ? "Save" : "Add node"}</Button>
         <Button size="sm" variant="outline" onClick={onDone}>Cancel</Button>
       </div>
@@ -270,54 +270,58 @@ function PositionsPanel({ comp }: { comp: CopierStatusData["components"][number]
       ) : positions.length === 0 ? (
         <p className="text-muted-foreground">No open positions.</p>
       ) : (
-        <table className="w-full">
-          <thead className="text-left text-muted-foreground">
-            <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Dir</th><th>Lots</th>
-                <th>Open</th><th>Now</th><th>SL</th><th>TP</th><th className="text-right">P/L</th></tr>
-          </thead>
-          <tbody>
-            {positions.map((p) => (
-              <tr key={p.ticket} className="border-t">
-                <td className="py-1">{p.ticket}</td>
-                <td className="font-medium">{p.symbol}</td>
-                <td className={p.type === 0 ? "text-green-500" : "text-red-500"}>
-                  {POSITION_TYPE[p.type] ?? p.type}
-                </td>
-                <td>{fmtNum(p.volume, 2)}</td>
-                <td>{fmtNum(p.price_open, 5)}</td>
-                <td>{fmtNum(p.price_current, 5)}</td>
-                <td>{p.sl ? fmtNum(p.sl, 5) : "—"}</td>
-                <td>{p.tp ? fmtNum(p.tp, 5) : "—"}</td>
-                <td className={`text-right ${(p.profit ?? 0) < 0 ? "text-red-500" : "text-green-500"}`}>
-                  {fmtNum(p.profit, 2)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {pendings != null && pendings.length > 0 && (
-        <>
-          <p className="font-medium">Pending orders ({pendings.length})</p>
+        <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="text-left text-muted-foreground">
-              <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th>
-                  <th>Price</th><th>SL</th><th>TP</th></tr>
+              <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Dir</th><th>Lots</th>
+                  <th>Open</th><th>Now</th><th>SL</th><th>TP</th><th className="text-right">P/L</th></tr>
             </thead>
             <tbody>
-              {pendings.map((o) => (
-                <tr key={o.ticket} className="border-t">
-                  <td className="py-1">{o.ticket}</td>
-                  <td className="font-medium">{o.symbol}</td>
-                  <td>{PENDING_TYPE[o.type] ?? o.type}</td>
-                  <td>{fmtNum(o.volume, 2)}</td>
-                  <td>{fmtNum(o.price, 5)}</td>
-                  <td>{o.sl ? fmtNum(o.sl, 5) : "—"}</td>
-                  <td>{o.tp ? fmtNum(o.tp, 5) : "—"}</td>
+              {positions.map((p) => (
+                <tr key={p.ticket} className="border-t">
+                  <td className="py-1">{p.ticket}</td>
+                  <td className="font-medium">{p.symbol}</td>
+                  <td className={p.type === 0 ? "text-green-500" : "text-red-500"}>
+                    {POSITION_TYPE[p.type] ?? p.type}
+                  </td>
+                  <td>{fmtNum(p.volume, 2)}</td>
+                  <td>{fmtNum(p.price_open, 5)}</td>
+                  <td>{fmtNum(p.price_current, 5)}</td>
+                  <td>{p.sl ? fmtNum(p.sl, 5) : "—"}</td>
+                  <td>{p.tp ? fmtNum(p.tp, 5) : "—"}</td>
+                  <td className={`text-right ${(p.profit ?? 0) < 0 ? "text-red-500" : "text-green-500"}`}>
+                    {fmtNum(p.profit, 2)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {pendings != null && pendings.length > 0 && (
+        <>
+          <p className="font-medium">Pending orders ({pendings.length})</p>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="text-left text-muted-foreground">
+                <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th>
+                    <th>Price</th><th>SL</th><th>TP</th></tr>
+              </thead>
+              <tbody>
+                {pendings.map((o) => (
+                  <tr key={o.ticket} className="border-t">
+                    <td className="py-1">{o.ticket}</td>
+                    <td className="font-medium">{o.symbol}</td>
+                    <td>{PENDING_TYPE[o.type] ?? o.type}</td>
+                    <td>{fmtNum(o.volume, 2)}</td>
+                    <td>{fmtNum(o.price, 5)}</td>
+                    <td>{o.sl ? fmtNum(o.sl, 5) : "—"}</td>
+                    <td>{o.tp ? fmtNum(o.tp, 5) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </div>
@@ -362,7 +366,7 @@ function NodeRow({
                     onClick={() => onTogglePositions(node.id)}>{node.name}</button>
           </span>
         </td>
-        <td>{node.login} @ {node.server}</td>
+        <td className="break-all">{node.login} @ {node.server}</td>
         <td>{node.risk_pct}%</td>
         <td><MarginBadge mode={node.margin_mode} /></td>
         <td><StateBadge state={comp?.state ?? "—"} stale={comp?.stale} /></td>
@@ -686,7 +690,7 @@ function ProblemsCard({ tree }: { tree: CopierTreeNode[] }) {
         {error && <p className="text-destructive">{error}</p>}
         <div>
           <p className="font-medium mb-1">Unmapped symbols ({status?.unmapped_symbols.length ?? 0})</p>
-          <p className="text-muted-foreground">
+          <p className="text-muted-foreground break-words">
             {(status?.unmapped_symbols ?? []).join(", ") || "none — all symbols resolve"}
           </p>
         </div>
@@ -818,7 +822,7 @@ export default function CopierPage() {
   const nodes = tree ?? [];
 
   return (
-    <div className="p-8 space-y-6">
+    <div className="p-4 sm:p-8 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold">Trade Copier</h1>

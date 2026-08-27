@@ -29,7 +29,7 @@ function DetailView({ ticketId, onBack }: { ticketId: number; onBack: () => void
   if (isLoading || !detail) return <div className="p-6 text-center text-muted-foreground">Loading...</div>;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-4">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-4">
       <div className="flex items-start gap-3">
         <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0 mt-0.5">
           <ArrowLeft size={16} />
@@ -66,7 +66,7 @@ function DetailView({ ticketId, onBack }: { ticketId: number; onBack: () => void
             <div key={msg.id} className={`flex ${isUser ? "justify-start" : "justify-end"}`}>
               <div className="max-w-[80%]">
                 <div className={`rounded-xl px-4 py-3 text-sm ${isUser ? "bg-muted" : "bg-primary text-primary-foreground"}`}>
-                  <p className="whitespace-pre-wrap">{msg.body}</p>
+                  <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                 </div>
                 <div className={`flex items-center gap-1.5 mt-1 text-[10px] text-muted-foreground ${isUser ? "" : "justify-end"}`}>
                   {isUser ? <User size={10} /> : <Shield size={10} />}
@@ -104,13 +104,13 @@ export default function AdminFeatureRequestsPage() {
   if (selectedId) return <DetailView ticketId={selectedId} onBack={() => setSelectedId(null)} />;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-6">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="text-xl font-bold">Feature Requests</h2>
           <p className="text-sm text-muted-foreground mt-1">{tickets.length} requests</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button variant={filterStatus === "" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("")}>All</Button>
           <Button variant={filterStatus === "open" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("open")}>Open</Button>
           <Button variant={filterStatus === "in_progress" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("in_progress")}>In Progress</Button>

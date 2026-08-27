@@ -33,8 +33,8 @@ export default function AdminCryptoPage() {
             <Card key={p.id}>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-medium">@{p.username} <span className="text-muted-foreground font-normal">({p.email})</span></p>
+                  <div className="min-w-0">
+                    <p className="font-medium truncate" title={`@${p.username} (${p.email})`}>@{p.username} <span className="text-muted-foreground font-normal">({p.email})</span></p>
                     <p className="text-xs text-muted-foreground mt-1">
                       {new Date(p.created_at).toLocaleString()}
                     </p>
@@ -66,7 +66,7 @@ export default function AdminCryptoPage() {
                 </div>
 
                 {rejectingId === p.id ? (
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 flex-wrap">
                     <input
                       value={rejectNote}
                       onChange={(e) => setRejectNote(e.target.value)}

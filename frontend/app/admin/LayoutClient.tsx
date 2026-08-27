@@ -53,15 +53,35 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
     setMobileOpen(false);
   }
 
+  // Drawer a11y: lock body scroll while open, close on Escape.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMobileOpen(false); };
+    window.addEventListener("keydown", onKey);
+    const mql = window.matchMedia("(min-width: 768px)");
+    const onMd = (e: MediaQueryListEvent) => { if (e.matches) setMobileOpen(false); };
+    mql.addEventListener("change", onMd);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+      mql.removeEventListener("change", onMd);
+    };
+  }, [mobileOpen]);
+
   if (!user || !user.is_admin) return null;
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-dvh overflow-hidden">
       {/* Mobile overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-[60] bg-black/50 md:hidden" onClick={() => setMobileOpen(false)} />
       )}
-      <aside className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen
+      <aside
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen || undefined}
+        className={`w-56 flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen
         fixed md:static inset-y-0 left-0 z-[70] transition-transform duration-200
         ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
       `}>
@@ -73,7 +93,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
             </h1>
             <p className="text-xs text-muted-foreground mt-1">@{user.username}</p>
           </div>
-          <button className="md:hidden text-sidebar-foreground/60" onClick={() => setMobileOpen(false)}>
+          <button className="md:hidden text-sidebar-foreground/60 p-2 -m-1" onClick={() => setMobileOpen(false)}>
             <X size={20} />
           </button>
         </div>
@@ -102,7 +122,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
       <main className="flex-1 overflow-auto">
         {/* Mobile top bar */}
         <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
-          <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
+          <button onClick={() => setMobileOpen(true)} aria-label="Open menu" aria-expanded={mobileOpen} className="p-2 text-sidebar-foreground/60">
             <Menu size={20} />
           </button>
           <span className="font-semibold text-sm">Admin Panel</span>

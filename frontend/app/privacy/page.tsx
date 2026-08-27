@@ -18,7 +18,7 @@ export default function PrivacyPage() {
         </div>
       </nav>
 
-      <main className="max-w-3xl mx-auto px-6 py-16">
+      <main className="max-w-3xl mx-auto px-4 py-10 sm:px-6 sm:py-16">
         <h1 className="text-3xl font-bold mb-2">{t("privacy.title")}</h1>
         <p className="text-sm text-muted-foreground mb-10">{t("privacy.lastUpdated")} April 17, 2026</p>
 

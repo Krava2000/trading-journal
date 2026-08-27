@@ -22,7 +22,7 @@ function VerifyEmailContent() {
   }, [token]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+    <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
       <div className="text-center max-w-md px-6">
         <div className="mx-auto mb-6 w-12 h-12"><Logo size={48} /></div>
         {status === "loading" && <p className="text-muted-foreground">{t("auth.verifyingEmail")}</p>}
@@ -53,7 +53,7 @@ export default function VerifyEmailPage() {
   const t = useT();
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">
         <p className="text-muted-foreground">{t("common.loading")}</p>
       </div>
     }>

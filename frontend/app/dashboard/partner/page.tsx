@@ -132,7 +132,8 @@ export default function PartnerDashboard() {
           <Card>
             <CardContent className="p-0">
               {referrals && referrals.items.length > 0 ? (
-                <div className="overflow-x-auto"><Table>
+                <>
+                <div className="overflow-x-auto hidden md:block"><Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("partner.referrals.username")}</TableHead>
@@ -158,6 +159,22 @@ export default function PartnerDashboard() {
                     ))}
                   </TableBody>
                 </Table></div>
+                <div className="md:hidden divide-y divide-border">
+                  {referrals.items.map((r) => (
+                    <div key={r.id} className="p-3">
+                      <div className="flex justify-between">
+                        <span className="font-medium text-sm">{r.username}</span>
+                        {r.has_active_subscription ? (
+                          <Badge>{t("partner.referrals.statusActive")}</Badge>
+                        ) : (
+                          <Badge variant="secondary">{t("partner.referrals.statusFree")}</Badge>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-0.5"><span className="font-mono">{r.masked_email}</span> · {formatDate(r.registered_at)}</div>
+                    </div>
+                  ))}
+                </div>
+                </>
               ) : (
                 <div className="p-8 text-center text-sm text-muted-foreground">{t("partner.referrals.empty")}</div>
               )}
@@ -169,7 +186,8 @@ export default function PartnerDashboard() {
           <Card>
             <CardContent className="p-0">
               {commissions && commissions.items.length > 0 ? (
-                <div className="overflow-x-auto"><Table>
+                <>
+                <div className="overflow-x-auto hidden md:block"><Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("partner.referrals.registered")}</TableHead>
@@ -193,6 +211,21 @@ export default function PartnerDashboard() {
                     ))}
                   </TableBody>
                 </Table></div>
+                <div className="md:hidden divide-y divide-border">
+                  {commissions.items.map((c) => (
+                    <div key={c.id} className="p-3">
+                      <div className="flex justify-between">
+                        <span className="font-medium text-sm">{c.referral_username}</span>
+                        <span className="font-medium text-sm">{formatUsd(c.commission_amount)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <span className="text-xs text-muted-foreground">{formatDate(c.created_at)} · {t("partner.commissions.amountPaid")}: {formatUsd(c.amount_paid)}</span>
+                        <CommissionStatusBadge status={c.status} approveAt={c.approve_at} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                </>
               ) : (
                 <div className="p-8 text-center text-sm text-muted-foreground">{t("partner.commissions.empty")}</div>
               )}
@@ -204,7 +237,8 @@ export default function PartnerDashboard() {
           <Card>
             <CardContent className="p-0">
               {payouts && payouts.length > 0 ? (
-                <div className="overflow-x-auto"><Table>
+                <>
+                <div className="overflow-x-auto hidden md:block"><Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("partner.payouts.dateColumn")}</TableHead>
@@ -230,6 +264,21 @@ export default function PartnerDashboard() {
                     ))}
                   </TableBody>
                 </Table></div>
+                <div className="md:hidden divide-y divide-border">
+                  {payouts.map((p) => (
+                    <div key={p.id} className="p-3">
+                      <div className="flex justify-between">
+                        <span className="font-medium text-sm">{formatUsd(p.amount)}</span>
+                        <PayoutStatusBadge status={p.status} />
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-0.5">{formatDate(p.requested_at)} · {p.method.replace("_", " ").toUpperCase()}</div>
+                      {p.admin_note && (
+                        <div className="text-xs text-muted-foreground mt-0.5">{p.admin_note}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                </>
               ) : (
                 <div className="p-8 text-center text-sm text-muted-foreground">{t("partner.payouts.empty")}</div>
               )}

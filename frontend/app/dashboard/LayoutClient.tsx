@@ -22,6 +22,7 @@ import { useLangStore } from "@/store/lang";
 import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis } from "@/lib/queries";
 import Logo from "@/components/Logo";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import BottomNav from "@/components/BottomNav";
 
 // Per-icon hover animation for the sidebar nav. Plays on row hover (each row is a
 // Tailwind `group`), `motion-safe` so it respects prefers-reduced-motion. One-shot.
@@ -128,6 +129,23 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
     setMobileOpen(false);
   }, [pathname]);
 
+  // Drawer a11y: lock body scroll while open, close on Escape.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMobileOpen(false); };
+    window.addEventListener("keydown", onKey);
+    const mql = window.matchMedia("(min-width: 768px)");
+    const onMd = (e: MediaQueryListEvent) => { if (e.matches) setMobileOpen(false); };
+    mql.addEventListener("change", onMd);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+      mql.removeEventListener("change", onMd);
+    };
+  }, [mobileOpen]);
+
   // Admin "View data" sessions unlock every PRO-gated nav item / screen, so the
   // admin can reach analytics, backtest, etc. regardless of the viewed user's plan.
   const isPro = plan === "pro" || plan === "gold" || plan === "max" || isAdminView;
@@ -206,11 +224,11 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen overflow-hidden">
+      <div className="app-shell flex h-screen overflow-hidden">
         {/* Demo banner — compact single line on mobile (descriptive text is
              hidden) so it doesn't wrap into 3 lines and bury the hamburger. */}
         {isDemoUser(user) && (
-          <div className="fixed top-0 left-0 right-0 z-[100] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-1.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 sm:gap-4 px-2 whitespace-nowrap">
+          <div className="fixed top-0 left-0 right-0 z-[75] bg-gradient-to-r from-blue-600 to-violet-600 text-white text-center py-1.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 sm:gap-4 px-2 whitespace-nowrap">
             <span className="hidden sm:inline">{t("demo.banner")}</span>
             <span className="sm:hidden">DEMO</span>
             <Link href="/" className="px-2 sm:px-3 py-0.5 bg-white/20 hover:bg-white/30 rounded-full text-[10px] sm:text-xs transition-colors">{t("demo.backHome")}</Link>
@@ -225,7 +243,10 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
         )}
 
         {/* Sidebar — hidden on mobile, slide-out drawer when mobileOpen */}
-        <aside className={`
+        <aside
+          role={mobileOpen ? "dialog" : undefined}
+          aria-modal={mobileOpen || undefined}
+          className={`
           ${collapsed ? "w-[52px]" : "w-60"} flex-shrink-0 bg-sidebar border-r border-sidebar-border flex flex-col h-[100dvh] md:h-screen transition-all duration-200
           ${isDemoUser(user) ? "pt-10" : ""}
           fixed md:static inset-y-0 left-0 z-[70] ${mobileOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
@@ -398,10 +419,10 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
         </aside>
 
         {/* Main content */}
-        <main className={`flex-1 overflow-auto px-4 sm:px-6 lg:px-10 ${isDemoUser(user) ? "pt-10" : ""}`}>
+        <main className={`flex-1 overflow-auto px-4 sm:px-6 lg:px-10 pb-[var(--app-bottom)] ${isDemoUser(user) ? "pt-10" : ""}`}>
           {/* Mobile top bar */}
-          <div className="sticky top-0 z-50 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
-            <button onClick={() => setMobileOpen(true)} className="p-1 text-sidebar-foreground/60">
+          <div className="sticky top-0 z-50 -mx-4 sm:-mx-6 flex md:hidden items-center gap-3 px-4 py-3 bg-sidebar border-b border-sidebar-border">
+            <button onClick={() => setMobileOpen(true)} aria-label={t("nav.more")} aria-expanded={mobileOpen} className="p-1 text-sidebar-foreground/60">
               <PanelLeftOpen size={20} />
             </button>
             <Link href="/" className="flex items-center gap-1.5 hover:opacity-80 transition-opacity">
@@ -451,6 +472,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
             {children}
           </ErrorBoundary>
         </main>
+        <BottomNav onMore={() => setMobileOpen(true)} moreBadge={unreadSupport > 0 || unreadFeature > 0} />
       </div>
 
       {/* Email verification blocking modal */}

@@ -822,7 +822,7 @@ export default function AccountsPage() {
               {t("accounts.autoSyncChoose")}
             </DialogTitle>
           </DialogHeader>
-          <div className={`grid gap-3 py-2 ${ctraderUiEnabled ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"}`}>
+          <div className={`grid gap-3 py-2 ${ctraderUiEnabled ? "grid-cols-2 md:grid-cols-4" : "grid-cols-2 sm:grid-cols-3"}`}>
             <button
               onClick={() => { setPlatform("mt5"); setShowAutoSyncPicker(false); setShowForm(true); }}
               className="flex flex-col items-center gap-3 p-5 rounded-xl border border-border hover:border-primary hover:bg-muted/50 transition-all cursor-pointer"
@@ -995,8 +995,8 @@ export default function AccountsPage() {
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className={platform === "manual" ? "col-span-1" : "col-span-2"}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={platform === "manual" ? "col-span-1" : "sm:col-span-2"}>
                 <Label className="text-xs text-muted-foreground mb-1">{t("accounts.nameLabel")}</Label>
                 <Input value={form.name} onChange={(e) => set("name", e.target.value)}
                   placeholder={t("accounts.namePlaceholder")}
@@ -1078,7 +1078,7 @@ export default function AccountsPage() {
             {platform === "mt5" && (
               <div>
                 <p className="text-xs text-muted-foreground mb-2">{t("accounts.mt5Section")}</p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Login")}</Label>
                     <Input type="number" value={form.mt5_login}
@@ -1101,7 +1101,7 @@ export default function AccountsPage() {
                       placeholder="ICMarkets-Live01"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <Label className="text-xs text-muted-foreground mb-1">{t("accounts.mt5Password")}</Label>
                     <Input type="password" value={form.mt5_password}
                       onChange={(e) => set("mt5_password", e.target.value)}
@@ -1319,7 +1319,7 @@ export default function AccountsPage() {
 
       {/* MT5 Server Guide Dialog */}
       <Dialog open={showServerGuide} onOpenChange={setShowServerGuide}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("accounts.mt5ServerGuideTitle")}</DialogTitle>
           </DialogHeader>

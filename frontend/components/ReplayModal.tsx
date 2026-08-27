@@ -269,7 +269,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
             {/* Two columns: badges wrap freely on the left; the timezone/TF/
                 speed controls stay pinned top-right (shrink-0) so a long list of
                 confluences can't push them onto their own ragged line. */}
-            <div className="flex items-start justify-between gap-3 text-sm">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 text-sm">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <Badge label={trade.symbol} />
               <Badge label={trade.direction.toUpperCase()} tone={trade.direction === "buy" ? "green" : "red"} />
@@ -287,7 +287,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
               ))}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 <Select
                   value={brokerTzMin == null ? "" : String(brokerTzMin)}
                   onValueChange={(v) => {
@@ -303,7 +303,7 @@ export default function ReplayModal({ trade, open, onClose }: Props) {
                   {/* Until a timezone is chosen, ring + pulse the trigger so the
                       eye is drawn here (paired with the banner above the chart). */}
                   <SelectTrigger
-                    className={`w-56 ${tzChosen ? "" : "ring-2 ring-amber-500 motion-safe:animate-pulse"}`}
+                    className={`w-full sm:w-56 ${tzChosen ? "" : "ring-2 ring-amber-500 motion-safe:animate-pulse"}`}
                     title={t("replay.brokerTz")}
                   >
                     {/* @base-ui/react Select.Value accepts a render fn that

@@ -100,7 +100,7 @@ function TicketDetailView({ ticketId, onBack }: { ticketId: number; onBack: () =
                 <div className={`rounded-xl px-4 py-3 text-sm ${
                   isUser ? "bg-muted" : "bg-primary text-primary-foreground"
                 }`}>
-                  <p className="whitespace-pre-wrap">{msg.body}</p>
+                  <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                 </div>
                 <div className={`flex items-center gap-1.5 mt-1 text-[10px] text-muted-foreground ${isUser ? "" : "justify-end"}`}>
                   {isUser ? <User size={10} /> : <Shield size={10} />}
@@ -178,12 +178,12 @@ export default function AdminTicketsPage() {
 
   return (
     <div className="p-3 sm:p-6 max-w-4xl mx-auto space-y-4 sm:space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="text-xl font-bold">Support Tickets</h2>
           <p className="text-sm text-muted-foreground mt-1">{tickets.length} tickets</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
             <Button variant={filterStatus === "" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("")}>All</Button>
             <Button variant={filterStatus === "open" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("open")}>Open</Button>
             <Button variant={filterStatus === "in_progress" ? "default" : "outline"} size="sm" onClick={() => setFilterStatus("in_progress")}>In Progress</Button>

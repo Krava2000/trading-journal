@@ -225,7 +225,7 @@ export default function AdminUsersPage() {
                   <td className="p-3">
                     <Link href={`/admin/users/${u.id}`} className="font-medium hover:text-primary">{u.username}</Link>
                   </td>
-                  <td className="p-3 text-muted-foreground">{u.email}</td>
+                  <td className="p-3 text-muted-foreground max-w-[180px] truncate" title={u.email}>{u.email}</td>
                   <td className="p-3 text-center">
                     {u.is_verified ? <Badge className="bg-green-900/50 text-green-400 border-transparent">Yes</Badge> : <Badge variant="outline">No</Badge>}
                   </td>

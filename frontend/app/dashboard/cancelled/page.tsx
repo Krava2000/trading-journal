@@ -41,7 +41,7 @@ export default function CancelledPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3 mb-4">
+      <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-3 top-2.5 text-muted-foreground" />
           <Input
@@ -55,7 +55,7 @@ export default function CancelledPage() {
           accounts={accounts}
           selected={accountFilters}
           onChange={setAccountFilters}
-          className="w-[180px] sm:w-[220px]"
+          className="w-full sm:w-[220px]"
         />
       </div>
 

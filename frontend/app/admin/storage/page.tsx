@@ -51,7 +51,7 @@ export default function StoragePage() {
   const usersWithData = data.users.filter(u => u.total_bytes > 0);
 
   return (
-    <div className="p-8 space-y-6">
+    <div className="p-4 sm:p-8 space-y-6">
       <h1 className="text-2xl font-bold">Storage</h1>
 
       {/* Summary cards */}
@@ -124,7 +124,7 @@ export default function StoragePage() {
             <p className="text-sm text-muted-foreground">No files uploaded yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm min-w-[640px]">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
                     <th className="p-3">User</th>
@@ -139,7 +139,7 @@ export default function StoragePage() {
                   {usersWithData.map((u) => (
                     <tr key={u.user_id} className="border-b border-border/50 hover:bg-muted/30">
                       <td className="p-3 font-medium">{u.username}</td>
-                      <td className="p-3 text-muted-foreground">{u.email}</td>
+                      <td className="p-3 text-muted-foreground max-w-[180px] truncate" title={u.email}>{u.email}</td>
                       <td className="p-3 text-right">
                         {u.trade_images_count > 0
                           ? <span>{formatSize(u.trade_images_mb)} <span className="text-muted-foreground">({u.trade_images_count})</span></span>

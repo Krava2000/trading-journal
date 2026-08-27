@@ -142,6 +142,7 @@ export default function TradingPage() {
   const [favorites, setFavorites] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("trading_favorites") || "[]"); } catch { return []; }
   });
+  const [mobilePane, setMobilePane] = useState<"ticket" | "positions">("ticket");
 
   const tickRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -292,9 +293,20 @@ export default function TradingPage() {
   const digits = tick?.digits ?? 5;
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex flex-col md:flex-row h-[calc(100dvh-var(--app-top)-var(--app-bottom))] md:h-screen overflow-hidden">
+      {/* Mobile: horizontal account chips */}
+      <div className="md:hidden flex gap-2 overflow-x-auto no-scrollbar border-b border-border bg-card p-2 shrink-0">
+        {accounts.map(a => (
+          <Button key={a.id} variant={acct?.id === a.id ? "default" : "outline"} size="sm"
+            onClick={() => setAcct(a)} className="shrink-0">
+            {a.name}
+          </Button>
+        ))}
+        {accounts.length === 0 && <p className="text-xs text-muted-foreground px-1 py-1.5">{t("trading.noMt5")}</p>}
+      </div>
+
       {/* Account sidebar */}
-      <aside className="w-52 bg-card border-r border-border flex flex-col p-3 gap-2 overflow-y-auto shrink-0">
+      <aside className="hidden md:flex w-52 bg-card border-r border-border flex-col p-3 gap-2 overflow-y-auto shrink-0">
         <p className="text-xs text-muted-foreground font-medium uppercase tracking-wider px-1 mb-1">{t("trading.accounts")}</p>
         {accounts.map(a => (
           <Button key={a.id} variant={acct?.id === a.id ? "default" : "outline"} onClick={() => setAcct(a)}
@@ -313,7 +325,7 @@ export default function TradingPage() {
         <div className="flex-1 flex flex-col overflow-hidden">
 
           {/* Top bar */}
-          <div className="bg-card border-b border-border px-5 py-2.5 flex items-center gap-5 shrink-0">
+          <div className="bg-card border-b border-border px-3 sm:px-5 py-2 sm:py-2.5 flex items-center gap-3 sm:gap-5 flex-wrap shrink-0">
             {/* Symbol picker */}
             <div className="relative">
               <Button variant="outline" size="sm" onClick={() => setShowSymbolDD(v => !v)}
@@ -341,14 +353,14 @@ export default function TradingPage() {
             {/* Bid / Ask */}
             {tick ? (
               <div className="flex items-center gap-5">
-                <div><p className="text-xs text-muted-foreground">BID</p><p className="text-lg font-bold text-red-400">{fmt(tick.bid, digits)}</p></div>
-                <div><p className="text-xs text-muted-foreground">ASK</p><p className="text-lg font-bold text-green-400">{fmt(tick.ask, digits)}</p></div>
+                <div><p className="text-xs text-muted-foreground">BID</p><p className="text-base sm:text-lg font-bold text-red-400">{fmt(tick.bid, digits)}</p></div>
+                <div><p className="text-xs text-muted-foreground">ASK</p><p className="text-base sm:text-lg font-bold text-green-400">{fmt(tick.ask, digits)}</p></div>
                 <div><p className="text-xs text-muted-foreground">SPREAD</p><p className="text-sm text-muted-foreground">{tick.spread}</p></div>
               </div>
             ) : <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
 
             {/* Favorites bar */}
-            <div className="flex items-center gap-1 border-l border-border pl-4 overflow-x-auto max-w-md">
+            <div className="flex items-center gap-1 border-l border-border pl-4 overflow-x-auto no-scrollbar max-w-[40vw] sm:max-w-md">
               {favorites.map(fav => (
                 <Button key={fav} variant={symbol === fav ? "default" : "outline"} size="xs" onClick={() => { setSymbol(fav); }}
                   className="shrink-0">
@@ -368,9 +380,21 @@ export default function TradingPage() {
             </div>
           </div>
 
+          {/* Mobile: Ticket | Positions switcher */}
+          <div className="md:hidden flex border-b border-border bg-card shrink-0">
+            {(["ticket", "positions"] as const).map(p => (
+              <button key={p} type="button" onClick={() => setMobilePane(p)} aria-pressed={mobilePane === p}
+                className={`flex-1 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+                  mobilePane === p ? "border-primary text-foreground" : "border-transparent text-muted-foreground"
+                }`}>
+                {p === "ticket" ? t("trading.ticket") : `${t("trading.openPositions")} (${positions.length + pending.length})`}
+              </button>
+            ))}
+          </div>
+
           <div className="flex-1 flex overflow-hidden">
             {/* Order panel */}
-            <div className="w-80 border-r border-border bg-card/50 flex flex-col overflow-y-auto shrink-0">
+            <div className={`${mobilePane === "ticket" ? "flex" : "hidden"} md:flex w-full md:w-80 md:border-r border-border bg-card/50 flex-col overflow-y-auto shrink-0`}>
               <div className="p-4 space-y-4">
 
                 {/* Order type */}
@@ -590,7 +614,7 @@ export default function TradingPage() {
             </div>
 
             {/* Positions + Orders */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+            <div className={`${mobilePane === "positions" ? "block" : "hidden"} md:block flex-1 overflow-y-auto p-3 sm:p-5 space-y-6`}>
               <Tabs defaultValue="positions">
                 <TabsList>
                   <TabsTrigger value="positions">{t("trading.openPositions")} <Badge variant="secondary" className="ml-1.5">{positions.length}</Badge></TabsTrigger>

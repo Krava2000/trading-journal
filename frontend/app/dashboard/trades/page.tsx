@@ -2,7 +2,7 @@
 import { useState, useMemo, memo, useRef, useEffect, Suspense } from "react";
 import { format } from "date-fns";
 import { fmtTradeTime } from "@/lib/tradeTime";
-import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle, Info } from "lucide-react";
+import { Plus, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown, ArrowUp, ArrowDown, ArrowUpDown, Download, Upload, CheckCircle, AlertCircle, Columns3, Check, HelpCircle, Info, SlidersHorizontal } from "lucide-react";
 import { useReactTable, getCoreRowModel, flexRender, ColumnDef, SortingState } from "@tanstack/react-table";
 import TradeModal from "@/components/TradeModal";
 import api from "@/lib/api";
@@ -26,6 +26,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { useCurrency } from "@/lib/useCurrency";
 import { fmtPrice, fmtQty } from "@/lib/utils";
 import { useMentorStore } from "@/store/mentor";
@@ -1163,6 +1164,10 @@ function TradesPageContent() {
   }
   const [pnlFilter, setPnlFilter] = useState<PnlFilterState>(DEFAULT_PNL_FILTER);
   const [showHidden, setShowHidden] = useState(false);
+  // Mobile-only: filter controls (SymbolMultiSelect, AccountMultiSelect, date
+  // range, PnlFilter, …) move into this bottom sheet below md. Desktop keeps
+  // the inline row and never touches this flag.
+  const [showFilters, setShowFilters] = useState(false);
 
   const symbolFilterStr = symbolFilter.size > 0 ? [...symbolFilter].join(",") : undefined;
   const qc = useQueryClient();
@@ -1534,6 +1539,65 @@ function TradesPageContent() {
     getCoreRowModel: getCoreRowModel(),
   });
 
+  // Filter controls — shared JSX rendered inline on md+ (desktop row) and
+  // inside a bottom Sheet below md (mobile). The column picker is NOT part
+  // of this — it configures the desktop table's columns only and has no
+  // meaning against the mobile card list, so it stays in the desktop row.
+  const filterControls = (
+    <>
+      <SymbolMultiSelect
+        allSymbols={allSymbols}
+        selected={symbolFilter}
+        onChange={(s) => { setSymbolFilter(s); setPage(1); }}
+      />
+      {/* Backtest accounts are selectable here. When nothing is picked the
+          backend defaults to "all real accounts"; ticking a backtest account
+          scopes the query to it (and any others picked). */}
+      <AccountMultiSelect
+        accounts={accounts}
+        selected={accountFilters}
+        onChange={(s) => { setAccountFilters(s); setSymbolFilter(new Set()); setPage(1); }}
+        className="w-[140px] sm:w-[200px] max-md:w-full"
+      />
+      <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <input
+          type="checkbox"
+          checked={showCancelled}
+          onChange={(e) => { setShowCancelled(e.target.checked); setPage(1); }}
+          className="w-4 h-4 rounded accent-blue-500"
+        />
+        {t("trades.cancelled")}
+      </label>
+      <div className="flex items-center gap-2 max-md:w-full">
+        <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder={t("trades.from")} className="w-36 max-md:flex-1" />
+        <span className="text-muted-foreground text-sm">—</span>
+        <DatePicker value={toDate} onChange={(v) => { setToDate(v); setPage(1); }} placeholder={t("trades.to")} className="w-36 max-md:flex-1" />
+        {(fromDate || toDate) && (
+          <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setPage(1); }}>
+            ✕
+          </Button>
+        )}
+      </div>
+      <PnlFilter
+        state={pnlFilter}
+        onChange={(next) => {
+          if (next.mode !== pnlFilter.mode) setShowHidden(false);
+          setPnlFilter(next);
+          setPage(1);
+        }}
+      />
+      {(sortKey !== "open_time" || sortDir !== "desc") && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => { setSortKey("open_time"); setSortDir("desc"); setPage(1); }}
+        >
+          {t("common.reset")}
+        </Button>
+      )}
+    </>
+  );
+
   return (
     <div className="p-3 sm:p-6">
       <div className="flex items-center justify-between mb-4 sm:mb-5">
@@ -1546,21 +1610,19 @@ function TradesPageContent() {
           <Button
             variant="outline"
             size="sm"
-            className="hidden sm:inline-flex"
             onClick={() => setShowExport(true)}
           >
-            <Upload size={15} /> {t("trades.export")}
+            <Upload size={15} /> <span className="hidden sm:inline">{t("trades.export")}</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
-            className="hidden sm:inline-flex"
             onClick={async () => {
               if (!(await guardNoAccounts())) return;
               setShowImport(true);
             }}
           >
-            <Download size={15} /> {t("trades.importMt5")}
+            <Download size={15} /> <span className="hidden sm:inline">{t("trades.importMt5")}</span>
           </Button>
           <Button
             size="sm"
@@ -1576,59 +1638,10 @@ function TradesPageContent() {
         )}
       </div>
 
-      {/* Filters */}
-      <div className="flex gap-2 sm:gap-3 mb-4 flex-wrap items-center">
-        <SymbolMultiSelect
-          allSymbols={allSymbols}
-          selected={symbolFilter}
-          onChange={(s) => { setSymbolFilter(s); setPage(1); }}
-        />
-        {/* Backtest accounts are selectable here. When nothing is picked the
-            backend defaults to "all real accounts"; ticking a backtest account
-            scopes the query to it (and any others picked). */}
-        <AccountMultiSelect
-          accounts={accounts}
-          selected={accountFilters}
-          onChange={(s) => { setAccountFilters(s); setSymbolFilter(new Set()); setPage(1); }}
-          className="w-[140px] sm:w-[200px]"
-        />
-        <label className="flex items-center gap-2 cursor-pointer select-none text-sm text-muted-foreground hover:text-foreground transition-colors">
-          <input
-            type="checkbox"
-            checked={showCancelled}
-            onChange={(e) => { setShowCancelled(e.target.checked); setPage(1); }}
-            className="w-4 h-4 rounded accent-blue-500"
-          />
-          {t("trades.cancelled")}
-        </label>
-        <div className="flex items-center gap-2">
-          <DatePicker value={fromDate} onChange={(v) => { setFromDate(v); setPage(1); }} placeholder={t("trades.from")} className="w-36" />
-          <span className="text-muted-foreground text-sm">—</span>
-          <DatePicker value={toDate} onChange={(v) => { setToDate(v); setPage(1); }} placeholder={t("trades.to")} className="w-36" />
-          {(fromDate || toDate) && (
-            <Button variant="ghost" size="sm" onClick={() => { setFromDate(""); setToDate(""); setPage(1); }}>
-              ✕
-            </Button>
-          )}
-        </div>
-        <PnlFilter
-          state={pnlFilter}
-          onChange={(next) => {
-            if (next.mode !== pnlFilter.mode) setShowHidden(false);
-            setPnlFilter(next);
-            setPage(1);
-          }}
-        />
-        {(sortKey !== "open_time" || sortDir !== "desc") && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => { setSortKey("open_time"); setSortDir("desc"); setPage(1); }}
-          >
-            {t("common.reset")}
-          </Button>
-        )}
-        {/* Column picker */}
+      {/* Filters — inline row on md+, bottom sheet on phones */}
+      <div className="hidden md:flex gap-2 sm:gap-3 mb-4 flex-wrap items-center">
+        {filterControls}
+        {/* Column picker — desktop-only (configures table columns) */}
         <div className="relative ml-auto" ref={colPickerRef}>
           <Button variant="outline" size="sm" onClick={() => setShowColPicker((v) => !v)} className="gap-1.5">
             <Columns3 size={14} />
@@ -1651,9 +1664,19 @@ function TradesPageContent() {
           )}
         </div>
       </div>
+      <div className="md:hidden mb-3">
+        <Button variant="outline" size="sm" onClick={() => setShowFilters(true)} className="gap-1.5">
+          <SlidersHorizontal size={14} /> {t("trades.filters")}
+        </Button>
+      </div>
+      <Sheet open={showFilters} onOpenChange={setShowFilters}>
+        <SheetContent title={t("trades.filters")}>
+          <div className="flex flex-col gap-3">{filterControls}</div>
+        </SheetContent>
+      </Sheet>
 
-      {/* Table */}
-      <div className="border border-border rounded-xl overflow-hidden bg-background">
+      {/* Table — desktop only; the column picker configures this view */}
+      <div className="hidden md:block border border-border rounded-xl overflow-hidden bg-background">
         <div className="max-h-[calc(100vh-280px)] sm:max-h-[calc(100vh-240px)] overflow-auto">
         <Table>
           <TableHeader>
@@ -1724,6 +1747,47 @@ function TradesPageContent() {
         </div>
       </div>
 
+      {/* Mobile card list (fixed field set; the column picker governs the table only) */}
+      <div className="md:hidden space-y-2">
+        {trades.length === 0 ? (
+          <p className="text-center py-12 text-muted-foreground text-sm">{t("trades.noTrades")}</p>
+        ) : (
+          trades.map((tr) => {
+            const pnl = tradePnL(tr);
+            return (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => openEdit(tr)}
+                className={`w-full text-left border border-border rounded-xl bg-background p-3 active:bg-muted/40 transition-colors ${
+                  tr.status === "cancelled" ? (tr.is_missed ? "opacity-70" : "opacity-50") : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm flex items-center gap-2">
+                    {tr.symbol}
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      tr.direction === "buy" ? "bg-blue-500/15 text-blue-400" : "bg-red-500/15 text-red-400"
+                    }`}>
+                      {tr.direction === "buy" ? t("trades.buy") : t("trades.sell")}
+                    </span>
+                  </span>
+                  <span className={`font-bold text-sm ${
+                    pnl == null ? "text-muted-foreground" : pnl >= 0 ? "text-green-400" : "text-red-400"
+                  }`}>
+                    {pnl != null ? fmtAbs(pnl, tr.currency) : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between mt-1 text-xs text-muted-foreground">
+                  <span>{fmtTradeTime(tr, "dd.MM.yy HH:mm")}</span>
+                  <span>{fmtQty(tr.lots)}{tr.status === "open" ? ` · ${t("common.open")}` : ""}</span>
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+
       {pnlFilter.mode !== "off" && (showHidden || (data?.pnl_filter_excluded_count ?? 0) > 0) && (
         <div className="mt-2 text-xs text-muted-foreground">
           <button
@@ -1745,7 +1809,7 @@ function TradesPageContent() {
         </p>
         <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
           <div className="flex items-center gap-2">
-            <span className="text-xs sm:text-sm text-muted-foreground whitespace-nowrap">{t("trades.rowsPerPage")}</span>
+            <span className="hidden sm:inline text-xs sm:text-sm text-muted-foreground whitespace-nowrap">{t("trades.rowsPerPage")}</span>
             <Select
               value={String(pageSize)}
               onValueChange={(v) => { setPageSize(Number(v ?? "15")); setPage(1); }}
@@ -1764,7 +1828,7 @@ function TradesPageContent() {
             {t("trades.pageOf", { page: String(page), pages: String(totalPages) })}
           </span>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage(1)} disabled={page === 1}>
+            <Button variant="outline" size="icon" className="hidden sm:inline-flex h-8 w-8" onClick={() => setPage(1)} disabled={page === 1}>
               <ChevronsLeft size={14} />
             </Button>
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
@@ -1773,7 +1837,7 @@ function TradesPageContent() {
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
               <ChevronRight size={14} />
             </Button>
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => setPage(totalPages)} disabled={page === totalPages}>
+            <Button variant="outline" size="icon" className="hidden sm:inline-flex h-8 w-8" onClick={() => setPage(totalPages)} disabled={page === totalPages}>
               <ChevronsRight size={14} />
             </Button>
           </div>

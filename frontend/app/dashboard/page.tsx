@@ -281,7 +281,7 @@ export default function DashboardPage() {
           <h2 className="text-lg sm:text-xl font-bold">{t("overview.title")}</h2>
           <p className="text-muted-foreground text-xs sm:text-sm">{t("overview.subtitle")}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {accounts.length > 1 && (
             <AccountMultiSelect
               accounts={accounts}
@@ -453,7 +453,7 @@ export default function DashboardPage() {
           import, or dismiss. No persistence flag — re-shown each visit until
           they actually have data. Suppressed in mentor mode. */}
       <Dialog open={welcomeOpen} onOpenChange={setWelcomeOpen}>
-        <DialogContent className="max-w-md sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogTitle className="text-base font-semibold">{t("overview.welcomeTitle")}</DialogTitle>
           <div className="grid gap-2">
             <Button

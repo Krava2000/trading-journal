@@ -187,6 +187,7 @@ export default function EconomicCalendar({
       <div className="rounded-xl border bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <Button variant="outline" size="sm" onClick={() => setWeekOffset(0)}>{t("econ.today")}</Button>
+          <div className="order-last w-full justify-center flex items-center gap-2 sm:order-none sm:w-auto sm:justify-start">
           <button
             type="button"
             onClick={() => setWeekOffset((o) => Math.max(-1, o - 1))}
@@ -196,7 +197,7 @@ export default function EconomicCalendar({
           >
             <ChevronLeft className="size-4" />
           </button>
-          <span className="min-w-[9.5rem] text-center text-sm font-semibold tabular-nums">{weekLabel}</span>
+          <span className="min-w-0 sm:min-w-[9.5rem] text-center text-sm font-semibold tabular-nums">{weekLabel}</span>
           <button
             type="button"
             onClick={() => setWeekOffset((o) => Math.min(1, o + 1))}
@@ -206,6 +207,7 @@ export default function EconomicCalendar({
           >
             <ChevronRight className="size-4" />
           </button>
+          </div>
 
           <div className="ml-auto flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5">
             <Clock className="size-3.5 text-muted-foreground" />
@@ -222,7 +224,7 @@ export default function EconomicCalendar({
         </div>
 
         {/* Day tabs */}
-        <div className="grid grid-cols-7 gap-1.5 p-2">
+        <div className="grid grid-cols-7 gap-1 p-1.5 sm:gap-1.5 sm:p-2">
           {weekDays.map((d) => {
             const key = format(d, "yyyy-MM-dd");
             const isSel = key === selectedKey;
@@ -236,17 +238,17 @@ export default function EconomicCalendar({
                 type="button"
                 onClick={() => setSelectedKey(key)}
                 className={cn(
-                  "flex flex-col items-start gap-0.5 rounded-lg border px-2 py-1.5 text-left transition",
+                  "flex min-w-0 flex-col items-start gap-0.5 overflow-hidden rounded-lg border px-1 py-1 text-left transition sm:px-2 sm:py-1.5",
                   isSel ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted/60",
                   isPast && !isSel && "opacity-55",
                 )}
               >
                 <span className="text-[11px] capitalize text-muted-foreground">{wd}</span>
-                <span className="flex w-full items-center justify-between gap-1">
+                <span className="flex w-full min-w-0 items-center justify-between gap-0.5 sm:gap-1">
                   <span className={cn("text-sm font-semibold tabular-nums", isToday && "text-primary")}>{d.getDate()}</span>
                   {count > 0 && (
                     <span className={cn(
-                      "rounded-full px-1.5 text-[10px] font-medium tabular-nums",
+                      "rounded-full px-1 sm:px-1.5 text-[9px] sm:text-[10px] font-medium tabular-nums shrink-0",
                       isSel ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground",
                     )}>{count}</span>
                   )}
@@ -259,7 +261,7 @@ export default function EconomicCalendar({
 
       {/* ── Filters ── */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border bg-card px-3 py-2.5 text-sm">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="text-muted-foreground">{t("econ.filter.impact")}</span>
           {IMPACT_ORDER.map((i) => (
             <label key={i} className="flex cursor-pointer select-none items-center gap-1.5">
@@ -303,7 +305,42 @@ export default function EconomicCalendar({
         {dayEvents.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t("econ.empty")}</p>
         ) : (
-          <table className="w-full text-sm">
+          <>
+          <div className="md:hidden">
+            {dayEvents.map((e) => {
+              const ex = lookupExplainer(e.title, lang);
+              const open = expanded === e.id;
+              const past = now ? new Date(asUtc(e.event_time_utc)).getTime() < now.getTime() : false;
+              return (
+                <div key={e.id} className={cn("border-b last:border-0", past && "opacity-70")}
+                  style={{ boxShadow: `inset 3px 0 0 ${IMPACT_COLOR[e.impact]}` }}>
+                  <button type="button" onClick={() => ex && setExpanded(open ? null : e.id)}
+                    className="w-full px-3 py-2.5 text-left">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2">
+                        {ex ? <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open ? "rotate-0" : "-rotate-90")} /> : null}
+                        <span className="inline-flex rounded-md bg-muted px-1.5 py-0.5 font-semibold tabular-nums">{e.currency}</span>
+                        <span className="tabular-nums text-muted-foreground">{tzTime(e.event_time_utc, tz)}</span>
+                        {past && <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{t("econ.expired")}</span>}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {e.forecast ?? "—"} / {e.previous ?? "—"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm">{e.title}</p>
+                  </button>
+                  {open && ex && (
+                    <div className="space-y-1 bg-muted/30 px-3 py-2.5 text-sm">
+                      <p><span className="font-semibold">{t("econ.explainer.what")}:</span> {ex.what}</p>
+                      <p><span className="font-semibold">{t("econ.explainer.why")}:</span> {ex.why}</p>
+                      <p><span className="font-semibold">{t("econ.explainer.effect")}:</span> {ex.effect}</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <table className="w-full text-sm hidden md:table">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
                 <th className="px-4 py-2 font-medium">{t("econ.col.event")}</th>
@@ -360,6 +397,7 @@ export default function EconomicCalendar({
               })}
             </tbody>
           </table>
+          </>
         )}
       </div>
     </div>
