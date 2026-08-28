@@ -59,34 +59,37 @@ def get_active_users_series(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """Daily distinct-user activity over the last ``days`` days.
+    """Daily unique users online over the last ``days`` days.
 
-    "Active" here = user who had at least one trade created or touched that
-    day (`Trade.created_at` or `Trade.updated_at`). Missing days are filled
-    with 0 so the frontend chart has a dense x-axis.
+    "Active" = the user touched any authenticated endpoint that UTC day —
+    one `UserActiveDay` row per (user, day), written by `get_current_user`.
+    Demo accounts are excluded: shared logins, and the reseed daemon touches
+    their data on a schedule no real user sees. Missing days are filled with
+    0 so the frontend chart has a dense x-axis.
     """
     days = max(1, min(days, 60))
-    end = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = datetime.now(timezone.utc).date()
     start = end - timedelta(days=days - 1)
 
-    # Count distinct users with any trade touched per day. One query per
-    # day is cheap for <=60 days and avoids a SQL dialect-specific
-    # date_trunc that would make the query Postgres-only.
-    series: list[dict] = []
-    for i in range(days):
-        day_start = start + timedelta(days=i)
-        day_end = day_start + timedelta(days=1)
-        count = (
-            db.query(func.count(func.distinct(Trade.user_id)))
-            .filter(
-                Trade.user_id.isnot(None),
-                ((Trade.created_at >= day_start) & (Trade.created_at < day_end))
-                | ((Trade.updated_at >= day_start) & (Trade.updated_at < day_end)),
-            )
-            .scalar()
-            or 0
+    # count(id) per date == distinct users that day: the unique
+    # (user_id, date) index guarantees one row per user per day.
+    rows = (
+        db.query(UserActiveDay.date, func.count(UserActiveDay.id))
+        .join(User, User.id == UserActiveDay.user_id)
+        .filter(
+            UserActiveDay.date >= start,
+            UserActiveDay.date <= end,
+            User.username.notin_(DEMO_USERNAMES),
         )
-        series.append({"date": day_start.date().isoformat(), "count": int(count)})
+        .group_by(UserActiveDay.date)
+        .all()
+    )
+    by_date = {d.isoformat(): int(c) for d, c in rows}
+    series = [
+        {"date": (start + timedelta(days=i)).isoformat(),
+         "count": by_date.get((start + timedelta(days=i)).isoformat(), 0)}
+        for i in range(days)
+    ]
     return {"series": series, "days": days}
 
 

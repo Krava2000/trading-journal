@@ -346,6 +346,86 @@ def test_sort_active_days_asc_keeps_zero_users_last(client, admin_headers):
     assert order == ["bravo", "alpha", "charlie"]
 
 
+# ── Active users series (dashboard chart) ───────────────────────────────────
+#
+# /admin/stats/active-users powers the "Active users — last N days" chart.
+# The metric is DISTINCT users seen online per UTC day — one UserActiveDay
+# row per (user, day), written on any authenticated request — NOT users
+# whose trades happened to be created/updated that day. Demo accounts are
+# excluded: they're shared logins, and the reseed daemon touches their
+# trades on a schedule the user never sees.
+
+def test_active_users_series_counts_daily_visitors_not_trade_activity(client, admin_headers):
+    """alpha online two days, bravo one day, demo one day (excluded),
+    charlie has a trade created yesterday but never visited (not counted).
+    All seeded rows sit strictly in the past: the admin's own request to
+    the stats endpoint writes admin's UserActiveDay row for *today*, so
+    today's count is not deterministic enough to assert against."""
+    from datetime import date, datetime, timedelta, timezone
+    from backend.tests.conftest import TestSession
+    from backend.models import (
+        User, UserActiveDay, Account, Trade, TradeDirection, TradeStatus,
+    )
+    from backend.auth import hash_password
+
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    two_days_ago = today - timedelta(days=2)
+
+    db = TestSession()
+    try:
+        users = {}
+        for name in ("alpha", "bravo", "charlie", "demo"):
+            u = User(
+                username=name,
+                email=f"{name}@test.com",
+                hashed_password=hash_password("pass1234"),
+                is_verified=False,
+            )
+            db.add(u)
+            db.flush()
+            users[name] = u
+
+        db.add_all([
+            UserActiveDay(user_id=users["alpha"].id, date=yesterday),
+            UserActiveDay(user_id=users["alpha"].id, date=two_days_ago),
+            UserActiveDay(user_id=users["bravo"].id, date=yesterday),
+            UserActiveDay(user_id=users["demo"].id, date=yesterday),
+        ])
+
+        acc = Account(user_id=users["charlie"].id, name="A", initial_balance=10000.0)
+        db.add(acc)
+        db.flush()
+        db.add(Trade(
+            account_id=acc.id, user_id=users["charlie"].id, symbol="EURUSD",
+            direction=TradeDirection.buy, status=TradeStatus.closed,
+            entry_price=1.1, lots=0.1,
+            open_time=datetime.now(timezone.utc) - timedelta(days=1),
+            created_at=datetime.now(timezone.utc) - timedelta(days=1),
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.get("/api/admin/stats/active-users?days=4", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["days"] == 4
+    series = data["series"]
+    assert len(series) == 4
+
+    # Dense consecutive x-axis ending today.
+    start = today - timedelta(days=3)
+    assert [p["date"] for p in series] == [
+        (start + timedelta(days=i)).isoformat() for i in range(4)
+    ]
+
+    by_date = {p["date"]: p["count"] for p in series}
+    assert by_date[two_days_ago.isoformat()] == 1  # alpha
+    assert by_date[yesterday.isoformat()] == 2     # alpha + bravo; demo excluded, charlie's trade irrelevant
+    assert by_date[start.isoformat()] == 0         # gap day filled with 0
+
+
 # ── Payment source sort ─────────────────────────────────────────────────────
 #
 # The admin list exposes the Subscription.payment_source per user (the "Source"
