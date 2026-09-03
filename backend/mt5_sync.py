@@ -40,6 +40,7 @@ sync_status: dict = {
     "accounts_total": 0,
     "error": None,
     "account_errors": {},     # {account_id: {code, message, params?}}
+    "user_id": None,          # owner of the current/last run — /accounts/sync-status scopes details by it
 }
 
 
@@ -835,7 +836,7 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
     # other and cross-attribute deals to the wrong account.
     with _terminal_lock:
         logger.info(f"[sync] Starting sync for {len(account_ids)} account(s): {account_ids}")
-        _update_status(state="syncing", current_account="starting...", accounts_done=0, accounts_total=len(account_ids), account_errors={})
+        _update_status(state="syncing", current_account="starting...", accounts_done=0, accounts_total=len(account_ids), account_errors={}, user_id=user_id or None)
 
         for i, aid in enumerate(account_ids):
             db = SessionLocal()
@@ -844,7 +845,7 @@ def sync_accounts_now(account_ids: list[int], user_id: int = 0):
                 if not account:
                     logger.warning(f"[sync] Account id={aid} not found, skipping")
                     continue
-                _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids))
+                _update_status(state="syncing", current_account=account.name, accounts_done=i, accounts_total=len(account_ids), user_id=user_id or account.user_id)
                 _sync_one(mt5, db, account, last_synced)
                 _notify(user_id or account.user_id, "all")
             except Exception as e:

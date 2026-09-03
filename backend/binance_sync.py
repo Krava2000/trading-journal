@@ -34,6 +34,7 @@ sync_status: dict = {
     "accounts_done": 0,
     "accounts_total": 0,
     "error": None,
+    "user_id": None,  # owner of the current/last run — /accounts/sync-status scopes details by it
 }
 
 
@@ -723,7 +724,7 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
     from .models import Account
 
     logger.info(f"[Binance] Starting sync for {len(account_ids)} account(s): {account_ids}, days={days}")
-    _update_status(state="syncing", accounts_total=len(account_ids), accounts_done=0, error=None, current_account=None)
+    _update_status(state="syncing", accounts_total=len(account_ids), accounts_done=0, error=None, current_account=None, user_id=None)
     last_synced: dict = {}
     err: dict | None = None
     from .safe_errors import safe_broker_error
@@ -735,7 +736,7 @@ def sync_accounts_now(account_ids: list[int], days: int = None):
             if not account:
                 logger.warning(f"[Binance] Account id={aid} not found, skipping")
                 continue
-            _update_status(current_account=account.name, accounts_done=i)
+            _update_status(current_account=account.name, accounts_done=i, user_id=account.user_id)
             new = _sync_one(db, account, last_synced, days=days)
             _notify(account.user_id, "all")
         except BinanceRateLimitError as e:

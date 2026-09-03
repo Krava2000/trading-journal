@@ -91,7 +91,7 @@ app = FastAPI(title="DnevnikTrade API", version="1.0.0", lifespan=lifespan)
 from starlette.middleware.base import BaseHTTPMiddleware as _RLBaseMiddleware
 from starlette.responses import JSONResponse as _RLJSONResponse
 from backend.auth import COOKIE_NAME as _RL_COOKIE, decode_session_payload as _rl_decode, DEMO_USERNAMES as _RL_DEMO
-from backend.rate_limit import global_user_limiter as _rl_limiter
+from backend.rate_limit import global_user_limiter as _rl_limiter, client_ip as _rl_client_ip
 
 
 class GlobalRateLimitMiddleware(_RLBaseMiddleware):
@@ -102,11 +102,14 @@ class GlobalRateLimitMiddleware(_RLBaseMiddleware):
             if authz[:7].lower() == "bearer ":
                 token = authz[7:].strip()
         payload = _rl_decode(token) if token else None
-        # Exempt the shared demo identity: all public-demo visitors authenticate as
-        # the same sub, so a per-user key would let concurrent visitors 429 each
-        # other (the same carve-out heavy_read_limiter applies via is_demo_user).
-        if payload and payload["sub"] not in _RL_DEMO:
-            key = f"g:{payload['sub']}"
+        if payload:
+            sub = payload["sub"]
+            # The shared demo identity is keyed per client IP rather than per sub:
+            # all public-demo visitors authenticate as the same sub, so a per-user
+            # key would let them 429 each other — but exempting demo entirely (the
+            # old behavior) made /auth/demo a limit-free anonymous channel. Same
+            # rule as rate_limit.rate_limit_key for the per-endpoint limiters.
+            key = f"g:demo:{_rl_client_ip(request)}" if sub in _RL_DEMO else f"g:{sub}"
             if _rl_limiter.is_limited(key):
                 retry = _rl_limiter.retry_after(key) or 1
                 return _RLJSONResponse(
@@ -119,6 +122,20 @@ class GlobalRateLimitMiddleware(_RLBaseMiddleware):
 
 
 app.add_middleware(GlobalRateLimitMiddleware)
+
+
+class SecurityHeadersMiddleware(_RLBaseMiddleware):
+    """Baseline response hardening for the API origin. The Next frontend sets
+    its own headers (next.config.ts) but /api/* and /api/uploads/* are served by
+    this process — a browser must never sniff an uploaded file or a JSON body
+    into something executable."""
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -158,7 +175,8 @@ def _sliding_refresh_allowed(payload: dict) -> bool:
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.username == sub).first()
-        if user is None:
+        # A deactivated account must not have its session silently extended.
+        if user is None or not user.is_active:
             return False
         # Same rule get_current_user enforces — shared helper so they never drift.
         return not token_invalidated_by_password_change(user, iat)

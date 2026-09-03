@@ -43,18 +43,23 @@ def test_global_limit_ignores_anonymous(client):
         global_user_limiter._attempts.clear()
 
 
-def test_global_limit_exempts_shared_demo(client):
-    """All public-demo visitors authenticate as the SAME token sub, so the
-    per-user backstop must NOT count them — otherwise concurrent demo visitors
-    would 429 each other (same carve-out heavy_read_limiter applies)."""
+def test_global_limit_keys_shared_demo_per_ip(client):
+    """All public-demo visitors authenticate as the SAME token sub, so a per-sub
+    key would let concurrent visitors 429 each other. The demo identity is
+    therefore keyed per client IP: visitors on different IPs never share a
+    bucket, but ONE visitor is still bounded (the demo login is not a
+    limit-free anonymous channel)."""
     orig = global_user_limiter.max_attempts
-    global_user_limiter.max_attempts = 2
+    global_user_limiter.max_attempts = 3
     global_user_limiter._attempts.clear()
     try:
-        assert client.post("/api/auth/demo").status_code == 200  # sets demo session
-        # Far past the (lowered) ceiling — the demo identity is exempt, never 429.
-        for _ in range(6):
-            assert client.get("/api/accounts/").status_code != 429
+        ip_a = {"X-Forwarded-For": "198.51.100.1"}
+        ip_b = {"X-Forwarded-For": "198.51.100.2"}
+        assert client.post("/api/auth/demo", headers=ip_a).status_code == 200  # sets demo session
+        codes = [client.get("/api/accounts/", headers=ip_a).status_code for _ in range(6)]
+        assert 429 in codes, codes
+        # A visitor on another IP is unaffected by the first one's flood.
+        assert client.get("/api/accounts/", headers=ip_b).status_code == 200
     finally:
         global_user_limiter.max_attempts = orig
         global_user_limiter._attempts.clear()

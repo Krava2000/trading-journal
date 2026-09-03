@@ -128,6 +128,15 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+# JWT signatures are only as strong as SECRET_KEY. A warning rather than a hard
+# failure so an existing dev box keeps booting — but prod must not run like this.
+if len(settings.SECRET_KEY) < 32:
+    logger.warning(
+        "SECRET_KEY is only %d characters — use at least 32 random characters "
+        "(python -c \"import secrets; print(secrets.token_urlsafe(48))\")",
+        len(settings.SECRET_KEY),
+    )
+
 # Generate random INTERNAL_KEY if not set (safe default instead of hardcoded)
 if not settings.INTERNAL_KEY:
     settings.INTERNAL_KEY = secrets.token_hex(32)

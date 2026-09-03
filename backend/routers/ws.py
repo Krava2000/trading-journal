@@ -1,3 +1,5 @@
+import hmac
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from ..auth import get_user_from_token, COOKIE_NAME
@@ -45,7 +47,9 @@ async def notify(
     x_internal_key: str = Header(...),
 ):
     from ..config import settings
-    if x_internal_key != settings.INTERNAL_KEY:
+    # Constant-time compare: the route is reachable from the public proxy, so a
+    # plain `!=` would leak the key byte-by-byte through response timing.
+    if not hmac.compare_digest(x_internal_key.encode(), settings.INTERNAL_KEY.encode()):
         raise HTTPException(status_code=403, detail="Forbidden")
 
     user_id = payload.get("user_id")

@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone, timedelta, date as date_type
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Request
 from sqlalchemy.orm import Session, joinedload, subqueryload
 from sqlalchemy import func, case, Integer
 from sqlalchemy.exc import IntegrityError
@@ -18,9 +18,12 @@ from ..schemas import TradeCreate, TradeUpdate, TradeOut, TradeImageOut, Paginat
 from ..text_budget import enforce_text_budget
 from ..sync_common import calc_session as _calc_session
 from ..db_utils import get_account_timezone
-from ..auth import get_current_user, get_effective_user, check_not_demo, is_demo_user
+from ..auth import get_current_user, get_effective_user, check_not_demo
 from ..plan_utils import enforce_trade_limit, enforce_import_limits, MAX_IMAGES_PER_TRADE
-from ..rate_limit import trade_create_limiter, trade_import_limiter, image_upload_limiter, heavy_read_limiter, enforce_rate_limit
+from ..rate_limit import (
+    trade_create_limiter, trade_import_limiter, image_upload_limiter, heavy_read_limiter, preview_limiter,
+    enforce_rate_limit, enforce_rate_limit_key, rate_limit_key,
+)
 from ..image_utils import compress_image  # ImageProcessingError → 400 via app handler
 
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads"
@@ -218,17 +221,18 @@ def get_trades(
     page_size: int = Query(15, ge=1, le=5000),
     sort_by: str = Query("open_time"),
     sort_dir: str = Query("desc"),
+    request: Request = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
     requester: User = Depends(get_current_user),
     user_account_ids: list[int] = Depends(get_user_account_ids),
 ):
     # Throttle only heavy bulk fetches; normal small-page browsing is unaffected.
-    # Key on the REAL requester (not the effective/mentor-viewed user) and skip
-    # the shared demo account, so a mentor or demo visitor can't exhaust another
-    # user's bucket.
-    if page_size > _HEAVY_READ_PAGE_SIZE and not is_demo_user(requester):
-        enforce_rate_limit(heavy_read_limiter, requester.id)
+    # Key on the REAL requester (not the effective/mentor-viewed user) so a
+    # mentor can't exhaust a student's bucket; the shared demo identity is keyed
+    # per client IP (rate_limit_key) so visitors stay independent but bounded.
+    if page_size > _HEAVY_READ_PAGE_SIZE:
+        enforce_rate_limit_key(heavy_read_limiter, rate_limit_key(requester, request))
     breakeven_threshold = max(0.0, breakeven_threshold)
 
     # Base filter query (no relations loaded — for count + ID pagination)
@@ -1278,6 +1282,7 @@ def get_analytics(
     breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
     min_pnl: Optional[float] = Query(None, description="Trades with NET_PNL below this value are excluded from all analytics."),
     max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
+    request: Request = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
     requester: User = Depends(get_current_user),
@@ -1285,10 +1290,9 @@ def get_analytics(
 ):
     # Recomputes over the full closed-trade set on every call — rate-limit so a
     # tight scripted loop can't saturate DB/CPU. Key on the REAL requester (not
-    # the mentor-viewed student) and skip the shared demo account. Invisible to
-    # normal dashboard use.
-    if not is_demo_user(requester):
-        enforce_rate_limit(heavy_read_limiter, requester.id)
+    # the mentor-viewed student); the shared demo identity is keyed per client
+    # IP. Invisible to normal dashboard use.
+    enforce_rate_limit_key(heavy_read_limiter, rate_limit_key(requester, request))
     breakeven_threshold = max(0.0, breakeven_threshold)
 
     # ── Base filters ──────────────────────────────────────────────────────────
@@ -2950,8 +2954,8 @@ def _insert_ticketless_dedup(db, user_id: int, without_ticket: list[dict]) -> in
 @router.post("/import-csv")
 def import_csv(
     account_id: int,
-    currency: str = None,
-    tz_offset: int = None,
+    currency: Optional[str] = Query(None, max_length=10),
+    tz_offset: Optional[int] = Query(None, ge=-14, le=14),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -3846,11 +3850,16 @@ def _read_file_rows(content: bytes, fname: str) -> list[list[str]]:
 
 @router.post("/preview-csv")
 def preview_csv(
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Parse file headers and return sample rows for manual column mapping."""
+    # Read-only, but it parses the whole file in memory (openpyxl inflates an
+    # XLSX fully) — bound it so a scripted loop (incl. a demo session) can't
+    # burn CPU/RAM for free.
+    enforce_rate_limit_key(preview_limiter, rate_limit_key(user, request))
     content = file.file.read()
     if len(content) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 10MB)")
@@ -3946,7 +3955,7 @@ def get_mappable_fields(user: User = Depends(get_current_user)):
 @router.post("/import-mapped")
 def import_mapped(
     account_id: int,
-    currency: str = "USD",
+    currency: str = Query("USD", max_length=10),
     file: UploadFile = File(...),
     mapping: str = "{}",
     direction_values: str = "{}",

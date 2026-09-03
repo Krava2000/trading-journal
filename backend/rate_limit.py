@@ -123,12 +123,40 @@ global_user_limiter = RateLimiter(max_attempts=settings.RATE_LIMIT_PER_MIN, wind
 # Public, unauthenticated economic-calendar reads — bound per IP.
 economic_calendar_limiter = RateLimiter(max_attempts=120, window_seconds=60)
 
+# POST /trades/preview-csv parses a whole (up to 10 MB) CSV/XLSX in memory
+# without writing anything, so it had no limiter at all — an anonymous demo
+# session could loop it to burn CPU/RAM. 30/hour is far above what column
+# mapping needs (one preview per chosen file).
+preview_limiter = RateLimiter(max_attempts=30, window_seconds=3600)
 
-def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:
-    """Raise 429 with a ``Retry-After`` header if the user has exceeded the
-    given limiter's quota; record the attempt otherwise. Single helper so
-    callers don't repeat the same is_limited/record dance per endpoint."""
-    key = f"u{user_id}"
+# Feature requests are free-text rows that only an admin reads; a handful per
+# day is plenty for a real user and stops a script from flooding the table.
+feature_request_limiter = RateLimiter(max_attempts=5, window_seconds=86400)
+
+# POST /auth/demo mints a full session for anyone. Per-IP so one visitor
+# can't hammer the seed/counter path; generous for a classroom behind one NAT.
+demo_login_limiter = RateLimiter(max_attempts=20, window_seconds=300)
+
+
+def rate_limit_key(user, request) -> str:
+    """Limiter key for an authenticated request.
+
+    Normally the user id. The shared demo identity is the exception: every
+    public-demo visitor authenticates as the same user, so a per-user key would
+    let visitors 429 each other — but exempting it entirely (the old behavior)
+    turned /auth/demo into a limit-free anonymous channel. Key demo traffic per
+    client IP instead: visitors stay independent, one abusive visitor is bounded.
+    """
+    from .auth import is_demo_user  # local import: auth imports models/config, never this module
+
+    if is_demo_user(user):
+        return f"ip:{client_ip(request)}"
+    return f"u{user.id}"
+
+
+def enforce_rate_limit_key(limiter: RateLimiter, key: str) -> None:
+    """Raise 429 with a ``Retry-After`` header if ``key`` has exceeded the given
+    limiter's quota; record the attempt otherwise."""
     if limiter.is_limited(key):
         retry = limiter.retry_after(key) or 1
         raise HTTPException(
@@ -137,3 +165,9 @@ def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:
             headers={"Retry-After": str(retry)},
         )
     limiter.record(key)
+
+
+def enforce_rate_limit(limiter: RateLimiter, user_id: int) -> None:
+    """Per-user variant of :func:`enforce_rate_limit_key`. Single helper so
+    callers don't repeat the same is_limited/record dance per endpoint."""
+    enforce_rate_limit_key(limiter, f"u{user_id}")

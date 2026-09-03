@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models import User, Subscription, PartnerCommission
-from ..auth import get_current_user
+from ..auth import get_current_user, check_not_demo, is_demo_user
 from ..ws_manager import notify_user_sync
 from ..email_service import send_email
 
@@ -248,6 +248,7 @@ def _get_or_create_customer(user: User, db: Session) -> str:
 @router.post("/checkout")
 def create_checkout(data: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Create a Stripe Checkout session for subscription."""
+    check_not_demo(user)  # never create a Stripe customer for the shared demo identity
     plan = data.get("plan")
     if plan == "pro":
         price_id = settings.STRIPE_PRICE_PRO
@@ -284,7 +285,9 @@ def sync_subscription(user: User = Depends(get_current_user), db: Session = Depe
     # silently downgrade a legitimately-paid Pro to free. This mirrors the
     # payment_source guard already used in the webhook handlers.
     sub_db = db.query(Subscription).filter(Subscription.user_id == user.id).first()
-    if not user.stripe_customer_id or (sub_db and sub_db.manual_override) or _externally_managed(sub_db):
+    # The billing page calls this on load, so the demo identity gets a quiet
+    # no-op (its plan as-is) rather than a 403 toast.
+    if is_demo_user(user) or not user.stripe_customer_id or (sub_db and sub_db.manual_override) or _externally_managed(sub_db):
         return {"plan": sub_db.plan if sub_db else "free", "status": sub_db.status if sub_db else "active"}
 
     subs = stripe.Subscription.list(customer=user.stripe_customer_id, status="active", limit=1)
@@ -337,6 +340,7 @@ def sync_subscription(user: User = Depends(get_current_user), db: Session = Depe
 @router.post("/portal")
 def create_portal(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Create a Stripe Customer Portal session for managing subscription."""
+    check_not_demo(user)
     if not user.stripe_customer_id:
         raise HTTPException(status_code=400, detail="No billing account found")
 

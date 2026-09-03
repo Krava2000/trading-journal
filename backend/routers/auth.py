@@ -14,10 +14,13 @@ from sqlalchemy.orm import Session
 from ..database import SessionLocal, get_db
 from ..models import Account, User
 from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
-from ..auth import hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME, DEMO_USERNAMES
+from ..auth import (
+    hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME, DEMO_USERNAMES,
+    check_not_demo, token_invalidated_by_password_change,
+)
 from ..config import settings
 from ..email_service import send_verification_email
-from ..rate_limit import client_ip
+from ..rate_limit import client_ip, demo_login_limiter, feature_request_limiter, enforce_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +203,36 @@ def _set_token_cookie(response: Response, token: str):
         path="/",
     )
 
+
+def _origin_of(url: str) -> str:
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else url.rstrip("/")
+
+
+# Origins a browser may legitimately POST from: the CORS allowlist plus the
+# frontend's own canonical origin (APP_URL) — the latter matters when the API is
+# served same-origin behind nginx and CORS_ORIGINS was never needed for it.
+_ALLOWED_ORIGINS = {o.strip().rstrip("/") for o in settings.CORS_ORIGINS.split(",") if o.strip()}
+_ALLOWED_ORIGINS.add(_origin_of(settings.APP_URL))
+
+
+def _reject_cross_site(request: Request) -> None:
+    """CSRF guard for the POST endpoints that take NO JSON body (/auth/demo,
+    /auth/logout). JSON endpoints are already safe — a cross-site <form> can't
+    send application/json and SameSite=Lax withholds the cookie — but a bodiless
+    POST is exactly what a hidden form submits, and the response's Set-Cookie
+    would replace the victim's session (login-CSRF / forced logout). Browsers
+    always send Origin on cross-site POSTs; a missing header means a non-browser
+    client, which cannot be a CSRF victim, so it is allowed."""
+    origin = request.headers.get("origin")
+    if not origin:
+        return
+    origin = origin.rstrip("/")
+    same_origin = origin == f"{request.url.scheme}://{request.url.netloc}"
+    if not same_origin and origin not in _ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403, detail="Cross-site request rejected")
+
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(data: UserCreate, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = client_ip(request)
@@ -272,6 +305,11 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
             login_account_limiter.record(account_key)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
+    # Admin deactivation must actually lock the account out (checked AFTER the
+    # password so a disabled account can't be used as a password oracle).
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account disabled")
+
     # Successful login clears the per-account failure counter. The per-IP counter
     # ages out on its own and may be shared by other users behind the same NAT,
     # so it is intentionally left untouched.
@@ -288,7 +326,8 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
     return {"access_token": token, "token_type": "bearer"}
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response):
+    _reject_cross_site(request)
     response.delete_cookie(key=COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -329,6 +368,26 @@ def _upsert_google_user(db: Session, idinfo: dict, ref_code: Optional[str], requ
 
     user = db.query(User).filter(User.email == email).first()
     ref_consumed = False
+    if user:
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Account disabled")
+        if not user.is_verified:
+            # Account pre-hijacking defense. Registration never required proving
+            # ownership of the address, so this password account may have been
+            # created by someone else with the victim's email (and their own
+            # password). Google has now verified the address for the person in
+            # front of us — rotate the stale password so only the Google identity
+            # keeps access, and mark the address verified. Floored to the second
+            # so the session token minted right after (iat = whole seconds) is not
+            # itself treated as "issued before the password change".
+            import secrets
+            user.hashed_password = hash_password(secrets.token_hex(32))
+            user.password_changed_at = datetime.now(timezone.utc).replace(microsecond=0)
+            user.is_verified = True
+            logger.warning(
+                "Google sign-in into never-verified password account user_id=%s — password rotated",
+                user.id,
+            )
     if not user:
         import secrets
         username = email.split("@")[0]
@@ -486,13 +545,23 @@ def google_callback(
     return resp
 
 @router.post("/demo")
-def demo_login(response: Response, lang: str = Query("ru"), db: Session = Depends(get_db)):
+def demo_login(request: Request, response: Response, lang: str = Query("ru"), db: Session = Depends(get_db)):
     """Login as the demo user. Data is reseeded by the daily demo-reseed
     daemon, not here — so concurrent clicks never race on INSERT and active
     demo sessions keep working across visitors."""
     from ..demo_seed import seed_demo_user
 
+    # Bodiless POST that issues a session: guard against cross-site form posts
+    # and bound how often one client can mint demo sessions.
+    _reject_cross_site(request)
+    ip = client_ip(request)
+    if demo_login_limiter.is_limited(ip):
+        raise HTTPException(status_code=429, detail="Too many demo logins. Please try again later.")
+    demo_login_limiter.record(ip)
+
     user = seed_demo_user(db, lang=lang)
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Demo account is disabled")
     user.last_login_at = datetime.now(timezone.utc)
     db.commit()
 
@@ -590,7 +659,13 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    from datetime import datetime, timezone
+    # One-shot: a reset link issued before the last password change (including
+    # the change this very link performed) is dead, even if it hasn't expired.
+    # Otherwise a leaked URL (history, referrer, proxy log) could be replayed
+    # for the full hour after the legitimate reset.
+    if token_invalidated_by_password_change(user, payload.get("iat")):
+        raise HTTPException(status_code=400, detail="Invalid or expired token")
+
     user.hashed_password = hash_password(new_password)
     user.password_changed_at = datetime.now(timezone.utc)
     db.commit()
@@ -606,6 +681,8 @@ class FeatureRequestIn(BaseModel):
 
 @router.post("/feature-request")
 def feature_request(data: FeatureRequestIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_not_demo(current_user)
+    enforce_rate_limit(feature_request_limiter, current_user.id)
     title = (data.title or "").strip()
     description = (data.description or "").strip()
     if not title:
@@ -625,6 +702,7 @@ def me(current_user: User = Depends(get_current_user)):
 
 @router.patch("/me", response_model=UserOut)
 def update_me(body: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_not_demo(current_user)  # shared identity: one visitor must not change settings for all
     if body.base_currency is not None:
         if body.base_currency not in ("USD", "EUR", "GBP"):
             raise HTTPException(status_code=400, detail="Currency must be USD, EUR, or GBP")

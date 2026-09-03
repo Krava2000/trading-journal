@@ -50,6 +50,7 @@ sync_status: dict = {
     "accounts_done": 0,
     "accounts_total": 0,
     "error": None,
+    "user_id": None,  # owner of the current/last run — /accounts/sync-status scopes details by it
 }
 
 
@@ -453,10 +454,10 @@ def sync_accounts_now(account_ids: list[int]) -> None:
             .filter(Account.id.in_(account_ids), Account.ctrader_account_id.isnot(None))
             .all()
         )
-        _update_status(state="syncing", accounts_total=len(accounts), accounts_done=0, error=None)
+        _update_status(state="syncing", accounts_total=len(accounts), accounts_done=0, error=None, user_id=None)
         err: dict | None = None
         for acc in accounts:
-            _update_status(current_account=acc.id)
+            _update_status(current_account=acc.id, user_id=acc.user_id)
             try:
                 _sync_one(db, acc)
             except Exception as e:

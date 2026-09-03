@@ -93,7 +93,7 @@ def get_user_from_token(token: str) -> Optional[User]:
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.username == payload["sub"]).first()
-        if user is None:
+        if user is None or not user.is_active:
             return None
         if token_invalidated_by_password_change(user, payload.get("iat")):
             return None
@@ -133,6 +133,16 @@ def get_current_user(
     user = db.query(User).filter(User.username == payload["sub"]).first()
     if user is None:
         raise credentials_exception
+
+    # Admin deactivation (User.is_active=False) must actually lock the account
+    # out: a still-valid JWT is no longer accepted. 401 (not 403) so the
+    # frontend interceptor bounces to /login, where the login endpoint explains.
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account disabled",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     # Reject tokens issued before the password was changed (session invalidation).
     if token_invalidated_by_password_change(user, payload.get("iat")):

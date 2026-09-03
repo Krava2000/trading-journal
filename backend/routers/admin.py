@@ -340,13 +340,24 @@ def update_user(user_id: int, data: UserAdminUpdate, admin: User = Depends(requi
 
     updates = data.model_dump(exclude_unset=True)
 
-    # Защита от выдачи партнёрки демо-юзеру
-    if updates.get("is_partner") is True and _is_demo_user(user):
-        raise HTTPException(status_code=400, detail="Cannot make demo user a partner")
+    # Защита от выдачи партнёрки/админки демо-юзеру: демо-сессию получает любой
+    # посетитель, так что is_admin на нём = админка для всего интернета.
+    if _is_demo_user(user):
+        if updates.get("is_partner") is True:
+            raise HTTPException(status_code=400, detail="Cannot make demo user a partner")
+        if updates.get("is_admin") is True:
+            raise HTTPException(status_code=400, detail="Cannot make demo user an admin")
 
     was_partner = user.is_partner
+    was_active = user.is_active
     for field, value in updates.items():
         setattr(user, field, value)
+
+    # Deactivation must take effect immediately: get_current_user rejects
+    # inactive users, and stamping password_changed_at kills every token minted
+    # before this moment even after a later re-activation (fresh login required).
+    if was_active and updates.get("is_active") is False:
+        user.password_changed_at = datetime.now(timezone.utc)
 
     # Сгенерировать referral_code при первом включении партнёрства
     if user.is_partner and not user.referral_code:

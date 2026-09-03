@@ -136,13 +136,38 @@ def create_account(data: AccountCreate, db: Session = Depends(get_db), user: Use
     return account
 
 
+def _scope_sync_status(status: dict, user_id: int, own_account_ids: set[int]) -> dict:
+    """Hide another user's sync details from a process-global status dict.
+
+    The engines keep ONE status per broker for the whole process (single shared
+    MT5 terminal, one worker), so ``state`` is legitimately shared — a user does
+    wait behind someone else's MT5 run. But the account name being synced and
+    the error messages belong to whoever launched that run and must not be
+    shown to anyone else. ``user_id`` is stamped by the engines at run start;
+    a missing stamp (legacy/idle) is treated as visible.
+    """
+    s = dict(status)
+    owner = s.get("user_id")
+    if owner is not None and owner != user_id:
+        s["current_account"] = None
+        s["error"] = None
+        s["account_errors"] = {}
+    else:
+        s["account_errors"] = {
+            aid: err for aid, err in (s.get("account_errors") or {}).items()
+            if aid in own_account_ids
+        }
+    return s
+
+
 @router.get("/sync-status", status_code=200)
-def get_sync_status(user: User = Depends(get_current_user)):
+def get_sync_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     from .. import mt5_sync, bybit_sync, ctrader_sync, binance_sync
-    mt5 = mt5_sync.get_status()
-    bybit = bybit_sync.get_status()
-    ctrader = ctrader_sync.get_status()
-    binance = binance_sync.get_status()
+    own_ids = {a.id for a in db.query(Account.id).filter(Account.user_id == user.id).all()}
+    mt5 = _scope_sync_status(mt5_sync.get_status(), user.id, own_ids)
+    bybit = _scope_sync_status(bybit_sync.get_status(), user.id, own_ids)
+    ctrader = _scope_sync_status(ctrader_sync.get_status(), user.id, own_ids)
+    binance = _scope_sync_status(binance_sync.get_status(), user.id, own_ids)
     statuses = (mt5, bybit, ctrader, binance)
     any_syncing = any(s["state"] == "syncing" for s in statuses)
     any_error = any(s["state"] == "error" for s in statuses)

@@ -50,15 +50,24 @@ def _require_enabled() -> None:
         )
 
 
+def _app_origin() -> str:
+    """Origin (scheme://host[:port]) of the frontend that opened the popup."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(settings.APP_URL)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def _callback_html(payload: dict) -> str:
     """HTML page that posts the OAuth result back to window.opener and closes.
 
     The page is served directly from the callback redirect, so it runs in the
-    Spotware-returned context. Using ``postMessage`` with ``'*'`` is fine here —
-    the payload never contains raw tokens, only a short-lived handshake state
-    plus broker/account metadata that we're about to POST back anyway.
+    Spotware-returned context. The payload never contains raw tokens, but it does
+    carry the user's broker account list (numbers, balances) plus the one-shot
+    link state — so it is posted ONLY to our own frontend origin, never ``'*'``:
+    a foreign page that opened the consent popup must not receive it.
     """
     safe = json.dumps(payload).replace("</", "<\\/")
+    target_origin = json.dumps(_app_origin())
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>cTrader connected</title></head>
 <body style="font-family:system-ui;background:#0a0a0a;color:#eee;padding:2rem;">
@@ -67,7 +76,7 @@ def _callback_html(payload: dict) -> str:
   const payload = {safe};
   try {{
     if (window.opener) {{
-      window.opener.postMessage({{ kind: 'ctrader', payload }}, '*');
+      window.opener.postMessage({{ kind: 'ctrader', payload }}, {target_origin});
     }} else {{
       document.body.innerHTML += '<p style="color:orange">No opener — open this URL from the Accounts page.</p>';
     }}

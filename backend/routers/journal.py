@@ -1,6 +1,6 @@
 import re
 import json as _json
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Path as PathParam
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -20,6 +20,11 @@ router = APIRouter(prefix="/journal", tags=["journal"])
 UPLOADS_DIR = Path(__file__).parent.parent / "uploads" / "journal"
 
 _TAG_RE = re.compile(r"#([a-zA-Zа-яА-ЯёЁ0-9_]+)")
+
+# Notes are keyed by calendar day and listed by "YYYY-MM" prefix; anything else
+# in the path would become an arbitrary row key (and never match a month).
+_DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
+_MONTH_PATTERN = r"^\d{4}-\d{2}$"
 
 
 def _extract_tags(html_content: str) -> list[str]:
@@ -61,7 +66,7 @@ class DailyNoteIn(BaseModel):
 
 @router.get("/")
 def list_notes(
-    month: Optional[str] = None,   # "2026-03"
+    month: Optional[str] = Query(None, pattern=_MONTH_PATTERN),   # "2026-03"
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
 ):
@@ -148,7 +153,7 @@ def _search_result(note: DailyNote) -> dict:
 
 
 @router.get("/{date}")
-def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
+def get_note(date: str = PathParam(..., pattern=_DATE_PATTERN), db: Session = Depends(get_db), user: User = Depends(get_effective_user)):
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if not note:
         raise HTTPException(status_code=404, detail="Not found")
@@ -156,7 +161,7 @@ def get_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_
 
 
 @router.put("/{date}")
-def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def upsert_note(data: DailyNoteIn, date: str = PathParam(..., pattern=_DATE_PATTERN), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     tags = _extract_tags(data.content)
     tags_json = _json.dumps(tags, ensure_ascii=False) if tags else None
@@ -179,7 +184,7 @@ def upsert_note(date: str, data: DailyNoteIn, db: Session = Depends(get_db), use
 
 
 @router.delete("/{date}", status_code=204)
-def delete_note(date: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def delete_note(date: str = PathParam(..., pattern=_DATE_PATTERN), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     note = db.query(DailyNote).filter(DailyNote.user_id == user.id, DailyNote.date == date).first()
     if note:
