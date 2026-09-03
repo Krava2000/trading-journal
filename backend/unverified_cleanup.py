@@ -8,7 +8,10 @@ pre-hijacking attack the verification rule exists to stop. A daily sweep
 deletes them through the same ``purge_user`` path the admin/self-delete use.
 
 Accounts that hold any data are never touched here — those are for the admin
-to look at (they predate the rule, or the owner asked for help).
+to look at (they predate the rule, or the owner asked for help). Neither is
+anything with a billing trail (a Stripe customer, a non-free or paid-for
+subscription, a crypto payment, partner commissions on either side): money
+changed hands, so a human decides, never a sweep.
 """
 from __future__ import annotations
 
@@ -20,7 +23,9 @@ from sqlalchemy import exists
 
 from .config import settings
 from .database import SessionLocal
-from .models import Account, DailyNote, JournalTemplate, SupportTicket, User
+from .models import (
+    Account, CryptoPayment, DailyNote, JournalTemplate, PartnerCommission, Subscription, SupportTicket, User,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +37,9 @@ _PROTECTED_USERNAMES = {"demo", "demo_en"}
 
 
 def stale_unverified_users(db, ttl_days: int, now: datetime | None = None) -> list[User]:
-    """Never-verified, non-admin, non-demo users older than ``ttl_days`` that
-    own no data. Pure query — no side effects."""
+    """Never-verified, non-admin, non-demo, non-partner users older than
+    ``ttl_days`` that own no data and have no billing trail. Pure query — no
+    side effects."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(days=ttl_days)
     q = (
@@ -44,10 +50,20 @@ def stale_unverified_users(db, ttl_days: int, now: datetime | None = None) -> li
             User.username.notin_(_PROTECTED_USERNAMES),
             User.created_at.isnot(None),
             User.created_at < cutoff,
+            User.stripe_customer_id.is_(None),
+            User.is_partner.is_(False),
             ~exists().where(Account.user_id == User.id),
             ~exists().where(DailyNote.user_id == User.id),
             ~exists().where(JournalTemplate.user_id == User.id),
             ~exists().where(SupportTicket.user_id == User.id),
+            # The auto-created free plan is not data; anything else is billing.
+            ~exists().where(
+                (Subscription.user_id == User.id)
+                & ((Subscription.plan != "free") | Subscription.payment_source.isnot(None))
+            ),
+            ~exists().where(CryptoPayment.user_id == User.id),
+            ~exists().where(PartnerCommission.partner_user_id == User.id),
+            ~exists().where(PartnerCommission.referral_user_id == User.id),
         )
     )
     return q.all()

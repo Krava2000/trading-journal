@@ -109,9 +109,11 @@ function buildCsp(scriptSrc: string[]): string {
     // next/font's @font-face block are inline styles — those need 'unsafe-inline'
     // (style attributes cannot be nonced).
     "style-src 'self' 'unsafe-inline'",
-    // Uploads come from the API origin, journal entries may embed external
-    // images, analytics use tracking pixels, html-to-image renders data:/blob: URIs.
-    "img-src 'self' data: blob: https:",
+    // Uploads come from the API origin (explicitly listed: in dev it is plain
+    // http://localhost:8000, which `https:` would not cover), journal entries
+    // may embed external images, analytics use tracking pixels, html-to-image
+    // renders data:/blob: URIs.
+    `img-src 'self' data: blob: https: ${api.filter((o) => o.startsWith("http")).join(" ")}`.trimEnd(),
     "font-src 'self' data:",
     `connect-src 'self' ${[...api, ...ANALYTICS_CONNECT_HOSTS].join(" ")}`,
     `frame-src ${FRAME_HOSTS.join(" ")}`,

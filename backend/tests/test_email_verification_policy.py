@@ -12,7 +12,7 @@ import pytest
 from backend import unverified_cleanup
 from backend.auth import create_access_token
 from backend.config import settings
-from backend.models import User, Account, DailyNote
+from backend.models import User, Account, DailyNote, Subscription, CryptoPayment, PartnerCommission
 from backend.tests.conftest import TestSession
 from backend.tests.test_auth import _patch_thread_isolated  # runs the mail thread synchronously
 
@@ -167,14 +167,36 @@ def test_cleanup_purges_only_stale_empty_unverified_accounts():
         stale_with_note = _make_user(db, "stale_note", days_old=45)
         db.add(DailyNote(user_id=stale_with_note.id, date="2026-01-01", content="hi"))
         demo = _make_user(db, "demo", days_old=400)
+        # Billing trail of any kind => never swept, even when otherwise empty.
+        stale_stripe = _make_user(db, "stale_stripe", days_old=45)
+        stale_stripe.stripe_customer_id = "cus_test_123"
+        stale_pro = _make_user(db, "stale_pro", days_old=45)
+        db.add(Subscription(user_id=stale_pro.id, plan="pro", status="active"))
+        stale_paid_free = _make_user(db, "stale_paid_free", days_old=45)
+        db.add(Subscription(user_id=stale_paid_free.id, plan="free", payment_source="stripe"))
+        stale_crypto = _make_user(db, "stale_crypto", days_old=45)
+        db.add(CryptoPayment(user_id=stale_crypto.id, amount=129.0, tx_hash="0xabc", status="pending"))
+        stale_partner = _make_user(db, "stale_partner", days_old=45)
+        stale_partner.is_partner = True
+        stale_referred = _make_user(db, "stale_referred", days_old=45)
+        db.add(PartnerCommission(
+            partner_user_id=stale_verified.id, referral_user_id=stale_referred.id,
+            stripe_charge_id="ch_test_1", amount_paid=100.0, commission_amount=10.0,
+            commission_percent_snapshot=10.0, status="pending", approve_at=datetime.now(timezone.utc),
+        ))
+        # The auto-created free plan is NOT a billing trail: still purged.
+        stale_free_plan = _make_user(db, "stale_free_plan", days_old=45)
+        db.add(Subscription(user_id=stale_free_plan.id, plan="free", status="active"))
         db.commit()
 
         removed = unverified_cleanup.purge_stale_unverified(db, ttl_days=30)
-        assert removed == 1
+        assert removed == 2
 
         left = {u.username for u in db.query(User).all()}
         assert "stale_empty" not in left
-        for keep in ("fresh_empty", "stale_verified", "stale_admin", "stale_acct", "stale_note", "demo"):
+        assert "stale_free_plan" not in left
+        for keep in ("fresh_empty", "stale_verified", "stale_admin", "stale_acct", "stale_note", "demo",
+                     "stale_stripe", "stale_pro", "stale_paid_free", "stale_crypto", "stale_partner", "stale_referred"):
             assert keep in left, keep
     finally:
         db.close()
