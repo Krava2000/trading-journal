@@ -21,6 +21,13 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-XSS-Protection", value: "1; mode=block" },
+          // HSTS: browsers ignore it over plain http (dev), so it is safe to
+          // send unconditionally. No includeSubDomains/preload — the API and
+          // any future subdomains must opt in explicitly.
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          // The app never uses these browser capabilities; deny them so an
+          // injected script can't request them either.
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
         ],
       },
     ];
