@@ -14,27 +14,28 @@
 ## Статус исправлений (обновлено 2026-09-03, та же ветка)
 
 Регрессионные тесты: `backend/tests/test_security_hardening.py`,
-`backend/tests/test_trading_lock.py`, обновлён `test_global_rate_limit.py`.
+`backend/tests/test_trading_lock.py`, `backend/tests/test_email_verification_policy.py`,
+обновлены `test_global_rate_limit.py`, `test_login_rate_limit.py`, `test_ctrader_endpoints.py`.
 
 | # | Важность | Проблема | Статус |
 |---|---|---|---|
 | 1 | Высокая | Гонка при live-торговле MT5 | ✅ исправлено — `_terminal_session` (лок + проверка счёта), границы `OrderRequest` |
-| 2 | Высокая | Перехват аккаунта: непроверенный email + Google | ✅ исправлено — вход Google в неподтверждённый аккаунт ротирует пароль и верифицирует; ⚠️ политика для неподтверждённых аккаунтов (запрет входа / автоудаление) и lower-case email — не сделано |
+| 2 | Высокая | Перехват аккаунта: непроверенный email + Google | ✅ исправлено — вход Google в неподтверждённый аккаунт ротирует пароль и верифицирует; ✅ строгая политика: без подтверждения email вход невозможен (`REQUIRE_EMAIL_VERIFICATION`), публичный resend, автоудаление пустых неподтверждённых через 30 дней (`unverified_cleanup`). ❌ lower-case email — не сделано (нужна миграция) |
 | 3 | Высокая | `is_active` не проверяется | ✅ исправлено — login / сессия / WS / sliding refresh / Google; деактивация убивает живые токены |
 | 4 | Средняя | Демо-аккаунт без лимитов | ✅ исправлено — демо ключуется по IP во всех лимитерах, `/auth/demo` и `preview-csv` лимитированы, `check_not_demo` на `/auth/me`, feature-request, tags, billing |
 | 5 | Средняя | Захват чужого крипто-платежа по TX hash | ❌ осталось — нужна переработка потока оплаты (уникальная сумма / on-chain проверка) |
-| 6 | Средняя | Rate limit доверяет заголовкам IP | ❌ осталось — требует ревизии nginx/Cloudflare (`real_ip`, firewall origin); код не менялся, чтобы не сломать лимиты на проде вслепую |
+| 6 | Средняя | Rate limit доверяет заголовкам IP | ✅ код: заголовки принимаются только от доверенного прокси (`TRUSTED_PROXIES`, loopback), порядок `CLIENT_IP_HEADERS`, `X-Forwarded-For` читается справа налево; Cloudflare перед сайтом подтверждён по DNS. ⚠️ инфраструктура: firewall origin на диапазоны Cloudflare и `proxy_set_header` в nginx — см. раздел «nginx / Cloudflare» ниже, проверить руками |
 | 7 | Средняя | Уязвимые npm-зависимости | ✅ исправлено — next 16.3.4, axios 1.20.0, @tiptap/* 3.31.2, `npm audit fix`: 0 уязвимостей; tsc/lint/jest/build зелёные |
-| 8 | Средняя | Python-зависимости | ✅ частично — подняты floor-ы `python-jose>=3.4.0`, `python-multipart>=0.0.18`, `Pillow>=10.3.0`; `pip-audit` в CI (advisory). ❌ lock-файл и `protobuf==3.20.1` (нет фикса в 3.x) — осталось |
+| 8 | Средняя | Python-зависимости | ✅ исправлено — `backend/requirements.lock` (pip-compile, Python 3.13), CI и прод ставят из него; `ctrader-open-api` вынесен в опциональный `requirements-ctrader.txt`, т.к. жёстко пинит Twisted 24.3/pyOpenSSL 24.1/protobuf 3.20.1/requests 2.32.3 (20 известных CVE через cryptography 42 и др.). `pip-audit -r requirements.lock`: чисто, кроме `ecdsa` (зависимость python-jose, фикса нет, не используется — HS256) |
 | 9 | Средняя | Статус синка утекает между пользователями | ✅ исправлено — движки помечают `user_id` запуска, роутер скрывает чужие `current_account`/ошибки |
 | 10 | Средняя | Токен сброса пароля многоразовый | ✅ исправлено — токен с `iat` раньше `password_changed_at` отклоняется |
-| 11 | Низкая | cTrader callback | ✅ частично — `postMessage` только на origin `APP_URL`; ❌ обязательный `state` (fallback на cookie оставлен, см. комментарий в коде) |
+| 11 | Низкая | cTrader callback | ✅ исправлено — `postMessage` только на origin `APP_URL`; личность пользователя только по одноразовому `state` (из URL или из httpOnly-cookie `ctrader_oauth_state`, которую ставит `/authorize`), fallback на session-cookie удалён |
 | 12 | Низкая | Удаление общих тегов | ✅ исправлено — удалять можно только свои |
 | 13 | Низкая | Админ может выдать `is_admin` демо | ✅ исправлено |
-| 14 | Низкая | `/internal/notify` timing compare | ✅ исправлено — `hmac.compare_digest`; ❌ ограничение маршрута в nginx — осталось |
-| 15 | Низкая | Заголовки безопасности | ✅ частично — HSTS + Permissions-Policy на фронте, `nosniff` на API; ❌ CSP — осталось (нужны nonce для inline-скриптов) |
+| 14 | Низкая | `/internal/notify` | ✅ исправлено — маршрут и `INTERNAL_KEY` удалены (вызовов в коде не было) |
+| 15 | Низкая | Заголовки безопасности | ✅ исправлено — HSTS + Permissions-Policy на фронте, `nosniff` на API, Content-Security-Policy в `frontend/proxy.ts`: строгая (nonce + sha256 для своих inline-сниппетов, без `unsafe-inline`) для `/dashboard` и `/admin`, мягкая для публичных prerendered-страниц; проверено headless-Chromium на 14 страницах |
 | 16 | Низкая | CSRF на `/auth/demo`, `/auth/logout` | ✅ исправлено — проверка `Origin` |
-| 17 | Низкая | JWT в теле ответа логина | ❌ осталось — тесты и, возможно, внешние клиенты используют тело; убирать отдельным изменением |
+| 17 | Низкая | JWT в теле ответа логина | ✅ исправлено — `/auth/login`, `/auth/google`, `/auth/demo` возвращают `{ok: true}`, токен только в httpOnly-cookie |
 | 18 | Низкая | Нет абсолютного срока сессии / отзыва при logout | ❌ осталось (дизайн-решение) |
 | 19 | Низкая | `SECRET_KEY` без проверки | ✅ частично — предупреждение в логе при старте, если короче 32 символов; жёсткий отказ не включён |
 | 20 | Низкая | `date` в журнале не валидируется | ✅ исправлено |
@@ -367,6 +368,47 @@ requirements.lock`) и ставить на проде из него; подня�
     (огромное значение → `OverflowError` → 500). Добавить границы.
 
 ---
+
+## nginx / Cloudflare — что проверить руками на проде
+
+Код теперь доверяет заголовкам с IP клиента только когда TCP-peer — доверенный
+прокси (`TRUSTED_PROXIES`, по умолчанию loopback), но он не может отличить
+Cloudflare-edge от атакующего, который нашёл IP origin-сервера и сам поставил
+`CF-Connecting-IP`. Это закрывается только на уровне инфраструктуры:
+
+1. **Firewall origin на диапазоны Cloudflare** (Windows Firewall / панель Vultr):
+   80/443 принимать только с https://www.cloudflare.com/ips-v4 и /ips-v6.
+   Тогда подделать `CF-Connecting-IP` нельзя — Cloudflare переписывает его на
+   каждом запросе.
+2. **nginx**: в `location /api` (и `/health`, `/ws`) заголовки должны
+   *перезаписываться*, а не пробрасываться от клиента:
+   ```nginx
+   # реальный IP посетителя из Cloudflare (модуль realip)
+   set_real_ip_from 173.245.48.0/20;   # ... все диапазоны из cloudflare.com/ips
+   set_real_ip_from 2400:cb00::/32;    # ... и IPv6
+   real_ip_header CF-Connecting-IP;
+   real_ip_recursive on;
+
+   location /api/ {
+       proxy_pass http://127.0.0.1:8000;
+       proxy_set_header Host              $host;
+       proxy_set_header X-Real-IP         $remote_addr;
+       proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       # CF-Connecting-IP приходит от Cloudflare и проходит наверх как есть —
+       # допустимо ТОЛЬКО вместе с п.1 (иначе: proxy_set_header CF-Connecting-IP "";)
+   }
+   ```
+   Если Cloudflare когда-нибудь уберут — поменять `CLIENT_IP_HEADERS` в `.env`
+   на `X-Real-IP,X-Forwarded-For`.
+3. **uvicorn** должен оставаться на `127.0.0.1:8000` (так в `backend.bat`) —
+   иначе `TRUSTED_PROXIES` теряет смысл.
+4. `/internal/notify` больше не существует; `location /internal/` в nginx,
+   если был, можно удалить.
+
+Проверка: `curl -H "CF-Connecting-IP: 1.2.3.4" https://<origin-ip>/api/health`
+напрямую на IP сервера должен не отвечать (firewall), а через домен — Cloudflare
+перепишет заголовок.
 
 ## Что уже сделано хорошо (сохранить)
 

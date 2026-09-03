@@ -38,7 +38,10 @@ A web-based trading journal & analytics platform: auto-import your trades from M
 
 ### Backend (run from the repo root, not `backend/`)
 ```bash
-pip install -r backend/requirements.txt
+# Reproducible install (what prod runs): the lock pins every transitive package
+pip install -r backend/requirements.lock
+# Only if CTRADER_ENABLED=true on this box — see backend/requirements-ctrader.txt
+# pip install -r backend/requirements-ctrader.txt
 
 # backend/.env
 cat > backend/.env << 'EOF'
