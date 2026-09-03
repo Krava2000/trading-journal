@@ -3,6 +3,7 @@ import Script from "next/script";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { GA_ID, pageview } from "@/lib/gtag";
+import { gaConfigScript } from "@/lib/inline-scripts";
 
 // useSearchParams must live under a Suspense boundary in the App Router.
 function PageViewTracker() {
@@ -23,12 +24,8 @@ export default function Analytics() {
         src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
         strategy="afterInteractive"
       />
-      <Script id="ga-config" strategy="afterInteractive">{`
-        window.dataLayer = window.dataLayer || [];
-        function gtag(){dataLayer.push(arguments);}
-        gtag('js', new Date());
-        gtag('config', '${GA_ID}', { send_page_view: false });
-      `}</Script>
+      {/* Snippet text is hashed into the CSP by proxy.ts — keep it in lib/inline-scripts.ts */}
+      <Script id="ga-config" strategy="afterInteractive">{gaConfigScript(GA_ID)}</Script>
       <Suspense fallback={null}>
         <PageViewTracker />
       </Suspense>

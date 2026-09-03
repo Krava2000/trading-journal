@@ -3,6 +3,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
+import api from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +27,11 @@ function LoginPageInner() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Backend answers 403 "email_not_verified" for a correct password on an
+  // unconfirmed account — offer to resend the link instead of a generic error.
+  const [notVerified, setNotVerified] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState("");
   const login = useAuthStore((s) => s.login);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -35,6 +41,8 @@ function LoginPageInner() {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setNotVerified(false);
+    setResendMsg("");
     try {
       await login(username, password);
       // Возврат на страницу, с которой proxy.ts отправил на логин
@@ -43,10 +51,28 @@ function LoginPageInner() {
       const next = searchParams.get("next");
       router.push(next && /^\/(?![/\\])/.test(next) ? next : "/dashboard");
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      setError(status === 429 ? t("auth.tooManyAttempts") : t("auth.loginError"));
+      const resp = (err as { response?: { status?: number; data?: { detail?: string } } })?.response;
+      if (resp?.status === 403 && resp.data?.detail === "email_not_verified") {
+        setNotVerified(true);
+        setError(t("auth.notVerifiedYet"));
+      } else {
+        setError(resp?.status === 429 ? t("auth.tooManyAttempts") : t("auth.loginError"));
+      }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleResend() {
+    setResending(true);
+    setResendMsg("");
+    try {
+      await api.post("/auth/resend-verification", { username });
+      setResendMsg(t("auth.verificationResent"));
+    } catch {
+      setResendMsg(t("auth.resendFailed"));
+    } finally {
+      setResending(false);
     }
   }
 
@@ -93,6 +119,14 @@ function LoginPageInner() {
             </div>
 
             {error && <p className="text-sm text-destructive">{error}</p>}
+            {notVerified && (
+              <div className="space-y-2">
+                <Button type="button" variant="outline" onClick={handleResend} disabled={resending} className="w-full">
+                  {resending ? "..." : t("auth.resendEmail")}
+                </Button>
+                {resendMsg && <p className="text-sm text-center text-muted-foreground">{resendMsg}</p>}
+              </div>
+            )}
 
             <Button type="submit" disabled={loading} className="w-full">
               {loading ? t("auth.logging") : t("auth.loginBtn")}

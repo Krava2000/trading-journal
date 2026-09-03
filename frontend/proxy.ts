@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { inlineScriptsForCsp } from "@/lib/inline-scripts";
 
 // ── Auth gate ────────────────────────────────────────────────────────────────
 // Server-redirect logged-out visitors out of the app shell (/dashboard, /admin).
@@ -36,6 +37,106 @@ const CANONICAL_ORIGIN = "https://dnevnik.trade";
 const REFERRAL_COOKIE = "ref_code";
 const REFERRAL_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 дней
 
+// ── Content-Security-Policy ──────────────────────────────────────────────────
+// Two policies:
+//   * STRICT for the app shell (/dashboard, /admin): Next's own inline scripts
+//     get a per-request nonce (those layouts are force-dynamic so the nonce
+//     reaches them), our few static inline snippets are allowed by SHA-256 hash
+//     (lib/inline-scripts.ts), everything else must come from 'self' or an
+//     allow-listed analytics host. No 'unsafe-inline' — an injected <script>
+//     (e.g. through user HTML rendered in a mentor's browser) does not run.
+//   * RELAXED for the public pages (landing, blog, auth pages): they are
+//     prerendered at build time, so no nonce exists and Next's hydration
+//     scripts need 'unsafe-inline'. They render no user-authored content.
+// Both share the non-script directives (no framing, no plugins, no foreign
+// form targets, connections only to our API + analytics).
+const IS_DEV = process.env.NODE_ENV !== "production";
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+
+const ANALYTICS_SCRIPT_HOSTS = [
+  "https://mc.yandex.ru", "https://mc.yandex.com", "https://mc.webvisor.org", "https://mc.webvisor.com", "https://yastatic.net",
+  ...(GA_ID ? ["https://www.googletagmanager.com"] : []),
+];
+const ANALYTICS_CONNECT_HOSTS = [
+  "https://mc.yandex.ru", "https://mc.yandex.com", "https://mc.webvisor.org", "https://mc.webvisor.com",
+  ...(GA_ID ? ["https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com"] : []),
+];
+// Third-party embeds: Yandex.Metrika's cross-domain frame, FinancialJuice headlines widget.
+const FRAME_HOSTS = ["https://mc.yandex.ru", "https://mc.yandex.com", "https://feed.financialjuice.com"];
+
+function apiOrigins(): string[] {
+  try {
+    const u = new URL(API_URL);
+    const http = u.origin;
+    const ws = http.replace(/^http/, "ws");
+    return http === "null" ? [] : [http, ws];
+  } catch {
+    return [];
+  }
+}
+
+function sha256Base64(text: string): Promise<string> {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then((buf) => {
+    let bin = "";
+    for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b);
+    return `'sha256-${btoa(bin)}'`;
+  });
+}
+
+let inlineHashesPromise: Promise<string[]> | null = null;
+function inlineHashes(): Promise<string[]> {
+  if (!inlineHashesPromise) {
+    inlineHashesPromise = Promise.all(inlineScriptsForCsp(GA_ID).map(sha256Base64));
+  }
+  return inlineHashesPromise;
+}
+
+function makeNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function buildCsp(scriptSrc: string[]): string {
+  const api = apiOrigins();
+  const directives = [
+    "default-src 'self'",
+    `script-src ${scriptSrc.join(" ")}`,
+    // Tailwind ships static CSS, but React inline `style={}` attributes and
+    // next/font's @font-face block are inline styles — those need 'unsafe-inline'
+    // (style attributes cannot be nonced).
+    "style-src 'self' 'unsafe-inline'",
+    // Uploads come from the API origin, journal entries may embed external
+    // images, analytics use tracking pixels, html-to-image renders data:/blob: URIs.
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${[...api, ...ANALYTICS_CONNECT_HOSTS].join(" ")}`,
+    `frame-src ${FRAME_HOSTS.join(" ")}`,
+    "worker-src 'self' blob:",
+    "media-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ];
+  return directives.join("; ");
+}
+
+async function cspFor(strict: boolean): Promise<{ header: string; nonce: string | null }> {
+  if (strict) {
+    const nonce = makeNonce();
+    const hashes = await inlineHashes();
+    const scriptSrc = ["'self'", `'nonce-${nonce}'`, ...hashes, ...ANALYTICS_SCRIPT_HOSTS, ...(IS_DEV ? ["'unsafe-eval'"] : [])];
+    return { header: buildCsp(scriptSrc), nonce };
+  }
+  const scriptSrc = ["'self'", "'unsafe-inline'", ...ANALYTICS_SCRIPT_HOSTS, ...(IS_DEV ? ["'unsafe-eval'"] : [])];
+  return { header: buildCsp(scriptSrc), nonce: null };
+}
+
 function bounceTo(request: NextRequest, path: string, status: 301 | 302): NextResponse {
   const base =
     process.env.NODE_ENV === "production" ? CANONICAL_ORIGIN : request.url;
@@ -47,7 +148,7 @@ function bounceTo(request: NextRequest, path: string, status: 301 | 302): NextRe
   return response;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const isProtected = PROTECTED_PREFIXES.some(
@@ -69,7 +170,18 @@ export function proxy(request: NextRequest) {
           302,
         );
   } else {
-    response = NextResponse.next();
+    const { header, nonce } = await cspFor(isProtected);
+    if (nonce) {
+      // Next.js reads the nonce from the CSP *request* header and stamps it on
+      // the framework/hydration <script> tags it emits for this render.
+      const requestHeaders = new Headers(request.headers);
+      requestHeaders.set("Content-Security-Policy", header);
+      requestHeaders.set("x-nonce", nonce);
+      response = NextResponse.next({ request: { headers: requestHeaders } });
+    } else {
+      response = NextResponse.next();
+    }
+    response.headers.set("Content-Security-Policy", header);
   }
 
   // Referral capture — set on whichever response we return (redirect OR next),

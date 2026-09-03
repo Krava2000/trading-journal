@@ -73,9 +73,10 @@ function RegisterPageInner() {
     setResending(true);
     setResendMsg("");
     try {
-      // Login first to get session, then resend
-      await api.post("/auth/login", { username: form.username, password: form.password });
-      await api.post("/auth/resend-verification");
+      // Unverified accounts cannot log in, so the resend endpoint is public
+      // and identifies the account by email (response never reveals whether
+      // the account exists).
+      await api.post("/auth/resend-verification", { email: form.email });
       setResendMsg(t("auth.verificationResent"));
     } catch {
       setResendMsg(t("auth.resendFailed"));
@@ -87,16 +88,18 @@ function RegisterPageInner() {
   async function handleCheckVerified() {
     setChecking(true);
     try {
+      // Login succeeds only once the email is confirmed (403 email_not_verified
+      // until then), so a successful login IS the verification check.
       await api.post("/auth/login", { username: form.username, password: form.password });
-      const res = await api.get("/auth/me");
-      if (res.data.is_verified) {
-        await useAuthStore.getState().fetchMe();
-        router.push("/dashboard");
-      } else {
+      await useAuthStore.getState().fetchMe();
+      router.push("/dashboard");
+    } catch (err: unknown) {
+      const resp = (err as { response?: { status?: number; data?: { detail?: string } } })?.response;
+      if (resp?.status === 403 && resp.data?.detail === "email_not_verified") {
         setResendMsg(t("auth.notVerifiedYet"));
+      } else {
+        setResendMsg(t("auth.checkFailed"));
       }
-    } catch {
-      setResendMsg(t("auth.checkFailed"));
     } finally {
       setChecking(false);
     }
