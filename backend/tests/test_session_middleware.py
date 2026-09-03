@@ -17,7 +17,7 @@ from unittest.mock import MagicMock
 if "MetaTrader5" not in sys.modules:
     sys.modules["MetaTrader5"] = MagicMock()
 
-from jose import jwt
+import jwt
 
 from backend.config import settings
 from backend.models import User

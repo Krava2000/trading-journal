@@ -149,7 +149,7 @@ app.add_middleware(
 # Sliding session: refresh cookie if token past half its lifetime
 from starlette.middleware.base import BaseHTTPMiddleware
 from backend.auth import COOKIE_NAME, _decode_token, create_access_token
-from jose import jwt as _jwt
+import jwt as _jwt
 from datetime import datetime, timezone
 
 def _sliding_refresh_allowed(payload: dict) -> bool:

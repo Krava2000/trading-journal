@@ -63,7 +63,7 @@ taskkill //F //IM node.exe //T
 - `schemas.py` — Pydantic schemas with validators. `TradeOut` has `@field_validator` to flatten `TradeConfluence` join objects
 - `config.py` — Settings from `.env`: DATABASE_URL, SECRET_KEY, ENCRYPTION_KEY, STRIPE_* prices, SMTP_*, CORS_ORIGINS, GOOGLE_CLIENT_ID, TRUSTED_PROXIES, CLIENT_IP_HEADERS, REQUIRE_EMAIL_VERIFICATION, UNVERIFIED_ACCOUNT_TTL_DAYS
 - `database.py` — SQLAlchemy engine + session factory
-- `auth.py` — JWT creation/validation, password hashing (bcrypt), rate limiter, demo user detection
+- `auth.py` — JWT creation/validation (PyJWT, HS256 only), password hashing (bcrypt), rate limiter, demo user detection
 - `encryption.py` — Fernet symmetric encryption for sensitive fields (`mt5_password`, `bybit_api_key`, `bybit_api_secret`, `binance_api_key`, `binance_api_secret`). `decrypt()` tolerates unencrypted legacy values
 - `db_utils.py` — `upsert()`, `insert_ignore()`, `count_existing()` — DB-agnostic helpers (PostgreSQL + SQLite)
 - `ws_manager.py` — Per-user WebSocket connection registry + broadcast

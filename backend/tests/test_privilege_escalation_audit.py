@@ -16,7 +16,7 @@ import base64
 import json
 
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 from backend.main import app
 

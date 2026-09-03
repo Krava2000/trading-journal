@@ -33,7 +33,7 @@ jobs:
       - name: Run tests
         env:
           DATABASE_URL: sqlite:///./test.db
-          SECRET_KEY: test-secret-key-for-ci
+          SECRET_KEY: test-secret-key-for-ci-0123456789abcdef
           ENCRYPTION_KEY: yWJR6c3D3aUibJYcsC81fh-mZ9t6FqIGx20vSImCoWQ=
         run: python -m pytest backend/tests/ -v --tb=short
 
@@ -72,8 +72,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       # Audit exactly what prod installs (the lock, without the optional cTrader
-      # client). Known and accepted: ecdsa (pulled in by python-jose, unused —
-      # tokens are HS256) has no fixed release.
+      # client).
       - name: pip-audit (backend lock)
         continue-on-error: true
         run: |
@@ -105,7 +104,7 @@ jobs:
       # (без дефолтов в Settings). env.py возьмёт URL из DATABASE_URL — тот же
       # путь, что и на проде; ALEMBIC_DATABASE_URL здесь не нужен.
       DATABASE_URL: postgresql://postgres:x@localhost:5432/postgres
-      SECRET_KEY: test-secret-key-for-ci
+      SECRET_KEY: test-secret-key-for-ci-0123456789abcdef
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -589,7 +589,7 @@ def demo_login(request: Request, response: Response, lang: str = Query("ru"), db
 def verify_email(token: str, db: Session = Depends(get_db)):
     """Verify email from link in verification email."""
     try:
-        from jose import jwt as _jwt
+        import jwt as _jwt
         payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
         if payload.get("type") != "verify":
             raise HTTPException(status_code=400, detail="Invalid token type")
@@ -686,7 +686,7 @@ def reset_password(data: dict, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Password must be 8-128 characters")
 
     try:
-        from jose import jwt as _jwt
+        import jwt as _jwt
         payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=["HS256"])
         if payload.get("type") != "reset":
             raise HTTPException(status_code=400, detail="Invalid token type")

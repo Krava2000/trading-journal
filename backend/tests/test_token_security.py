@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
-from jose import jwt as _jose
+import jwt as _jose  # PyJWT
 
 if "MetaTrader5" not in sys.modules:
     sys.modules["MetaTrader5"] = MagicMock()
