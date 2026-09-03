@@ -1,0 +1,16 @@
+# Optional: cTrader Open API integration (CTRADER_ENABLED=true only).
+#
+# Kept OUT of requirements.txt / requirements.lock on purpose: ctrader-open-api
+# 0.9.2 hard-pins Twisted==24.3.0, pyOpenSSL==24.1.0, protobuf==3.20.1 and
+# requests==2.32.3 (see its pyproject), which forces cryptography<43 and old
+# requests/protobuf/twisted with published CVEs onto every process that
+# installs it. Installing this file DOWNGRADES those packages accordingly —
+# do it only where the cTrader sync actually runs, and re-check pip-audit.
+#
+#   pip install -r backend/requirements.lock -r backend/requirements-ctrader.txt
+#
+# The backend imports ctrader_open_api lazily (backend/ctrader_client.py), so a
+# box without this file installed runs fine as long as CTRADER_ENABLED=false.
+ctrader-open-api>=0.9.2
+service_identity>=21.1.0            # Twisted TLS hostname verification for ctrader-open-api
+protobuf==3.20.1                    # pinned: ctrader-open-api hard-requires 3.20.1
