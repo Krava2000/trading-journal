@@ -22,13 +22,13 @@ from typing import Optional
 
 import sentry_sdk
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import ctrader_oauth as oauth
-from ..auth import COOKIE_NAME, decode_session_payload, check_not_demo, get_current_user
+from ..auth import check_not_demo, get_current_user
 from ..config import settings
 from ..database import get_db
 from ..models import Account, User
@@ -36,6 +36,16 @@ from ..models import Account, User
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/accounts/ctrader", tags=["accounts-ctrader"])
+
+# Spotware sometimes omits ``state`` from the redirect back to us. Rather than
+# fall back to the session cookie (which would let ANY page that opened the
+# consent popup complete the flow under the victim's session), /authorize also
+# pins the state in a short-lived httpOnly cookie: the callback accepts the
+# state from the URL or from that cookie, and both are minted only by our own
+# /authorize call, i.e. by the Accounts page of the logged-in user.
+STATE_COOKIE = "ctrader_oauth_state"
+_STATE_COOKIE_MAX_AGE = 10 * 60
+_IS_HTTPS = settings.APP_URL.startswith("https")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -158,6 +168,7 @@ def _take_handshake(token: str) -> Optional[_Handshake]:
 
 @router.post("/authorize", response_model=AuthorizeOut)
 def authorize(
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -165,10 +176,16 @@ def authorize(
 
     Mints a random single-use state bound to this user — the callback won't
     accept a code without a matching state, and the state expires after 10 min.
+    The state is also pinned in an httpOnly cookie (see STATE_COOKIE) so the
+    callback still works when Spotware drops it from the redirect.
     """
     _require_enabled()
     check_not_demo(user)
     state = oauth.issue_state(user.id)
+    response.set_cookie(
+        STATE_COOKIE, state, httponly=True, secure=_IS_HTTPS, samesite="lax",
+        max_age=_STATE_COOKIE_MAX_AGE, path="/",
+    )
     return AuthorizeOut(authorize_url=oauth.build_authorize_url(state), state=state)
 
 
@@ -183,12 +200,13 @@ def callback(
 ):
     """Spotware-invoked redirect handler.
 
-    Spotware sometimes omits the ``state`` parameter from the redirect, so
-    identity is resolved in this order:
-      1. ``state`` token issued in ``/authorize`` (preferred — CSRF-safe).
-      2. The user's httpOnly session cookie (the browser redirected the popup
-         here and carries it). Safe because the popup was opened from a page
-         on our own origin.
+    Identity comes ONLY from the single-use state minted by ``/authorize`` —
+    taken from the ``state`` query param or, when Spotware drops it from the
+    redirect, from the STATE_COOKIE our own /authorize set. There is
+    deliberately no fallback to the session cookie: a foreign page can open
+    the Spotware consent popup for a logged-in victim, and a session-based
+    fallback would let that page drive the flow (and, via postMessage, learn
+    the victim's broker accounts).
 
     On success, we exchange the code for tokens, list accounts, stash them
     under a short-lived ``link_state``, and return a tiny HTML page that pipes
@@ -196,39 +214,36 @@ def callback(
     """
     _require_enabled()
 
-    if error:
-        return HTMLResponse(_callback_html({
-            "ok": False, "error": f"{error}: {error_description or ''}",
-        }))
-    if not code:
-        return HTMLResponse(_callback_html({"ok": False, "error": "Missing authorization code"}))
+    def _html(payload: dict) -> HTMLResponse:
+        resp = HTMLResponse(_callback_html(payload))
+        resp.delete_cookie(STATE_COOKIE, path="/")
+        return resp
 
-    user_id: Optional[int] = oauth.consume_state(state) if state else None
+    if error:
+        return _html({"ok": False, "error": f"{error}: {error_description or ''}"})
+    if not code:
+        return _html({"ok": False, "error": "Missing authorization code"})
+
+    state_token = state or request.cookies.get(STATE_COOKIE)
+    user_id: Optional[int] = oauth.consume_state(state_token) if state_token else None
     if user_id is None:
-        jwt_token = request.cookies.get(COOKIE_NAME)
-        payload = decode_session_payload(jwt_token)
-        if payload and payload.get("sub"):
-            u = db.query(User).filter(User.username == payload["sub"]).first()
-            if u:
-                user_id = u.id
-    if user_id is None:
-        return HTMLResponse(_callback_html({
-            "ok": False, "error": "No active session — open Accounts page first",
-        }))
+        return _html({
+            "ok": False, "error": "No active session — start the connection from the Accounts page",
+        })
 
     try:
         bundle = oauth.exchange_code(code)
     except oauth.OAuthError as e:
         sentry_sdk.capture_exception(e)
         logger.exception("Token exchange failed")
-        return HTMLResponse(_callback_html({"ok": False, "error": "cTrader authorisation failed. Please try again."}))
+        return _html({"ok": False, "error": "cTrader authorisation failed. Please try again."})
 
     try:
         accounts = oauth.list_trading_accounts(bundle.access_token)
     except oauth.OAuthError as e:
         sentry_sdk.capture_exception(e)
         logger.exception("Listing accounts failed")
-        return HTMLResponse(_callback_html({"ok": False, "error": "Could not retrieve cTrader accounts. Please try again."}))
+        return _html({"ok": False, "error": "Could not retrieve cTrader accounts. Please try again."})
 
     link_state = _put_handshake(_Handshake(
         user_id=user_id,
@@ -249,11 +264,11 @@ def callback(
         "currency": a.get("depositCurrency") or a.get("currency"),
     } for a in accounts]
 
-    return HTMLResponse(_callback_html({
+    return _html({
         "ok": True,
         "link_state": link_state,
         "accounts": picker,
-    }))
+    })
 
 
 @router.post("/link", response_model=LinkAccountOut)

@@ -38,7 +38,7 @@ def _set_user(username: str, **fields) -> None:
 def _demo_session(client):
     r = client.post("/api/auth/demo")
     assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    return {"Authorization": f"Bearer {r.cookies['access_token']}"}
 
 
 # ─── #3: is_active enforced ──────────────────────────────────────────────────
@@ -106,7 +106,7 @@ def test_google_login_into_unverified_account_rotates_password(client, registere
          _patch_thread_isolated():
         r = client.post("/api/auth/google", json={"credential": "fake-id-token"})
     assert r.status_code == 200, r.text
-    google_headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    google_headers = {"Authorization": f"Bearer {r.cookies['access_token']}"}
     assert client.get("/api/auth/me", headers=google_headers).status_code == 200
 
     u = _user_by_username("trader")
@@ -311,3 +311,24 @@ def test_ctrader_callback_posts_to_app_origin_only():
     html = _callback_html({"ok": True})
     assert "'*'" not in html
     assert settings.APP_URL.rstrip("/") in html
+
+
+# ─── #17: the JWT is never echoed in a response body ─────────────────────────
+
+def test_session_token_only_in_cookie(client, registered_user):
+    r = client.post("/api/auth/login", json=registered_user)
+    assert r.status_code == 200
+    assert r.cookies.get("access_token")
+    assert "access_token" not in r.text
+    client.cookies.clear()
+    r = client.post("/api/auth/demo")
+    assert r.status_code == 200
+    assert "access_token" not in r.text
+    assert r.cookies.get("access_token")
+
+
+# ─── #14: the unauthenticated internal notify route is gone ─────────────────
+
+def test_internal_notify_route_removed(client):
+    r = client.post("/internal/notify", json={"user_id": 1}, headers={"x-internal-key": "anything"})
+    assert r.status_code in (404, 405)

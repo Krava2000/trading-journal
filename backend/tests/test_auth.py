@@ -33,7 +33,9 @@ def test_register_duplicate_email(client):
 def test_login_success(client, registered_user):
     resp = client.post("/api/auth/login", json=registered_user)
     assert resp.status_code == 200
-    assert "access_token" in resp.json()
+    # Session lives only in the httpOnly cookie — never echoed in the body.
+    assert resp.cookies.get("access_token")
+    assert "access_token" not in resp.json()
 
 
 def test_login_wrong_password(client, registered_user):

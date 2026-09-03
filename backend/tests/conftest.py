@@ -46,6 +46,23 @@ def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 
+# Starlette's TestClient reports its peer as the literal host "testclient".
+# Register it as a trusted proxy so tests can simulate visitor IPs through the
+# forwarding headers exactly like nginx does in prod (rate_limit.client_ip only
+# honours those headers from a trusted peer).
+from backend import rate_limit as _rate_limit
+_rate_limit.TRUSTED_PROXY_LITERALS.add("testclient")
+
+
+@pytest.fixture(autouse=True)
+def _verification_optional(monkeypatch):
+    """Prod requires a confirmed email before login (REQUIRE_EMAIL_VERIFICATION).
+    The suite registers hundreds of throwaway users and logs them straight in,
+    so the rule is switched off here; test_email_verification_policy.py flips
+    it back on to cover the behaviour itself."""
+    from backend.config import settings
+    monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
+
 
 @pytest.fixture(autouse=True)
 def _no_sentry(monkeypatch):
@@ -89,6 +106,7 @@ def reset_rate_limiters():
         preview_limiter,
         feature_request_limiter,
         demo_login_limiter,
+        resend_verification_limiter,
     )
     for lim in (
         login_limiter,
@@ -103,6 +121,7 @@ def reset_rate_limiters():
         preview_limiter,
         feature_request_limiter,
         demo_login_limiter,
+        resend_verification_limiter,
     ):
         lim._attempts.clear()
     yield
@@ -151,7 +170,7 @@ def registered_user(client):
 def auth_headers(client, registered_user):
     resp = client.post("/api/auth/login", json=registered_user)
     assert resp.status_code == 200, f"Login failed: {resp.status_code} {resp.text}"
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     # Give test user max plan so account limits don't interfere with tests
     db = TestSession()
     from backend.models import User, Subscription
@@ -179,7 +198,7 @@ def admin_headers(client):
         "password": "admin1234",
     })
     assert resp.status_code == 200, f"Admin login failed: {resp.status_code} {resp.text}"
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     # Set is_admin=True directly in DB
     db = TestSession()
     from backend.models import User

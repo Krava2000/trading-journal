@@ -25,34 +25,83 @@ from fastapi import HTTPException, status
 from .config import settings
 
 
+def _parse_trusted_proxies(raw: str) -> tuple[list, set[str]]:
+    """``"127.0.0.1,::1,10.0.0.0/8"`` → (networks, literal names). Non-IP tokens
+    (e.g. Starlette's TestClient peer ``"testclient"``) are kept as literals."""
+    import ipaddress
+    nets, literals = [], set()
+    for tok in raw.split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(tok, strict=False))
+        except ValueError:
+            literals.add(tok)
+    return nets, literals
+
+
+TRUSTED_PROXY_NETWORKS, TRUSTED_PROXY_LITERALS = _parse_trusted_proxies(settings.TRUSTED_PROXIES)
+CLIENT_IP_HEADERS = [h.strip().lower() for h in settings.CLIENT_IP_HEADERS.split(",") if h.strip()]
+
+
+def is_trusted_proxy(host: Optional[str]) -> bool:
+    """True if ``host`` (a TCP peer or an X-Forwarded-For hop) is one of our own
+    reverse proxies, whose forwarding headers may be believed."""
+    if not host:
+        return False
+    if host in TRUSTED_PROXY_LITERALS:
+        return True
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(ip in net for net in TRUSTED_PROXY_NETWORKS)
+
+
 def client_ip(request) -> str:
     """Best-effort real client IP for an UNAUTHENTICATED request.
 
     Behind Cloudflare -> nginx -> uvicorn (bound to 127.0.0.1),
     ``request.client.host`` is always the proxy (127.0.0.1), so keying a per-IP
     limit on it collapses every visitor into one global bucket (5 bad logins
-    would lock out the whole site). Cloudflare sets ``CF-Connecting-IP`` to the
-    true visitor and nginx forwards request headers upstream, so trust it first,
-    then the standard forwarding headers, then the socket peer.
+    would lock out the whole site). The forwarding headers carry the visitor —
+    but a header is only as trustworthy as whoever set it, so:
 
-    Trusting these headers is safe ONLY because uvicorn binds loopback and is not
-    directly reachable — a public client cannot set them past the proxy. Do not
-    expose uvicorn publicly without a trusted proxy in front.
+    * headers are consulted ONLY when the TCP peer is a trusted proxy
+      (``TRUSTED_PROXIES``); any other peer is keyed on its own socket address,
+      whatever headers it sends;
+    * headers are tried in ``CLIENT_IP_HEADERS`` order. Cloudflare rewrites
+      ``CF-Connecting-IP`` on every proxied request, so it is preferred;
+    * ``X-Forwarded-For`` is read right-to-left, skipping our own proxies — the
+      leftmost entry is whatever the client chose to send and is never used
+      unless nothing else remains.
+
+    The origin still has to be reachable only through the proxy chain (firewall
+    the box to Cloudflare's ranges, and have nginx set X-Real-IP/X-Forwarded-For
+    from ``$remote_addr``); this function can't tell a Cloudflare edge from an
+    attacker who found the origin IP and forged CF-Connecting-IP.
     """
-    headers = request.headers
-    cf = headers.get("cf-connecting-ip")
-    if cf and cf.strip():
-        return cf.strip()
-    xff = headers.get("x-forwarded-for")
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
-    xri = headers.get("x-real-ip")
-    if xri and xri.strip():
-        return xri.strip()
     client = getattr(request, "client", None)
-    return client.host if client and client.host else "unknown"
+    peer = client.host if client and client.host else None
+    if not peer:
+        return "unknown"
+    if not is_trusted_proxy(peer):
+        return peer
+    headers = request.headers
+    for name in CLIENT_IP_HEADERS:
+        raw = headers.get(name)
+        if not raw or not raw.strip():
+            continue
+        if name == "x-forwarded-for":
+            hops = [h.strip() for h in raw.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if not is_trusted_proxy(hop):
+                    return hop
+            continue
+        return raw.strip()
+    return peer
 
 
 class RateLimiter:
@@ -132,6 +181,10 @@ preview_limiter = RateLimiter(max_attempts=30, window_seconds=3600)
 # Feature requests are free-text rows that only an admin reads; a handful per
 # day is plenty for a real user and stops a script from flooding the table.
 feature_request_limiter = RateLimiter(max_attempts=5, window_seconds=86400)
+
+# Unauthenticated resend of the verification email. The per-email cooldown
+# (auth router) bounds mail to one address; this bounds one client's probing.
+resend_verification_limiter = RateLimiter(max_attempts=10, window_seconds=900)
 
 # POST /auth/demo mints a full session for anyone. Per-IP so one visitor
 # can't hammer the seed/counter path; generous for a classroom behind one NAT.

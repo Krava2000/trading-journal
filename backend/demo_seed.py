@@ -775,6 +775,7 @@ def _create_demo_user(db: Session, lang: str = "ru"):
         username=username,
         email=email,
         hashed_password=hash_password(DEMO_PASSWORD),
+        is_verified=True,  # shared demo identity: never goes through email verification
     )
     db.add(user)
     db.flush()

@@ -159,7 +159,7 @@ def test_delete_other_users_message(mock_haiku, client, pro_user, trades):
         "email": "other@test.com", "username": "other", "password": "secret123",
     })
     resp2 = client.post("/api/auth/login", json={"username": "other", "password": "secret123"})
-    other_headers = {"Authorization": f"Bearer {resp2.json()['access_token']}"}
+    other_headers = {"Authorization": f"Bearer {resp2.cookies['access_token']}"}
 
     resp = client.delete(f"/api/ai-mentor/{msg_id}", headers=other_headers)
     assert resp.status_code == 404

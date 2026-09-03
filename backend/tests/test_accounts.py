@@ -174,7 +174,7 @@ def test_delete_account_with_trades_and_children_cascades(client, auth_headers, 
 def test_account_isolation_between_users(client, registered_user):
     # Login as user 1
     resp = client.post("/api/auth/login", json=registered_user)
-    headers1 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers1 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
     # Create an account as user 1
     resp = client.post("/api/accounts/", json={
@@ -194,7 +194,7 @@ def test_account_isolation_between_users(client, registered_user):
         "username": "other",
         "password": "pass1234",
     })
-    headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
     # User 2 should not see user 1's accounts
     resp = client.get("/api/accounts/", headers=headers2)

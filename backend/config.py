@@ -1,7 +1,6 @@
 from pydantic_settings import BaseSettings
 from pathlib import Path
 import logging
-import secrets
 
 ENV_FILE = Path(__file__).parent / ".env"
 logger = logging.getLogger(__name__)
@@ -13,8 +12,26 @@ class Settings(BaseSettings):
     # Global per-user request ceiling (requests/minute) enforced by the
     # GlobalRateLimitMiddleware backstop. Generous — only a script hits it.
     RATE_LIMIT_PER_MIN: int = 600
-    INTERNAL_KEY: str = ""
     ENCRYPTION_KEY: str = ""
+    # Reverse proxies whose client-IP headers may be trusted (IPs or CIDRs,
+    # comma-separated). Only a request whose TCP peer is one of these gets its
+    # CF-Connecting-IP / X-Forwarded-For / X-Real-IP honoured by rate_limit.client_ip;
+    # anyone else is keyed on the socket peer. uvicorn sits behind nginx on
+    # loopback, so loopback is the whole default.
+    TRUSTED_PROXIES: str = "127.0.0.1,::1"
+    # Header preference for the real client IP, consulted only from a trusted
+    # proxy. Cloudflare (which fronts dnevnik.trade) overwrites CF-Connecting-IP
+    # on every request; X-Forwarded-For is read right-to-left skipping trusted
+    # hops. See docs/security-audit-2026-09-03.md § nginx for the required
+    # proxy_set_header lines.
+    CLIENT_IP_HEADERS: str = "CF-Connecting-IP,X-Forwarded-For,X-Real-IP"
+    # Password accounts must confirm their email before they can sign in. Set
+    # to false ONLY on a dev box without SMTP; never in prod (see the audit,
+    # finding #2 — unverified accounts enable pre-hijacking).
+    REQUIRE_EMAIL_VERIFICATION: bool = True
+    # Never-verified accounts that hold no data are purged after this many days
+    # (unverified_cleanup daemon), which also frees the email for re-registration.
+    UNVERIFIED_ACCOUNT_TTL_DAYS: int = 30
     MAX_UPLOAD_SIZE_MB: int = 5
     # Cumulative cap on per-user free text (trade notes + daily-note content +
     # journal templates), in MB. Defends against TEXT-flooding abuse. Generous
@@ -137,7 +154,3 @@ if len(settings.SECRET_KEY) < 32:
         len(settings.SECRET_KEY),
     )
 
-# Generate random INTERNAL_KEY if not set (safe default instead of hardcoded)
-if not settings.INTERNAL_KEY:
-    settings.INTERNAL_KEY = secrets.token_hex(32)
-    logger.warning("INTERNAL_KEY not set in .env — using random key (will change on restart)")

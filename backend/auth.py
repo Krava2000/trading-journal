@@ -82,6 +82,22 @@ def token_invalidated_by_password_change(user: User, iat_ts: Optional[int]) -> b
     return token_iat < pwd_changed
 
 
+DEMO_USERNAMES = {"demo", "demo_en"}
+
+
+def is_verification_satisfied(user: User) -> bool:
+    """Email-verification gate shared by login, session validation, WS auth and
+    the sliding refresh. A password account must have confirmed its address
+    (REQUIRE_EMAIL_VERIFICATION) — registration alone proves nothing about who
+    owns the email, which is what made account pre-hijacking possible. Exempt:
+    the shared demo identity (seeded, never mailed) and admins (an owner locked
+    out of their own panel on deploy helps nobody; they are provisioned by hand).
+    """
+    if not settings.REQUIRE_EMAIL_VERIFICATION or user.is_verified:
+        return True
+    return bool(user.is_admin) or user.username in DEMO_USERNAMES
+
+
 def get_user_from_token(token: str) -> Optional[User]:
     """Used for WebSocket (no Depends). Applies the same session-validity rules
     as get_current_user: reject `type`-claim (verify/reset) tokens and tokens
@@ -93,7 +109,7 @@ def get_user_from_token(token: str) -> Optional[User]:
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.username == payload["sub"]).first()
-        if user is None or not user.is_active:
+        if user is None or not user.is_active or not is_verification_satisfied(user):
             return None
         if token_invalidated_by_password_change(user, payload.get("iat")):
             return None
@@ -141,6 +157,12 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account disabled",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not is_verification_satisfied(user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="email_not_verified",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -205,9 +227,6 @@ def get_effective_user(
     if not student:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
     return student
-
-
-DEMO_USERNAMES = {"demo", "demo_en"}
 
 
 def is_demo_user(user: Optional[User]) -> bool:

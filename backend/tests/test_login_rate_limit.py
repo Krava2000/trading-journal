@@ -16,12 +16,13 @@ from backend.rate_limit import client_ip
 class _Req:
     """Minimal stand-in for a starlette Request for client_ip unit tests."""
 
-    def __init__(self, headers=None, host="9.9.9.9"):
+    def __init__(self, headers=None, host="127.0.0.1"):
+        # Default peer is loopback = nginx, i.e. a trusted proxy whose headers count.
         self.headers = Headers(headers or {})
         self.client = type("C", (), {"host": host})() if host else None
 
 
-# ── client_ip header precedence ──────────────────────────────────────────────
+# ── client_ip header precedence (peer = trusted proxy) ───────────────────────
 
 
 def test_client_ip_prefers_cf_connecting_ip():
@@ -29,9 +30,22 @@ def test_client_ip_prefers_cf_connecting_ip():
     assert client_ip(r) == "1.2.3.4"
 
 
-def test_client_ip_uses_first_xff_when_no_cf():
-    r = _Req({"x-forwarded-for": "1.2.3.4, 10.0.0.1, 127.0.0.1"})
-    assert client_ip(r) == "1.2.3.4"
+def test_client_ip_xff_takes_rightmost_untrusted_hop():
+    """nginx appends $remote_addr on the RIGHT ($proxy_add_x_forwarded_for); the
+    leftmost entry is whatever the client sent and must never win."""
+    r = _Req({"x-forwarded-for": "6.6.6.6, 203.0.113.9, 127.0.0.1"})
+    assert client_ip(r) == "203.0.113.9"
+
+
+def test_client_ip_xff_skips_all_trusted_proxies():
+    from backend import rate_limit
+    import ipaddress
+    rate_limit.TRUSTED_PROXY_NETWORKS.append(ipaddress.ip_network("10.0.0.0/8"))
+    try:
+        r = _Req({"x-forwarded-for": "1.2.3.4, 10.0.0.1, 127.0.0.1"})
+        assert client_ip(r) == "1.2.3.4"
+    finally:
+        rate_limit.TRUSTED_PROXY_NETWORKS.pop()
 
 
 def test_client_ip_prefers_xff_over_x_real_ip():
@@ -47,6 +61,24 @@ def test_client_ip_uses_x_real_ip_next():
 def test_client_ip_falls_back_to_socket_peer():
     r = _Req({}, host="203.0.113.7")
     assert client_ip(r) == "203.0.113.7"
+
+
+def test_client_ip_ignores_headers_from_untrusted_peer():
+    """A client that reaches uvicorn without going through our proxy can send
+    any header it likes — none of them may move it into another IP's bucket."""
+    r = _Req({"cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "5.6.7.8", "x-real-ip": "9.9.9.9"},
+             host="203.0.113.50")
+    assert client_ip(r) == "203.0.113.50"
+
+
+def test_trusted_proxy_accepts_cidr_and_literal():
+    from backend.rate_limit import is_trusted_proxy
+    assert is_trusted_proxy("127.0.0.1")
+    assert is_trusted_proxy("::1")
+    assert is_trusted_proxy("testclient")  # registered by conftest
+    assert not is_trusted_proxy("8.8.8.8")
+    assert not is_trusted_proxy("not-an-ip")
+    assert not is_trusted_proxy(None)
 
 
 def test_client_ip_unknown_when_no_peer():

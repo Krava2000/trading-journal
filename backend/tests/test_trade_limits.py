@@ -42,7 +42,7 @@ def free_auth(client):
         json={"username": "freeuser", "password": "secret1234"},
     )
     assert resp.status_code == 200, resp.text
-    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
     # /api/auth/register auto-creates a free Subscription row, so no manual
     # plan touch is needed.
 

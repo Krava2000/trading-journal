@@ -162,7 +162,7 @@ def test_trade_not_accessible_by_other_user(client, account, trade):
     # Register second user
     client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
     resp2 = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
-    headers2 = {"Authorization": f"Bearer {resp2.json()['access_token']}"}
+    headers2 = {"Authorization": f"Bearer {resp2.cookies['access_token']}"}
 
     resp = client.get(f"/api/trades/{trade['id']}", headers=headers2)
     assert resp.status_code == 404
@@ -529,7 +529,7 @@ def test_create_trade_external_id_scoped_per_user(client, auth_headers, account)
         "username": "trader2",
         "password": "secret123",
     })
-    other_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    other_headers = {"Authorization": f"Bearer {login.cookies['access_token']}"}
     # Pro plan so account creation isn't blocked by free-tier caps.
     from backend.tests.conftest import TestSession  # type: ignore[attr-defined]
     from backend.models import User, Subscription

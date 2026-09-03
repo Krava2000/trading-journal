@@ -61,7 +61,7 @@ if os.getenv("DB_AUTO_CREATE") == "1":
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh, economic_calendar_refresh
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh, economic_calendar_refresh, unverified_cleanup
     from .ws_manager import set_main_loop
     loop = asyncio.get_running_loop()
     set_main_loop(loop)
@@ -75,6 +75,7 @@ async def lifespan(app: FastAPI):
     partner_promotion.start_promotion_thread()
     historical_refresh.start_refresh_thread()
     economic_calendar_refresh.start_refresh_thread()
+    unverified_cleanup.start_cleanup_thread()
     yield
 
 
@@ -175,8 +176,9 @@ def _sliding_refresh_allowed(payload: dict) -> bool:
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.username == sub).first()
-        # A deactivated account must not have its session silently extended.
-        if user is None or not user.is_active:
+        # A deactivated or unverified account must not have its session silently extended.
+        from .auth import is_verification_satisfied
+        if user is None or not user.is_active or not is_verification_satisfied(user):
             return False
         # Same rule get_current_user enforces — shared helper so they never drift.
         return not token_invalidated_by_password_change(user, iat)

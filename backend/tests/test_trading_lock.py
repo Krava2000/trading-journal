@@ -150,7 +150,7 @@ def test_other_users_account_is_not_reachable(client, auth_headers, mt5_account,
         "email": "other@test.com", "username": "other", "password": "secret123",
     })
     r = client.post("/api/auth/login", json={"username": "other", "password": "secret123"})
-    other_headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    other_headers = {"Authorization": f"Bearer {r.cookies['access_token']}"}
     resp = _order(client, other_headers, mt5_account)
     assert resp.status_code == 404
     fake_mt5[0].order_send.assert_not_called()

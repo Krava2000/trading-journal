@@ -51,7 +51,7 @@ def _login(client, username: str, password: str = "partner1234") -> dict:
     client.cookies.clear()
     resp = client.post("/api/auth/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
-    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
     client.cookies.clear()  # cookie перебивает Bearer в get_current_user
     return headers
 

@@ -33,7 +33,7 @@ def _register(client, username, email, password="secret123"):
 def _login(client, username, password="secret123"):
     r = client.post("/api/auth/login", json={"username": username, "password": password})
     assert r.status_code == 200, r.text
-    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    return {"Authorization": f"Bearer {r.cookies['access_token']}"}
 
 
 def _free_user(client, username="victim", email="victim@test.com"):

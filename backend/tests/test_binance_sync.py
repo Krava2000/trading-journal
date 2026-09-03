@@ -177,7 +177,7 @@ def test_connect_binance_other_user(client, auth_headers):
         "username": "binance_user2",
         "password": "pass1234",
     })
-    headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
     resp = client.post(f"/api/accounts/{acc_id}/connect-binance", headers=headers2)
     assert resp.status_code == 404

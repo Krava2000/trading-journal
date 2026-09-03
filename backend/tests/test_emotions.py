@@ -63,7 +63,7 @@ class TestEmotionsIsolation:
         client2 = TestClient(app)
         client2.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
         resp = client2.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
-        headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
         return client2, headers2
 
     def test_user2_cannot_see_user1_emotions(self, client, auth_headers):

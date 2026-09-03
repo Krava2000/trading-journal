@@ -105,6 +105,43 @@ class TestCallbackEndpoint:
         r = client.get("/api/accounts/ctrader/callback?error=access_denied&error_description=nope")
         assert "access_denied" in r.text
 
+    def _mock_spotware(self):
+        bundle = oauth.TokenBundle(
+            access_token="atk", refresh_token="rtk",
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        accounts_payload = [{"accountId": 777, "brokerTitle": "Broker", "accountNumber": "1",
+                             "live": False, "balance": 1.0, "depositCurrency": "USD"}]
+        return patch.object(oauth, "exchange_code", return_value=bundle), \
+            patch.object(oauth, "list_trading_accounts", return_value=accounts_payload)
+
+    def test_callback_without_state_param_uses_state_cookie(self, client, auth_headers):
+        """Spotware sometimes drops ``state`` from the redirect: /authorize also
+        pins it in an httpOnly cookie, which the callback accepts instead."""
+        r = client.post("/api/accounts/ctrader/authorize", headers=auth_headers)
+        assert r.status_code == 200
+        assert client.cookies.get(router_mod.STATE_COOKIE) == r.json()["state"]
+        p1, p2 = self._mock_spotware()
+        with p1, p2:
+            r = client.get("/api/accounts/ctrader/callback?code=xyz")  # no state in URL
+        assert r.status_code == 200
+        assert "link_state" in r.text
+        assert oauth.consume_state(client.cookies.get(router_mod.STATE_COOKIE) or "x") is None
+
+    def test_callback_never_falls_back_to_session_cookie(self, client, auth_headers):
+        """A logged-in victim whose consent popup was opened by a FOREIGN page
+        has a session cookie but no state: the flow must not complete."""
+        client.post("/api/auth/login", json={"username": "trader", "password": "secret123"})
+        assert client.cookies.get("access_token")
+        client.cookies.delete(router_mod.STATE_COOKIE)
+        p1, p2 = self._mock_spotware()
+        with p1 as exchange, p2:
+            r = client.get("/api/accounts/ctrader/callback?code=xyz")
+        assert r.status_code == 200
+        assert "No active session" in r.text
+        assert "link_state" not in r.text
+        exchange.assert_not_called()
+
 
 class TestLinkEndpoint:
     def _run_callback(self, client, auth_headers, account_id=12345, broker="IC Markets"):

@@ -181,7 +181,7 @@ class TestRuleIsolation:
         # Register and login user2
         client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
         resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
-        headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
         rules = client.get("/api/rules/", headers=headers2).json()
         assert len(rules) == 0
@@ -191,7 +191,7 @@ class TestRuleIsolation:
 
         client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
         resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
-        headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
         resp = client.patch(f"/api/rules/{rule_id}", json={"name": "Hacked", "color": "#000", "order_index": 0}, headers=headers2)
         assert resp.status_code == 404
@@ -201,7 +201,7 @@ class TestRuleIsolation:
 
         client.post("/api/auth/register", json={"email": "other@test.com", "username": "other", "password": "pass1234"})
         resp = client.post("/api/auth/login", json={"username": "other", "password": "pass1234"})
-        headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+        headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
         resp = client.delete(f"/api/rules/{rule_id}", headers=headers2)
         assert resp.status_code == 404

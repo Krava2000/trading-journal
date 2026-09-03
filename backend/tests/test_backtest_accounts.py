@@ -161,7 +161,7 @@ def test_delete_all_trades_404_for_foreign_account(client):
     })
     a_token = client.post("/api/auth/login", json={
         "username": "userA", "password": "secret123",
-    }).json()["access_token"]
+    }).cookies["access_token"]
     a_headers = {"Authorization": f"Bearer {a_token}"}
     # Promote to Pro so the account creation passes plan-gate.
     _set_plan("userA", "pro")
@@ -178,7 +178,7 @@ def test_delete_all_trades_404_for_foreign_account(client):
     })
     b_token = client.post("/api/auth/login", json={
         "username": "userB", "password": "secret123",
-    }).json()["access_token"]
+    }).cookies["access_token"]
     b_headers = {"Authorization": f"Bearer {b_token}"}
 
     # User B tries to delete user A's trades — must 404.

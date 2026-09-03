@@ -88,7 +88,7 @@ def test_admin_change_ticket_status(client, admin_headers):
     # Create a user and ticket
     client.post("/api/auth/register", json={"email": "ticketuser3@test.com", "username": "ticketuser3", "password": "pass1234"})
     resp = client.post("/api/auth/login", json={"username": "ticketuser3", "password": "pass1234"})
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     user_headers = {"Authorization": f"Bearer {token}"}
 
     client.cookies.clear()
@@ -106,7 +106,7 @@ def test_user_cannot_reply_to_closed_ticket(client, admin_headers):
     """User should not be able to reply to closed ticket."""
     client.post("/api/auth/register", json={"email": "ticketuser4@test.com", "username": "ticketuser4", "password": "pass1234"})
     resp = client.post("/api/auth/login", json={"username": "ticketuser4", "password": "pass1234"})
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     user_headers = {"Authorization": f"Bearer {token}"}
 
     client.cookies.clear()

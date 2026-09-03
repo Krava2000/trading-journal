@@ -13,14 +13,17 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from ..database import SessionLocal, get_db
 from ..models import Account, User
-from ..schemas import UserCreate, UserOut, UserUpdate, Token, LoginRequest
+from ..schemas import UserCreate, UserOut, UserUpdate, LoginRequest
 from ..auth import (
     hash_password, verify_password, create_access_token, get_current_user, COOKIE_NAME, DEMO_USERNAMES,
-    check_not_demo, token_invalidated_by_password_change,
+    check_not_demo, token_invalidated_by_password_change, is_verification_satisfied, decode_session_payload,
 )
 from ..config import settings
 from ..email_service import send_verification_email
-from ..rate_limit import client_ip, demo_login_limiter, feature_request_limiter, enforce_rate_limit
+from ..rate_limit import (
+    client_ip, demo_login_limiter, feature_request_limiter, resend_verification_limiter,
+    enforce_rate_limit, enforce_rate_limit_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -284,7 +287,7 @@ def register(data: UserCreate, request: Request, response: Response, db: Session
 
     return user
 
-@router.post("/login", response_model=Token)
+@router.post("/login")
 def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = client_ip(request)
     if login_limiter.is_limited(ip):
@@ -309,6 +312,11 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
     # password so a disabled account can't be used as a password oracle).
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account disabled")
+    # Password proven but the address never was: no session until the link in
+    # the verification email is clicked (the frontend offers a resend on this
+    # code). Admins and the demo identity are exempt — see is_verification_satisfied.
+    if not is_verification_satisfied(user):
+        raise HTTPException(status_code=403, detail="email_not_verified")
 
     # Successful login clears the per-account failure counter. The per-IP counter
     # ages out on its own and may be shared by other users behind the same NAT,
@@ -320,10 +328,11 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
 
     threading.Thread(target=_refresh_ctrader_tokens_for_user, args=(user.id,), daemon=True).start()
 
-    token = create_access_token({"sub": user.username})
-    _set_token_cookie(response, token)
-
-    return {"access_token": token, "token_type": "bearer"}
+    # The session lives ONLY in the httpOnly cookie. Echoing the JWT in the body
+    # would hand it to any script running on the page (an XSS could read it),
+    # defeating the point of httpOnly.
+    _set_token_cookie(response, create_access_token({"sub": user.username}))
+    return {"ok": True}
 
 @router.post("/logout")
 def logout(request: Request, response: Response):
@@ -449,9 +458,8 @@ def google_login(data: dict, request: Request, response: Response, db: Session =
     if ref_consumed:
         response.delete_cookie(key=REFERRAL_COOKIE_NAME, path="/")
 
-    jwt_token = create_access_token({"sub": user.username})
-    _set_token_cookie(response, jwt_token)
-    return {"access_token": jwt_token, "token_type": "bearer"}
+    _set_token_cookie(response, create_access_token({"sub": user.username}))
+    return {"ok": True}
 
 
 @router.get("/google/start")
@@ -563,6 +571,10 @@ def demo_login(request: Request, response: Response, lang: str = Query("ru"), db
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Demo account is disabled")
     user.last_login_at = datetime.now(timezone.utc)
+    # Rows seeded before the verification rule existed are unverified; the demo
+    # identity is never mailed, so stamp it here (idempotent).
+    if not user.is_verified:
+        user.is_verified = True
     db.commit()
 
     # Persistent daily counter (survives backend restarts; not tied to the
@@ -570,9 +582,8 @@ def demo_login(request: Request, response: Response, lang: str = Query("ru"), db
     from .. import demo_counter
     demo_counter.bump()
 
-    token = create_access_token({"sub": user.username})
-    _set_token_cookie(response, token)
-    return {"access_token": token, "token_type": "bearer"}
+    _set_token_cookie(response, create_access_token({"sub": user.username}))
+    return {"ok": True}
 
 @router.get("/verify-email")
 def verify_email(token: str, db: Session = Depends(get_db)):
@@ -596,20 +607,50 @@ def verify_email(token: str, db: Session = Depends(get_db)):
     db.commit()
     return {"ok": True, "message": "Email verified successfully"}
 
+class ResendVerificationIn(BaseModel):
+    email: Optional[str] = Field(default=None, max_length=254)
+    username: Optional[str] = Field(default=None, max_length=50)
+
+
+_RESEND_OK = {"ok": True, "message": "If that account exists and is not verified yet, a new verification email has been sent"}
+
+
 @router.post("/resend-verification")
-def resend_verification(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """Resend verification email."""
-    if current_user.is_verified:
-        return {"ok": True, "message": "Already verified"}
+def resend_verification(
+    request: Request,
+    body: Optional[ResendVerificationIn] = None,
+    db: Session = Depends(get_db),
+):
+    """Re-send the verification link.
 
-    if not email_limiter.can_send(current_user.email):
-        remaining = email_limiter.remaining(current_user.email)
-        raise HTTPException(status_code=429, detail=f"Please wait {remaining} seconds before requesting again")
+    Unauthenticated on purpose: with REQUIRE_EMAIL_VERIFICATION an unverified
+    user cannot sign in, so the register/login pages identify the account by
+    email or username. A logged-in caller (legacy dashboard banner) may omit the
+    body and is resolved from the session cookie. The response never reveals
+    whether the account exists or is verified; the per-email cooldown and a
+    per-IP limiter bound the mail volume.
+    """
+    enforce_rate_limit_key(resend_verification_limiter, f"ip:{client_ip(request)}")
 
-    verify_token = create_access_token({"sub": current_user.username, "type": "verify"}, timedelta(hours=24))
-    threading.Thread(target=send_verification_email, args=(current_user.email, verify_token), daemon=True).start()
-    email_limiter.record(current_user.email)
-    return {"ok": True, "message": "Verification email sent"}
+    user = None
+    if body and body.email:
+        user = db.query(User).filter(User.email == body.email.strip()).first()
+    elif body and body.username:
+        user = db.query(User).filter(User.username == body.username.strip()).first()
+    else:
+        payload = decode_session_payload(request.cookies.get(COOKIE_NAME))
+        if payload:
+            user = db.query(User).filter(User.username == payload["sub"]).first()
+
+    if not user or user.is_verified or not user.is_active or user.username in DEMO_USERNAMES:
+        return _RESEND_OK
+    if not email_limiter.can_send(user.email):
+        return _RESEND_OK  # cooldown — silently skip, same response
+
+    verify_token = create_access_token({"sub": user.username, "type": "verify"}, timedelta(hours=24))
+    threading.Thread(target=send_verification_email, args=(user.email, verify_token), daemon=True).start()
+    email_limiter.record(user.email)
+    return _RESEND_OK
 
 @router.post("/forgot-password")
 def forgot_password(data: dict, db: Session = Depends(get_db)):

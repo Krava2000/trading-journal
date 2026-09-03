@@ -254,7 +254,7 @@ class TestUploadTrades:
         def _setup(name, email):
             c = TestClient(app)
             c.post("/api/auth/register", json={"email": email, "username": name, "password": "secret123"})
-            tok = c.post("/api/auth/login", json={"username": name, "password": "secret123"}).json()["access_token"]
+            tok = c.post("/api/auth/login", json={"username": name, "password": "secret123"}).cookies["access_token"]
             h = {"Authorization": f"Bearer {tok}"}
             db = TestSession()
             uid = db.query(User.id).filter(User.username == name).scalar()

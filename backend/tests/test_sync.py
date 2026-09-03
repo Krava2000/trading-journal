@@ -133,7 +133,7 @@ def test_connect_mt5_other_user(client, auth_headers):
         "username": "user2",
         "password": "pass1234",
     })
-    headers2 = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    headers2 = {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
     # User 2 should not be able to sync user 1's account
     resp = client.post(f"/api/accounts/{acc_id}/connect-mt5", headers=headers2)

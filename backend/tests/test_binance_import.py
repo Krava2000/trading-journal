@@ -1401,7 +1401,7 @@ class TestImportMapped:
             c = TestClient(app)  # fresh cookie jar per user
             c.post("/api/auth/register", json={"email": email, "username": username, "password": "secret123"})
             resp = c.post("/api/auth/login", json={"username": username, "password": "secret123"})
-            token = resp.json()["access_token"]
+            token = resp.cookies["access_token"]
             h = {"Authorization": f"Bearer {token}"}
             db = TestSession()
             u = db.query(User).filter(User.username == username).first()

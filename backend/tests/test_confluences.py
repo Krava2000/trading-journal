@@ -89,7 +89,7 @@ def test_confluences_isolated_per_user(client, auth_headers, confluence):
     # Second user shouldn't see first user's confluences
     client.post("/api/auth/register", json={"email": "u2@test.com", "username": "user2", "password": "pass1234"})
     r = client.post("/api/auth/login", json={"username": "user2", "password": "pass1234"})
-    h2 = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    h2 = {"Authorization": f"Bearer {r.cookies['access_token']}"}
 
     resp = client.get("/api/confluences/", headers=h2)
     assert resp.json() == []

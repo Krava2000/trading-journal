@@ -21,7 +21,7 @@ def _free_plan(client, registered_user) -> dict:
     plan-gating tests. We re-login here and return a bare token."""
     resp = client.post("/api/auth/login", json=registered_user)
     assert resp.status_code == 200, resp.text
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    return {"Authorization": f"Bearer {resp.cookies['access_token']}"}
 
 
 # ── Plan gate ──────────────────────────────────────────────────────────────────

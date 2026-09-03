@@ -14,7 +14,7 @@ def test_get_subscription_auto_creates_free(client):
         "password": "pass1234",
     })
     resp = client.post("/api/auth/login", json={"username": "freesubuser", "password": "pass1234"})
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
     resp = client.get("/api/subscription/", headers=headers)
@@ -32,7 +32,7 @@ def test_subscription_created_on_register(client):
         "password": "pass1234",
     })
     resp = client.post("/api/auth/login", json={"username": "newsub", "password": "pass1234"})
-    token = resp.json()["access_token"]
+    token = resp.cookies["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     client.cookies.clear()
 
@@ -50,7 +50,7 @@ def test_admin_change_plan(client, admin_headers):
         "password": "secret123",
     })
     resp = client.post("/api/auth/login", json={"username": "trader2", "password": "secret123"})
-    trader_token = resp.json()["access_token"]
+    trader_token = resp.cookies["access_token"]
     trader_headers = {"Authorization": f"Bearer {trader_token}"}
 
     # Clear cookies so admin_headers Authorization header works
