@@ -324,7 +324,7 @@ def _sync_one(db: Session, account: Account) -> int:
     from_ts = _LAST_SYNC.get(account.id, now - _INITIAL_BACKFILL)
 
     # Import lazily so tests don't pull Twisted unless they need it.
-    from .ctrader_client import CTraderClient, CTraderError
+    from .ctrader_client import CTraderClient, CTraderError, needs_reauth
 
     host_type = "live" if account.ctrader_is_live else "demo"
     try:
@@ -348,6 +348,15 @@ def _sync_one(db: Session, account: Account) -> int:
             except Exception:
                 logger.debug("cTrader account_info failed for acc=%s", account.id, exc_info=True)
     except CTraderError as e:
+        if needs_reauth(e):
+            # Spotware says the grant is dead (token invalid/expired, account
+            # gone from the cTrader ID). Same flag refresh_if_needed sets: the
+            # loop skips the account and the UI shows "reconnect" instead of
+            # us hammering Spotware every cycle.
+            account.ctrader_needs_reauth = True
+            db.commit()
+            logger.warning("cTrader acc=%s rejected by Spotware (%s), flagged needs_reauth", account.id, e)
+            return 0
         logger.warning("cTrader sync failed for acc=%s: %s", account.id, e)
         return 0
 

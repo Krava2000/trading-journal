@@ -326,3 +326,58 @@ class TestActiveAccounts:
         assert len(active) == 1
         assert active[0].name == "ct-ok"
         db.close()
+
+
+# ── Spotware rejections in _sync_one ─────────────────────────────────────────
+
+class TestSyncOneSpotwareRejection:
+    def _account(self, db, ctid: int):
+        from backend.models import User, Account
+        user = db.query(User).filter(User.username == "trader").first()
+        acc = Account(
+            user_id=user.id, name=f"ct-{ctid}", initial_balance=1, currency="USD",
+            ctrader_account_id=ctid, ctrader_refresh_token="enc", is_active=True,
+        )
+        db.add(acc)
+        db.commit()
+        return acc
+
+    def _client_raising(self, monkeypatch, exc):
+        from backend import ctrader_client
+
+        class RaisingClient:
+            def __init__(self, **kwargs):
+                pass
+
+            def __enter__(self):
+                raise exc
+
+            def __exit__(self, *args):
+                return False
+
+        monkeypatch.setattr(ctrader_client, "CTraderClient", RaisingClient)
+        monkeypatch.setattr("backend.ctrader_oauth.refresh_if_needed", lambda db, account: "tok")
+
+    def test_dead_grant_flags_needs_reauth(self, client, auth_headers, monkeypatch):
+        from backend.ctrader_client import CTraderApiError
+        db = TestSession()
+        try:
+            acc = self._account(db, 3001)
+            self._client_raising(monkeypatch, CTraderApiError("CH_ACCESS_TOKEN_INVALID", "Access token is invalid"))
+            assert ctrader_sync._sync_one(db, acc) == 0
+            db.refresh(acc)
+            assert acc.ctrader_needs_reauth is True
+        finally:
+            db.close()
+
+    def test_transient_spotware_error_does_not_flag(self, client, auth_headers, monkeypatch):
+        from backend.ctrader_client import CTraderApiError
+        db = TestSession()
+        try:
+            acc = self._account(db, 3002)
+            self._client_raising(monkeypatch, CTraderApiError("TIMEOUT_ERROR", "Request timed out"))
+            assert ctrader_sync._sync_one(db, acc) == 0
+            db.refresh(acc)
+            assert acc.ctrader_needs_reauth is False
+        finally:
+            db.close()

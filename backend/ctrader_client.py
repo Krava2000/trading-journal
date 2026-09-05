@@ -252,19 +252,32 @@ class CTraderClient:
 
     def _send(self, message, timeout: float = 30.0):
         """Dispatch a protobuf message on the reactor thread and block until
-        the Deferred fires. Returns the response message."""
+        the Deferred fires. Returns the reply — the SDK's ``ProtoMessage``
+        wrapper (``payloadType`` + ``payload`` bytes); decode it with
+        :func:`_parse_response`, never with a bare ``ParseFromString``.
+
+        Spotware answers a failed request with ``ProtoOAErrorRes`` /
+        ``ProtoErrorRes`` under the SAME clientMsgId, so the SDK resolves the
+        Deferred with it like any other reply. It is raised here, once, as
+        :class:`CTraderApiError`, so no caller can mistake an error for the
+        message it asked for. (Prod 2026-09-05: an error reply parsed as
+        ``ProtoOADealListRes`` died inside protobuf with ``DecodeError:
+        Unexpected end-group tag`` and crashed the whole account sync.)
+        """
         lazy = _lazy_imports()
         reactor = lazy["reactor"]
         threads = lazy["threads"]
         if self._client is None:
             raise CTraderError("Client is not connected")
         try:
-            return threads.blockingCallFromThread(
+            resp = threads.blockingCallFromThread(
                 reactor,
                 lambda: self._client.send(message, responseTimeoutInSeconds=int(timeout)),
             )
         except Exception as e:
             raise CTraderError(f"Spotware request failed: {e}") from e
+        _raise_if_error_response(resp, lazy)
+        return resp
 
     # Auth sequence ───────────────────────────────────────────────────────────
 
@@ -310,9 +323,7 @@ class CTraderClient:
             req = pb.ProtoOASymbolByIdReq()
             req.ctidTraderAccountId = self.account_id
             req.symbolId.extend(int(s) for s in missing)
-            resp_bytes = self._send(req, timeout=60.0)
-            resp = pb.ProtoOASymbolByIdRes()
-            resp.ParseFromString(_payload_bytes(resp_bytes))
+            resp = _parse_response(self._send(req, timeout=60.0), pb.ProtoOASymbolByIdRes)
             for s in resp.symbol:
                 cached[int(s.symbolId)] = {
                     "lotSize": int(getattr(s, "lotSize", 0) or 0),
@@ -341,9 +352,7 @@ class CTraderClient:
         pb = _lazy_imports()["pb"]
         req = pb.ProtoOASymbolsListReq()
         req.ctidTraderAccountId = self.account_id
-        resp_bytes = self._send(req, timeout=60.0)
-        resp = pb.ProtoOASymbolsListRes()
-        resp.ParseFromString(_payload_bytes(resp_bytes))
+        resp = _parse_response(self._send(req, timeout=60.0), pb.ProtoOASymbolsListRes)
         mapping = {s.symbolId: s.symbolName for s in resp.symbol}
         self._symbols_cache = mapping
         with _symbols_cache_lock:
@@ -360,20 +369,28 @@ class CTraderClient:
 
         Chunked in week-sized windows — iterated newest-first so recent deals
         always come through even if Spotware flakes on an older chunk. Returns
-        partial results on repeated timeouts rather than raising, so the sync
-        loop still stores whatever it did get.
+        partial results on repeated failures rather than raising, so the sync
+        loop still stores whatever it did get — but raises when NOT ONE chunk
+        came back (the caller would otherwise advance its watermark past a
+        window nobody read) and on a dead OAuth grant (see ``needs_reauth``).
         """
         pb = _lazy_imports()["pb"]
         all_deals: list[DealRecord] = []
         chunk_end = to_ts
         failed_chunks = 0
+        succeeded = 0
+        last_error: Optional[CTraderError] = None
         while chunk_end > from_ts:
             chunk_start = max(chunk_end - self._DEAL_WINDOW, from_ts)
             try:
                 all_deals.extend(self._list_deals_chunk(pb, chunk_start, chunk_end))
                 failed_chunks = 0  # reset streak on a successful chunk
+                succeeded += 1
             except CTraderError as e:
+                if needs_reauth(e):
+                    raise
                 failed_chunks += 1
+                last_error = e
                 logger.warning(
                     "cTrader deal chunk failed (%s → %s): %s",
                     chunk_start.date(), chunk_end.date(), e,
@@ -387,6 +404,8 @@ class CTraderClient:
                     )
                     break
             chunk_end = chunk_start
+        if not succeeded and last_error is not None:
+            raise last_error
         return all_deals
 
     def _list_deals_chunk(self, pb, from_ts: datetime, to_ts: datetime) -> list[DealRecord]:
@@ -394,9 +413,7 @@ class CTraderClient:
         req.ctidTraderAccountId = self.account_id
         req.fromTimestamp = int(from_ts.timestamp() * 1000)
         req.toTimestamp = int(to_ts.timestamp() * 1000)
-        resp_bytes = self._send(req)
-        resp = pb.ProtoOADealListRes()
-        resp.ParseFromString(_payload_bytes(resp_bytes))
+        resp = _parse_response(self._send(req), pb.ProtoOADealListRes)
         logger.info("[ctrader] deal chunk %s → %s: %d deals (hasMore=%s)",
                     from_ts.date(), to_ts.date(), len(resp.deal), resp.hasMore)
         if resp.hasMore:
@@ -426,12 +443,12 @@ class CTraderClient:
         req.fromTimestamp = int(from_ts.timestamp() * 1000)
         req.toTimestamp = int(to_ts.timestamp() * 1000)
         try:
-            resp_bytes = self._send(req)
-        except CTraderError:
-            logger.warning("cTrader order list fetch failed", exc_info=True)
+            resp = _parse_response(self._send(req), pb.ProtoOAOrderListRes)
+        except CTraderError as e:
+            if needs_reauth(e):
+                raise  # dead grant — the sync must flag the account, not carry on
+            logger.warning("cTrader order list fetch failed: %s", e)
             return []
-        resp = pb.ProtoOAOrderListRes()
-        resp.ParseFromString(_payload_bytes(resp_bytes))
         return [_order_to_record(o, self._ORDER_TYPE_NAMES, self._ORDER_STATUS_NAMES)
                 for o in resp.order]
 
@@ -457,9 +474,7 @@ class CTraderClient:
         pb = _lazy_imports()["pb"]
         req = pb.ProtoOATraderReq()
         req.ctidTraderAccountId = self.account_id
-        resp_bytes = self._send(req)
-        resp = pb.ProtoOATraderRes()
-        resp.ParseFromString(_payload_bytes(resp_bytes))
+        resp = _parse_response(self._send(req), pb.ProtoOATraderRes)
         tr = resp.trader
         # balance is scaled by the trader's moneyDigits (real = balance / 10**digits);
         # leverageInCents is always hundredths regardless.
@@ -476,6 +491,95 @@ class CTraderClient:
 
 class CTraderError(RuntimeError):
     """Transport- or protocol-level error talking to the Spotware API."""
+
+
+class CTraderApiError(CTraderError):
+    """Spotware explicitly rejected a request (``ProtoOAErrorRes`` /
+    ``ProtoErrorRes``). ``code`` is Spotware's symbolic error code, e.g.
+    ``TIMEOUT_ERROR``, ``INVALID_REQUEST``, ``CH_ACCESS_TOKEN_INVALID``."""
+
+    def __init__(self, code: str, description: str = ""):
+        self.code = code or "UNKNOWN_ERROR"
+        self.description = description or ""
+        msg = f"Spotware error {self.code}"
+        if self.description:
+            msg += f": {self.description}"
+        super().__init__(msg)
+
+
+# Error codes meaning the stored OAuth grant no longer works for this account:
+# only the user re-running the OAuth flow fixes it (``Account.ctrader_needs_reauth``,
+# the same flag ``ctrader_oauth.refresh_if_needed`` sets when the refresh token
+# dies). Deliberately NOT here: ACCOUNT_NOT_AUTHORIZED (per-connection auth
+# state, not the grant) and CH_CLIENT_AUTH_FAILURE (our app credentials — a
+# config problem on our side, nothing the user can fix by reconnecting).
+REAUTH_ERROR_CODES = frozenset({
+    "CH_ACCESS_TOKEN_INVALID",
+    "OA_AUTH_TOKEN_EXPIRED",
+    "CH_CTID_TRADER_ACCOUNT_NOT_FOUND",
+})
+
+
+def needs_reauth(exc: BaseException) -> bool:
+    """True if ``exc`` is a Spotware rejection that only re-authorising fixes."""
+    return isinstance(exc, CTraderApiError) and exc.code in REAUTH_ERROR_CODES
+
+
+# payloadType discriminators of Spotware's two error replies. Pinned as plain
+# numbers so comparing needs no SDK import; test_ctrader_client asserts they
+# match the SDK's ProtoOAPayloadType / ProtoPayloadType enums.
+PROTO_OA_ERROR_RES = 2142
+PROTO_ERROR_RES = 50
+
+
+def _raise_if_error_response(resp, lazy: dict) -> None:
+    """Raise :class:`CTraderApiError` if ``resp`` is a Spotware error reply.
+
+    ``resp`` is whatever the SDK resolved the request Deferred with — normally
+    the ``ProtoMessage`` wrapper carrying ``payloadType`` + ``payload``. Anything
+    without a ``payloadType`` is passed through untouched (tests stub raw bytes).
+    """
+    ptype = getattr(resp, "payloadType", None)
+    if ptype == PROTO_OA_ERROR_RES:
+        cls = getattr(lazy.get("pb"), "ProtoOAErrorRes", None)
+    elif ptype == PROTO_ERROR_RES:
+        cls = getattr(lazy.get("pb_common"), "ProtoErrorRes", None)
+    else:
+        return
+    code, description = "UNKNOWN_ERROR", ""
+    if cls is not None:
+        try:
+            err = cls()
+            err.ParseFromString(_payload_bytes(resp))
+            code = err.errorCode or code
+            description = err.description or ""
+        except Exception:
+            logger.debug("Could not decode Spotware error payload", exc_info=True)
+    raise CTraderApiError(code, description)
+
+
+def _parse_response(resp, message_cls):
+    """Decode a Spotware reply into ``message_cls``.
+
+    Checks the wrapper's ``payloadType`` against the type the caller expects
+    BEFORE touching the bytes: protobuf carries no self-description, so the
+    bytes of one message type parse as another only by accident, and when
+    they don't the failure is a bare ``DecodeError`` from inside the decoder.
+    Either way the caller gets a :class:`CTraderError` it already handles.
+    """
+    expected = getattr(message_cls(), "payloadType", None)
+    ptype = getattr(resp, "payloadType", None)
+    if ptype is not None and expected and ptype != expected:
+        raise CTraderError(
+            f"Unexpected Spotware reply: payloadType {ptype} where "
+            f"{message_cls.__name__} ({expected}) was expected"
+        )
+    msg = message_cls()
+    try:
+        msg.ParseFromString(_payload_bytes(resp))
+    except Exception as e:  # google.protobuf.message.DecodeError and friends
+        raise CTraderError(f"Malformed Spotware reply for {message_cls.__name__}: {e}") from e
+    return msg
 
 
 def _payload_bytes(resp) -> bytes:
