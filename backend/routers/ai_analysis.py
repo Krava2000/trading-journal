@@ -548,7 +548,9 @@ commission/swap totals, and optionally by_setup (per-setup/confluence performanc
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1000,
-        temperature=0.4,
+        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
+        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
+        extra_body={"temperature": 0.4},
         system=system,
         messages=[{"role": "user", "content": user_msg}],
     )
@@ -793,7 +795,9 @@ Rules:
     response = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1500,
-        temperature=0.4,
+        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
+        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
+        extra_body={"temperature": 0.4},
         system=system,
         messages=[{"role": "user", "content": user_msg}],
     )

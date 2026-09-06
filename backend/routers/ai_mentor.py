@@ -184,7 +184,9 @@ TRADER'S QUESTION:
         # a safety net. 700 was too low for Russian (Cyrillic is ~2-3x more
         # tokens/word), which cut answers off. Matches the diary endpoint.
         max_tokens=1500,
-        temperature=0.4,
+        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
+        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
+        extra_body={"temperature": 0.4},
         system=system,
         messages=[{"role": "user", "content": user_msg}],
     )
