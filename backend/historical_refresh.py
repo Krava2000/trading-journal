@@ -196,7 +196,8 @@ def _fill_gap(symbol: str, tf: str, start: datetime, end: datetime) -> tuple[int
             return saved, False
         chunk_end = min(cur + timedelta(days=chunk_days), end)
         try:
-            df = ds.fetch_native(symbol, tf, cur, chunk_end)
+            df = ds.fetch_native(symbol, tf, cur, chunk_end,
+                                 backoff_sec=ds.DAEMON_BACKOFF_SEC)
         except Exception as e:
             logger.warning("[%s/%s] fetch failed (%s → %s): %s",
                            symbol, tf, cur.date(), chunk_end.date(), e)

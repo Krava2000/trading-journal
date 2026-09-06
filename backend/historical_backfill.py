@@ -75,7 +75,8 @@ def backfill_pair(symbol: str, tf: str, years: int) -> None:
             cur = chunk_end
             continue
         try:
-            df = ds.fetch_native(symbol, tf, cur, chunk_end)
+            df = ds.fetch_native(symbol, tf, cur, chunk_end,
+                                 backoff_sec=ds.DAEMON_BACKOFF_SEC)
         except Exception as e:
             logger.warning("[%s/%s] chunk %d fetch failed: %s", symbol, tf, chunk_no, e)
             cur = chunk_end

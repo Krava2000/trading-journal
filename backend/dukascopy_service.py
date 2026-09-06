@@ -17,6 +17,7 @@ Trade-offs:
 from __future__ import annotations
 
 import logging
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -131,13 +132,87 @@ SUPPORTED_TIMEFRAMES: tuple[str, ...] = tuple(_DUKA_INTERVAL_BY_TF.keys())
 
 # ── Dukascopy fetch ────────────────────────────────────────────────────────────
 
-def fetch_native(symbol: str, timeframe: str, start: datetime, end: datetime) -> pd.DataFrame:
+# freeserv answers an exhausted request budget with HTTP 429 and a JSON *object*
+# instead of the usual list of OHLC rows:
+#     {"error": "Too Many Requests (Rate limited). ..."}
+# dukascopy-python 4.0.1 ignores the status code, json-decodes the body anyway
+# and iterates the result as rows (``for row in lastUpdates``). Iterating a dict
+# walks its *keys*, so ``row`` becomes "error" and the library's own
+# ``row[0] > end_timestamp`` compares "e" against a float:
+#     TypeError: '>' not supported between instances of 'str' and 'float'
+# The rate limit reaches us disguised as a type error — indistinguishable from a
+# real bug, and retried by the library nine times a second apart, which only
+# burns more of the budget. So we wrap its single HTTP entry point and turn a
+# non-row payload into a typed exception before it can reach that loop.
+
+class DukascopyError(RuntimeError):
+    """Dukascopy answered with something that isn't market data."""
+
+
+class DukascopyRateLimited(DukascopyError):
+    """freeserv rejected the request with its rate-limit error payload."""
+
+
+class DukascopyPayloadError(DukascopyError):
+    """freeserv returned a payload that isn't a list of OHLC rows."""
+
+
+# ``__wrapped__`` keeps this idempotent: a module reload wraps the original
+# ``_fetch`` again rather than wrapping our own wrapper (infinite recursion).
+_ORIG_FETCH = getattr(dukascopy_python._fetch, "__wrapped__", dukascopy_python._fetch)
+
+
+def _guarded_fetch(**kwargs):
+    """``dukascopy_python._fetch`` + a payload-shape check. An empty list is
+    legitimate ("no bars in this window") and passes through untouched."""
+    payload = _ORIG_FETCH(**kwargs)
+    if isinstance(payload, list) and all(isinstance(row, list) for row in payload):
+        return payload
+    detail = payload.get("error", payload) if isinstance(payload, dict) else payload
+    text = str(detail)
+    lowered = text.lower()
+    if "rate limit" in lowered or "too many requests" in lowered:
+        raise DukascopyRateLimited(text)
+    raise DukascopyPayloadError(f"unexpected payload: {text:.200}")
+
+
+_guarded_fetch.__wrapped__ = _ORIG_FETCH
+dukascopy_python._fetch = _guarded_fetch
+
+
+# Seconds to wait between attempts once a fetch comes back rate-limited.
+# Measured against freeserv on 2026-09-06: the budget is ~150 requests per
+# window and the 429 carries no Retry-After header, so the schedule is ours to
+# pick. A lightly tripped limiter clears in ~5s, but one exhausted back-to-back
+# needed a full ~70s in testing, hence the long tail. The daemon runs daily and
+# nobody waits on it; a user staring at a replay chart does, so the live path
+# gives up quickly and lets them retry instead.
+LIVE_BACKOFF_SEC: tuple[float, ...] = (2.0, 6.0)
+DAEMON_BACKOFF_SEC: tuple[float, ...] = (5.0, 15.0, 45.0, 90.0)
+
+# The library retries internally on any exception, one second apart. At its
+# default of 7 (i.e. 9 attempts) it would fire eight more requests at an
+# already-exhausted budget before our backoff got a turn; 1 keeps enough
+# tolerance for a transient network blip without the stampede.
+_LIB_MAX_RETRIES = 1
+
+# Indirection so tests can assert the backoff schedule without really sleeping.
+_sleep = time.sleep
+
+
+def fetch_native(symbol: str, timeframe: str, start: datetime, end: datetime,
+                 *, backoff_sec: tuple[float, ...] | None = None) -> pd.DataFrame:
     """Fetch ``timeframe`` bars directly from Dukascopy.
 
     Returns a DataFrame indexed by UTC timestamp with columns
     ``[open, high, low, close, volume]``. Empty DataFrame for periods
     Dukascopy has no data for (e.g. weekend gaps for FX). ``start`` and
     ``end`` must be tz-aware UTC datetimes.
+
+    A rate-limited fetch is retried on the ``backoff_sec`` schedule
+    (``LIVE_BACKOFF_SEC`` by default; batch callers pass the more patient
+    ``DAEMON_BACKOFF_SEC``) and raises ``DukascopyRateLimited`` if the budget
+    still hasn't recovered by the last attempt.
     """
     if symbol not in SUPPORTED_INSTRUMENTS:
         raise ValueError(f"Unsupported symbol: {symbol}")
@@ -147,13 +222,25 @@ def fetch_native(symbol: str, timeframe: str, start: datetime, end: datetime) ->
         raise ValueError("start/end must be tz-aware UTC datetimes")
 
     inst = SUPPORTED_INSTRUMENTS[symbol]
-    df = dukascopy_python.fetch(
-        inst.duka_id,
-        _DUKA_INTERVAL_BY_TF[timeframe],
-        dukascopy_python.OFFER_SIDE_BID,
-        start.astimezone(timezone.utc),
-        end.astimezone(timezone.utc),
-    )
+    schedule = LIVE_BACKOFF_SEC if backoff_sec is None else tuple(backoff_sec)
+    for attempt in range(len(schedule) + 1):
+        try:
+            df = dukascopy_python.fetch(
+                inst.duka_id,
+                _DUKA_INTERVAL_BY_TF[timeframe],
+                dukascopy_python.OFFER_SIDE_BID,
+                start.astimezone(timezone.utc),
+                end.astimezone(timezone.utc),
+                max_retries=_LIB_MAX_RETRIES,
+            )
+            break
+        except DukascopyRateLimited:
+            if attempt == len(schedule):
+                raise
+            pause = schedule[attempt]
+            logger.warning("[%s/%s] Dukascopy rate-limited; retrying in %gs",
+                           symbol, timeframe, pause)
+            _sleep(pause)
     if df is None or df.empty:
         return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
     return df[["open", "high", "low", "close", "volume"]]

@@ -85,7 +85,7 @@ def _counting_fetch(monkeypatch, response):
     returns ``response`` (a DataFrame, or an Exception instance to raise)."""
     calls: list[tuple[datetime, datetime]] = []
 
-    def fake(symbol, tf, start, end):
+    def fake(symbol, tf, start, end, *, backoff_sec=None):
         calls.append((start, end))
         if isinstance(response, Exception):
             raise response
@@ -226,3 +226,177 @@ def test_fetch_error_does_not_advance_state(refresh_store, monkeypatch):
     calls.clear()
     hr._run_cycle()                 # same day, but last attempt errored
     assert len(calls) == 1          # retried, not remembered as done
+
+
+# ── Dukascopy rate-limit guard (regression) ───────────────────────────────────
+# freeserv answers an exhausted request budget with HTTP 429 and a JSON object.
+# dukascopy-python 4.0.1 ignores the status code and iterates that object as if
+# it were a list of OHLC rows, so the daemon used to log the rate limit as
+#   [US30/D1] fetch failed (...): '>' not supported between instances of
+#   'str' and 'float'
+# and the affected pairs went stale. ``ds._guarded_fetch`` classifies the
+# payload before the library's row loop can trip over it.
+#
+# These drive the *real* library code path — only the HTTP call underneath it
+# is stubbed — because the bug lives inside ``dukascopy_python._stream``.
+
+import dukascopy_python  # noqa: E402
+
+from backend import dukascopy_service as ds  # noqa: E402
+
+# Verbatim body of a real 429 from freeserv.dukascopy.com (captured 2026-09-06).
+_RATE_LIMIT_PAYLOAD = {
+    "error": "Too Many Requests (Rate limited). For instructions, see: "
+             "https://www.dukascopy.com/wiki/en/development/data-export/"
+}
+_W_START = datetime(2026, 9, 2, tzinfo=timezone.utc)
+_W_END = datetime(2026, 9, 5, tzinfo=timezone.utc)
+# One D1 bar inside that window. Serving it on every call is what the real
+# endpoint does: the repeat equals the cursor, so the library stops there.
+_ROW = [1788307200000, 52778.339, 53223.075, 52662.387, 53080.527, 13.2]
+
+
+@pytest.fixture
+def duka_http(monkeypatch):
+    """Stub the raw HTTP call ``_guarded_fetch`` wraps; never really sleep.
+
+    ``serve(payload, rate_limited_attempts=N)`` makes the first N
+    ``fetch_native`` attempts come back rate-limited, then returns ``payload``.
+    Counting attempts (via our own backoff) rather than raw calls keeps these
+    independent of how many times the library retries internally.
+    """
+    # Stubbing _ORIG_FETCH only reaches the library if the guard is actually
+    # installed over its ``_fetch``; without this check a regression would make
+    # every test below fall through to a live HTTP call and pass by accident.
+    assert dukascopy_python._fetch is ds._guarded_fetch, "payload guard not installed"
+    slept: list[float] = []
+    monkeypatch.setattr(ds, "_sleep", slept.append)
+    # The library does its own 1s retry sleeps — don't sit through them.
+    monkeypatch.setattr(dukascopy_python, "sleep", lambda _seconds: None)
+    calls: list[dict] = []
+
+    def serve(payload, rate_limited_attempts=0):
+        def fake(**kwargs):
+            calls.append(kwargs)
+            if len(slept) < rate_limited_attempts:
+                return _RATE_LIMIT_PAYLOAD
+            return payload
+        monkeypatch.setattr(ds, "_ORIG_FETCH", fake)
+        return calls
+
+    serve.slept = slept
+    serve.calls = calls
+    return serve
+
+
+def test_rate_limit_is_typed_not_a_type_error(duka_http):
+    """The regression: a 429 payload must not surface as the TypeError from
+    the library's ``row[0] > end_timestamp``."""
+    duka_http(_RATE_LIMIT_PAYLOAD)
+    with pytest.raises(ds.DukascopyRateLimited) as excinfo:
+        ds.fetch_native("US30", "D1", _W_START, _W_END, backoff_sec=(0.1,))
+    assert "Too Many Requests" in str(excinfo.value)
+
+
+def test_rate_limit_retries_then_succeeds(duka_http):
+    """Backoff gives the budget time to refill, so the bars still land —
+    this is what keeps US30/GER40 from going stale."""
+    duka_http([_ROW], rate_limited_attempts=2)
+    df = ds.fetch_native("GER40", "D1", _W_START, _W_END, backoff_sec=(0.1, 0.2))
+    assert list(df.columns) == ["open", "high", "low", "close", "volume"]
+    assert len(df) == 1
+    assert duka_http.slept == [0.1, 0.2]     # waited out both, on schedule
+
+
+def test_rate_limit_gives_up_after_the_schedule(duka_http):
+    """A budget that never recovers raises instead of looping forever."""
+    duka_http(_RATE_LIMIT_PAYLOAD)
+    with pytest.raises(ds.DukascopyRateLimited):
+        ds.fetch_native("US30", "D1", _W_START, _W_END, backoff_sec=(0.1, 0.2))
+    assert duka_http.slept == [0.1, 0.2]
+
+
+def test_live_path_backs_off_less_than_the_daemon(duka_http):
+    """Default schedule is the live one — a replay chart must not hang for a
+    minute waiting on a rate limit the daemon would happily sit out."""
+    duka_http(_RATE_LIMIT_PAYLOAD)
+    with pytest.raises(ds.DukascopyRateLimited):
+        ds.fetch_native("US30", "D1", _W_START, _W_END)
+    assert duka_http.slept == list(ds.LIVE_BACKOFF_SEC)
+    assert sum(ds.LIVE_BACKOFF_SEC) < sum(ds.DAEMON_BACKOFF_SEC)
+
+
+def test_non_row_payload_is_typed_too(duka_http):
+    """An unknown instrument comes back as ``[null]`` — also not rows, and
+    also iterated blindly upstream. Classified, not crashed on."""
+    duka_http([None])
+    with pytest.raises(ds.DukascopyPayloadError):
+        ds.fetch_native("US30", "D1", _W_START, _W_END, backoff_sec=())
+
+
+def test_guard_passes_normal_payloads_through(duka_http):
+    """The happy path is untouched: real rows still become a DataFrame."""
+    duka_http([_ROW])
+    df = ds.fetch_native("US30", "D1", _W_START, _W_END)
+    assert len(df) == 1
+    assert df["close"].iloc[0] == 53080.527
+    assert duka_http.slept == []             # nothing to back off from
+
+
+def test_empty_payload_still_means_no_bars(duka_http):
+    """An empty list is a legitimate answer ("the source has nothing here")
+    and must not be mistaken for an error payload."""
+    duka_http([])
+    assert ds.fetch_native("US30", "D1", _W_START, _W_END).empty
+
+
+def test_daemon_leaves_rate_limited_pair_eligible(refresh_store, monkeypatch):
+    """End of the chain: a rate-limited pair must not be recorded as checked,
+    or it would stay stale until someone noticed."""
+    from backend import historical_data as hd
+    monkeypatch.setattr(hr, "_TF_ORDER_COARSE_FIRST", ["W1"])
+    _seed_w1_store(hd)
+    calls = _counting_fetch(monkeypatch, ds.DukascopyRateLimited("Too Many Requests"))
+
+    hr._run_cycle()
+    assert len(calls) == 1
+    calls.clear()
+    hr._run_cycle()                 # same day, but the pair never succeeded
+    assert len(calls) == 1          # so it is retried, not skipped
+
+
+def test_daemon_asks_for_the_patient_backoff(refresh_store, monkeypatch):
+    """The daemon opts into the long schedule; nobody is waiting on it."""
+    from backend import historical_data as hd
+    monkeypatch.setattr(hr, "_TF_ORDER_COARSE_FIRST", ["W1"])
+    _seed_w1_store(hd)
+    seen: list = []
+
+    def fake(symbol, tf, start, end, *, backoff_sec=None):
+        seen.append(backoff_sec)
+        return _EMPTY
+
+    monkeypatch.setattr(hr.ds, "fetch_native", fake)
+    hr._run_cycle()
+    assert seen == [ds.DAEMON_BACKOFF_SEC]
+
+
+def test_upstream_still_mangles_the_error_payload(monkeypatch):
+    """Why the guard has to exist, pinned to the library rather than to us.
+
+    Goes straight at ``dukascopy_python._fetch``, bypassing the guard: 4.0.1
+    still walks the error object's *keys*, so ``row`` is "error" and it
+    compares "e" against a float. If a dependency bump ever fixes this, this
+    test fails — and ``_guarded_fetch`` can be retired.
+    """
+    monkeypatch.setattr(dukascopy_python, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(dukascopy_python, "_fetch",
+                        lambda **kwargs: _RATE_LIMIT_PAYLOAD)
+    with pytest.raises(TypeError, match="'>' not supported between instances "
+                                        "of 'str' and 'float'"):
+        dukascopy_python.fetch(
+            ds.SUPPORTED_INSTRUMENTS["US30"].duka_id,
+            dukascopy_python.INTERVAL_DAY_1,
+            dukascopy_python.OFFER_SIDE_BID,
+            _W_START, _W_END, max_retries=0,
+        )
