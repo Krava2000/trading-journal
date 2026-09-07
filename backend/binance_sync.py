@@ -654,6 +654,43 @@ def _backfill_open_times(db, account_id: int, trades: list) -> int:
     return fixed
 
 
+def _apply_balance(db, account_id: int, name: str, futures_account: dict) -> None:
+    """Store the wallet/margin balance on the account.
+
+    On the first sync of an account created without a deposit
+    (initial_balance 0) the starting capital is implied: wallet balance minus
+    the net P&L of the closed trades synced so far. Binance exposes no deposit
+    ledger we read, and a 0 base leaves the account's P&L pulling the
+    drawdown/equity curves with no capital behind it. A non-positive result
+    (withdrawals larger than the history explains) is left unset rather than
+    stored as garbage."""
+    from sqlalchemy import func
+    from .analytics_helpers import NET_PNL
+    from .models import Account as AccountModel
+    from .models import Trade
+
+    acc_obj = db.query(AccountModel).filter_by(id=account_id).first()
+    if not acc_obj:
+        return
+    wallet = float(futures_account.get("totalWalletBalance", 0))
+    acc_obj.current_balance = wallet
+    acc_obj.current_equity = float(futures_account.get("totalMarginBalance", 0))
+    if not acc_obj.initial_balance:
+        net = db.query(func.coalesce(func.sum(NET_PNL), 0.0)).filter(
+            Trade.account_id == account_id,
+            Trade.profit_loss.isnot(None),
+            Trade.close_time.isnot(None),
+        ).scalar()
+        implied = round(wallet - float(net or 0), 2)
+        if implied > 0:
+            acc_obj.initial_balance = implied
+            logger.info(f"[Binance][{name}] Set initial_balance = {implied} (wallet {wallet} - net P&L {float(net or 0):.2f})")
+        else:
+            logger.warning(f"[Binance][{name}] Cannot imply initial_balance: wallet {wallet} - net P&L {float(net or 0):.2f} <= 0")
+    db.commit()
+    logger.info(f"[Binance][{name}] Balance updated: {wallet}")
+
+
 def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     t0 = time.monotonic()
     name = account.name
@@ -692,16 +729,9 @@ def _sync_one(db, account, last_synced: dict, days: int = None) -> int:
     _backfill_open_times(db, account.id, trades)
     new_count = _upload_trades(db, account.id, trades)
 
-    # Update balance
+    # Update balance (+ imply the starting capital on the first sync)
     try:
-        futures_account = client.futures_account()
-        from .models import Account as AccountModel
-        acc_obj = db.query(AccountModel).filter_by(id=account.id).first()
-        if acc_obj:
-            acc_obj.current_balance = float(futures_account.get("totalWalletBalance", 0))
-            acc_obj.current_equity = float(futures_account.get("totalMarginBalance", 0))
-            db.commit()
-            logger.info(f"[Binance][{name}] Balance updated: {futures_account.get('totalWalletBalance', 0)}")
+        _apply_balance(db, account.id, name, client.futures_account())
     except Exception as e:
         # Trades are already saved — don't fail the sync, but do record a
         # -1003 so the next sync waits the ban out instead of extending it.

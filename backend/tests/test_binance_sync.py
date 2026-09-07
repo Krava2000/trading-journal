@@ -1098,3 +1098,71 @@ def test_binance_key_masked_in_response(client, auth_headers):
     assert key.startswith("abcd")
     assert key.endswith("wxyz")
     assert "****" in key
+
+
+# ---------------------------------------------------------------------------
+# Balance update: implied starting capital on first sync
+# ---------------------------------------------------------------------------
+
+def _binance_trade(bid, pnl, commission=0.0):
+    return {
+        "symbol": "BTCUSDT",
+        "direction": "buy",
+        "status": "closed",
+        "entry_price": 65000.0,
+        "exit_price": 66000.0,
+        "lots": 1.0,
+        "profit_loss": pnl,
+        "commission": commission,
+        "swap": 0.0,
+        "open_time": datetime(2026, 3, 15, tzinfo=timezone.utc),
+        "close_time": datetime(2026, 3, 15, tzinfo=timezone.utc),
+        "binance_trade_id": bid,
+    }
+
+
+def test_apply_balance_sets_implied_initial_balance_when_unset(client, auth_headers):
+    """Binance has no deposit ledger we read, so on the first sync the
+    starting capital is implied: wallet balance minus the net P&L of the
+    synced closed trades. Otherwise the account sits at initial_balance=0
+    and its P&L pulls the drawdown curve with no capital behind it."""
+    resp = client.post("/api/accounts/", json={
+        "name": "Binance implied", "initial_balance": 0,
+    }, headers=auth_headers)
+    acc_id = resp.json()["id"]
+
+    from backend.binance_sync import _apply_balance, _upload_trades
+    from backend.models import Account
+    from backend.tests.conftest import TestSession
+
+    db = TestSession()
+    _upload_trades(db, acc_id, [
+        _binance_trade("f_inc_implied_1", 1000.0, commission=-10.0),   # net +990
+        _binance_trade("f_inc_implied_2", -200.0),                     # net -200
+    ])
+    _apply_balance(db, acc_id, "Binance implied", {
+        "totalWalletBalance": "5790.0", "totalMarginBalance": "5800.0",
+    })
+    acc = db.query(Account).filter(Account.id == acc_id).first()
+    assert acc.current_balance == pytest.approx(5790.0)
+    assert acc.current_equity == pytest.approx(5800.0)
+    assert acc.initial_balance == pytest.approx(5000.0)   # 5790 - (990 - 200)
+    db.close()
+
+
+def test_apply_balance_keeps_an_existing_initial_balance(client, auth_headers):
+    resp = client.post("/api/accounts/", json={
+        "name": "Binance set", "initial_balance": 10000.0,
+    }, headers=auth_headers)
+    acc_id = resp.json()["id"]
+
+    from backend.binance_sync import _apply_balance
+    from backend.models import Account
+    from backend.tests.conftest import TestSession
+
+    db = TestSession()
+    _apply_balance(db, acc_id, "Binance set", {"totalWalletBalance": "5790.0"})
+    acc = db.query(Account).filter(Account.id == acc_id).first()
+    assert acc.initial_balance == pytest.approx(10000.0)
+    assert acc.current_balance == pytest.approx(5790.0)
+    db.close()

@@ -451,15 +451,21 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     db.refresh(trade)
     return trade
 
-def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
+def _time_series_aggregates(db, pnl_filter, scope_account_ids):
     """All per-trade, TZ-aware time-series aggregates computed in a single pass:
     equity curve, daily P&L, today/week, time-of-day scatter, by_hour/by_day,
     day×hour heatmap, duration scatter, Monte-Carlo P&Ls, drawdown and streaks.
     Each trade is bucketed in its own account's timezone. Extracted verbatim from
-    get_analytics; returns a dict the orchestrator unpacks into AnalyticsSummary."""
+    get_analytics; returns a dict the orchestrator unpacks into AnalyticsSummary.
+
+    ``scope_account_ids`` is the exact account set the trades come from (the
+    ``user_account_ids`` dependency, narrowed by an explicit ``account_id``
+    filter). The drawdown base is read from that same set — summing deposits
+    over every account of the user put backtest/inactive capital into the
+    denominator while their trades stayed out of the numerator."""
     from ..models import Account as AccModel
     light_rows = db.query(
-        Trade.close_time, Trade.open_time, Trade.profit_loss,
+        Trade.account_id, Trade.close_time, Trade.open_time, Trade.profit_loss,
         Trade.commission, Trade.swap,
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
         AccModel.timezone.label("acct_tz"),
@@ -467,21 +473,27 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
      .filter(*pnl_filter, Trade.close_time.isnot(None)) \
      .order_by(Trade.close_time.asc()).all()
 
-    # Get initial balance for drawdown calc — sum across the active account
-    # scope so multi-account drawdown is computed against the right base.
-    if parsed_account_ids:
-        accs = db.query(func.sum(AccModel.initial_balance)).filter(
-            AccModel.id.in_(parsed_account_ids),
-            AccModel.user_id == user.id,
-        ).scalar()
-    else:
-        accs = db.query(func.sum(AccModel.initial_balance)).filter(AccModel.user_id == user.id).scalar()
-    initial_balance = float(accs or 0)
+    # Deposit per in-scope account. The drawdown base is time-varying: an
+    # account's capital enters the curve at that account's first closed trade,
+    # not at the first trade of the whole scope — a 200k account funded in
+    # September must not dilute January's drawdown five-fold. A deposit is not
+    # a recovery either: it shifts the high-water mark by the same amount
+    # instead of being counted as profit.
+    acct_capital: dict[int, float] = {}
+    if scope_account_ids:
+        acct_capital = {
+            aid: float(bal or 0)
+            for aid, bal in db.query(AccModel.id, AccModel.initial_balance)
+                              .filter(AccModel.id.in_(scope_account_ids)).all()
+        }
+    initial_balance = sum(acct_capital.values())
 
     equity_curve = []
     equity = 0.0
-    peak = initial_balance
-    eq_abs = initial_balance
+    capital = 0.0      # deposits of the accounts that have entered the curve so far
+    peak = 0.0
+    eq_abs = 0.0
+    entered: set[int] = set()
     max_dd = 0.0
     dd_series = []
     r_values = []
@@ -522,6 +534,12 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
 
     for r in light_rows:
         pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
+        if r.account_id not in entered:
+            entered.add(r.account_id)
+            cap = acct_capital.get(r.account_id, 0.0)
+            capital += cap
+            eq_abs += cap
+            peak += cap
         equity += pl
         eq_abs += pl
         tz_name = r.acct_tz or "UTC"
@@ -614,10 +632,13 @@ def _time_series_aggregates(db, pnl_filter, user, parsed_account_ids):
         # Monte Carlo input — array of P&Ls in order
         closed_pnls.append(round(pl, 2))
 
-        # Drawdown
+        # Drawdown — % of the capital deployed so far. With no deposit on any
+        # entered account there is nothing to divide by: report 0 rather than
+        # a % of the cumulative-P&L peak (which turned a 50 USD dip after a
+        # 100 USD win into "50% drawdown").
         if eq_abs > peak:
             peak = eq_abs
-        dd = ((peak - eq_abs) / peak * 100) if peak > 0 else 0
+        dd = ((peak - eq_abs) / peak * 100) if capital > 0 and peak > 0 else 0
         if dd > max_dd:
             max_dd = dd
         dd_series.append({"date": date_str, "dd": round(dd, 2)})
@@ -1365,7 +1386,14 @@ def get_analytics(
     combo_stats_raw = _trade_grades(db, pnl_filter)
 
     # ── 6+7. Time-series aggregates (per-trade loop, TZ-aware) ───────────────
-    ts = _time_series_aggregates(db, pnl_filter, user, parsed_account_ids)
+    # The account set the trades actually come from — the drawdown base is
+    # read from this same set (see _time_series_aggregates).
+    if parsed_account_ids:
+        _owned = set(user_account_ids)
+        scope_account_ids = [i for i in parsed_account_ids if i in _owned]
+    else:
+        scope_account_ids = user_account_ids
+    ts = _time_series_aggregates(db, pnl_filter, scope_account_ids)
 
     # ── 8. Discipline stats ────────────────────────────────────────────────────
     discipline = _discipline_stats(db, pnl_filter)
