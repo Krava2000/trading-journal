@@ -6,8 +6,11 @@
 # requests/protobuf/twisted with published CVEs onto every process that
 # installs it. Installing this file DOWNGRADES those packages accordingly —
 # do it only where the cTrader sync actually runs, and re-check pip-audit.
+# Two separate commands, lock first: in ONE command pip resolves the lock's
+# protobuf pin against protobuf==3.20.1 below and fails (ResolutionImpossible).
 #
-#   pip install -r backend/requirements.lock -r backend/requirements-ctrader.txt
+#   pip install -r backend/requirements.lock
+#   pip install -r backend/requirements-ctrader.txt
 #
 # The backend imports ctrader_open_api lazily (backend/ctrader_client.py), so a
 # box without this file installed runs fine as long as CTRADER_ENABLED=false.

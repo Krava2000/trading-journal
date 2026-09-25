@@ -1,6 +1,6 @@
 fastapi>=0.115.0
 uvicorn>=0.30.0
-sqlalchemy>=2.0.36
+sqlalchemy>=2.0.36,<2.1             # <2.1: 2.1 maps postgresql:// to psycopg 3 (not installed) -> create_engine() fails at import; lift only with psycopg[binary]
 psycopg2-binary>=2.9.9
 python-dotenv>=1.0.1
 alembic>=1.16                       # >=1.16: path_separator in alembic.ini + alembic check; keeps prod toolchain in step with CI
