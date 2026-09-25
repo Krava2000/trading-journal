@@ -123,6 +123,19 @@ taskkill //F //IM node.exe //T
   terminal data onto the target child queue; `_handle_open` fills a missed
   row in place instead of skipping it (spec:
   docs/superpowers/specs/2026-07-13-copier-missed-panel-live-positions-design.md).
+  Manual order management (admin Positions panel, per non-root node): modify/
+  delete pendings, modify SL/TP and (partially) close positions via an
+  `order_action` command that the node's OWN process executes
+  (`copier/manual.py`, 1 s command tick). Every command that trades
+  (`order_action`, `close_orphans`, `copy_missed`) expires unexecuted after
+  `TRADE_COMMAND_TTL_S` = 15 s. Root = view-only (router 400 + daemon
+  guard), netting refused. The UI sends only the fields the admin changed
+  (absent = keep the live value). A copy closed/deleted by hand becomes
+  `dismissed` (exempt from Missed, never re-copied); a manual edit is
+  overwritten by the master's next change; a change on an intermediate node
+  cascades via its watcher. Every action is audited in copier_log as
+  `manual_<action>` with `by` = admin id (spec:
+  docs/superpowers/specs/2026-09-25-copier-manual-order-management-design.md).
   Feature-flagged
   `COPIER_ENABLED` (default off). Router `routers/copier.py` is admin-only and
   never imports MetaTrader5. Copier terminals are portable installs under

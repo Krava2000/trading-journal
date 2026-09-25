@@ -122,3 +122,17 @@ def test_wire_node_root_no_inbound_maps_children_leaf_reverse():
     assert inbound is None and cmap == {2: "q2", 3: "q3"}
     inbound2, cmap2 = wire_node(N(2, 1), edges, q)       # leaf
     assert inbound2 == "q2" and cmap2 == {}
+
+
+def test_prune_log_also_prunes_old_commands(db_session):
+    """Nodes scan copier_commands for pending rows every second — old command
+    history must not grow without bound."""
+    from backend.models import CopierCommand
+    old = CopierCommand(cmd="order_action", args="{}", status="done")
+    db_session.add(old)
+    db_session.add(CopierCommand(cmd="order_action", args="{}", status="done"))
+    db_session.commit()
+    old.created_at = datetime.now(timezone.utc) - timedelta(days=91)
+    db_session.commit()
+    prune_log(db_session, keep_days=90)
+    assert db_session.query(CopierCommand).count() == 1

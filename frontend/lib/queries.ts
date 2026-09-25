@@ -649,6 +649,9 @@ export interface CopierLivePosition {
 export interface CopierLivePending {
   ticket: number; symbol: string; type: number; volume: number;
   price: number; sl: number; tp: number;
+  /** Limit price of a stop-limit (types 6/7), 0 otherwise. Absent from a
+   *  daemon older than the manual-orders release. */
+  stoplimit?: number;
 }
 /** Best-effort shape of a heartbeat's `detail` blob. The daemon writes different
  *  keys per component (node vs supervisor) — treat fields as optional/unknown

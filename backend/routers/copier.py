@@ -16,7 +16,8 @@ from ..models import (
 )
 from ..schemas import (
     CopierArmIn, CopierCommandIn, CopierControlOut, CopierNodeIn,
-    CopierNodeOut, CopierNodeUpdate, CopierSymbolMapIn, CopierTreeNodeOut,
+    CopierNodeOut, CopierNodeUpdate, CopierOrderActionIn, CopierSymbolMapIn,
+    CopierTreeNodeOut,
 )
 
 router = APIRouter(prefix="/admin/copier", tags=["copier"])
@@ -311,6 +312,29 @@ def get_log(page: int = 1, page_size: int = 50, errors_only: bool = False,
 def enqueue_command(data: CopierCommandIn, admin: User = Depends(require_admin),
                     db: Session = Depends(get_db)):
     cmd = CopierCommand(cmd=data.cmd, args=json.dumps(data.args))
+    db.add(cmd)
+    db.commit()
+    db.refresh(cmd)
+    return {"id": cmd.id, "status": cmd.status}
+
+
+@router.post("/nodes/{node_id}/order-action")
+def enqueue_order_action(node_id: int, data: CopierOrderActionIn,
+                         admin: User = Depends(require_admin),
+                         db: Session = Depends(get_db)):
+    """Queue a manual order action for the node's OWN process (the only one
+    bound to its terminal). The daemon expires it unexecuted after
+    TRADE_COMMAND_TTL_S; the UI polls GET /command/{id} for the verdict."""
+    n = db.get(CopierNode, node_id)
+    if not n:
+        raise HTTPException(404, "node not found")
+    if n.parent_id is None:
+        raise HTTPException(400, "master account is view-only — change its orders "
+                                 "in your own terminal")
+    if n.margin_mode == "netting":
+        raise HTTPException(400, "netting accounts are not run by the copier")
+    args = {"node_id": node_id, **data.model_dump(exclude_none=True), "by": admin.id}
+    cmd = CopierCommand(cmd="order_action", args=json.dumps(args))
     db.add(cmd)
     db.commit()
     db.refresh(cmd)

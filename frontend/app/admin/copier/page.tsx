@@ -16,17 +16,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { POSITION_TYPE, extractErrorDetail, fmtNum, runCopierCommand } from "./shared";
+import { PositionsPanel } from "./PositionsPanel";
 
 /** Sentinel for "no parent" in the parent <Select> — base-ui Select values are
  *  plain strings, and an empty string is a bad sentinel (some Select impls
  *  treat "" as "nothing selected"), so use a value no real id can collide with. */
 const ROOT = "__root__";
-
-function extractErrorDetail(e: unknown, fallback = "Request failed"): string {
-  const ax = e as { response?: { data?: { detail?: unknown } } };
-  const detail = ax?.response?.data?.detail;
-  return typeof detail === "string" ? detail : fallback;
-}
 
 /** Wraps a mutation: inline error, double-submit guard, ["copier"] invalidation. */
 function useAction() {
@@ -51,31 +47,6 @@ function useAction() {
 /** Abort a run() with a message that useAction's catch will surface inline. */
 function fail(detail: string): never {
   throw { response: { data: { detail } } };
-}
-
-/** POST a daemon command and poll for its result — the daemon picks commands
- *  up from the DB queue every ~3 s; give up after 10 s (daemon not running). */
-async function runCopierCommand(cmd: string, args: Record<string, unknown>): Promise<string> {
-  const { data: c0 } = await api.post<{ id: number }>("/admin/copier/command", { cmd, args });
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    const { data: c } = await api.get<{ status: string; result: unknown }>(
-      `/admin/copier/command/${c0.id}`);
-    if (c.status === "done" || c.status === "error") {
-      return c.result != null ? JSON.stringify(c.result) : c.status;
-    }
-  }
-  return "enqueued — daemon not running?";
-}
-
-const POSITION_TYPE: Record<number, string> = { 0: "buy", 1: "sell" };
-const PENDING_TYPE: Record<number, string> = {
-  2: "buy limit", 3: "sell limit", 4: "buy stop", 5: "sell stop",
-  6: "buy stop limit", 7: "sell stop limit",
-};
-
-function fmtNum(v: number | null | undefined, digits: number): string {
-  return v == null ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
 function Field({ label, value, onChange, type = "text" }: {
@@ -246,88 +217,6 @@ function NodeForm({ tree, editing, defaultParentId, onDone }: {
   );
 }
 
-/** Live holdings of one node, straight from its heartbeat detail. null
- *  positions = terminal unreadable (NOT flat) — say so instead of "no
- *  positions". */
-function PositionsPanel({ comp }: { comp: CopierStatusData["components"][number] | undefined }) {
-  if (!comp) {
-    return <p className="text-xs text-muted-foreground border rounded-lg p-3">
-      No heartbeat from this node&apos;s process yet — daemon not running?
-    </p>;
-  }
-  const d = comp.detail as CopierComponentDetail | null;
-  const positions = d?.positions;
-  const pendings = d?.pendings;
-  return (
-    <div className="border rounded-lg p-3 space-y-2 text-xs">
-      {comp.stale && (
-        <p className="text-amber-600 dark:text-amber-400">
-          Daemon down — data as of {new Date(comp.last_beat).toLocaleString()}
-        </p>
-      )}
-      {positions == null ? (
-        <p className="text-muted-foreground">Terminal not readable (disconnected or wrong login) — positions unknown.</p>
-      ) : positions.length === 0 ? (
-        <p className="text-muted-foreground">No open positions.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="text-left text-muted-foreground">
-              <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Dir</th><th>Lots</th>
-                  <th>Open</th><th>Now</th><th>SL</th><th>TP</th><th className="text-right">P/L</th></tr>
-            </thead>
-            <tbody>
-              {positions.map((p) => (
-                <tr key={p.ticket} className="border-t">
-                  <td className="py-1">{p.ticket}</td>
-                  <td className="font-medium">{p.symbol}</td>
-                  <td className={p.type === 0 ? "text-green-500" : "text-red-500"}>
-                    {POSITION_TYPE[p.type] ?? p.type}
-                  </td>
-                  <td>{fmtNum(p.volume, 2)}</td>
-                  <td>{fmtNum(p.price_open, 5)}</td>
-                  <td>{fmtNum(p.price_current, 5)}</td>
-                  <td>{p.sl ? fmtNum(p.sl, 5) : "—"}</td>
-                  <td>{p.tp ? fmtNum(p.tp, 5) : "—"}</td>
-                  <td className={`text-right ${(p.profit ?? 0) < 0 ? "text-red-500" : "text-green-500"}`}>
-                    {fmtNum(p.profit, 2)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {pendings != null && pendings.length > 0 && (
-        <>
-          <p className="font-medium">Pending orders ({pendings.length})</p>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="text-left text-muted-foreground">
-                <tr><th className="py-1">Ticket</th><th>Symbol</th><th>Type</th><th>Lots</th>
-                    <th>Price</th><th>SL</th><th>TP</th></tr>
-              </thead>
-              <tbody>
-                {pendings.map((o) => (
-                  <tr key={o.ticket} className="border-t">
-                    <td className="py-1">{o.ticket}</td>
-                    <td className="font-medium">{o.symbol}</td>
-                    <td>{PENDING_TYPE[o.type] ?? o.type}</td>
-                    <td>{fmtNum(o.volume, 2)}</td>
-                    <td>{fmtNum(o.price, 5)}</td>
-                    <td>{o.sl ? fmtNum(o.sl, 5) : "—"}</td>
-                    <td>{o.tp ? fmtNum(o.tp, 5) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 interface CmdResult { nodeId: number; text: string; }
 
 function NodeRow({
@@ -400,13 +289,15 @@ function NodeRow({
                   onClick={() => onDelete(node)}>Delete</Button>
         </td>
       </tr>
-      {posOpen.has(node.id) && (
-        <tr>
-          <td colSpan={8} className="pb-2">
-            <PositionsPanel comp={comp} />
-          </td>
-        </tr>
-      )}
+      {/* Always mounted, only hidden when collapsed: an in-flight order action
+          keeps its lock and its result across collapse/expand (a remount
+          would re-enable the buttons mid-action). */}
+      <tr hidden={!posOpen.has(node.id)}>
+        <td colSpan={8} className="pb-2">
+          <PositionsPanel comp={comp} nodeId={node.id} nodeName={node.name}
+                          isRoot={node.parent_id === null} childCount={kids.length} />
+        </td>
+      </tr>
       {cmdResult?.nodeId === node.id && (
         <tr>
           <td colSpan={8} className="pb-2 text-xs text-muted-foreground break-all">{cmdResult.text}</td>

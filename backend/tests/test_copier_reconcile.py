@@ -138,3 +138,27 @@ def test_startup_reconcile_cleans_stale_missed(db_session):
                        all_child_ids=[2], enabled_child_ids=[2])
     assert (db_session.query(CopierPositionMap).filter_by(node_id=2, parent_ticket=700)
             .one().state == "closed")
+
+
+# ── dismissed = removed by hand from the admin Positions panel ───────────────
+
+def test_scan_missed_skips_dismissed_position(db_session):
+    """Owner decision 2026-09-25: a copy the admin closed by hand is
+    intentional — never flagged missed again while the master still holds."""
+    _node(db_session, 1, None); _node(db_session, 2, 1)
+    _row(db_session, 2, 800, state="dismissed", node_ticket=9001)
+    snap = Snapshot(positions={800: PosState("EURUSD", 0, 1.0, 0, 0, 1.1)})
+    scan_missed(db_session, snap, all_child_ids=[2], enabled_child_ids=[2])
+    (row,) = db_session.query(CopierPositionMap).filter_by(node_id=2, parent_ticket=800).all()
+    assert row.state == "dismissed"
+
+
+def test_scan_missed_skips_ticket_whose_pending_copy_was_dismissed(db_session):
+    """A child pending deleted by hand stays dropped even after the master's
+    pending fills into a position: no missed row is created for it."""
+    _node(db_session, 1, None); _node(db_session, 2, 1)
+    _row(db_session, 2, 800, kind="pending", state="dismissed", node_ticket=9001)
+    snap = Snapshot(positions={800: PosState("EURUSD", 0, 1.0, 0, 0, 1.1)})
+    scan_missed(db_session, snap, all_child_ids=[2], enabled_child_ids=[2])
+    assert db_session.query(CopierPositionMap).filter_by(
+        node_id=2, parent_ticket=800, kind="position").first() is None

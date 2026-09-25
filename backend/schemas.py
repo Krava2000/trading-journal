@@ -733,3 +733,35 @@ class CopierCommandIn(BaseModel):
     args: dict = {}
 
 
+class CopierOrderActionIn(BaseModel):
+    """Manual order action on a non-root node's own terminal (admin Positions
+    panel). Modify fields: absent = keep the live value (the UI sends only what
+    the admin changed); sl/tp 0 = remove. A live order's volume cannot be
+    modified (MT5) — volume is for position_close only."""
+    action: Literal["pending_modify", "pending_delete", "position_modify", "position_close"]
+    ticket: int = Field(ge=1)
+    price: float | None = Field(default=None, gt=0, le=1e9, allow_inf_nan=False)
+    stoplimit: float | None = Field(default=None, gt=0, le=1e9, allow_inf_nan=False)
+    sl: float | None = Field(default=None, ge=0, le=1e9, allow_inf_nan=False)
+    tp: float | None = Field(default=None, ge=0, le=1e9, allow_inf_nan=False)
+    volume: float | None = Field(default=None, gt=0, le=1e6, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _fields_fit_action(self):
+        allowed = {
+            "pending_modify": {"price", "stoplimit", "sl", "tp"},
+            "pending_delete": set(),
+            "position_modify": {"sl", "tp"},
+            "position_close": {"volume"},
+        }[self.action]
+        given = {f for f in ("price", "stoplimit", "sl", "tp", "volume")
+                 if getattr(self, f) is not None}
+        if given - allowed:
+            raise ValueError(f"{', '.join(sorted(given - allowed))} not allowed for {self.action}")
+        if self.action == "pending_modify" and not given:
+            raise ValueError("pending_modify needs at least one of price, stoplimit, sl, tp")
+        if self.action == "position_modify" and self.sl is None and self.tp is None:
+            raise ValueError("sl or tp is required for position_modify")
+        return self
+
+

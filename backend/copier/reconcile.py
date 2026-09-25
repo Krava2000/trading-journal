@@ -17,7 +17,8 @@ def scan_missed(db, snap: Snapshot, all_child_ids: list[int],
     the child's designed representation of a filled master trade (forced entry
     was removed), and a missed row on top of it would later collide with the
     fill re-key. An ORPHAN row is left alone — it is owned by the orphan
-    flow / close_orphans.
+    flow / close_orphans. A DISMISSED row (closed/deleted by hand from the
+    admin Positions panel) exempts the ticket too.
 
     eligible_tickets gates CREATION/REFLAG only (None = every ticket): the
     periodic caller passes tickets first seen >=60s ago so an in-flight open
@@ -29,13 +30,18 @@ def scan_missed(db, snap: Snapshot, all_child_ids: list[int],
     rows = (db.query(CopierPositionMap)
               .filter(CopierPositionMap.node_id.in_(all_child_ids))
               .all())
-    live = {(r.node_id, r.parent_ticket) for r in rows if r.state == "open"}
+    # A DISMISSED row exempts the ticket like an OPEN one: the admin removed
+    # that copy by hand from the Positions panel, and resurfacing it as
+    # missed would invite re-copying a trade deliberately dropped (owner
+    # decision 2026-09-25).
+    exempt = {(r.node_id, r.parent_ticket) for r in rows
+              if r.state in ("open", "dismissed")}
     pos_rows = {(r.node_id, r.parent_ticket): r for r in rows if r.kind == "position"}
     for ticket, pos in snap.positions.items():
         if eligible_tickets is not None and ticket not in eligible_tickets:
             continue
         for cid in enabled_child_ids:
-            if (cid, ticket) in live:
+            if (cid, ticket) in exempt:
                 continue
             row = pos_rows.get((cid, ticket))
             if row is None:

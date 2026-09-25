@@ -27,6 +27,7 @@ MISSED_SCAN_S = 30.0              # parent-side divergence scan cadence
 MISSED_MIN_AGE_S = 60.0           # ticket must be seen this long before 'missed'
 DISCONNECT_REARM_S = 90.0
 WEDGE_RECOVER_S = 60.0            # re-run ensure_ready after this long unreadable (I1)
+COMMAND_POLL_S = 1.0              # admin commands (manual order actions want ~1 s)
 _MODIFY_KINDS = {"position_modified", "pending_modified"}
 _VOLUME_KINDS = {"position_opened", "pending_placed", "pending_filled"}
 _TERMINAL_KINDS = {"position_closed", "pending_deleted", "pending_filled"}
@@ -121,9 +122,21 @@ def _live_state(mt5, expected_login: int) -> dict | None:
         "pendings": [{
             "ticket": o.ticket, "symbol": o.symbol, "type": o.type,
             "volume": o.volume_current, "price": o.price_open,
-            "sl": o.sl, "tp": o.tp,
+            "sl": o.sl, "tp": o.tp, "stoplimit": o.price_stoplimit,
         } for o in orders if 2 <= o.type <= 7],
     }
+
+
+def command_tick(mt5, db, node, child_queues: dict, component: str) -> bool:
+    """Run this node's pending admin commands; True when any was handled (the
+    caller then beats at once). A failure here (e.g. a DB blip) is logged and
+    never takes the node loop down."""
+    try:
+        return bool(process_commands(mt5, db, node, child_queues))
+    except Exception:
+        db.rollback()
+        logger.exception("[%s] command processing failed", component)
+        return False
 
 
 def _all_child_ids(db, node_id: int) -> list[int]:
@@ -263,19 +276,25 @@ def run_node(node_id: int, inbound, child_queues: dict, stop_event) -> None:
                 notify_admin("startup_flush_discarded", f"node={node.name} discarded={_discarded}")
 
         state = NodeState()
-        last_house = last_reconcile = last_cfg = 0.0
+        last_house = last_reconcile = last_cfg = last_cmd = 0.0
         recovery_anchor = None                 # wedge-recovery window start (watcher-half)
         while not stop_event.is_set():
             now = time.monotonic()
             if now - last_cfg >= CONFIG_REFRESH_S:
                 db.expire_all(); node = db.get(CopierNode, node_id); last_cfg = now
             armed = is_armed(db, node)
+            # Admin commands on their own ~1 s tick. A handled command forces
+            # this pass's heartbeat so the Positions panel shows its effect
+            # right away (manual order actions).
+            if now - last_cmd >= COMMAND_POLL_S:
+                last_cmd = now
+                if command_tick(mt5, db, node, child_queues, component):
+                    last_house = 0.0
             # Heartbeat FIRST, before the (possibly blocking) executor-half, so a
             # single ~10s fill-sync this cycle cannot delay the beat past the
             # supervisor's 30s staleness kill. `execute_drain` caps fill-syncs to
             # one per cycle (I2); combined, the beat is always <~10s stale.
             if now - last_house >= HOUSE_S:
-                process_commands(mt5, db, node, child_queues)
                 ti = mt5.terminal_info()
                 connected = bool(ti and ti.connected)
                 # A responsive-but-wedged terminal (watch_step reads None) is set

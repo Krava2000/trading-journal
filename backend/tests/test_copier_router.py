@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 
@@ -215,6 +217,7 @@ ALL_ENDPOINTS = [
     ("delete", "/api/admin/copier/symbol-map/1"),
     ("get", "/api/admin/copier/log"),
     ("post", "/api/admin/copier/command"), ("get", "/api/admin/copier/command/1"),
+    ("post", "/api/admin/copier/nodes/1/order-action"),
 ]
 
 
@@ -570,3 +573,84 @@ def test_symbol_map_entry_offset_roundtrip(client, admin_headers):
                           "local_symbol": "XAUUSD", "entry_offset": 1e7},
                     headers=admin_headers)
     assert r.status_code == 422
+
+
+# ── manual order actions ─────────────────────────────────────────────────────
+
+def _tree(client, admin_headers):
+    root = _create(client, admin_headers, name="R", login=100)
+    child = _create(client, admin_headers, name="C", login=200, parent_id=root["id"])
+    return root, child
+
+
+def _order_action(client, admin_headers, node_id, body):
+    return client.post(f"/api/admin/copier/nodes/{node_id}/order-action",
+                       json=body, headers=admin_headers)
+
+
+def test_order_action_enqueues_command_for_node(client, admin_headers, db_session):
+    from backend.models import CopierCommand
+    _, child = _tree(client, admin_headers)
+    r = _order_action(client, admin_headers, child["id"],
+                      {"action": "pending_modify", "ticket": 900, "price": 2390.5, "sl": 0})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "pending"
+    cmd = db_session.get(CopierCommand, r.json()["id"])
+    args = json.loads(cmd.args)
+    assert cmd.cmd == "order_action"
+    assert (args["node_id"], args["action"]) == (child["id"], "pending_modify")
+    assert (args["ticket"], args["price"], args["sl"]) == (900, 2390.5, 0)
+    assert "tp" not in args                     # absent = keep the live value
+    assert isinstance(args["by"], int)
+
+
+def test_order_action_pending_modify_accepts_changed_fields_only(client, admin_headers,
+                                                                db_session):
+    """The UI sends only what the admin changed — no price is fine."""
+    from backend.models import CopierCommand
+    _, child = _tree(client, admin_headers)
+    r = _order_action(client, admin_headers, child["id"],
+                      {"action": "pending_modify", "ticket": 900, "sl": 2385.0})
+    assert r.status_code == 200, r.text
+    args = json.loads(db_session.get(CopierCommand, r.json()["id"]).args)
+    assert args["sl"] == 2385.0 and "price" not in args
+
+
+def test_order_action_refuses_root(client, admin_headers):
+    root, _ = _tree(client, admin_headers)
+    r = _order_action(client, admin_headers, root["id"],
+                      {"action": "pending_delete", "ticket": 1})
+    assert r.status_code == 400 and "view-only" in r.json()["detail"]
+
+
+def test_order_action_refuses_netting_node(client, admin_headers, db_session):
+    from backend.models import CopierNode
+    _, child = _tree(client, admin_headers)
+    db_session.get(CopierNode, child["id"]).margin_mode = "netting"
+    db_session.commit()
+    r = _order_action(client, admin_headers, child["id"],
+                      {"action": "pending_delete", "ticket": 1})
+    assert r.status_code == 400 and "netting" in r.json()["detail"]
+
+
+def test_order_action_unknown_node_404(client, admin_headers):
+    r = _order_action(client, admin_headers, 9999, {"action": "pending_delete", "ticket": 1})
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("body", [
+    {"action": "rm_rf", "ticket": 1},
+    {"action": "pending_delete", "ticket": 0},
+    {"action": "pending_modify", "ticket": 1},                           # nothing to change
+    {"action": "pending_modify", "ticket": 1, "price": -1},
+    {"action": "pending_modify", "ticket": 1, "price": 1, "volume": 1},  # volume not modifiable
+    {"action": "pending_delete", "ticket": 1, "price": 1},
+    {"action": "position_modify", "ticket": 1},                          # sl or tp required
+    {"action": "position_modify", "ticket": 1, "price": 1, "sl": 1},
+    {"action": "position_modify", "ticket": 1, "sl": -0.5},
+    {"action": "position_close", "ticket": 1, "volume": 0},
+    {"action": "position_close", "ticket": 1, "sl": 1},
+])
+def test_order_action_validation(client, admin_headers, body):
+    _, child = _tree(client, admin_headers)
+    assert _order_action(client, admin_headers, child["id"], body).status_code == 422, body

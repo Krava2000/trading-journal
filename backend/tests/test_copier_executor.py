@@ -486,3 +486,15 @@ def test_process_commands_dispatches_copy_missed(db_session, family):
     assert cmd.status == "done"
     assert json.loads(cmd.result)["enqueued"] == 1
     assert not q.empty()
+
+
+def test_open_skips_dismissed_copy(db_session, node):
+    """A copy the admin removed by hand (dismissed) is never re-opened — a
+    re-emitted open for the same master ticket must not fire an order."""
+    db_session.add(CopierPositionMap(parent_ticket=10, node_id=node.id, node_ticket=555,
+                                     kind="position", state="dismissed", symbol="EURUSD"))
+    db_session.commit()
+    mt5 = _mt5()
+    handle_event(mt5, db_session, node, _open_event(ticket=10))
+    mt5.order_send.assert_not_called()
+    assert db_session.query(CopierPositionMap).one().state == "dismissed"

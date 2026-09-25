@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..config import settings
 from ..database import SessionLocal
-from ..models import CopierLog, CopierNode, CopierStatus
+from ..models import CopierCommand, CopierLog, CopierNode, CopierStatus
 from .dblog import beat, notify_admin
 from .node import run_node
 from .terminal import kill_terminal
@@ -39,6 +39,9 @@ def is_stale(last_beat, now: datetime, threshold_s: float = STALE_AFTER_S) -> bo
 def prune_log(db, keep_days: int = 90) -> int:
     cutoff = datetime.now(timezone.utc) - timedelta(days=keep_days)
     n = db.query(CopierLog).filter(CopierLog.created_at < cutoff).delete()
+    # Command rows are write-once history too, and every node process scans
+    # the table for pending rows once a second — keep it bounded.
+    db.query(CopierCommand).filter(CopierCommand.created_at < cutoff).delete()
     db.commit()
     return n
 

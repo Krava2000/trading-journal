@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import time
+from datetime import datetime, timezone
 
 from ..models import CopierControl, CopierNode, CopierPositionMap
 from .dblog import log_event, notify_admin
@@ -25,6 +26,13 @@ _DONE_PARTIAL = 10010
 FILL_GRACE_S = 3.0        # observe-only window for near-simultaneous fills
 FILL_GRACE_POLL_S = 0.5
 _HEDGING_MARGIN_MODE = 2   # mt5.ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+
+# An admin command that TRADES (manual order action, closing orphans at
+# market, copying missed trades at market) older than this when its node
+# process reaches it is never executed: a click made while the daemon or the
+# terminal was down must not fire when it comes back. The UI polls a bit longer.
+TRADE_COMMAND_TTL_S = 15.0
+_EXPIRING_CMDS = frozenset({"order_action", "close_orphans", "copy_missed"})
 
 
 def send_with_retry(mt5, request: dict, attempts: int = 3):
@@ -403,6 +411,36 @@ def _handle_modify(mt5, db, node: CopierNode, ev: Event) -> None:
               symbol=symbol, action="modify", retcode=result.retcode)
 
 
+def _close_deal(mt5, node: CopierNode, pos, ticket: int, volume: float, tick,
+                magic: int, comment: str) -> dict:
+    """Market DEAL closing `volume` of position `ticket` (opposite side at the
+    current bid/ask). Shared by the copy close path and manual closes."""
+    closing_buy = pos.type == 0
+    return {
+        "action": mt5.TRADE_ACTION_DEAL,
+        "position": ticket,
+        "symbol": pos.symbol,
+        "volume": volume,
+        "type": mt5.ORDER_TYPE_SELL if closing_buy else mt5.ORDER_TYPE_BUY,
+        "price": tick.bid if closing_buy else tick.ask,
+        "deviation": node.deviation_points,
+        "magic": magic,
+        "comment": comment,
+        "type_time": mt5.ORDER_TIME_GTC,
+        "type_filling": mt5.ORDER_FILLING_IOC,
+    }
+
+
+def _filled_volume(result, requested: float) -> float:
+    """Volume a successful close actually filled. A full DONE fills exactly
+    what was requested (result.volume may be absent), so result.volume is only
+    trusted on a 10010 partial — otherwise residual live exposure would be
+    accounted as closed."""
+    if result.retcode == _DONE_PARTIAL:
+        return getattr(result, "volume", None) or 0.0
+    return requested
+
+
 def _close_volume(mt5, db, node: CopierNode, ev: Event, row, volume: float | None) -> None:
     """Close `volume` (None = everything) of the mapped node position."""
     positions = mt5.positions_get(ticket=row.node_ticket)
@@ -426,29 +464,14 @@ def _close_volume(mt5, db, node: CopierNode, ev: Event, row, volume: float | Non
     if not tick:
         _fail(db, node, ev, "close", None, {"error": "no tick"})
         return
-    closing_buy = pos.type == 0
-    request = {
-        "action": mt5.TRADE_ACTION_DEAL,
-        "position": row.node_ticket,
-        "symbol": pos.symbol,
-        "volume": volume if volume is not None else pos.volume,
-        "type": mt5.ORDER_TYPE_SELL if closing_buy else mt5.ORDER_TYPE_BUY,
-        "price": tick.bid if closing_buy else tick.ask,
-        "deviation": node.deviation_points,
-        "magic": ev.ticket,
-        "comment": f"cp:{ev.ticket}",
-        "type_time": mt5.ORDER_TIME_GTC,
-        "type_filling": mt5.ORDER_FILLING_IOC,
-    }
+    requested = volume if volume is not None else pos.volume
+    request = _close_deal(mt5, node, pos, row.node_ticket, requested, tick,
+                          magic=ev.ticket, comment=f"cp:{ev.ticket}")
     result = send_with_retry(mt5, request)
     if not _is_filled(mt5, result):
         _fail(db, node, ev, "close", result, request)
         return
-    # Account on the ACTUAL filled volume. A full DONE closes exactly what was
-    # requested (result.volume may be absent), so only trust result.volume on a
-    # 10010 partial — otherwise residual live exposure would be marked closed.
-    requested = volume if volume is not None else pos.volume
-    filled = (getattr(result, "volume", None) or 0.0) if result.retcode == _DONE_PARTIAL else requested
+    filled = _filled_volume(result, requested)      # account on the ACTUAL fill
     remaining = round(pos.volume - filled, 8)
     if remaining <= 0:
         row.state = "closed"
@@ -1009,9 +1032,25 @@ def reconcile_node_positions(mt5, db, node: CopierNode) -> dict:
     return {"closed": closed, "unverified": unverified}
 
 
-def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None) -> None:
+def _command_age_s(created_at) -> float:
+    """Seconds since the command row was written (DB now() at insert). The
+    daemon and the DB share one host — the supervisor's staleness watchdog
+    relies on the same clock. Unknown timestamp = too old."""
+    if created_at is None:
+        return float("inf")
+    if created_at.tzinfo is None:                # SQLite returns naive UTC
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - created_at).total_seconds()
+
+
+def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None) -> int:
+    """Run this node's pending admin commands; returns how many were handled
+    (the node loop beats right after a non-zero pass so the admin panel shows
+    the effect at once). A trading command older than TRADE_COMMAND_TTL_S is
+    expired, never executed."""
     import json as _json
     from ..models import CopierCommand
+    handled = 0
     cmds = (db.query(CopierCommand)
               .filter_by(status="pending")
               .order_by(CopierCommand.id)
@@ -1020,11 +1059,24 @@ def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None
         try:
             args = _json.loads(cmd.args or "{}")
         except Exception:
-            # One malformed row must not take down the executor loop.
+            args = None
+        if not isinstance(args, dict):
+            # One malformed row (bad JSON, or valid JSON that is not an
+            # object) must not take down — or wedge — the command loop.
             cmd.status, cmd.result = "error", _json.dumps({"error": "invalid args json"})
             db.commit()
             continue
         if args.get("node_id") != node.id:
+            continue
+        handled += 1
+        if cmd.cmd in _EXPIRING_CMDS and _command_age_s(cmd.created_at) > TRADE_COMMAND_TTL_S:
+            error = (f"expired: not picked up within {TRADE_COMMAND_TTL_S:.0f}s "
+                     f"— nothing was done")
+            cmd.status, cmd.result = "error", _json.dumps({"error": error})
+            db.commit()
+            log_event(db, "manual_expired" if cmd.cmd == "order_action" else "command_expired",
+                      node_id=node.id, action=args.get("action") or cmd.cmd,
+                      request=_json.dumps(args), error=error)
             continue
         cmd.status = "running"
         db.commit()
@@ -1034,6 +1086,9 @@ def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None
             elif cmd.cmd == "copy_missed":
                 result = copy_missed(mt5, db, node, child_queues or {},
                                      args.get("child_id"))
+            elif cmd.cmd == "order_action":
+                from .manual import order_action   # lazy: manual imports this module
+                result = order_action(mt5, db, node, args)
             elif cmd.cmd == "test_connection":
                 ai = mt5.account_info()
                 result = {"connected": bool(ai), "login": getattr(ai, "login", None),
@@ -1068,8 +1123,10 @@ def process_commands(mt5, db, node: CopierNode, child_queues: dict | None = None
                 result = {"stale_closed": stale, "unverified": unverified}
             else:
                 raise ValueError(f"unknown cmd {cmd.cmd}")
-            cmd.status, cmd.result = "done", _json.dumps(result)
+            failed = cmd.cmd == "order_action" and "error" in result
+            cmd.status, cmd.result = ("error" if failed else "done"), _json.dumps(result)
         except Exception as exc:
             cmd.status, cmd.result = "error", _json.dumps({"error": str(exc)})
             logger.exception("command %s failed", cmd.cmd)
         db.commit()
+    return handled

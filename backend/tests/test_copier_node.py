@@ -529,3 +529,35 @@ def test_watch_step_scan_cleans_missed_and_prunes_first_seen(db_session):
     assert db_session.query(CopierPositionMap).filter_by(state="missed").count() == 0
     assert db_session.query(CopierPositionMap).filter_by(state="closed").count() == 1
     assert state.missed_first_seen == {}
+
+
+# ─── manual order management support ─────────────────────────────────────────
+
+from unittest.mock import patch
+
+from backend.copier.node import command_tick
+
+
+def test_live_state_pendings_carry_stoplimit():
+    """The panel's edit form prefills a stop-limit's limit price from here."""
+    mt5 = MagicMock()
+    mt5.terminal_info.return_value = MagicMock(connected=True)
+    mt5.account_info.return_value = MagicMock(login=7)
+    mt5.positions_get.return_value = []
+    mt5.orders_get.return_value = [MagicMock(ticket=101, symbol="XAUUSD", type=6,
+                                             volume_current=0.5, price_open=2400.0,
+                                             sl=2390.0, tp=2450.0, price_stoplimit=2398.0)]
+    (p,) = _live_state(mt5, 7)["pendings"]
+    assert p == {"ticket": 101, "symbol": "XAUUSD", "type": 6, "volume": 0.5,
+                 "price": 2400.0, "sl": 2390.0, "tp": 2450.0, "stoplimit": 2398.0}
+
+
+def test_command_tick_reports_handled_and_survives_errors():
+    db = MagicMock()
+    with patch("backend.copier.node.process_commands", return_value=2):
+        assert command_tick(MagicMock(), db, MagicMock(), {}, "node_1") is True
+    with patch("backend.copier.node.process_commands", return_value=0):
+        assert command_tick(MagicMock(), db, MagicMock(), {}, "node_1") is False
+    with patch("backend.copier.node.process_commands", side_effect=RuntimeError("db down")):
+        assert command_tick(MagicMock(), db, MagicMock(), {}, "node_1") is False
+    db.rollback.assert_called_once()
