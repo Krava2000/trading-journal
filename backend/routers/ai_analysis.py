@@ -13,6 +13,7 @@ from ..database import get_db
 from ..models import User, AIAnalysis
 from ..auth import get_current_user, get_effective_user
 from ..plan_utils import get_user_plan, PLAN_FREE
+from ..currencies import normalize_display, symbol as currency_symbol
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
@@ -254,7 +255,7 @@ def _collect_stats(
 ) -> dict | None:
     """Collect aggregated analytics for the AI prompt. Returns None if no trades."""
     from ..models import Trade, Account, Rule, TradeRuleCheck, Confluence, TradeConfluence
-    from ..analytics_helpers import NET_PNL
+    from ..analytics_helpers import build_fx_scope
     from sqlalchemy import case
 
     if not account_ids:
@@ -264,6 +265,11 @@ def _collect_stats(
         )]
     if not account_ids:
         return None
+
+    # Every amount handed to the model is in the user's display currency — the
+    # prompt says "amounts in {currency}", mixed-currency accounts included.
+    fx = build_fx_scope(db, account_ids, normalize_display(user.base_currency))
+    pnl_expr = fx.pnl
 
     pnl_filter = [Trade.account_id.in_(account_ids), Trade.profit_loss.isnot(None)]
     if date_from:
@@ -280,12 +286,12 @@ def _collect_stats(
     # Core stats — total doubles as the pre-check, so no separate count query.
     row = db.query(
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_win"),
-        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
-        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
-        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(case((pnl_expr > 0, pnl_expr))).label("avg_win"),
+        func.avg(case((pnl_expr < 0, pnl_expr))).label("avg_loss"),
+        func.sum(case((pnl_expr > 0, pnl_expr), else_=0)).label("gp"),
+        func.sum(case((pnl_expr < 0, -pnl_expr), else_=0)).label("gl"),
     ).filter(*pnl_filter).one()
 
     if not row.total or row.total < 5:
@@ -309,8 +315,8 @@ def _collect_stats(
     sym_rows = db.query(
         Trade.symbol,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
         func.avg(Trade.lots).label("avg_lots"),
     ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.count().desc()).limit(10).all()
 
@@ -325,8 +331,8 @@ def _collect_stats(
     dir_rows = db.query(
         Trade.direction,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
     ).filter(*pnl_filter).group_by(Trade.direction).all()
 
     if dir_rows:
@@ -355,6 +361,7 @@ def _collect_stats(
             _tz_cache[name or "UTC"] = z
         return z
     dow_rows = db.query(
+        Trade.account_id, Trade.currency,
         Trade.open_time, Trade.profit_loss, Trade.commission, Trade.swap,
         Account.timezone.label("acct_tz"),
     ).join(Account, Account.id == Trade.account_id).filter(*pnl_filter).all()
@@ -368,7 +375,8 @@ def _collect_stats(
         ot = ot.astimezone(_tz(r.acct_tz or "UTC"))
         # JS/Postgres-dow convention: Sun=0..Sat=6
         d = (ot.weekday() + 1) % 7
-        pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
+        pl = ((float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0))
+              * fx.row_factor(r.currency, r.account_id))
         slot = dow_buckets.setdefault(d, {"trades": 0, "wins": 0, "pnl": 0.0})
         slot["trades"] += 1
         if pl > 0:
@@ -403,8 +411,8 @@ def _collect_stats(
             else_="7+",
         ).label("bucket"),
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
     ).join(daily_sub, func.date(Trade.open_time) == daily_sub.c.day).filter(
         *pnl_filter
     ).group_by("bucket").all()
@@ -418,8 +426,8 @@ def _collect_stats(
 
     # 6. Commission impact
     comm_row = db.query(
-        func.sum(Trade.commission).label("total_comm"),
-        func.sum(Trade.swap).label("total_swap"),
+        func.sum(fx.scale(Trade.commission)).label("total_comm"),
+        func.sum(fx.scale(Trade.swap)).label("total_swap"),
     ).filter(*pnl_filter).one()
 
     total_comm = float(comm_row.total_comm or 0)
@@ -435,8 +443,8 @@ def _collect_stats(
     rule_rows = db.query(
         Rule.name, TradeRuleCheck.followed,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).select_from(Trade).join(TradeRuleCheck, Trade.id == TradeRuleCheck.trade_id).join(Rule, TradeRuleCheck.rule_id == Rule.id).filter(
         *pnl_filter
     ).group_by(Rule.name, TradeRuleCheck.followed).all()
@@ -454,8 +462,8 @@ def _collect_stats(
     emo_rows = db.query(
         Trade.emotion,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
     ).filter(*pnl_filter, Trade.emotion.isnot(None), Trade.emotion != "").group_by(Trade.emotion).all()
 
     if emo_rows:
@@ -465,8 +473,8 @@ def _collect_stats(
     sess_rows = db.query(
         Trade.session,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
     ).filter(*pnl_filter, Trade.session.isnot(None), Trade.session != "").group_by(Trade.session).all()
 
     if sess_rows:
@@ -476,9 +484,9 @@ def _collect_stats(
     conf_rows = db.query(
         Confluence.name,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).select_from(Trade).join(TradeConfluence, Trade.id == TradeConfluence.trade_id).join(
         Confluence, TradeConfluence.confluence_id == Confluence.id
     ).filter(*pnl_filter).group_by(Confluence.name).all()
@@ -511,8 +519,7 @@ def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
     """Call Claude Haiku and return a list of insight strings."""
     import anthropic
 
-    currency_symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
-    cur_sym = currency_symbols.get(currency, "$")
+    cur_sym = currency_symbol(currency)
 
     lang_instruction = (
         "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
@@ -663,7 +670,7 @@ def generate_analysis(
 
     # Call Haiku
     try:
-        insights = _call_haiku(stats, lang, user.base_currency or "USD")
+        insights = _call_haiku(stats, lang, normalize_display(user.base_currency))
     except Exception as e:
         logger.error("AI analysis failed: %s", e)
         raise HTTPException(status_code=500, detail="AI analysis failed")
@@ -701,6 +708,10 @@ def _collect_diary_data(user: User, db: Session, *, account_ids: list[int] | Non
     if not account_ids:
         return None
 
+    # P&L in the user's display currency, like the stats payload.
+    from ..analytics_helpers import build_fx_scope
+    fx = build_fx_scope(db, account_ids, normalize_display(user.base_currency))
+
     # Trade notes
     trade_filter = [Trade.account_id.in_(account_ids), Trade.profit_loss.isnot(None), Trade.notes.isnot(None)]
     if date_from:
@@ -729,7 +740,8 @@ def _collect_diary_data(user: User, db: Session, *, account_ids: list[int] | Non
             "exit": round(float(t.exit_price), 5) if t.exit_price else None,
             "sl": round(float(t.stop_loss), 5) if t.stop_loss else None,
             "tp": round(float(t.take_profit), 5) if t.take_profit else None,
-            "pnl": round(float(t.profit_loss) + float(t.commission or 0) + float(t.swap or 0), 2),
+            "pnl": round((float(t.profit_loss) + float(t.commission or 0) + float(t.swap or 0))
+                         * fx.row_factor(t.currency, t.account_id), 2),
             "session": t.session,
             "note": " ".join(words),
         })

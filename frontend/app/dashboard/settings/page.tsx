@@ -13,12 +13,7 @@ import { useT } from "@/lib/useT";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import api from "@/lib/api";
 import { notifyError } from "@/lib/errors";
-
-const CURRENCIES = [
-  { code: "USD", label: "USD ($)" },
-  { code: "EUR", label: "EUR (€)" },
-  { code: "GBP", label: "GBP (£)" },
-];
+import { CURRENCIES, currencyLabel } from "@/lib/currencies";
 
 const ACCENTS: { value: AccentColor; labelKey: string; swatch: string }[] = [
   { value: "blue", labelKey: "color.blue", swatch: "#3b82f6" },
@@ -132,14 +127,14 @@ export default function SettingsPage() {
               <p className="font-medium text-sm">{t("settings.currency")}</p>
               <p className="text-xs text-muted-foreground">{t("settings.currencyDesc")}</p>
             </div>
-            <div className="flex gap-2">
-              {CURRENCIES.map(({ code, label }) => (
+            <div className="flex flex-wrap justify-end gap-2">
+              {CURRENCIES.map(({ code }) => (
                 <button
                   key={code}
                   onClick={() => handleCurrencyChange(code)}
                   className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${(user?.base_currency || "USD") === code ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
                 >
-                  {label}
+                  {currencyLabel(code)}
                 </button>
               ))}
             </div>

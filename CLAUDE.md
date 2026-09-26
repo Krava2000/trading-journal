@@ -66,6 +66,8 @@ taskkill //F //IM node.exe //T
 - `auth.py` — JWT creation/validation (PyJWT, HS256 only), password hashing (bcrypt), rate limiter, demo user detection
 - `encryption.py` — Fernet symmetric encryption for sensitive fields (`mt5_password`, `bybit_api_key`, `bybit_api_secret`, `binance_api_key`, `binance_api_secret`). `decrypt()` tolerates unencrypted legacy values
 - `db_utils.py` — `upsert()`, `insert_ignore()`, `count_existing()` — DB-agnostic helpers (PostgreSQL + SQLite)
+- `currencies.py` — The pickable currencies (`SUPPORTED` = USD/EUR/GBP/CNY) and their symbols, mirrored by `frontend/lib/currencies.ts` (keep identical). `effective_currency()`: a trade's P&L currency is `trade.currency` when set, else its account's (NULL means "same as the account")
+- `fx_rates.py` — FX rates per 1 USD from open.er-api.com: 24h cache, one retry per 5 min, `FALLBACK_RATES` until the first fetch, warmed at startup. Serves `/api/exchange-rates` (every provider code) and the server-side conversion; `factor(src, dst, rates)` treats stablecoins/unknown codes as USD
 - `ws_manager.py` — Per-user WebSocket connection registry + broadcast
 - `email_service.py` — Email verification sender (Gmail SMTP)
 - `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes
@@ -171,7 +173,7 @@ taskkill //F //IM node.exe //T
 - `health.py` — Root-mounted `/health` liveness/readiness check (degraded mode reports `db: down` on DB outage)
 
 ### Models (`backend/models.py`)
-- **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/EUR/GBP)
+- **User** — email, username, hashed_password, is_verified, is_admin, stripe_customer_id, base_currency (USD/EUR/GBP/CNY — see currencies.py)
 - **Account** — MT5/Bybit/Binance credentials (encrypted), cTrader OAuth tokens (access + refresh, encrypted) with `ctrader_account_id` + `ctrader_needs_reauth` flag, prop firm tracking (max_drawdown, profit_target)
 - **Trade** — symbol, direction, status (open/closed/cancelled), prices, SL/TP, lots, P&L, commission, swap, MFE, timeframe, entry_quality, exit_reason, market_context, session, classification, source. Denormalized `user_id` for per-user dedup scope. Dedup IDs: `mt5_ticket`, `bybit_order_id`, `binance_trade_id`, `quik_trade_num`, `ctrader_deal_id`, `external_id` (user-mapped for unsupported brokers) — each unique per `(user_id, id)` so two users can hold the same broker ticket, and one user re-importing to two of their own accounts still dedups
 - **Tag** / **TradeTag** — User-scoped tags for trades
@@ -206,7 +208,8 @@ taskkill //F //IM node.exe //T
 - `types.ts` — TypeScript interfaces matching backend Pydantic schemas
 - `i18n.ts` — 340+ translation keys for RU/EN
 - `useT.ts` — `useT()` hook for translations with param interpolation
-- `useCurrency.ts` — `useCurrency()` hook: `format(amount, sourceCurrency?)` → "+$123.45", `formatNoSign()`, `convert()`, `symbol`. Fetches exchange rates from `/exchange-rates` (cached 1h). Used across all dashboard pages
+- `currencies.ts` — Currency registry (codes, symbols, `currencyLabel` → "CNY (¥)"), mirrors `backend/currencies.py`; every currency picker renders from it
+- `useCurrency.ts` — `useCurrency()` hook: `format(amount, sourceCurrency)` → "+$123.45", `formatNoSign()`, `convert()`, `symbol`, `currency`. The source currency is REQUIRED (see Currency conversion below). Fetches exchange rates from `/exchange-rates` (cached 1h). Used across all dashboard pages
 - `queryClient.ts` — Configured TanStack Query client
 
 #### Dashboard pages (`app/dashboard/`)
@@ -265,7 +268,7 @@ taskkill //F //IM node.exe //T
 
 **Trade import (CSV/XLSX/ZIP)**: Auto-detects format by headers. Binance: fills grouped by Order ID, entry price calculated from P&L, UTC offset from filename or user selector. Bybit: Transaction Log with Type=TRADE/Action=CLOSE fills grouped by OrderId. Both use dual dedup: exchange-specific ID (re-import) + fuzzy match by symbol+time±120s+pnl±5% (API-synced trades). All imported trades marked `source="import"`.
 
-**Currency conversion**: `useCurrency()` hook fetches rates from `/exchange-rates`, converts all displayed amounts from trade currency to user's `base_currency`. Used in all dashboard pages including charts (data converted in useMemo, not just display).
+**Currency conversion**: money is converted per trade into the display currency ON THE SERVER. `/trades/analytics` and the `/trades/` P&L filters/sort take `?currency=` (default: the requester's `base_currency`; 422 if unsupported) and use `analytics_helpers.build_fx_scope()` — a trade converts from `trade.currency`, else its account's currency (NULL = "same as the account"); stablecoins/unknown codes as USD; current rate, not trade-date. `AnalyticsSummary.currency` names the currency of every money field; `TradeOut.currency` is the trade's effective currency. AI stats convert the same way into the user's `base_currency`. Frontend: `useCurrency().convert/format/formatNoSign` and `<PnLBadge sourceCurrency>` take a REQUIRED source — `t.currency` for a trade, `analytics.currency` for an /analytics field, the hook's `currency` for a value already converted client-side, `"USD"` only for real dollars. `useAnalytics`/`useTrades` send the display currency and key their cache on it.
 
 **Trade timestamps & timezone**: `Trade.open_time` / `close_time` are stored as UTC in the DB. Every account has an IANA `timezone` field (default `"UTC"`). Display, datetime-local input, and aggregations (`/analytics` by_hour / by_day / daily_pnl) all run through that account TZ — same model as TradeZella/Tradervue. On the frontend, **never** call `new Date(trade.open_time)` for display or bucketing; use `toAccountTime` / `fmtTradeTime` / `tradeLocalParts` from `lib/tradeTime`. The TradeModal `<input type="datetime-local">` reads/writes wall-clock in the selected account's TZ via `utcIsoToWallClock` / `wallClockToUtcIso` (replaces the old `+"Z"` hack). `.getTime()` for sorts and absolute UTC range comparisons (`from_date`/`to_date` filters) remain fine — those don't care about TZ. Backend analytics buckets each trade in its own account's TZ via `zoneinfo` (see `analytics_endpoint` in `routers/trades.py`); SQLite returns DateTime(timezone=True) values as naive UTC, so the loop re-attaches `timezone.utc` before `astimezone()`. ReplayModal still has the legacy localStorage `brokerTzMin` offset as a fallback for historical MT5 data — to be retired in a follow-up.
 

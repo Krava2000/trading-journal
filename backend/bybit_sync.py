@@ -268,6 +268,10 @@ def _upload_bybit_trades(db, account_id: int, trades: list) -> int:
             "open_time": t["open_time"],
             "close_time": t["close_time"],
             "bybit_order_id": order_id,
+            # P&L is USDT whatever currency the user picked for the account.
+            # Set on INSERT only (not in the update-set below), so a manual
+            # edit survives re-syncs.
+            "currency": "USDT",
             "session": _calc_session(t.get("open_time"), acct_tz),
         })
 

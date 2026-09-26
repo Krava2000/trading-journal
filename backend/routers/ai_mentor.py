@@ -14,6 +14,7 @@ from ..database import get_db
 from ..models import User, AIMentorMessage
 from ..plan_utils import get_user_plan, is_pro
 from ..auth import get_current_user, get_effective_user, check_not_demo
+from ..currencies import normalize_display, symbol as currency_symbol
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-mentor", tags=["ai-mentor"])
@@ -131,7 +132,7 @@ def ask_mentor(
         pass
 
     has_missed = bool(stats and "missed" in stats)
-    answer = _call_haiku_mentor(context, body.question, lang, user.base_currency or "USD", has_missed=has_missed)
+    answer = _call_haiku_mentor(context, body.question, lang, normalize_display(user.base_currency), has_missed=has_missed)
 
     msg = AIMentorMessage(user_id=user.id, question=body.question, answer=answer)
     db.add(msg)
@@ -143,8 +144,7 @@ def ask_mentor(
 def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD", *, has_missed: bool = False) -> str:
     import anthropic
 
-    currency_symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
-    cur_sym = currency_symbols.get(currency, "$")
+    cur_sym = currency_symbol(currency)
 
     lang_instruction = (
         "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"

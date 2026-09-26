@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import api from "./api";
 import { useMentorStore } from "@/store/mentor";
+import { useAuthStore } from "@/store/auth";
 import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
 
 export interface PaginatedTrades {
@@ -21,10 +22,18 @@ function _sortAccountCsv(csv: string | undefined): string | undefined {
   return csv.split(",").map((s) => s.trim()).filter(Boolean).sort().join(",");
 }
 
+/** Display currency money is requested in — the logged-in user's (also while a
+ *  mentor views a student). Sent as `currency` and appended LAST to the
+ *  analytics/trades keys, so switching it in Settings refetches while
+ *  positional key checks (isTradesQueryForAccount) keep working. */
+function useDisplayCurrency(): string {
+  return useAuthStore((s) => s.user?.base_currency) || "USD";
+}
+
 // ── Ключи кеша ────────────────────────────────────────────────────────────────
 export const KEYS = {
   trades: (...args: unknown[]) => ["trades", _sid(), ...args],
-  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number, minPnl?: number, maxPnl?: number) => ["analytics", _sid(), accountId, symbol, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null],
+  analytics: (accountId?: string, symbol?: string, fromDate?: string, toDate?: string, breakevenThreshold?: number, minPnl?: number, maxPnl?: number, currency?: string) => ["analytics", _sid(), accountId, symbol, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null, currency ?? null],
   accounts: () => ["accounts", _sid()],
   confluences: () => ["confluences", _sid()],
   journal: (month?: string) => ["journal", _sid(), month],
@@ -221,6 +230,7 @@ export function useTrades({
   maxPnl,
 }: UseTradesOptions = {}) {
   accountId = _sortAccountCsv(accountId);
+  const currency = useDisplayCurrency();
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (symbol) params.set("symbol", symbol);
@@ -235,9 +245,10 @@ export function useTrades({
   params.set("page_size", String(pageSize));
   params.set("sort_by", sortBy);
   params.set("sort_dir", sortDir);
+  params.set("currency", currency);
 
   return useQuery({
-    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null),
+    queryKey: KEYS.trades(accountId, symbol, page, pageSize, sortBy, sortDir, status, includeCancelled, fromDate, toDate, breakevenThreshold ?? 0, minPnl ?? null, maxPnl ?? null, currency),
     queryFn: () => api.get<PaginatedTrades>(`/trades/?${params}`).then((r) => r.data),
     staleTime: 1000 * 60, // 60 сек — синк обновляет через WS инвалидацию
     // Keep the previous page/sort/filter visible while the next loads, instead
@@ -293,9 +304,11 @@ export function useAnalytics(accountId?: string, symbol?: string, fromDate?: str
   if (breakevenThreshold && breakevenThreshold > 0) params.set("breakeven_threshold", String(breakevenThreshold));
   if (minPnl !== undefined) params.set("min_pnl", String(minPnl));
   if (maxPnl !== undefined) params.set("max_pnl", String(maxPnl));
+  const currency = useDisplayCurrency();
+  params.set("currency", currency);
   const qs = params.toString();
   return useQuery({
-    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold, minPnl, maxPnl),
+    queryKey: KEYS.analytics(accountId, symbol, fromDate, toDate, breakevenThreshold, minPnl, maxPnl, currency),
     queryFn: () => api.get<Analytics>(`/trades/analytics${qs ? `?${qs}` : ""}`).then((r) => r.data),
     staleTime: 1000 * 60 * 5, // аналитика свежа 5 минут
     // Keep prior charts visible while a month/filter change refetches, instead

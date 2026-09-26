@@ -61,7 +61,8 @@ def _tz(name: Optional[str]) -> ZoneInfo:
 router = APIRouter(prefix="/trades", tags=["trades"])
 
 
-from ..analytics_helpers import NET_PNL  # noqa: E402  (after router for grouping)
+from ..analytics_helpers import NET_PNL, FxScope, build_fx_scope  # noqa: E402  (after router for grouping)
+from ..currencies import SUPPORTED, normalize_display  # noqa: E402
 
 
 def _downsample(series: list, max_points: int) -> list:
@@ -130,6 +131,18 @@ def _parse_account_ids_csv(raw: Optional[str]) -> Optional[list[int]]:
         if len(out) >= 100:
             break
     return out or None
+
+
+def _display_currency(requested: Optional[str], requester: User) -> str:
+    """Currency every money value of the response is converted into: the
+    explicit ``currency`` query param (422 unless supported), else the
+    REQUESTER's base_currency — a mentor viewing a student reads in the
+    mentor's own currency."""
+    if requested:
+        if requested not in SUPPORTED:
+            raise HTTPException(status_code=422, detail=f"Unsupported currency: {requested}")
+        return requested
+    return normalize_display(requester.base_currency)
 
 
 def get_user_account_ids(
@@ -217,6 +230,7 @@ def get_trades(
     breakeven_threshold: float = Query(0.0, description="Hide closed trades with |NET_PNL| below this value. 0 = disabled."),
     min_pnl: Optional[float] = Query(None, description="Hide closed trades with NET_PNL below this value."),
     max_pnl: Optional[float] = Query(None, description="Hide closed trades with NET_PNL above this value."),
+    currency: Optional[str] = Query(None, max_length=10, description="Display currency the P&L filters and the P&L sort compare in. Default: the requester's base_currency."),
     page: int = Query(1, ge=1, le=100000),
     page_size: int = Query(15, ge=1, le=5000),
     sort_by: str = Query("open_time"),
@@ -234,6 +248,7 @@ def get_trades(
     if page_size > _HEAVY_READ_PAGE_SIZE:
         enforce_rate_limit_key(heavy_read_limiter, rate_limit_key(requester, request))
     breakeven_threshold = max(0.0, breakeven_threshold)
+    display_currency = _display_currency(currency, requester)
 
     # Base filter query (no relations loaded — for count + ID pagination)
     base_q = db.query(Trade).filter(Trade.account_id.in_(user_account_ids))
@@ -271,28 +286,35 @@ def get_trades(
     # Snapshot the query before PnL filters so we can count what they hide.
     pre_pnl_filter_q = base_q
 
+    # The P&L filters and the P&L sort compare amounts converted into the
+    # display currency, so a list mixing USD and CNY trades filters and orders
+    # by real value. Built only when needed — a plain browse skips the FX lookups.
+    pnl_filtering = breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None
+    pnl_expr = (build_fx_scope(db, user_account_ids, display_currency).pnl
+                if pnl_filtering or sort_by == "profit_loss" else NET_PNL)
+
     if breakeven_threshold > 0:
         base_q = base_q.filter(
-            Trade.profit_loss.is_(None) | (func.abs(NET_PNL) >= breakeven_threshold)
+            Trade.profit_loss.is_(None) | (func.abs(pnl_expr) >= breakeven_threshold)
         )
     if min_pnl is not None:
         base_q = base_q.filter(
-            Trade.profit_loss.is_(None) | (NET_PNL >= min_pnl)
+            Trade.profit_loss.is_(None) | (pnl_expr >= min_pnl)
         )
     if max_pnl is not None:
         base_q = base_q.filter(
-            Trade.profit_loss.is_(None) | (NET_PNL <= max_pnl)
+            Trade.profit_loss.is_(None) | (pnl_expr <= max_pnl)
         )
 
     pnl_filter_excluded_count = 0
-    if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
+    if pnl_filtering:
         hide_clauses = []
         if breakeven_threshold > 0:
-            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
+            hide_clauses.append(func.abs(pnl_expr) < breakeven_threshold)
         if min_pnl is not None:
-            hide_clauses.append(NET_PNL < min_pnl)
+            hide_clauses.append(pnl_expr < min_pnl)
         if max_pnl is not None:
-            hide_clauses.append(NET_PNL > max_pnl)
+            hide_clauses.append(pnl_expr > max_pnl)
         combined = hide_clauses[0]
         for c in hide_clauses[1:]:
             combined = combined | c
@@ -307,7 +329,7 @@ def get_trades(
         direction = sort_col.asc() if sort_dir == "asc" else sort_col.desc()
         ordered = base_q.order_by(direction.nullslast(), Trade.id.desc())
     else:
-        sort_col = _SORT_COLUMNS.get(sort_by, Trade.open_time)
+        sort_col = pnl_expr if sort_by == "profit_loss" else _SORT_COLUMNS.get(sort_by, Trade.open_time)
         ordered = base_q.order_by(sort_col.asc() if sort_dir == "asc" else sort_col.desc())
 
     # Paginate by ID first, then load relations separately (avoids joinedload LIMIT bug)
@@ -451,7 +473,7 @@ def create_trade(data: TradeCreate, db: Session = Depends(get_db), user: User = 
     db.refresh(trade)
     return trade
 
-def _time_series_aggregates(db, pnl_filter, scope_account_ids):
+def _time_series_aggregates(db, pnl_filter, scope_account_ids, fx: FxScope):
     """All per-trade, TZ-aware time-series aggregates computed in a single pass:
     equity curve, daily P&L, today/week, time-of-day scatter, by_hour/by_day,
     day×hour heatmap, duration scatter, Monte-Carlo P&Ls, drawdown and streaks.
@@ -462,10 +484,14 @@ def _time_series_aggregates(db, pnl_filter, scope_account_ids):
     ``user_account_ids`` dependency, narrowed by an explicit ``account_id``
     filter). The drawdown base is read from that same set — summing deposits
     over every account of the user put backtest/inactive capital into the
-    denominator while their trades stayed out of the numerator."""
+    denominator while their trades stayed out of the numerator.
+
+    Money is converted into ``fx.currency`` as it is read: each row by
+    ``fx.row_factor`` (its own currency, else its account's), each deposit by
+    ``fx.account_factor``."""
     from ..models import Account as AccModel
     light_rows = db.query(
-        Trade.account_id, Trade.close_time, Trade.open_time, Trade.profit_loss,
+        Trade.account_id, Trade.currency, Trade.close_time, Trade.open_time, Trade.profit_loss,
         Trade.commission, Trade.swap,
         Trade.entry_price, Trade.stop_loss, Trade.exit_price, Trade.direction,
         AccModel.timezone.label("acct_tz"),
@@ -482,7 +508,7 @@ def _time_series_aggregates(db, pnl_filter, scope_account_ids):
     acct_capital: dict[int, float] = {}
     if scope_account_ids:
         acct_capital = {
-            aid: float(bal or 0)
+            aid: float(bal or 0) * fx.account_factor(aid)
             for aid, bal in db.query(AccModel.id, AccModel.initial_balance)
                               .filter(AccModel.id.in_(scope_account_ids)).all()
         }
@@ -533,7 +559,8 @@ def _time_series_aggregates(db, pnl_filter, scope_account_ids):
         return td, ws
 
     for r in light_rows:
-        pl = float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0)
+        pl = ((float(r.profit_loss) + float(r.commission or 0) + float(r.swap or 0))
+              * fx.row_factor(r.currency, r.account_id))
         if r.account_id not in entered:
             entered.add(r.account_id)
             cap = acct_capital.get(r.account_id, 0.0)
@@ -904,7 +931,7 @@ def _missed_stats(db, acct_filter, cancel_count):
     }
 
 
-def _discipline_stats(db, pnl_filter):
+def _discipline_stats(db, pnl_filter, pnl_expr):
     """Discipline breakdowns over the shared pnl_filter scope: by rule
     compliance (followed vs broken), by emotion, by entry quality, by session.
     Each is an independent SQL group-by; extracted from get_analytics for
@@ -916,9 +943,9 @@ def _discipline_stats(db, pnl_filter):
         RuleModel.id, RuleModel.name, RuleModel.color,
         TRC.followed,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).select_from(Trade).join(TRC, Trade.id == TRC.trade_id).join(RuleModel, TRC.rule_id == RuleModel.id).filter(
         *pnl_filter
     ).group_by(RuleModel.id, RuleModel.name, RuleModel.color, TRC.followed).all()
@@ -944,9 +971,9 @@ def _discipline_stats(db, pnl_filter):
     emo_rows = db.query(
         Trade.emotion,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.emotion.isnot(None), Trade.emotion != "").group_by(Trade.emotion).all()
 
     by_emotion = sorted([{
@@ -962,9 +989,9 @@ def _discipline_stats(db, pnl_filter):
     eq_rows = db.query(
         Trade.entry_quality,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.entry_quality.isnot(None), Trade.entry_quality != "").group_by(Trade.entry_quality).all()
 
     eq_order = {"exact": 0, "ok": 1, "early": 2, "late": 3}
@@ -981,9 +1008,9 @@ def _discipline_stats(db, pnl_filter):
     sess_rows = db.query(
         Trade.session,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
     ).filter(*pnl_filter, Trade.session.isnot(None), Trade.session != "").group_by(Trade.session).all()
 
     by_session = sorted([{
@@ -1003,7 +1030,7 @@ def _discipline_stats(db, pnl_filter):
     }
 
 
-def _trade_grades(db, pnl_filter):
+def _trade_grades(db, pnl_filter, pnl_expr):
     """Auto-grade trade setups (individual confluences AND their sub-combos) over
     the shared pnl_filter scope. Returns the grade rows sorted for display.
     Extracted verbatim from get_analytics — see the inline comments for the A+
@@ -1013,7 +1040,7 @@ def _trade_grades(db, pnl_filter):
     from itertools import combinations
 
     tc_rows = (
-        db.query(TC.trade_id, ConfModel.name, NET_PNL.label("net_pnl"))
+        db.query(TC.trade_id, ConfModel.name, pnl_expr.label("net_pnl"))
         .select_from(Trade)
         .join(TC, Trade.id == TC.trade_id)
         .join(ConfModel, TC.confluence_id == ConfModel.id)
@@ -1135,7 +1162,7 @@ def _trade_grades(db, pnl_filter):
     return combo_stats_raw
 
 
-def _empty_analytics(pnl_filter_excluded_count):
+def _empty_analytics(pnl_filter_excluded_count, currency):
     """The zero-trade AnalyticsSummary returned when the filtered set is empty."""
     return AnalyticsSummary(
         total_trades=0, winning_trades=0, losing_trades=0,
@@ -1160,27 +1187,28 @@ def _empty_analytics(pnl_filter_excluded_count):
             "by_entry_zone": {},
         },
         pnl_filter_excluded_count=pnl_filter_excluded_count,
+        currency=currency,
     )
 
 
-def _core_stats(db, pnl_filter):
+def _core_stats(db, pnl_filter, pnl_expr):
     """Headline aggregates over the shared pnl_filter scope: count/wins/losses,
     total & average P&L, profit factor, best/worst, average RR. Returns a dict;
     a ``total`` of 0 signals an empty result set to the caller."""
     row = db.query(
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.count(case((NET_PNL < 0, 1))).label("losses"),
-        func.sum(NET_PNL).label("total_pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.count(case((pnl_expr < 0, 1))).label("losses"),
+        func.sum(pnl_expr).label("total_pnl"),
         # Sum of winners' net P&L and abs(sum of losers'). Named winners_sum /
         # losers_sum because the values are net of fees — the conventional
         # "gross profit / gross loss" labels would mislead.
-        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("winners_sum"),
-        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("losers_sum"),
-        func.max(NET_PNL).label("best"),
-        func.min(NET_PNL).label("worst"),
-        func.avg(case((NET_PNL > 0, NET_PNL))).label("avg_profit"),
-        func.avg(case((NET_PNL < 0, NET_PNL))).label("avg_loss"),
+        func.sum(case((pnl_expr > 0, pnl_expr), else_=0)).label("winners_sum"),
+        func.sum(case((pnl_expr < 0, -pnl_expr), else_=0)).label("losers_sum"),
+        func.max(pnl_expr).label("best"),
+        func.min(pnl_expr).label("worst"),
+        func.avg(case((pnl_expr > 0, pnl_expr))).label("avg_profit"),
+        func.avg(case((pnl_expr < 0, pnl_expr))).label("avg_loss"),
     ).filter(*pnl_filter).one()
 
     total = row.total or 0
@@ -1213,13 +1241,13 @@ def _core_stats(db, pnl_filter):
     }
 
 
-def _long_short_stats(db, pnl_filter):
+def _long_short_stats(db, pnl_filter, pnl_expr):
     """Win-rate and P&L split by direction (long vs short)."""
     ls_rows = db.query(
         Trade.direction,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.sum(NET_PNL).label("pnl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.sum(pnl_expr).label("pnl"),
     ).filter(*pnl_filter).group_by(Trade.direction).all()
 
     ls = {"long_win_rate": None, "short_win_rate": None, "long_pnl": None, "short_pnl": None}
@@ -1258,28 +1286,28 @@ def _avg_daily_cancel_pct(db, acct_filter):
     return round(float(avg_daily), 1) if avg_daily else None
 
 
-def _by_symbol_pnl(db, pnl_filter):
+def _by_symbol_pnl(db, pnl_filter, pnl_expr):
     """Top-10 symbols by absolute net P&L over the shared pnl_filter scope."""
     symbol_rows = db.query(
         Trade.symbol,
-        func.sum(NET_PNL).label("pnl"),
-    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(NET_PNL)).desc()).limit(10).all()
+        func.sum(pnl_expr).label("pnl"),
+    ).filter(*pnl_filter).group_by(Trade.symbol).order_by(func.abs(func.sum(pnl_expr)).desc()).limit(10).all()
     return [{"symbol": r.symbol, "pl": round(float(r.pnl), 2)} for r in symbol_rows]
 
 
-def _confluence_stats(db, pnl_filter):
+def _confluence_stats(db, pnl_filter, pnl_expr):
     """Per-confluence performance (count / win-rate / P&L / avg / PF) over the
     shared pnl_filter scope."""
     from ..models import Confluence as ConfModel, TradeConfluence as TC
     conf_rows = db.query(
         ConfModel.id, ConfModel.name, ConfModel.color,
         func.count().label("total"),
-        func.count(case((NET_PNL > 0, 1))).label("wins"),
-        func.count(case((NET_PNL < 0, 1))).label("losses"),
-        func.sum(NET_PNL).label("pnl"),
-        func.avg(NET_PNL).label("avg_pnl"),
-        func.sum(case((NET_PNL > 0, NET_PNL), else_=0)).label("gp"),
-        func.sum(case((NET_PNL < 0, -NET_PNL), else_=0)).label("gl"),
+        func.count(case((pnl_expr > 0, 1))).label("wins"),
+        func.count(case((pnl_expr < 0, 1))).label("losses"),
+        func.sum(pnl_expr).label("pnl"),
+        func.avg(pnl_expr).label("avg_pnl"),
+        func.sum(case((pnl_expr > 0, pnl_expr), else_=0)).label("gp"),
+        func.sum(case((pnl_expr < 0, -pnl_expr), else_=0)).label("gl"),
     ).join(TC, Trade.id == TC.trade_id).join(ConfModel, TC.confluence_id == ConfModel.id).filter(
         *pnl_filter
     ).group_by(ConfModel.id, ConfModel.name, ConfModel.color).all()
@@ -1303,6 +1331,7 @@ def get_analytics(
     breakeven_threshold: float = Query(0.0, description="Trades with |NET_PNL| below this value are excluded from all analytics. 0 = disabled."),
     min_pnl: Optional[float] = Query(None, description="Trades with NET_PNL below this value are excluded from all analytics."),
     max_pnl: Optional[float] = Query(None, description="Trades with NET_PNL above this value are excluded from all analytics."),
+    currency: Optional[str] = Query(None, max_length=10, description="Display currency every money field is converted into. Default: the requester's base_currency."),
     request: Request = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_effective_user),
@@ -1315,6 +1344,7 @@ def get_analytics(
     # IP. Invisible to normal dashboard use.
     enforce_rate_limit_key(heavy_read_limiter, rate_limit_key(requester, request))
     breakeven_threshold = max(0.0, breakeven_threshold)
+    display_currency = _display_currency(currency, requester)
 
     # ── Base filters ──────────────────────────────────────────────────────────
     acct_filter = [Trade.account_id.in_(user_account_ids)]
@@ -1337,6 +1367,10 @@ def get_analytics(
             acct_filter.append(Trade.open_time <= datetime.fromisoformat(to_date + "T23:59:59"))
         except ValueError:
             pass
+    # Every money aggregate below reads this converted P&L, so the sums are in
+    # display_currency even when the scope mixes USD and CNY accounts.
+    fx = build_fx_scope(db, user_account_ids, display_currency)
+    pnl_expr = fx.pnl
     pnl_filter = acct_filter + [Trade.profit_loss.isnot(None)]
 
     # Count trades the active PnL filter (any mode: breakeven band, min winner,
@@ -1346,14 +1380,14 @@ def get_analytics(
     if breakeven_threshold > 0 or min_pnl is not None or max_pnl is not None:
         hide_clauses = []
         if breakeven_threshold > 0:
-            hide_clauses.append(func.abs(NET_PNL) < breakeven_threshold)
-            pnl_filter.append(func.abs(NET_PNL) >= breakeven_threshold)
+            hide_clauses.append(func.abs(pnl_expr) < breakeven_threshold)
+            pnl_filter.append(func.abs(pnl_expr) >= breakeven_threshold)
         if min_pnl is not None:
-            hide_clauses.append(NET_PNL < min_pnl)
-            pnl_filter.append(NET_PNL >= min_pnl)
+            hide_clauses.append(pnl_expr < min_pnl)
+            pnl_filter.append(pnl_expr >= min_pnl)
         if max_pnl is not None:
-            hide_clauses.append(NET_PNL > max_pnl)
-            pnl_filter.append(NET_PNL <= max_pnl)
+            hide_clauses.append(pnl_expr > max_pnl)
+            pnl_filter.append(pnl_expr <= max_pnl)
         combined = hide_clauses[0]
         for c in hide_clauses[1:]:
             combined = combined | c
@@ -1364,12 +1398,12 @@ def get_analytics(
         ).scalar() or 0
 
     # ── 1. Core stats ─────────────────────────────────────────────────────────
-    core = _core_stats(db, pnl_filter)
+    core = _core_stats(db, pnl_filter, pnl_expr)
     if core["total"] == 0:
-        return _empty_analytics(pnl_filter_excluded_count)
+        return _empty_analytics(pnl_filter_excluded_count, display_currency)
 
     # ── 2. Long/short stats ───────────────────────────────────────────────────
-    ls = _long_short_stats(db, pnl_filter)
+    ls = _long_short_stats(db, pnl_filter, pnl_expr)
 
     # ── 3. Cancel stats + 3b. Missed-trade analytics ──────────────────────────
     cancel_pct, cancel_count = _cancel_stats(db, acct_filter)
@@ -1377,13 +1411,13 @@ def get_analytics(
     avg_daily_cancel = _avg_daily_cancel_pct(db, acct_filter)
 
     # ── 4. P&L by symbol (top 10) ────────────────────────────────────────────
-    by_symbol = _by_symbol_pnl(db, pnl_filter)
+    by_symbol = _by_symbol_pnl(db, pnl_filter, pnl_expr)
 
     # ── 5. Confluence stats ───────────────────────────────────────────────────
-    confluence_stats = _confluence_stats(db, pnl_filter)
+    confluence_stats = _confluence_stats(db, pnl_filter, pnl_expr)
 
     # ── 5b. Trade grades (by individual setups AND combos) ──────────────────────
-    combo_stats_raw = _trade_grades(db, pnl_filter)
+    combo_stats_raw = _trade_grades(db, pnl_filter, pnl_expr)
 
     # ── 6+7. Time-series aggregates (per-trade loop, TZ-aware) ───────────────
     # The account set the trades actually come from — the drawdown base is
@@ -1393,10 +1427,10 @@ def get_analytics(
         scope_account_ids = [i for i in parsed_account_ids if i in _owned]
     else:
         scope_account_ids = user_account_ids
-    ts = _time_series_aggregates(db, pnl_filter, scope_account_ids)
+    ts = _time_series_aggregates(db, pnl_filter, scope_account_ids, fx)
 
     # ── 8. Discipline stats ────────────────────────────────────────────────────
-    discipline = _discipline_stats(db, pnl_filter)
+    discipline = _discipline_stats(db, pnl_filter, pnl_expr)
 
     return AnalyticsSummary(
         total_trades=core["total"],
@@ -1429,6 +1463,7 @@ def get_analytics(
         missed_stats=missed_stats,
         pnl_filter_excluded_count=pnl_filter_excluded_count,
         initial_balance=ts["initial_balance"],
+        currency=display_currency,
     )
 
 # ─── Import templates (user-scoped column-mapping presets) ───────────────────

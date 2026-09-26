@@ -205,6 +205,10 @@ export interface Analytics {
   /** Sum of in-scope account deposits; null/0 when no deposit set. Used to
    *  show return-on-deposit % next to total P&L. */
   initial_balance: number | null;
+  /** Currency every money field above is in (the `currency` it was requested
+   *  in — the server converts each trade into it). Pass it as the source when
+   *  formatting: `format(v, a.currency)`. */
+  currency: string;
 }
 
 export type MissedOutcomeClass = "worked" | "lost" | "stalled" | "unspecified";

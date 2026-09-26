@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { currencySymbol } from "@/lib/currencies";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface MT5Account { id: number; name: string; mt5_login: number; currency: string; current_balance: number | null; current_equity: number | null; }
@@ -218,7 +219,8 @@ export default function TradingPage() {
     : null;
   const effectiveLots = volMode === "auto" ? (autoLots ?? 0) : volNum;
 
-  // $ risk display
+  // Risk/reward preview. MT5's tick_value is in the account's deposit
+  // currency, so these amounts are too (the *Usd names are historical).
   const ts = tick ? (tick.tick_size || tick.point || 0.00001) : 0.00001;
   const tv = tick ? (tick.tick_value || 1) : 1;
   const slRiskUsd = tick && slPrice && effectiveLots
@@ -313,7 +315,7 @@ export default function TradingPage() {
             className={`h-auto text-left justify-start px-3 py-2.5 flex flex-col items-start ${acct?.id === a.id ? "" : "text-muted-foreground"}`}>
             <p className="font-medium truncate w-full">{a.name}</p>
             <p className="text-xs opacity-70">#{a.mt5_login}</p>
-            {a.current_balance != null && <p className="text-xs opacity-70">${a.current_balance.toLocaleString()}</p>}
+            {a.current_balance != null && <p className="text-xs opacity-70">{currencySymbol(a.currency)}{a.current_balance.toLocaleString()}</p>}
           </Button>
         ))}
         {accounts.length === 0 && <p className="text-xs text-muted-foreground px-1">{t("trading.noMt5")}</p>}
@@ -487,7 +489,7 @@ export default function TradingPage() {
                   {slPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(slPrice, digits)}</span>
-                      {slRiskUsd != null && <span className="text-red-400">{"−"}{currSym}{convert(slRiskUsd).toFixed(2)}</span>}
+                      {slRiskUsd != null && <span className="text-red-400">{"−"}{currSym}{convert(slRiskUsd, acct?.currency).toFixed(2)}</span>}
                     </div>
                   )}
                 </div>
@@ -507,7 +509,7 @@ export default function TradingPage() {
                   {tpPrice != null && (
                     <div className="flex justify-between text-xs mt-1 text-muted-foreground">
                       <span>{"→"} {fmt(tpPrice, digits)}</span>
-                      {tpRewardUsd != null && <span className="text-green-400">+{currSym}{convert(tpRewardUsd).toFixed(2)}</span>}
+                      {tpRewardUsd != null && <span className="text-green-400">+{currSym}{convert(tpRewardUsd, acct?.currency).toFixed(2)}</span>}
                     </div>
                   )}
                 </div>

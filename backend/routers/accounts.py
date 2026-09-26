@@ -47,26 +47,54 @@ def _account_has_sync(account: Account) -> bool:
     )
 
 
+def _manual_pnl_by_account(db, accounts: list[Account]) -> dict[int, float]:
+    """Net P&L of the manual (non-sync) accounts' trades, each converted into its
+    own account's currency. One GROUP BY over (account, trade currency) for all
+    of them — a trade stored with an explicit foreign currency (e.g. a USD trade
+    on a CNY account) is converted instead of being added raw."""
+    from sqlalchemy import func
+    from ..models import Trade
+    from .. import fx_rates
+    manual = {a.id: (a.currency or "USD") for a in accounts if not _account_has_sync(a)}
+    if not manual:
+        return {}
+    rows = (
+        db.query(
+            Trade.account_id,
+            Trade.currency,
+            func.coalesce(func.sum(
+                func.coalesce(Trade.profit_loss, 0)
+                + func.coalesce(Trade.commission, 0)
+                + func.coalesce(Trade.swap, 0)
+            ), 0),
+        )
+        .filter(Trade.account_id.in_(list(manual)), Trade.profit_loss.isnot(None))
+        .group_by(Trade.account_id, Trade.currency)
+        .all()
+    )
+    rates = None
+    out: dict[int, float] = {}
+    for aid, cur, total in rows:
+        target = manual[aid]
+        src = cur or target
+        if src == target:
+            f = 1.0
+        else:
+            rates = rates or fx_rates.get_rates()
+            f = fx_rates.factor(src, target, rates)
+        out[aid] = out.get(aid, 0.0) + float(total) * f
+    return out
+
+
 def _recompute_manual_balance(db, account: Account) -> None:
     """Recompute current_balance for manual/file-import accounts on read.
     Sync-based accounts (MT5/Bybit/Binance/cTrader) get current_balance from
     the broker API, so we leave those alone. Manual accounts have no such
     update path — reflect the imported trades' cumulative P&L instead."""
-    from sqlalchemy import func
-    from ..models import Trade
     if _account_has_sync(account):
         return
-    pnl_sum = db.query(
-        func.coalesce(func.sum(
-            func.coalesce(Trade.profit_loss, 0)
-            + func.coalesce(Trade.commission, 0)
-            + func.coalesce(Trade.swap, 0)
-        ), 0)
-    ).filter(
-        Trade.account_id == account.id,
-        Trade.profit_loss.isnot(None),
-    ).scalar() or 0
-    account.current_balance = float(account.initial_balance or 0) + float(pnl_sum)
+    pnl = _manual_pnl_by_account(db, [account]).get(account.id, 0.0)
+    account.current_balance = float(account.initial_balance or 0) + pnl
 
 
 @router.get("/", response_model=List[AccountOut])
@@ -87,24 +115,11 @@ def get_accounts(db: Session = Depends(get_db), user: User = Depends(get_effecti
     # Batch the manual-balance P&L sums for ALL non-sync accounts into one
     # GROUP BY, mirroring the counts query above — instead of one SUM round-trip
     # per account (N+1 on an endpoint refetched after every sync/edit).
-    manual_ids = [a.id for a in accounts if not _account_has_sync(a)]
-    pnl_sums = dict(
-        db.query(
-            Trade.account_id,
-            func.coalesce(func.sum(
-                func.coalesce(Trade.profit_loss, 0)
-                + func.coalesce(Trade.commission, 0)
-                + func.coalesce(Trade.swap, 0)
-            ), 0),
-        )
-        .filter(Trade.account_id.in_(manual_ids), Trade.profit_loss.isnot(None))
-        .group_by(Trade.account_id)
-        .all()
-    ) if manual_ids else {}
+    pnl_sums = _manual_pnl_by_account(db, accounts)
     for acc in accounts:
         acc.trade_count = counts.get(acc.id, 0)
         if not _account_has_sync(acc):
-            acc.current_balance = float(acc.initial_balance or 0) + float(pnl_sums.get(acc.id, 0))
+            acc.current_balance = float(acc.initial_balance or 0) + pnl_sums.get(acc.id, 0.0)
         _mask_for_response(acc)
     return accounts
 

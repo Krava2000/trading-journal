@@ -54,7 +54,7 @@ interface Props {
 
 export default function TradeCalendar({ trades, accounts, onTradeUpdated, currentMonth: controlledMonth, onMonthChange }: Props) {
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert, currency: displayCurrency } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const dateLocale = lang === "ru" ? ru : enUS;
   const canClick = true;
@@ -374,7 +374,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
             {selectedDay && (
               <DialogDescription>
                 {selectedDay.tradeCount} {t("overview.trades")}{" "}
-                <PnLBadge value={selectedDay.pnl} shade={500} />
+                <PnLBadge value={selectedDay.pnl} sourceCurrency={displayCurrency} shade={500} />
                 {" "}{selectedDay.winRate.toFixed(0)}% {t("overview.winRate").toLowerCase()}
               </DialogDescription>
             )}
@@ -460,7 +460,7 @@ export default function TradeCalendar({ trades, accounts, onTradeUpdated, curren
             {selectedWeek && (
               <DialogDescription>
                 {selectedWeek.trades.length} {t("overview.trades")}{" "}
-                <PnLBadge value={selectedWeek.pnl} shade={500} />
+                <PnLBadge value={selectedWeek.pnl} sourceCurrency={displayCurrency} shade={500} />
                 {" "}{selectedWeek.tradingDays} {t("calendar.days")}
               </DialogDescription>
             )}

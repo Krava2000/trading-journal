@@ -264,7 +264,7 @@ function DayEditor({
 }) {
   const t = useT();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
-  const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, convert, currency: displayCurrency } = useCurrency();
   const lang = useLangStore((s) => s.lang);
   const [mood, setMood] = useState<number | undefined>(undefined);
   const [saved, setSaved] = useState(false);
@@ -550,7 +550,7 @@ function DayEditor({
             <span className="text-muted-foreground">{dayTrades.length} {t("journal.trades")}</span>
             <span className="text-green-400">{wins}W</span>
             <span className="text-red-400">{losses}L</span>
-            <PnLBadge value={pnl} />
+            <PnLBadge value={pnl} sourceCurrency={displayCurrency} />
           </div>
         );
       })()}
@@ -720,7 +720,7 @@ function ResizeDivider({ onResize }: { onResize: (delta: number) => void }) {
 
 export default function JournalPage() {
   const t = useT();
-  const { symbol: currSym, format: fmtCurrency, convert } = useCurrency();
+  const { symbol: currSym, format: fmtCurrency, convert, currency: displayCurrency } = useCurrency();
   const buyShort = t("trades.buyShort"), sellShort = t("trades.sellShort");
   const lang = useLangStore((s) => s.lang);
   const user = useAuthStore((s) => s.user);
@@ -949,7 +949,7 @@ export default function JournalPage() {
               <CardContent className="p-3 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <h4 className="text-[10px] text-muted-foreground uppercase tracking-wide">{d}</h4>
-                  <PnLBadge value={pnl} className="text-xs font-medium" />
+                  <PnLBadge value={pnl} sourceCurrency={displayCurrency} className="text-xs font-medium" />
                 </div>
                 <div className="space-y-0.5">
                   {dt.map((t) => (

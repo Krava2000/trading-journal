@@ -24,6 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { utcIsoToWallClock, wallClockToUtcIso } from "@/lib/tradeTime";
 import { denoiseStr } from "@/lib/utils";
+import { CURRENCIES } from "@/lib/currencies";
 
 interface Props {
   trade: Trade | null;
@@ -585,7 +586,7 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
               <div>
                 <Label className="text-[10px] text-muted-foreground mb-0.5">{t("modal.currency")}</Label>
                 <div className="flex gap-1">
-                  {["USD", "EUR", "GBP"].map((c) => (
+                  {CURRENCIES.map(({ code: c }) => (
                     <button
                       key={c}
                       type="button"

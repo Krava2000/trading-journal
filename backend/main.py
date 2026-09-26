@@ -61,7 +61,7 @@ if os.getenv("DB_AUTO_CREATE") == "1":
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh, economic_calendar_refresh, unverified_cleanup
+    from . import mt5_sync, bybit_sync, db_backup, ctrader_sync, subscription_expiry, demo_reseed, partner_promotion, historical_refresh, economic_calendar_refresh, unverified_cleanup, fx_rates
     from .ws_manager import set_main_loop
     loop = asyncio.get_running_loop()
     set_main_loop(loop)
@@ -76,6 +76,7 @@ async def lifespan(app: FastAPI):
     historical_refresh.start_refresh_thread()
     economic_calendar_refresh.start_refresh_thread()
     unverified_cleanup.start_cleanup_thread()
+    fx_rates.warm_up()
     yield
 
 
@@ -366,37 +367,12 @@ def serve_upload(
 def root():
     return {"message": "DnevnikTrade API is running"}
 
-# ── Exchange rates (cached 24h) ──────────────────────────────────────────────
-import time as _time
+# ── Exchange rates ──────────────────────────────────────────────────────────
+# Cache/refresh rules live in fx_rates (shared with the server-side analytics
+# conversion). Runs in the threadpool: a refresh is a blocking HTTP call.
+from . import fx_rates
 
-_rates_cache: dict = {"rates": {"USD": 1, "EUR": 0.92, "GBP": 0.78}, "ts": 0, "last_attempt": 0}
-
-# Don't hammer the upstream when it's down: after a failed/successful attempt,
-# wait at least this long before trying again. Without it, every request during
-# an upstream outage opens a fresh 5s outbound call (useCurrency feeds every
-# dashboard page), stalling them all behind a dead endpoint.
-_RATES_RETRY_COOLDOWN = 300  # 5 min
 
 @app.get("/api/exchange-rates")
 async def exchange_rates():
-    now = _time.time()
-    stale = now - _rates_cache["ts"] > 86400  # 24h
-    recently_tried = now - _rates_cache["last_attempt"] < _RATES_RETRY_COOLDOWN
-    if stale and not recently_tried:
-        _rates_cache["last_attempt"] = now
-        try:
-            import httpx
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get("https://open.er-api.com/v6/latest/USD")
-                data = resp.json()
-                if data.get("result") == "success":
-                    r = data["rates"]
-                    _rates_cache["rates"] = {
-                        "USD": 1,
-                        "EUR": r.get("EUR", 0.92),
-                        "GBP": r.get("GBP", 0.78),
-                    }
-                    _rates_cache["ts"] = now
-        except Exception:
-            pass  # use cached/fallback rates; cooldown prevents a retry storm
-    return _rates_cache["rates"]
+    return await run_in_threadpool(fx_rates.get_rates)

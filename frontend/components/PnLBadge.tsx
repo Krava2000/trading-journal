@@ -1,5 +1,5 @@
 "use client";
-import { useCurrency } from "@/lib/useCurrency";
+import { useCurrency, type SourceCurrency } from "@/lib/useCurrency";
 
 // Display a P&L amount with the standard +sign / red-green coloring used
 // across dashboard, analytics, calendar, journal, etc. Replaces ~30
@@ -11,8 +11,10 @@ type Shade = 300 | 400 | 500;
 
 interface Props {
   value: number | null | undefined;
-  /** Source currency for conversion. Default = user's base. */
-  sourceCurrency?: string | null;
+  /** Currency `value` is in — required (see SourceCurrency in lib/useCurrency):
+   *  `t.currency` for a trade, `analytics.currency` for an /analytics field,
+   *  useCurrency().currency for a sum already converted on the client. */
+  sourceCurrency: SourceCurrency;
   /** Tailwind shade for the green/red text. Default 400. */
   shade?: Shade;
   /** Extra classes — append (e.g. font-medium, width, text size). */

@@ -229,6 +229,16 @@ class Trade(Base):
         except Exception:
             return "UTC"
 
+    @property
+    def account_currency(self) -> str:
+        """Currency of the owning account — the P&L currency of this trade when
+        its own ``currency`` is NULL ("same as the account"). 'USD' fallback,
+        same defensive shape as account_timezone."""
+        try:
+            return (self.account.currency if self.account else None) or "USD"
+        except Exception:
+            return "USD"
+
     tags = relationship("TradeTag", back_populates="trade", cascade="all, delete-orphan")
     images = relationship("TradeImage", back_populates="trade", cascade="all, delete-orphan")
     confluences = relationship("TradeConfluence", back_populates="trade", cascade="all, delete-orphan")

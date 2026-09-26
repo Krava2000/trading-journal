@@ -3,6 +3,7 @@ from typing import Optional, List, Literal
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .models import AccountType, TradeDirection, TradeStatus
+from .currencies import effective_currency
 
 
 def _validate_iana_tz(v: Optional[str]) -> Optional[str]:
@@ -258,6 +259,10 @@ class TradeOut(BaseModel):
     # IANA TZ of the trade's account, denormalized so the frontend can format
     # timestamps without an accounts.find() join at every call site.
     account_timezone: str = "UTC"
+    # Currency of the trade's account. ``currency`` below is replaced with the
+    # EFFECTIVE P&L currency (own, else this) by _fill_currency, so clients
+    # convert from the right source without an accounts join.
+    account_currency: str = "USD"
     symbol: str
     direction: TradeDirection
     status: TradeStatus
@@ -304,6 +309,11 @@ class TradeOut(BaseModel):
             self.net_pnl = round(
                 self.profit_loss + (self.commission or 0) + (self.swap or 0), 2
             )
+        return self
+
+    @model_validator(mode="after")
+    def _fill_currency(self):
+        self.currency = effective_currency(self.currency, self.account_currency)
         return self
 
     @field_validator("tags", mode="before")
@@ -391,6 +401,10 @@ class AnalyticsSummary(BaseModel):
     # frontend show return-on-deposit (% = total_profit_loss / initial_balance).
     # None/0 when no deposit is set on any in-scope account.
     initial_balance: Optional[float] = None
+    # The currency every money field above is in: the ``currency`` query param,
+    # else the requester's base_currency. Trades are converted into it one by
+    # one before aggregating (analytics_helpers.build_fx_scope).
+    currency: str = "USD"
 
 
 # ─── Admin ──────────────────────────────────────────────────────────────────

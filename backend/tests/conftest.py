@@ -73,6 +73,28 @@ def _no_sentry(monkeypatch):
     monkeypatch.setenv("SENTRY_ENVIRONMENT", "test")
 
 
+# Pinned FX rates (per 1 USD) for every test: conversions are exact and no test
+# ever reaches the rates provider. test_fx_rates.py re-opens the cache on
+# purpose to exercise the refresh logic.
+TEST_FX_RATES = {"USD": 1.0, "EUR": 0.9, "GBP": 0.8, "CNY": 7.0}
+
+
+@pytest.fixture(autouse=True)
+def fx_test_rates(monkeypatch):
+    import time
+    from backend import fx_rates
+
+    def _no_network():
+        raise AssertionError("tests must not call the FX rates provider")
+
+    rates = dict(TEST_FX_RATES)
+    monkeypatch.setattr(fx_rates, "_rates", rates)
+    monkeypatch.setattr(fx_rates, "_fetched_at", time.time())
+    monkeypatch.setattr(fx_rates, "_last_attempt", 0.0)
+    monkeypatch.setattr(fx_rates, "_fetch", _no_network)
+    return rates
+
+
 @pytest.fixture(autouse=True)
 def reset_db():
     Base.metadata.create_all(bind=engine)

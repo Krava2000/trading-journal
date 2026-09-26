@@ -706,6 +706,9 @@ function BacktestWorkspace({ account, readOnly, onEquityChange, onRegisterReset 
         profit_loss: Number(pnl.toFixed(2)),
         commission: 0,
         swap: 0,
+        // computePnL returns USD whatever the backtest account's currency is.
+        // Say so: a NULL trade currency now means "the account's currency".
+        currency: "USD",
         open_time: new Date(pos.entry_time * 1000).toISOString(),
         close_time: new Date(closeTime * 1000).toISOString(),
         timeframe,

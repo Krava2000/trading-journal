@@ -307,28 +307,19 @@ export default function CalendarPage() {
     [accounts, convert]
   );
 
-  // The server equity series sums P&L in each trade's native currency without
-  // conversion. When all accounts share one currency we can convert it correctly
-  // (matching the per-trade daily-P&L bars); mixed-currency falls back to USD —
-  // the same unavoidable limitation as the server-side aggregation itself.
-  const acctCurrency = useMemo(() => {
-    const curs = new Set(accounts.map((a) => a.currency));
-    return curs.size === 1 ? [...curs][0] : null;
-  }, [accounts]);
-
   // Equity curve from the server-computed series so the running balance reflects
   // the FULL trade history, not just the ±10-day window the calendar loads for
   // its grid (accumulating from totalInitialBalance over only the month-scoped
   // trades dropped everything before the visible month). analytics.equity_curve
-  // is cumulative P&L (from 0) in trade currency; add the converted initial
+  // is cumulative P&L (from 0) in analytics.currency; add the converted initial
   // balance to show absolute account balance, mirroring drawdownData below.
   const { data: analytics } = useAnalytics();
   const equityCurve = useMemo(
     () => (analytics?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({
       date: d.date,
-      balance: parseFloat((totalInitialBalance + convert(d.equity, acctCurrency)).toFixed(2)),
+      balance: parseFloat((totalInitialBalance + convert(d.equity, analytics?.currency)).toFixed(2)),
     })),
-    [analytics?.equity_curve, totalInitialBalance, convert, acctCurrency],
+    [analytics?.equity_curve, analytics?.currency, totalInitialBalance, convert],
   );
   const equityDateFmt = useMemo(() => chartDateFormatters(equityCurve.map((d) => d.date)), [equityCurve]);
 

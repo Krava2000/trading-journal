@@ -32,6 +32,7 @@ import { fmtPrice, fmtQty } from "@/lib/utils";
 import { useMentorStore } from "@/store/mentor";
 import { PnLBadge } from "@/components/PnLBadge";
 import { getErrorMessage } from "@/lib/errors";
+import { CURRENCIES, currencyLabel } from "@/lib/currencies";
 
 const PAGE_SIZES = [10, 15, 25, 50] as const;
 
@@ -242,7 +243,7 @@ function guessDirection(value: string): "buy" | "sell" | null {
 type ImportStep = "upload" | "mapping" | "done";
 
 function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, initialFile, initialCurrency }: {
-  accounts: { id: number; name: string; is_backtest?: boolean; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
+  accounts: { id: number; name: string; currency?: string; is_backtest?: boolean; binance_api_key?: string | null; bybit_api_key?: string | null; mt5_login?: number | null }[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
@@ -275,9 +276,10 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
     setResult(null);
     setError("");
     setAutoFallback(false);
+    setPickedCurrency(null);
     if (initialFile) {
       setFile(initialFile);
-      if (initialCurrency) setImportCurrency(initialCurrency);
+      if (initialCurrency) setPickedCurrency(initialCurrency);
       setAutoFallback(true);
       setAutoPreviewPending(true);
     }
@@ -293,7 +295,10 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
     if (fallback) setAccountId(fallback);
   }, [open, accounts.length, initialAccountId, accountId, accounts]);
 
-  const [importCurrency, setImportCurrency] = useState("USD");
+  // null = follow the selected account's currency (the usual case: a CSV of a
+  // CNY account is in CNY). A click on a currency button, or the currency the
+  // accounts page hands over, pins an explicit choice.
+  const [pickedCurrency, setPickedCurrency] = useState<string | null>(null);
   const [tzOffset, setTzOffset] = useState("auto");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -389,6 +394,7 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
 
   const selectedAccount = accounts.find((a) => String(a.id) === accountId);
   const isBinanceAccount = !!selectedAccount?.binance_api_key;
+  const importCurrency = pickedCurrency ?? selectedAccount?.currency ?? "USD";
 
   // Auto-import (existing formats: MT5, Binance, Bybit)
   async function handleAutoImport() {
@@ -968,15 +974,15 @@ function ImportModal({ accounts, open, onOpenChange, onDone, initialAccountId, i
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1">{t("trades.importCurrency")}</Label>
-            <div className="flex gap-2">
-              {[{ code: "USD", label: "USD ($)" }, { code: "EUR", label: "EUR (€)" }, { code: "GBP", label: "GBP (£)" }].map(({ code, label }) => (
+            <div className="flex flex-wrap gap-2">
+              {CURRENCIES.map(({ code }) => (
                 <button
                   key={code}
                   type="button"
-                  onClick={() => setImportCurrency(code)}
+                  onClick={() => setPickedCurrency(code)}
                   className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${importCurrency === code ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent"}`}
                 >
-                  {label}
+                  {currencyLabel(code)}
                 </button>
               ))}
             </div>

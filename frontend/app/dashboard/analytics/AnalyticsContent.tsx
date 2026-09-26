@@ -21,7 +21,7 @@ import TradeModal from "@/components/TradeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
 import { getErrorMessage } from "@/lib/errors";
-import { useCurrency } from "@/lib/useCurrency";
+import { useCurrency, type SourceCurrency } from "@/lib/useCurrency";
 import { useAIFilter, AIFilterPanel } from "./AIFilterPanel";
 import { PnLBadge } from "@/components/PnLBadge";
 import { useDateAccountFilter, parseAccountIdCsv } from "@/lib/useDateAccountFilter";
@@ -53,13 +53,17 @@ function _pnl(t: Trade): number {
   return tradePnL(t)!;
 }
 
-function computeStats(trades: Trade[]) {
+/** Win/loss tallies and P&L totals for a trade list. Money is summed in the
+ *  display currency — `toDisplay` is useCurrency().convert — because a
+ *  drill-down can mix USD and CNY trades. */
+function computeStats(trades: Trade[], toDisplay: (amount: number, source: SourceCurrency) => number) {
   const pnlTrades = trades.filter((t) => t.profit_loss != null);
+  const disp = (t: Trade) => toDisplay(_pnl(t), t.currency);
   const wins = pnlTrades.filter((t) => _pnl(t) > 0);
   const losses = pnlTrades.filter((t) => _pnl(t) < 0);
-  const totalPnl = pnlTrades.reduce((s, t) => s + _pnl(t), 0);
-  const grossProfit = wins.reduce((s, t) => s + _pnl(t), 0);
-  const grossLoss = Math.abs(losses.reduce((s, t) => s + _pnl(t), 0));
+  const totalPnl = pnlTrades.reduce((s, t) => s + disp(t), 0);
+  const grossProfit = wins.reduce((s, t) => s + disp(t), 0);
+  const grossLoss = Math.abs(losses.reduce((s, t) => s + disp(t), 0));
   const winRate = pnlTrades.length > 0 ? (wins.length / pnlTrades.length) * 100 : 0;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
   const avgPnl = pnlTrades.length > 0 ? totalPnl / pnlTrades.length : 0;
@@ -232,8 +236,7 @@ function TradesListModal({
   onEditTrade: (t: Trade) => void;
 }) {
   const t = useT();
-  const { format: fmtCurrency } = useCurrency();
-  const fmt = (n: number) => fmtCurrency(n);
+  const { format: fmtCurrency, convert, currency: displayCurrency } = useCurrency();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -273,7 +276,7 @@ function TradesListModal({
     });
   }, [filtered, sortKey, sortDir]);
 
-  const stats = useMemo(() => computeStats(filtered), [filtered]);
+  const stats = useMemo(() => computeStats(filtered, convert), [filtered, convert]);
 
   function handleSort(col: ITSortKey) {
     if (sortKey === col) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
@@ -299,7 +302,7 @@ function TradesListModal({
               <DialogTitle className="text-lg font-bold">{title}</DialogTitle>
               <p className="text-xs text-muted-foreground">
                 {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(1)}% ·{" "}
-                <PnLBadge value={stats.totalPnl} />
+                <PnLBadge value={stats.totalPnl} sourceCurrency={displayCurrency} />
               </p>
             </div>
             <Button variant="ghost" size="icon-sm" onClick={onClose}>
@@ -373,7 +376,7 @@ function TradesListModal({
                     <TableCell className={`text-right font-medium ${
                       t.net_pnl == null ? "text-muted-foreground" : t.net_pnl >= 0 ? "text-green-400" : "text-red-400"
                     }`}>
-                      {t.net_pnl != null ? fmt(t.net_pnl) : "—"}
+                      {t.net_pnl != null ? fmtCurrency(t.net_pnl, t.currency) : "—"}
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs">
                       {fmtTradeTime(t, "dd.MM.yy HH:mm")}
@@ -416,7 +419,7 @@ function InlineTradesList({
   showStats?: boolean;
 }) {
   const t = useT();
-  const { format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
+  const { format: fmtCurrency, formatNoSign: fmtAbs, convert, currency: displayCurrency } = useCurrency();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const { data } = useTrades({ accountId, symbol, pageSize: 5000, status: "closed" });
   const trades = useMemo(() => {
@@ -427,9 +430,9 @@ function InlineTradesList({
   const stats = useMemo(() => {
     const pnlTrades = trades.filter((t) => t.profit_loss != null);
     const wins = pnlTrades.filter((t) => _pnl(t) > 0);
-    const totalPnl = pnlTrades.reduce((s, t) => s + _pnl(t), 0);
+    const totalPnl = pnlTrades.reduce((s, t) => s + convert(_pnl(t), t.currency), 0);
     return { count: trades.length, winRate: pnlTrades.length ? Math.round(wins.length / pnlTrades.length * 100) : 0, totalPnl };
-  }, [trades]);
+  }, [trades, convert]);
 
   const accountMap = useMemo(() => {
     const m: Record<number, string> = {};
@@ -445,7 +448,7 @@ function InlineTradesList({
       {showStats && (
         <p className="text-xs text-muted-foreground">
           {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate}% ·{" "}
-          <PnLBadge value={stats.totalPnl} />
+          <PnLBadge value={stats.totalPnl} sourceCurrency={displayCurrency} />
         </p>
       )}
       <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
@@ -599,10 +602,10 @@ function DurationPerfChart({ accountId, symbol, breakevenThreshold, minPnl, maxP
   const durationPerf = useMemo(
     () => (analytics?.duration_perf ?? []).map((p: { duration: number; pnl: number; win: boolean }) => ({
       duration: p.duration,
-      pnl: convert(p.pnl),
+      pnl: convert(p.pnl, analytics?.currency),
       win: p.win,
     })),
-    [analytics?.duration_perf, convert],
+    [analytics?.duration_perf, analytics?.currency, convert],
   );
 
   const durationTicks = useMemo(() => {
@@ -717,7 +720,7 @@ function PnlHeatmap({ accountId, symbol, breakevenThreshold, minPnl, maxPnl }: {
                   key={`${dayIdx}-${h}`}
                   className="aspect-square rounded-sm flex items-center justify-center text-[9px] font-medium cursor-default"
                   style={{ background: cellColor(cell.pnl), minHeight: 24 }}
-                  title={`${orderedDayNames[rowIdx]} ${h}:00 — ${currSym}${convert(cell.pnl).toFixed(0)} (${cell.count} trades)`}
+                  title={`${orderedDayNames[rowIdx]} ${h}:00 — ${currSym}${convert(cell.pnl, analytics?.currency).toFixed(0)} (${cell.count} trades)`}
                 >
                   {cell.count > 0 ? cell.count : ""}
                 </div>,
@@ -777,7 +780,7 @@ function ComboTab({
   onEditTrade: (t: Trade) => void;
 }) {
   const t = useT();
-  const { format: fmtCurrency, formatNoSign: fmtAbs } = useCurrency();
+  const { format: fmtCurrency, formatNoSign: fmtAbs, convert, currency: displayCurrency } = useCurrency();
   const buyLabel = t("trades.buy"), sellLabel = t("trades.sell");
   const [comboSetups, setComboSetups] = useState<Set<number>>(new Set());
   const [comboEmotion, setComboEmotion] = useState("");
@@ -855,7 +858,7 @@ function ComboTab({
   }, [allTrades, comboSetups, comboEmotion, comboSession, comboRules, ruleCheckMap]);
 
   // Stats for filtered trades
-  const stats = useMemo(() => computeStats(filteredTrades), [filteredTrades]);
+  const stats = useMemo(() => computeStats(filteredTrades, convert), [filteredTrades, convert]);
 
   const accountMap = useMemo(() => {
     const m: Record<number, string> = {};
@@ -1042,7 +1045,7 @@ function ComboTab({
         <Card className="p-5 space-y-3">
           <p className="text-xs text-muted-foreground">
             {stats.count} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {stats.winRate.toFixed(0)}% ·{" "}
-            <PnLBadge value={stats.totalPnl} />
+            <PnLBadge value={stats.totalPnl} sourceCurrency={displayCurrency} />
           </p>
           <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
             <Table>
@@ -1086,7 +1089,6 @@ function AnalyticsPageContent() {
   const t = useT();
   const isMentorView = !!useMentorStore((s) => s.viewingStudentId);
   const { symbol: currSym, format: fmtCurrency, formatNoSign: fmtAbs, convert } = useCurrency();
-  const fmt = (n: number) => fmtCurrency(n);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -1142,6 +1144,8 @@ function AnalyticsPageContent() {
 
   // Derived from analytics (server-computed)
   const a = analytics;
+  // Every /analytics money field is already in a.currency (converted server-side).
+  const fmt = (n: number) => fmtCurrency(n, a?.currency);
   const bySymbol = a?.by_symbol ?? [];
   const streakData = a?.streaks ?? null;
   const timeStats = a?.time_stats ?? { by_hour: [], by_day: [] };
@@ -1241,9 +1245,9 @@ function AnalyticsPageContent() {
                 { label: t("overview.totalTrades"), value: a?.total_trades ?? "—" },
                 { label: t("overview.winRate"), value: a ? `${a.win_rate}%` : "—" },
                 { label: t("analytics.profitFactor"), value: a?.profit_factor ?? "—" },
-                { label: t("overview.totalPnl"), value: a ? fmtAbs(a.total_profit_loss) : "—" },
+                { label: t("overview.totalPnl"), value: a ? fmtAbs(a.total_profit_loss, a.currency) : "—" },
                 { label: t("analytics.avgRR"), value: a?.avg_rr ? `${a.avg_rr}:1` : "—" },
-                { label: t("analytics.avgWin"), value: a ? fmtAbs(a.avg_profit) : "—" },
+                { label: t("analytics.avgWin"), value: a ? fmtAbs(a.avg_profit, a.currency) : "—" },
               ].map(({ label, value }) => (
                 <Card key={label} className="text-center py-3">
                   <CardContent className="p-0">
@@ -1313,7 +1317,7 @@ function AnalyticsPageContent() {
                             return (
                               <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                                 <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
-                                <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {fmtAbs(val)}</p>
+                                <p style={{ color: val >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>{t("trades.pnl")} : {fmtAbs(val, a?.currency)}</p>
                               </div>
                             );
                           }} />
@@ -1354,7 +1358,7 @@ function AnalyticsPageContent() {
                             </div>
                             <div className="text-xs text-muted-foreground/60">{cnt > 0 ? `${cnt} ${t("analytics.tradesShort")}` : ""}</div>
                             <div className={`text-xs ${pnl >= 0 ? "text-green-500" : "text-red-500"}`}>
-                              {cnt > 0 ? (pnl >= 0 ? `+${currSym}${convert(pnl).toFixed(0)}` : `-${currSym}${Math.abs(convert(pnl)).toFixed(0)}`) : ""}
+                              {cnt > 0 ? (pnl >= 0 ? `+${currSym}${convert(pnl, a?.currency).toFixed(0)}` : `-${currSym}${Math.abs(convert(pnl, a?.currency)).toFixed(0)}`) : ""}
                             </div>
                           </div>
                         );
@@ -1379,7 +1383,7 @@ function AnalyticsPageContent() {
                           <h3 className="font-semibold">{dayStat.day}</h3>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {dayStat.trades} {t("overview.totalTrades").toLowerCase()} · {t("overview.winRate")} {dayStat.winRate}% ·{" "}
-                            <PnLBadge value={dayStat.pnl} />
+                            <PnLBadge value={dayStat.pnl} sourceCurrency={a?.currency} />
                           </p>
                         </div>
                         <Button variant="ghost" size="icon-sm" onClick={() => setSelectedDayIdx(null)}>
@@ -1405,7 +1409,7 @@ function AnalyticsPageContent() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                         <XAxis dataKey="hour" tick={{ fontSize: 9, fill: "#9ca3af" }} interval="preserveStartEnd" tickLine={false} />
                         <YAxis yAxisId="wr" domain={[0, 100]} tick={{ fontSize: 9, fill: "#9ca3af" }} width={35} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} />
-                        <YAxis yAxisId="pnl" orientation="right" tick={{ fontSize: 9, fill: "#9ca3af" }} width={50} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${currSym}${convert(v).toFixed(0)}`} />
+                        <YAxis yAxisId="pnl" orientation="right" tick={{ fontSize: 9, fill: "#9ca3af" }} width={50} tickLine={false} axisLine={false} tickFormatter={(v: number) => `${currSym}${convert(v, a?.currency).toFixed(0)}`} />
                         <Tooltip
                           cursor={{ fill: "rgba(255,255,255,0.05)" }}
                           content={({ active, payload, label }) => {
@@ -1416,7 +1420,7 @@ function AnalyticsPageContent() {
                               <div style={{ background: "#1f2937", border: "1px solid #374151", borderRadius: 8, padding: "6px 10px", fontSize: 13 }}>
                                 <p style={{ color: "#9ca3af", marginBottom: 2 }}>{label}</p>
                                 {wr != null && <p style={{ color: winBg(wr), margin: 0 }}>{t("analytics.wrTooltipLabel")}: {wr}%</p>}
-                                {pnl != null && <p style={{ color: pnl >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L: {fmtAbs(pnl)}</p>}
+                                {pnl != null && <p style={{ color: pnl >= 0 ? "#22c55e" : "#ef4444", margin: 0 }}>P&L: {fmtAbs(pnl, a?.currency)}</p>}
                               </div>
                             );
                           }}
@@ -1519,7 +1523,7 @@ function AnalyticsPageContent() {
                           <div className="flex items-center gap-3 ml-auto text-xs text-muted-foreground">
                             <span>{best.count} {t("analytics.tradesShort")}</span>
                             <span className="text-foreground font-medium">WR {best.win_rate}%</span>
-                            <PnLBadge value={best.total_pnl} className="font-medium" />
+                            <PnLBadge value={best.total_pnl} sourceCurrency={a?.currency} className="font-medium" />
                           </div>
                         </div>
                       )) : (
@@ -1548,7 +1552,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
+                                      <PnLBadge value={tg.total_pnl} sourceCurrency={a?.currency} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1575,7 +1579,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
+                                      <PnLBadge value={tg.total_pnl} sourceCurrency={a?.currency} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1602,7 +1606,7 @@ function AnalyticsPageContent() {
                                     <div className="flex items-center gap-4 text-muted-foreground">
                                       <span>{tg.count} {t("analytics.tradesShort")}</span>
                                       <span className="text-foreground w-16 text-right">WR {tg.win_rate}%</span>
-                                      <PnLBadge value={tg.total_pnl} className="w-20 text-right font-medium" />
+                                      <PnLBadge value={tg.total_pnl} sourceCurrency={a?.currency} className="w-20 text-right font-medium" />
                                     </div>
                                   </div>
                                 ))}
@@ -1705,7 +1709,7 @@ function AnalyticsPageContent() {
             const d = analytics?.discipline;
             if (!d) return <div className="text-center text-muted-foreground py-16"><p>{t("analytics.noData")}</p><p className="text-xs mt-2">{t("analytics.noDataOverview")}</p></div>;
 
-            const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : "-"}{currSym}{Math.abs(convert(v)).toFixed(0)}</span>;
+            const fmtPnl = (v: number) => <span className={v >= 0 ? "text-green-500" : "text-red-500"}>{v >= 0 ? "+" : "-"}{currSym}{Math.abs(convert(v, a?.currency)).toFixed(0)}</span>;
             const fmtWr = (v: number) => <span className={v >= 60 ? "text-green-500" : v >= 45 ? "text-yellow-500" : "text-red-500"}>{v}%</span>;
 
             const qualityLabels: Record<string, string> = { exact: t("analytics.exact"), ok: t("analytics.ok"), early: t("analytics.early"), late: t("analytics.late") };

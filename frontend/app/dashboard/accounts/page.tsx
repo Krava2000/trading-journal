@@ -14,6 +14,7 @@ import { useLangStore } from "@/store/lang";
 import { useMentorStore } from "@/store/mentor";
 import { setPendingImport } from "@/lib/pendingImport";
 import { TZ_PRESETS } from "@/lib/timezones";
+import { CURRENCIES, currencyLabel, currencySymbol } from "@/lib/currencies";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -665,14 +666,14 @@ export default function AccountsPage() {
 
             <CardContent>
               <p className="text-2xl font-bold mb-1">
-                ${(acc.current_balance ?? acc.initial_balance).toLocaleString()}
+                {currencySymbol(acc.currency)}{(acc.current_balance ?? acc.initial_balance).toLocaleString()}
                 <span className="text-sm text-muted-foreground ml-1">
                   {acc.binance_api_key ? "USDⓈ-M" : acc.currency}
                 </span>
               </p>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
-                  {t("accounts.initial")}: ${acc.initial_balance.toLocaleString()}
+                  {t("accounts.initial")}: {currencySymbol(acc.currency)}{acc.initial_balance.toLocaleString()}
                   {!isMentorView && (
                     <button
                       type="button"
@@ -1011,9 +1012,9 @@ export default function AccountsPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="USD" label="USD ($)">USD ($)</SelectItem>
-                    <SelectItem value="EUR" label="EUR (€)">EUR (€)</SelectItem>
-                    <SelectItem value="GBP" label="GBP (£)">GBP (£)</SelectItem>
+                    {CURRENCIES.map(({ code }) => (
+                      <SelectItem key={code} value={code} label={currencyLabel(code)}>{currencyLabel(code)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

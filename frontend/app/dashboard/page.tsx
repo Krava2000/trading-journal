@@ -179,18 +179,13 @@ export default function DashboardPage() {
   const todayCount = a?.today_stats?.count ?? 0;
   const weekPnl = a?.week_stats?.pnl ?? 0;
   const weekCount = a?.week_stats?.count ?? 0;
-  // Analytics aggregates are summed server-side in each trade's native currency;
-  // convert to the user's display currency so the charts match the (converted)
-  // scalar cards and the currSym axis. When all accounts share one currency we
-  // convert from it; mixed-currency falls back to USD (the unavoidable server-
-  // aggregation limitation), matching the calendar page.
-  const acctCurrency = useMemo(() => {
-    const curs = new Set(accounts.map((acc) => acc.currency));
-    return curs.size === 1 ? [...curs][0] : null;
-  }, [accounts]);
+  // /analytics converts every trade into the display currency on the server
+  // and names it in `a.currency`. Passing that as the source is an identity
+  // normally, and keeps the kept-previous response right while a currency
+  // switch refetches.
   // Only pnl is currency-converted; count/wins are plain tallies.
   // Only pnl is currency-converted; count/wins/rr are plain tallies.
-  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d) => ({ date: d.date, pnl: convert(d.pnl, acctCurrency), count: d.count ?? 0, wins: d.wins ?? 0, rrSum: d.rr_sum ?? 0, rrCount: d.rr_count ?? 0 })), [a?.daily_pnl, convert, acctCurrency]);
+  const dailyPnl = useMemo(() => (a?.daily_pnl ?? []).map((d) => ({ date: d.date, pnl: convert(d.pnl, a?.currency), count: d.count ?? 0, wins: d.wins ?? 0, rrSum: d.rr_sum ?? 0, rrCount: d.rr_count ?? 0 })), [a?.daily_pnl, a?.currency, convert]);
   // Aggregate the per-day series into the selected period. Days come from the
   // server already bucketed in each account's TZ; weeks/months just sum those
   // (pnl/count/wins/rr are all additive, so re-bucketing client-side is exact).
@@ -220,7 +215,7 @@ export default function DashboardPage() {
       : pnlMetric === "rr" ? (b.rrCount ? Math.round((b.rrSum / b.rrCount) * 100) / 100 : null)
       : b.count,
   })), [periodAgg, pnlMetric]);
-  const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: convert(d.equity, acctCurrency) })), [a?.equity_curve, convert, acctCurrency]);
+  const equityCurve = useMemo(() => (a?.equity_curve ?? []).map((d: { date: string; equity: number }) => ({ date: d.date, balance: convert(d.equity, a?.currency) })), [a?.equity_curve, a?.currency, convert]);
   // dd is a PERCENT (server: (peak-eq)/peak*100), not a money amount — never run
   // it through convert() or it gets scaled by the FX rate. Axis/tooltip use "%".
   const drawdownData = useMemo(() => (a?.streaks?.drawdown_series ?? []).map((d: { date: string; dd: number }) => ({ date: d.date, drawdown: -d.dd })), [a?.streaks]);
@@ -243,7 +238,7 @@ export default function DashboardPage() {
     return (a.total_profit_loss / a.initial_balance) * 100;
   }, [a]);
 
-  const fmt = (n: number) => fmtCurrency(n);
+  const fmt = (n: number) => fmtCurrency(n, a?.currency);
   const fmtK = (v: number) => `${currSym}${Math.abs(v) >= 1000 ? (v / 1000).toFixed(0) + "k" : v}`;
 
   // Per-metric bar colour / axis / tooltip formatting for the net-result chart.

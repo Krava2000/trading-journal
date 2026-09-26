@@ -19,6 +19,7 @@ from ..auth import (
     check_not_demo, token_invalidated_by_password_change, is_verification_satisfied, decode_session_payload,
 )
 from ..config import settings
+from ..currencies import SUPPORTED
 from ..email_service import send_verification_email
 from ..rate_limit import (
     client_ip, demo_login_limiter, feature_request_limiter, resend_verification_limiter,
@@ -745,8 +746,8 @@ def me(current_user: User = Depends(get_current_user)):
 def update_me(body: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     check_not_demo(current_user)  # shared identity: one visitor must not change settings for all
     if body.base_currency is not None:
-        if body.base_currency not in ("USD", "EUR", "GBP"):
-            raise HTTPException(status_code=400, detail="Currency must be USD, EUR, or GBP")
+        if body.base_currency not in SUPPORTED:
+            raise HTTPException(status_code=400, detail=f"Currency must be one of: {', '.join(SUPPORTED)}")
         current_user.base_currency = body.base_currency
     db.commit()
     db.refresh(current_user)
