@@ -54,19 +54,29 @@ const IS_DEV = process.env.NODE_ENV !== "production";
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 
+// Yandex.Metrika counter hosts — the "general list of addresses" in Metrika's CSP
+// guide. tag.js sends hits to, opens Webvisor's session-replay socket on
+// (wss://<host>/solid.ws) and frames match.html from mcOptions.local_host, which
+// Yandex sets per visitor and may be any regional domain (default mc.yandex.com).
+const METRIKA_HOSTS = [
+  "mc.yandex.ru", "mc.yandex.az", "mc.yandex.by", "mc.yandex.co.il", "mc.yandex.com",
+  "mc.yandex.com.am", "mc.yandex.com.ge", "mc.yandex.com.tr", "mc.yandex.ee", "mc.yandex.fr",
+  "mc.yandex.kg", "mc.yandex.kz", "mc.yandex.lt", "mc.yandex.lv", "mc.yandex.md",
+  "mc.yandex.tj", "mc.yandex.tm", "mc.yandex.uz", "mc.webvisor.com", "mc.webvisor.org",
+];
+
 const ANALYTICS_SCRIPT_HOSTS = [
   "https://mc.yandex.ru", "https://mc.yandex.com", "https://mc.webvisor.org", "https://mc.webvisor.com", "https://yastatic.net",
   ...(GA_ID ? ["https://www.googletagmanager.com"] : []),
 ];
 const ANALYTICS_CONNECT_HOSTS = [
-  "https://mc.yandex.ru", "https://mc.yandex.com", "https://mc.webvisor.org", "https://mc.webvisor.com",
-  // Webvisor's session-replay websocket (tag.js opens wss://<counter host>/solid.ws).
-  // An https:// source never matches wss://, so each Metrika host is listed for both.
-  "wss://mc.yandex.ru", "wss://mc.yandex.com", "wss://mc.webvisor.org", "wss://mc.webvisor.com",
+  // An https:// source never matches wss://, so each counter host is listed for both.
+  ...METRIKA_HOSTS.flatMap((h) => [`https://${h}`, `wss://${h}`]),
   ...(GA_ID ? ["https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com"] : []),
 ];
-// Third-party embeds: Yandex.Metrika's cross-domain frame, FinancialJuice headlines widget.
-const FRAME_HOSTS = ["https://mc.yandex.ru", "https://mc.yandex.com", "https://feed.financialjuice.com"];
+// Third-party embeds: Yandex.Metrika's cross-domain frame (match.html on the counter
+// host), FinancialJuice headlines widget.
+const FRAME_HOSTS = [...METRIKA_HOSTS.map((h) => `https://${h}`), "https://feed.financialjuice.com"];
 
 function apiOrigins(): string[] {
   try {
