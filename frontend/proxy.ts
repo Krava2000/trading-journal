@@ -60,6 +60,9 @@ const ANALYTICS_SCRIPT_HOSTS = [
 ];
 const ANALYTICS_CONNECT_HOSTS = [
   "https://mc.yandex.ru", "https://mc.yandex.com", "https://mc.webvisor.org", "https://mc.webvisor.com",
+  // Webvisor's session-replay websocket (tag.js opens wss://<counter host>/solid.ws).
+  // An https:// source never matches wss://, so each Metrika host is listed for both.
+  "wss://mc.yandex.ru", "wss://mc.yandex.com", "wss://mc.webvisor.org", "wss://mc.webvisor.com",
   ...(GA_ID ? ["https://www.google-analytics.com", "https://*.google-analytics.com", "https://*.analytics.google.com", "https://www.googletagmanager.com"] : []),
 ];
 // Third-party embeds: Yandex.Metrika's cross-domain frame, FinancialJuice headlines widget.
