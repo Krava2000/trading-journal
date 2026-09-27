@@ -56,4 +56,43 @@ describe("parsePost FAQ extraction", () => {
     expect(post.faqs).toHaveLength(2);
     expect(post.faqs[1].answer).toContain("Winrate | 55%");
   });
+
+  it("accepts an FAQ heading that goes on after the phrase", () => {
+    const heading = ["## FAQ — частые вопросы про симулятор торговли"];
+    const post = parsePost("tilt", mdx(heading, FAQ_SECTION.slice(1), ["", "## Что в итоге"]));
+    expect(post.faqs).toEqual(FAQS);
+  });
+
+  it("ignores H2s that merely mention questions", () => {
+    const h2 = ["## Какие вопросы задавать ИИ-ментору", "", "### Что спросить?", "", "Про сетапы."];
+    expect(parsePost("tilt", mdx(h2)).faqs).toEqual([]);
+  });
+
+  it("reads bold `**Вопрос?**` lines as questions when the FAQ has no ###", () => {
+    const bold = [
+      "## FAQ",
+      "",
+      "**Что такое тильт?**",
+      "Состояние, в котором **эмоции** управляют решениями.",
+      "",
+      "**Как его заметить?**",
+      "",
+      "По [дневнику](/blog/kak-vesti-torgovyj-dnevnik): серия сделок подряд после убытка.",
+    ];
+    expect(parsePost("tilt", mdx(bold, ["", "---", ""], CTA)).faqs).toEqual(FAQS);
+  });
+
+  it("keeps a bold label that is not a question inside the answer", () => {
+    const bold = ["## FAQ", "", "**Что смотреть в дневнике?**", "", "**Плюсы:**", "", "Серии убытков."];
+    expect(parsePost("tilt", mdx(bold)).faqs).toEqual([
+      { question: "Что смотреть в дневнике?", answer: "Плюсы: Серии убытков." },
+    ]);
+  });
+
+  it("keeps bold question lines inside ### answers", () => {
+    const h3 = ["## Частые вопросы", "", "### Когда делать перерыв?", "", "**А если серия продолжается?**", "", "Закройте терминал."];
+    expect(parsePost("tilt", mdx(h3)).faqs).toEqual([
+      { question: "Когда делать перерыв?", answer: "А если серия продолжается? Закройте терминал." },
+    ]);
+  });
 });

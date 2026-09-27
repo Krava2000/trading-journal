@@ -84,9 +84,10 @@ function stripMarkdown(s: string): string {
 }
 
 function extractFaqs(content: string): FaqItem[] {
-  // Split at FAQ section header
+  // Split at FAQ section header — the phrase alone or followed by more
+  // (`## FAQ — частые вопросы про …`), but not glued to a longer word
   const parts = content.split(
-    /^##\s+(?:Частые вопросы|FAQ|Часто задаваемые вопросы|Вопросы и ответы)[ \t]*\n/m
+    /^##\s+(?:Частые вопросы|FAQ|Часто задаваемые вопросы|Вопросы и ответы)(?![\p{L}\p{N}])[^\n]*\n/mu
   );
   if (parts.length < 2) return [];
 
@@ -98,6 +99,13 @@ function extractFaqs(content: string): FaqItem[] {
   const sectionEnd = faqContent.match(/^(?:##\s+[^#]| {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$)/m);
   if (sectionEnd && sectionEnd.index !== undefined) {
     faqContent = faqContent.substring(0, sectionEnd.index);
+  }
+
+  // Questions are the section's ### headings. A FAQ written without them marks
+  // each question as a bold line ending in "?" (`**Вопрос?**`): read those as
+  // ### too. The "?" keeps bold labels like `**Плюсы:**` inside the answers.
+  if (!/^###\s/m.test(faqContent)) {
+    faqContent = faqContent.replace(/^\*\*(.+?\?)\*\*[ \t]*$/gm, "### $1");
   }
 
   // Append a sentinel so the last Q&A is bounded
