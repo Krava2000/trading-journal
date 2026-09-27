@@ -64,6 +64,13 @@ function normalizeDate(v: unknown): string | undefined {
   return undefined;
 }
 
+// Git on Windows (core.autocrlf=true — the dev box and the prod server) checks
+// the .mdx out with CRLF, while every line-anchored regex over a post (FAQ
+// extraction below, the TOC in app/blog/[slug]) expects plain "\n".
+function toLf(s: string): string {
+  return s.replace(/\r\n?/g, "\n");
+}
+
 function stripMarkdown(s: string): string {
   return s
     .replace(/\*\*(.+?)\*\*/g, "$1")
@@ -83,11 +90,14 @@ function extractFaqs(content: string): FaqItem[] {
   );
   if (parts.length < 2) return [];
 
-  // Take everything after the FAQ header, then trim at the next H2
+  // Take everything after the FAQ header, then trim at the next H2 or at a
+  // thematic break (`---`, `***`, `___`, `- - -`…): a post that ends on its
+  // FAQ follows it with `---` and CTA paragraphs, which must stay out of the
+  // last answer.
   let faqContent = parts[1];
-  const nextH2 = faqContent.match(/^##\s+[^#]/m);
-  if (nextH2 && nextH2.index !== undefined) {
-    faqContent = faqContent.substring(0, nextH2.index);
+  const sectionEnd = faqContent.match(/^(?:##\s+[^#]| {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$)/m);
+  if (sectionEnd && sectionEnd.index !== undefined) {
+    faqContent = faqContent.substring(0, sectionEnd.index);
   }
 
   // Append a sentinel so the last Q&A is bounded
@@ -110,7 +120,7 @@ export function getAllPosts(): Omit<BlogPost, "content" | "faqs">[] {
     .map((slug) => {
       const filePath = path.join(CONTENT_DIR, `${slug}.mdx`);
       if (!fs.existsSync(filePath)) return null;
-      const raw = fs.readFileSync(filePath, "utf-8");
+      const raw = toLf(fs.readFileSync(filePath, "utf-8"));
       const { data } = matter(raw);
       return {
         slug,
@@ -131,8 +141,12 @@ export function getAllPosts(): Omit<BlogPost, "content" | "faqs">[] {
 export function getPostBySlug(slug: string): BlogPost | null {
   const filePath = path.join(CONTENT_DIR, `${slug}.mdx`);
   if (!fs.existsSync(filePath)) return null;
-  const raw = fs.readFileSync(filePath, "utf-8");
-  const { data, content } = matter(raw);
+  return parsePost(slug, fs.readFileSync(filePath, "utf-8"));
+}
+
+/** Parses one post's raw .mdx source (frontmatter + body). Pure — no fs. */
+export function parsePost(slug: string, raw: string): BlogPost {
+  const { data, content } = matter(toLf(raw));
   return {
     slug,
     title: data.title ?? "",
