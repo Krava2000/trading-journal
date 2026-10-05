@@ -33,10 +33,11 @@ Three old watcher tests are intentionally NOT ported (no coverage lost):
     Confirmed present by code review (see task-4-report.md); a dedicated
     run_node-loop test is out of scope per the brief (Task 8 integration).
   - test_should_attempt_recovery_boundaries: tested watcher.py's standalone
-    `should_attempt_recovery()` predicate. node.py inlines the equivalent
-    decision directly in run_node's loop (no extracted function) — the brief
-    explicitly says the minimum bar here is a code-review check, not a unit
-    test (see task-4-report.md's wedge self-heal note).
+    `should_attempt_recovery()` predicate. node.py inlined the equivalent
+    decision in run_node's loop, untested — and it covered only nodes with
+    children, so a leaf never re-attached after its terminal restarted (prod
+    2026-10-04). Since then it is `recovery_due`, tested at the end of this
+    file together with a run_node-loop regression test.
   - test_reconcile_marks_orphans: tested watcher.py's global `reconcile()`.
     Fully superseded by `reconcile_children()`, already covered by
     test_copier_reconcile.py (test_reconcile_only_touches_direct_children,
@@ -561,3 +562,153 @@ def test_command_tick_reports_handled_and_survives_errors():
     with patch("backend.copier.node.process_commands", side_effect=RuntimeError("db down")):
         assert command_tick(MagicMock(), db, MagicMock(), {}, "node_1") is False
     db.rollback.assert_called_once()
+
+
+# ─── terminal-session self-heal on EVERY node (prod 2026-10-04) ──────────────
+# An MT5 LiveUpdate restarted the slave terminal under a running leaf node.
+# The node kept talking to the dead process (terminal_info() None, every copy
+# "no symbol info") and its fresh 'error' heartbeat never tripped the
+# supervisor watchdog. Only a node with children ever re-ran ensure_ready, so
+# the leaf stayed dark until a human restarted the daemon.
+
+import json
+import sys
+from types import SimpleNamespace
+
+import backend.copier.node as node_mod
+from backend.models import CopierStatus
+
+
+class _Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def monotonic(self):
+        return self.t
+
+
+class _StopAfter:
+    """run_node's stop_event: each wait() advances the fake clock by `step`
+    (then runs `on_wait`); the loop ends after `limit` cycles."""
+    def __init__(self, clock, step, limit, on_wait):
+        self.clock, self.step, self.limit, self.on_wait = clock, step, limit, on_wait
+        self.n = 0
+
+    def is_set(self):
+        return self.n >= self.limit
+
+    def wait(self, _timeout):
+        self.n += 1
+        self.clock.t += self.step
+        self.on_wait(self.clock.t)
+
+
+def _session_mt5(login):
+    """MT5 stand-in whose IPC session can be flipped between alive and lost."""
+    mt5 = MagicMock()
+
+    def set_alive(alive):
+        if alive:
+            mt5.terminal_info.return_value = MagicMock(connected=True)
+            mt5.account_info.return_value = MagicMock(login=login, margin_mode=2, equity=1000.0)
+            mt5.positions_get.return_value = []
+            mt5.orders_get.return_value = []
+        else:   # the terminal process this session belonged to is gone
+            mt5.terminal_info.return_value = None
+            mt5.account_info.return_value = None
+            mt5.positions_get.return_value = None
+            mt5.orders_get.return_value = None
+
+    mt5.set_alive = set_alive
+    set_alive(True)
+    return mt5
+
+
+def _run_leaf(db, monkeypatch, mt5, *, on_ensure_ready, on_wait, cycles):
+    """Run the real run_node loop for leaf node 2 (child of root 1) on a fake
+    clock (5 s per cycle); returns the fake-clock time of every ensure_ready."""
+    from backend.tests.conftest import TestSession
+    _node(db, id=1)
+    leaf = _node(db, id=2, parent_id=1)
+    _armed_control(db)
+    clock = _Clock()
+    calls = []
+
+    def fake_ensure_ready(*_a, **_k):
+        calls.append(clock.t)
+        on_ensure_ready(len(calls))
+        return True
+
+    monkeypatch.setitem(sys.modules, "MetaTrader5", mt5)   # run_node imports it lazily
+    monkeypatch.setattr(node_mod, "SessionLocal", TestSession)
+    monkeypatch.setattr(node_mod, "time", SimpleNamespace(monotonic=clock.monotonic))
+    monkeypatch.setattr(node_mod, "ensure_ready", fake_ensure_ready)
+    monkeypatch.setattr(node_mod, "reconcile_node_positions", lambda *a, **k: None)
+    node_mod.run_node(leaf.id, FakeQueue(), {}, _StopAfter(clock, 5.0, cycles, on_wait))
+    return calls
+
+
+def _leaf_status(db):
+    db.expire_all()
+    return db.query(CopierStatus).filter_by(component="node_2").one()
+
+
+def test_leaf_reattaches_after_its_terminal_restarts(db_session, monkeypatch):
+    mt5 = _session_mt5(login=2)
+    lost_at = []
+
+    def on_wait(t):
+        if not lost_at:                    # the terminal restarts under the node
+            lost_at.append(t)
+            mt5.set_alive(False)
+
+    def on_ensure_ready(n):
+        if n == 2:                         # the self-heal attaches to the new process
+            mt5.set_alive(True)
+
+    calls = _run_leaf(db_session, monkeypatch, mt5, on_ensure_ready=on_ensure_ready,
+                      on_wait=on_wait, cycles=30)
+    assert len(calls) == 2                 # startup + exactly one self-heal
+    assert calls[1] - lost_at[0] >= node_mod.WEDGE_RECOVER_S
+    st = _leaf_status(db_session)
+    assert st.state == "ok"
+    assert json.loads(st.detail)["positions"] == []    # readable again (and flat)
+
+
+def test_leaf_offline_from_its_broker_is_left_to_reconnect(db_session, monkeypatch):
+    """terminal_info() still answers, only connected=False: the session is
+    fine and the terminal reconnects to its broker by itself (FTMO's daily
+    rollover takes ~70 s). ensure_ready kills an attached-but-disconnected
+    terminal, so a leaf must not run it on that signal."""
+    mt5 = _session_mt5(login=2)
+
+    def on_wait(_t):
+        mt5.terminal_info.return_value = MagicMock(connected=False)
+
+    calls = _run_leaf(db_session, monkeypatch, mt5, on_ensure_ready=lambda n: None,
+                      on_wait=on_wait, cycles=40)                 # 200 s offline
+    assert len(calls) == 1                 # startup only: no kill/relaunch
+    assert _leaf_status(db_session).state == "error"              # still surfaced
+
+
+def test_recovery_due_once_per_window_for_either_mark():
+    for mark in ("disconnect_since", "session_lost_since"):     # watcher / any node
+        state = NodeState()
+        setattr(state, mark, 100.0)
+        w = node_mod.WEDGE_RECOVER_S
+        assert node_mod.recovery_due(state, 100.0 + w - 1) is False
+        assert node_mod.recovery_due(state, 100.0 + w) is True
+        assert node_mod.recovery_due(state, 100.0 + w + 1) is False   # same window
+        assert node_mod.recovery_due(state, 100.0 + 2 * w) is True    # next window
+
+
+def test_recovery_due_earliest_mark_wins_and_readable_resets():
+    state = NodeState()
+    state.session_lost_since, state.disconnect_since = 100.0, 130.0
+    assert node_mod.recovery_due(state, 160.0) is True        # 60 s since the EARLIER mark
+    state.session_lost_since = state.disconnect_since = None  # readable again
+    assert node_mod.recovery_due(state, 161.0) is False
+    assert state.recovery_anchor is None
+    state.session_lost_since = 200.0                          # a later outage: fresh window
+    assert node_mod.recovery_due(state, 259.0) is False
+    assert node_mod.recovery_due(state, 260.0) is True

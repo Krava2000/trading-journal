@@ -45,6 +45,44 @@ class NodeState:
         # with every ticket eligible anyway.
         self.missed_first_seen: dict[int, float] = {}
         self.last_missed_scan: float = 0.0
+        # Self-heal bookkeeping (see recovery_due). session_lost_since is
+        # stamped by the heartbeat on EVERY node: monotonic time
+        # terminal_info() first came back None, i.e. this process's MT5 IPC
+        # session is gone because the terminal process restarted under it
+        # (LiveUpdate, crash, closed by hand). disconnect_since alone exists
+        # only on a node with children, so a leaf never re-attached
+        # (prod 2026-10-04: an MT5 update left the slave on a dead session).
+        self.session_lost_since: float | None = None
+        self.recovery_anchor: float | None = None
+
+
+def _unreadable_since(state: NodeState) -> float | None:
+    marks = [m for m in (state.disconnect_since, state.session_lost_since) if m is not None]
+    return min(marks) if marks else None
+
+
+def recovery_due(state: NodeState, now: float) -> bool:
+    """Self-heal gate (review I1): True at most once per WEDGE_RECOVER_S window
+    while the terminal stays unreadable; the caller then re-runs ensure_ready,
+    which re-attaches and kills/relaunches only a terminal still not ready.
+    An unreadable node keeps a FRESH 'error' heartbeat, so the supervisor
+    watchdog never fires — without this it stays dark until a human restarts
+    the daemon. Marks, earliest wins:
+    - disconnect_since: watch_step's snapshot unreadable (node with children);
+    - session_lost_since: the IPC session itself is gone (any node). A leaf
+      merely offline from its broker keeps its session and is left to
+      reconnect by itself — ensure_ready would kill it (FTMO's daily rollover
+      alone is ~70 s offline)."""
+    since = _unreadable_since(state)
+    if since is None:
+        state.recovery_anchor = None
+        return False
+    if state.recovery_anchor is None:
+        state.recovery_anchor = since
+    if now - state.recovery_anchor < WEDGE_RECOVER_S:
+        return False
+    state.recovery_anchor = now                  # one attempt per window
+    return True
 
 
 def is_armed(db, node: CopierNode) -> bool:
@@ -277,7 +315,6 @@ def run_node(node_id: int, inbound, child_queues: dict, stop_event) -> None:
 
         state = NodeState()
         last_house = last_reconcile = last_cfg = last_cmd = 0.0
-        recovery_anchor = None                 # wedge-recovery window start (watcher-half)
         while not stop_event.is_set():
             now = time.monotonic()
             if now - last_cfg >= CONFIG_REFRESH_S:
@@ -297,6 +334,10 @@ def run_node(node_id: int, inbound, child_queues: dict, stop_event) -> None:
             if now - last_house >= HOUSE_S:
                 ti = mt5.terminal_info()
                 connected = bool(ti and ti.connected)
+                if ti is not None:
+                    state.session_lost_since = None
+                elif state.session_lost_since is None:
+                    state.session_lost_since = now
                 # A responsive-but-wedged terminal (watch_step reads None) is set
                 # via state.disconnect_since — surface it as error so the admin
                 # page shows the wedge (I1).
@@ -327,25 +368,15 @@ def run_node(node_id: int, inbound, child_queues: dict, stop_event) -> None:
                 except Exception:
                     db.rollback()
                 last_reconcile = now
-            # Wedge self-heal (review I1) — ports run_watcher's self-heal that this
-            # merge dropped. A responsive-but-wedged terminal makes watch_step set
-            # disconnect_since and return while the heartbeat above stays fresh, so
-            # the supervisor watchdog never fires and the whole subtree goes dark.
-            # After WEDGE_RECOVER_S re-run ensure_ready once per window.
-            if child_queues and state.disconnect_since is not None:
-                if recovery_anchor is None:
-                    recovery_anchor = state.disconnect_since
-                if now - recovery_anchor >= WEDGE_RECOVER_S:
-                    logger.warning("[%s] terminal unreadable %.0fs — re-running ensure_ready",
-                                   component, now - state.disconnect_since)
-                    try:
-                        ensure_ready(mt5, node.terminal_path, node.login, node.password,
-                                     node.server, node.name)
-                    except Exception:
-                        logger.exception("[%s] wedge recovery attempt crashed", component)
-                    recovery_anchor = now          # one attempt per window
-            else:
-                recovery_anchor = None
+            # Self-heal (review I1, every node since 2026-10-05) — see recovery_due.
+            if recovery_due(state, now):
+                logger.warning("[%s] terminal unreadable %.0fs — re-running ensure_ready",
+                               component, now - _unreadable_since(state))
+                try:
+                    ensure_ready(mt5, node.terminal_path, node.login, node.password,
+                                 node.server, node.name)
+                except Exception:
+                    logger.exception("[%s] wedge recovery attempt crashed", component)
             stop_event.wait(POLL_INTERVAL_S)
     finally:
         db.close()
