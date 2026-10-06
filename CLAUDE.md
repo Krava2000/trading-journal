@@ -72,7 +72,7 @@ taskkill //F //IM node.exe //T
 - `email_service.py` — Email verification sender (Gmail SMTP)
 - `demo_seed.py` — Seeds demo user with realistic trades, confluences, rules, daily notes
 - `db_backup.py` — Daily DB backup daemon: at local midnight dumps the DB (`pg_dump -Fc` for Postgres, file copy for SQLite) to a temp dir, uploads to Google Drive, then deletes the local copy. Drive must be configured (`GDRIVE_BACKUP_ENABLED` + folder + creds) or the daemon stays idle with a warning. Catch-up dump runs on startup when the latest Drive backup is >24h old. `pg_dump` must be on PATH or override via `PG_DUMP_PATH`
-- `gdrive_backup.py` — Drive upload + retention. Uses OAuth refresh-token (preferred — uploads counted against the human's Drive quota) or a service-account JSON (Workspace Shared Drives only). Files older than `GDRIVE_KEEP_DAYS` are pruned on Drive at the end of each backup cycle. Drive failures are logged and never propagated
+- `gdrive_backup.py` — Drive upload + retention. Uses OAuth refresh-token (preferred — uploads counted against the human's Drive quota) or a service-account JSON (Workspace Shared Drives only). Files older than `GDRIVE_KEEP_DAYS` (default 7) are pruned on Drive at the end of each backup cycle, but the newest 3 of each kind (.dump/.db/.zip) are always kept so failing dumps can't prune Drive to nothing. Drive failures are logged and never propagated
 
 #### Sync engines
 - `mt5_sync.py` — On-demand sync (user-triggered): MT5 terminal polling, deal history, auto SL/TP matching from orders, incremental sync with ID-first pagination; serialized on a shared terminal lock

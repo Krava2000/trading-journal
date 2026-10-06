@@ -92,12 +92,12 @@ class Settings(BaseSettings):
     # ── Offsite backup to Google Drive (optional) ─────────────────────────
     # When enabled, every successful local dump is also uploaded to a Drive
     # folder shared with the service account, giving us a restore path even
-    # if the VPS disk is lost. Local retention stays short; Drive holds
-    # longer history (GDRIVE_KEEP_DAYS). All params must be set for it to
-    # activate — otherwise it logs once and stays quiet.
+    # if the VPS disk is lost. Drive keeps GDRIVE_KEEP_DAYS days of backups
+    # (the newest 3 of each kind survive regardless). All params must be set
+    # for it to activate — otherwise it logs once and stays quiet.
     GDRIVE_BACKUP_ENABLED: bool = False
     GDRIVE_FOLDER_ID: str = ""             # Destination folder ID (from Drive URL)
-    GDRIVE_KEEP_DAYS: int = 30             # Retention on Drive, in days
+    GDRIVE_KEEP_DAYS: int = 7              # Retention on Drive, in days
     # OAuth 2.0 installed-app credentials. Uploads are owned by the user who
     # ran the one-time auth script, which counts against their 15 GB Gmail
     # Drive quota. Use this for personal Gmail — service accounts can't own

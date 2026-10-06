@@ -4,9 +4,10 @@ Runs alongside the local `db_backup.py` daemon. On every successful local
 dump we also upload a copy to a Drive folder shared with our service
 account, and prune dumps older than ``settings.GDRIVE_KEEP_DAYS``.
 
-Local backups stay short (5 days, fast restore). Drive is the DR fallback
-for when the VPS disk itself is gone — it holds a longer history on
-someone else's infrastructure.
+Drive is the only copy (db_backup.py deletes its local dumps) and the DR
+fallback for when the VPS disk itself is gone. Retention is short — the
+newest few backups of each kind are always kept, so failing dumps can't
+prune Drive down to nothing.
 
 Setup (one-time, see plans/gdrive_setup.md if later documented):
     1. Google Cloud Console → new or existing project
@@ -174,20 +175,29 @@ def _is_backup_file(name: str) -> bool:
     return False
 
 
-def cleanup_old_backups(keep_days: int) -> int:
+# The newest few backups of each kind are never pruned, however old — if the
+# nightly dumps start failing, a short retention window must not age the last
+# good copies out of Drive.
+_MIN_KEEP_PER_KIND = 3
+
+
+def cleanup_old_backups(keep_days: int, min_keep: int = _MIN_KEEP_PER_KIND) -> int:
     """Delete Drive files older than ``keep_days``. Returns count deleted.
 
     Uses Drive's ``createdTime`` (ISO 8601 UTC) rather than name parsing so
-    the naming scheme can change without breaking retention.
+    the naming scheme can change without breaking retention. The newest
+    ``min_keep`` backups of each kind (by extension: .dump / .db / .zip)
+    survive regardless of age.
     """
     service = _get_service()
     if service is None:
         return 0
     files = list_backups(service)
     cutoff = time.time() - max(0, keep_days) * 86400
-    deleted = 0
+    by_kind: dict[str, list[tuple[float, dict]]] = {}
     for f in files:
-        if not _is_backup_file(f.get("name", "")):
+        name = f.get("name", "")
+        if not _is_backup_file(name):
             continue
         created = f.get("createdTime")
         if not created:
@@ -196,13 +206,23 @@ def cleanup_old_backups(keep_days: int) -> int:
             ts = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
         except ValueError:
             continue
-        if ts >= cutoff:
-            continue
-        try:
-            service.files().delete(fileId=f["id"], supportsAllDrives=True).execute()
-            deleted += 1
-        except Exception as e:
-            logger.warning("Failed to delete Drive file %s: %s", f.get("name"), e)
+        by_kind.setdefault(name.lower().rsplit(".", 1)[-1], []).append((ts, f))
+    deleted = 0
+    for kind, backups in by_kind.items():
+        backups.sort(key=lambda b: b[0], reverse=True)  # newest first
+        held = sum(ts < cutoff for ts, _ in backups[:min_keep])
+        if held:
+            logger.warning("Kept %d .%s backup(s) older than %d days on Drive: fewer "
+                           "than %d newer ones exist — are backups failing?",
+                           held, kind, keep_days, min_keep)
+        for ts, f in backups[min_keep:]:
+            if ts >= cutoff:
+                continue
+            try:
+                service.files().delete(fileId=f["id"], supportsAllDrives=True).execute()
+                deleted += 1
+            except Exception as e:
+                logger.warning("Failed to delete Drive file %s: %s", f.get("name"), e)
     if deleted:
         logger.info("Pruned %d old backup(s) from Drive", deleted)
     return deleted

@@ -123,7 +123,7 @@ class TestCleanup:
         ]
         service = self._service_with_files(files)
         with patch.object(gdrive_backup, "_get_service", return_value=service):
-            deleted = gdrive_backup.cleanup_old_backups(keep_days=30)
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=30, min_keep=0)
         assert deleted == 1
         # Only the old one was actually deleted on the Drive side
         delete_calls = service.files.return_value.delete.call_args_list
@@ -139,7 +139,7 @@ class TestCleanup:
         ]
         service = self._service_with_files(files)
         with patch.object(gdrive_backup, "_get_service", return_value=service):
-            deleted = gdrive_backup.cleanup_old_backups(keep_days=30)
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=30, min_keep=0)
         assert deleted == 1  # only the sqlite backup
         deleted_id = service.files.return_value.delete.call_args.kwargs["fileId"]
         assert deleted_id == files[1]["id"]
@@ -154,7 +154,7 @@ class TestCleanup:
         ]
         service = self._service_with_files(files)
         with patch.object(gdrive_backup, "_get_service", return_value=service):
-            deleted = gdrive_backup.cleanup_old_backups(keep_days=30)
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=30, min_keep=0)
         assert deleted == 1
         assert service.files.return_value.delete.call_args.kwargs["fileId"] == files[0]["id"]
 
@@ -177,8 +177,37 @@ class TestCleanup:
             Exception("drive 500"), None,
         ]
         with patch.object(gdrive_backup, "_get_service", return_value=service):
-            deleted = gdrive_backup.cleanup_old_backups(keep_days=30)
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=30, min_keep=0)
         assert deleted == 1  # second one succeeded
+
+    def test_default_retention_is_seven_days(self):
+        """Without a .env override, Drive keeps 7 days of backups."""
+        from backend.config import Settings
+        assert Settings.model_fields["GDRIVE_KEEP_DAYS"].default == 7
+
+    def test_newest_backups_survive_when_expired(self, enabled_settings, caplog):
+        """If nightly dumps start failing, the short window must not age the
+        last good copies out of Drive: the newest 3 of a kind always stay."""
+        files = [_drive_file("trading_journal_x.dump", age_days=d) for d in (10, 11, 12, 13)]
+        service = self._service_with_files(files)
+        with patch.object(gdrive_backup, "_get_service", return_value=service):
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=5)
+        assert deleted == 1  # only the oldest
+        assert service.files.return_value.delete.call_args.kwargs["fileId"] == files[3]["id"]
+        assert "are backups failing" in caplog.text
+
+    def test_newest_kept_per_kind(self, enabled_settings):
+        """Fresh DB dumps don't use up the uploads zips' floor (and vice versa)."""
+        files = [
+            *(_drive_file("trading_journal_x.dump", age_days=d) for d in (1, 2, 3, 10)),
+            _drive_file("uploads_x.zip", age_days=10),
+            _drive_file("uploads_x.zip", age_days=11),
+        ]
+        service = self._service_with_files(files)
+        with patch.object(gdrive_backup, "_get_service", return_value=service):
+            deleted = gdrive_backup.cleanup_old_backups(keep_days=5)
+        assert deleted == 1  # the 10-day dump; both zips are their kind's newest
+        assert service.files.return_value.delete.call_args.kwargs["fileId"] == files[3]["id"]
 
 
 # ── Orchestrator ──────────────────────────────────────────────────────────────
