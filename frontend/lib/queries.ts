@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import api from "./api";
 import { useMentorStore } from "@/store/mentor";
 import { useAuthStore } from "@/store/auth";
-import { Trade, Account, Analytics, Confluence, DailyNote, Rule, RuleCheck, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
+import { Trade, Account, Analytics, Confluence, CheckItem, DailyNote, Rule, RuleCheck, AdminStats, PaginatedAdminUsers, AdminFeatureRequest, SubscriptionOut, TicketListItem, Ticket, AdminTicketListItem, AdminTicketDetail } from "./types";
 
 export interface PaginatedTrades {
   items: Trade[];
@@ -356,8 +356,9 @@ export function useDeleteConfluence() {
 export function useAddCheckItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ confluenceId, name, order_index }: { confluenceId: number; name: string; order_index?: number }) =>
-      api.post(`/confluences/${confluenceId}/checks`, { name, order_index: order_index ?? 0 }).then((r) => r.data),
+    // No order_index: the server appends after the last item.
+    mutationFn: ({ confluenceId, name }: { confluenceId: number; name: string }) =>
+      api.post<CheckItem>(`/confluences/${confluenceId}/checks`, { name }).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
   });
 }
@@ -367,6 +368,44 @@ export function useDeleteCheckItem() {
   return useMutation({
     mutationFn: (itemId: number) => api.delete(`/confluences/checks/${itemId}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+export function useUpdateCheckItem() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ itemId, name }: { itemId: number; name: string }) =>
+      api.patch<CheckItem>(`/confluences/checks/${itemId}`, { name }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
+  });
+}
+
+export function useReorderCheckItems() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ confluenceId, itemIds }: { confluenceId: number; itemIds: number[] }) =>
+      api.put<CheckItem[]>(`/confluences/${confluenceId}/checks/order`, { item_ids: itemIds }).then((r) => r.data),
+    // Optimistic: the arrows move the item at once; rolled back on error.
+    onMutate: async ({ confluenceId, itemIds }) => {
+      await qc.cancelQueries({ queryKey: KEYS.confluences() });
+      const prev = qc.getQueryData<Confluence[]>(KEYS.confluences());
+      qc.setQueryData<Confluence[]>(KEYS.confluences(), (old) =>
+        old?.map((c) => {
+          if (c.id !== confluenceId) return c;
+          const byId = new Map(c.check_items.map((i) => [i.id, i]));
+          const check_items = itemIds.flatMap((id, idx) => {
+            const item = byId.get(id);
+            return item ? [{ ...item, order_index: idx }] : [];
+          });
+          return { ...c, check_items };
+        }),
+      );
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(KEYS.confluences(), ctx.prev);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: KEYS.confluences() }),
   });
 }
 

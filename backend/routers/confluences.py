@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from ..database import get_db
 from ..models import Confluence, ConfluenceCheckItem, TradeSetupCheck, Trade, Account, User
 from ..schemas import ConfluenceCreate, ConfluenceUpdate, ConfluenceOut, CheckItemOut
@@ -60,7 +61,27 @@ def delete_confluence(confluence_id: int, db: Session = Depends(get_db), user: U
 
 class CheckItemIn(BaseModel):
     name: str = Field(max_length=200)
-    order_index: int = 0
+    # None = append after the last item (server computes max + 1).
+    order_index: Optional[int] = None
+
+
+class CheckItemUpdate(BaseModel):
+    name: Optional[str] = Field(None, max_length=200)
+    order_index: Optional[int] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be blank")
+        return v
+
+
+class CheckItemOrderIn(BaseModel):
+    item_ids: List[int] = Field(max_length=500)
 
 
 @router.post("/{confluence_id}/checks", response_model=CheckItemOut, status_code=201)
@@ -69,7 +90,15 @@ def add_check_item(confluence_id: int, data: CheckItemIn, db: Session = Depends(
     confluence = db.query(Confluence).filter(Confluence.id == confluence_id, Confluence.user_id == user.id).first()
     if not confluence:
         raise HTTPException(404, "Confluence not found")
-    item = ConfluenceCheckItem(confluence_id=confluence_id, name=data.name, order_index=data.order_index)
+    order_index = data.order_index
+    if order_index is None:
+        last = (
+            db.query(func.max(ConfluenceCheckItem.order_index))
+            .filter(ConfluenceCheckItem.confluence_id == confluence_id)
+            .scalar()
+        )
+        order_index = 0 if last is None else last + 1
+    item = ConfluenceCheckItem(confluence_id=confluence_id, name=data.name, order_index=order_index)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -77,7 +106,7 @@ def add_check_item(confluence_id: int, data: CheckItemIn, db: Session = Depends(
 
 
 @router.patch("/checks/{item_id}", response_model=CheckItemOut)
-def update_check_item(item_id: int, data: CheckItemIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def update_check_item(item_id: int, data: CheckItemUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     check_not_demo(user)
     item = (
         db.query(ConfluenceCheckItem)
@@ -87,11 +116,30 @@ def update_check_item(item_id: int, data: CheckItemIn, db: Session = Depends(get
     )
     if not item:
         raise HTTPException(404, "Check item not found")
-    item.name = data.name
-    item.order_index = data.order_index
+    # Partial: a rename must not reset the item's position (and an explicit
+    # null must not write NULL into a NOT NULL name).
+    for field, value in data.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(item, field, value)
     db.commit()
     db.refresh(item)
     return item
+
+
+@router.put("/{confluence_id}/checks/order", response_model=List[CheckItemOut])
+def reorder_check_items(confluence_id: int, data: CheckItemOrderIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    check_not_demo(user)
+    confluence = db.query(Confluence).filter(Confluence.id == confluence_id, Confluence.user_id == user.id).first()
+    if not confluence:
+        raise HTTPException(404, "Confluence not found")
+    items = {item.id: item for item in confluence.check_items}
+    # Equal length + equal set == every item exactly once (a duplicate would
+    # shrink the set below the list length).
+    if len(data.item_ids) != len(items) or set(data.item_ids) != set(items):
+        raise HTTPException(400, "item_ids must list every check item of this confluence exactly once")
+    for position, item_id in enumerate(data.item_ids):
+        items[item_id].order_index = position
+    db.commit()
+    return [items[item_id] for item_id in data.item_ids]
 
 
 @router.delete("/checks/{item_id}", status_code=204)

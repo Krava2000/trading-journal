@@ -1,8 +1,8 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TradeModal from "@/components/TradeModal";
-import { Account, Trade } from "@/lib/types";
+import { Account, Confluence, Trade } from "@/lib/types";
 
 // Mock useT to return Russian translations
 jest.mock("@/lib/useT", () => ({
@@ -32,8 +32,10 @@ jest.mock("@/lib/api", () => ({
 // useMemo/useEffect chain in TradeModal and triggers an infinite render loop.
 jest.mock("@/lib/queries", () => ({
   useConfluences: () => ({ data: [
-    { id: 1, name: "Fibo 61.8", description: null, color: "#F59E0B", created_at: "" },
-    { id: 2, name: "Key Level", description: null, color: "#3B82F6", created_at: "" },
+    { id: 1, name: "Fibo 61.8", description: null, color: "#F59E0B", created_at: "",
+      check_items: [{ id: 11, name: "Retest of 61.8", order_index: 0 }, { id: 12, name: "Volume above average", order_index: 1 }] },
+    { id: 2, name: "Key Level", description: null, color: "#3B82F6", created_at: "",
+      check_items: [{ id: 21, name: "Clean break", order_index: 0 }] },
   ] }),
   useMySubscription: () => ({ data: { plan: "pro", status: "active" } }),
   useRules: () => ({ data: undefined }),
@@ -100,6 +102,23 @@ describe("TradeModal", () => {
     fireEvent.click(screen.getByText("Выберите сетапы..."));
     expect(screen.getByText("Fibo 61.8")).toBeInTheDocument();
     expect(screen.getByText("Key Level")).toBeInTheDocument();
+  });
+
+  it("shows one setup-checklist column per selected setup", () => {
+    const setups = [
+      { id: 1, name: "Fibo 61.8", description: null, color: "#F59E0B", created_at: "", check_items: [] },
+      { id: 2, name: "Key Level", description: null, color: "#3B82F6", created_at: "", check_items: [] },
+    ] as Confluence[];
+    render(
+      <Wrapper>
+        <TradeModal trade={{ ...editTrade, confluences: setups }} accounts={mockAccounts} onClose={jest.fn()} onSaved={jest.fn()} />
+      </Wrapper>
+    );
+    const fibo = screen.getByRole("group", { name: "Fibo 61.8" });
+    const level = screen.getByRole("group", { name: "Key Level" });
+    expect(within(fibo).getAllByRole("button").map((b) => b.textContent))
+      .toEqual(["Retest of 61.8", "Volume above average"]);
+    expect(within(level).getAllByRole("button").map((b) => b.textContent)).toEqual(["Clean break"]);
   });
 
   it("calls onClose when cancel clicked", () => {

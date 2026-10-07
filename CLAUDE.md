@@ -156,7 +156,7 @@ taskkill //F //IM node.exe //T
 - `subscription.py` — User subscription query, auto-creates free plan if missing
 - `stripe_billing.py` — Stripe Checkout sessions, webhook handler, invoice sync, portal links
 - `journal.py` — Daily notes with mood (1-5), image upload, month filtering, latest date query
-- `confluences.py` — Trade confluence/setup CRUD (Order Block, FVG, BOS, etc.)
+- `confluences.py` — Trade confluence/setup CRUD (Order Block, FVG, BOS, etc.) + per-setup checklist items: partial PATCH (rename keeps position), `PUT /{id}/checks/order` bulk reorder (rewrites `order_index` 0..n-1), add without `order_index` appends
 - `rules.py` — Trading rules CRUD with drag-reorder, per-trade rule checks
 - `tags.py` — User-scoped tag CRUD
 - `mentor.py` — Mentor link generation (token + password), mentor-student connections, view student data

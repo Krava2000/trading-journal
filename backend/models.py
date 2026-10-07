@@ -314,7 +314,7 @@ class Confluence(Base):
     # the model gained ondelete="CASCADE" and there is no FK migration, so we must
     # NOT rely on a DB-level cascade. Mirrors the proven check_items pattern below.
     trade_links = relationship("TradeConfluence", back_populates="confluence", cascade="all, delete-orphan")
-    check_items = relationship("ConfluenceCheckItem", back_populates="confluence", cascade="all, delete-orphan", order_by="ConfluenceCheckItem.order_index")
+    check_items = relationship("ConfluenceCheckItem", back_populates="confluence", cascade="all, delete-orphan", order_by="[ConfluenceCheckItem.order_index, ConfluenceCheckItem.id]")
 
 
 class TradeConfluence(Base):

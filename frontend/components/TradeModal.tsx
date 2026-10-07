@@ -2,7 +2,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
-import { Trade, Account, TradeImage } from "@/lib/types";
+import { Trade, Account, TradeImage, CheckItem } from "@/lib/types";
 import { ChevronDown, Upload, Trash2, ZoomIn, ChevronLeft, ChevronRight, X, Plus, HelpCircle, Play, Share2 } from "lucide-react";
 import { useConfluences, useRules, useRuleChecks, useSetupChecks, useMySubscription, useCustomEmotions, useCreateEmotion, useDeleteEmotion } from "@/lib/queries";
 import { useReplayResolve } from "@/lib/simulator";
@@ -954,12 +954,44 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
               </div>
             )}
 
-            {/* ── Чеклист сетапов ──────────────────────────────────────────── */}
+            {/* ── Чеклист сетапов: своя колонка на каждый выбранный сетап ────── */}
             {(() => {
-              const setupItems = allConfluences
-                .filter((c) => selectedConfluences.includes(c.id) && c.check_items?.length > 0)
-                .flatMap((c) => c.check_items.map((item) => ({ ...item, confluenceName: c.name, confluenceColor: c.color })));
-              if (setupItems.length === 0) return null;
+              const setupGroups = allConfluences.filter(
+                (c) => selectedConfluences.includes(c.id) && c.check_items?.length > 0,
+              );
+              if (setupGroups.length === 0) return null;
+              // One setup keeps the 2-column item grid; 2+ setups get a column
+              // each (max 3 per row, the rest wrap).
+              const single = setupGroups.length === 1;
+              const columns = single ? "" : setupGroups.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3";
+              const renderItem = (item: CheckItem, color: string) => {
+                const val = setupChecks[item.id];
+                const cycle = () => {
+                  if (readOnly) return;
+                  setSetupChecks((p) => {
+                    if (val === undefined) return { ...p, [item.id]: true };
+                    if (val === true) return { ...p, [item.id]: false };
+                    const n = { ...p }; delete n[item.id]; return n;
+                  });
+                };
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={cycle}
+                    className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                      val === true ? "bg-green-900/30 border border-green-500/30 text-green-400" :
+                      val === false ? "bg-red-900/30 border border-red-500/30 text-red-400" :
+                      "bg-muted/40 border border-transparent text-muted-foreground hover:bg-muted/60"
+                    }`}
+                  >
+                    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
+                    <span className="flex-1 text-xs truncate">{item.name}</span>
+                    {val === true && <span className="text-[11px] flex-shrink-0">&#10003;</span>}
+                    {val === false && <span className="text-[11px] flex-shrink-0">&#10007;</span>}
+                  </button>
+                );
+              };
               return (
                 <div>
                   <div className="flex items-center gap-1.5 mb-2">
@@ -971,35 +1003,18 @@ export default function TradeModal({ trade, accounts, onClose, onSaved, readOnly
                       </Tooltip>
                     </TooltipProvider>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {setupItems.map((item) => {
-                      const val = setupChecks[item.id];
-                      const cycle = () => {
-                        if (readOnly) return;
-                        setSetupChecks((p) => {
-                          if (val === undefined) return { ...p, [item.id]: true };
-                          if (val === true) return { ...p, [item.id]: false };
-                          const n = { ...p }; delete n[item.id]; return n;
-                        });
-                      };
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={cycle}
-                          className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
-                            val === true ? "bg-green-900/30 border border-green-500/30 text-green-400" :
-                            val === false ? "bg-red-900/30 border border-red-500/30 text-red-400" :
-                            "bg-muted/40 border border-transparent text-muted-foreground hover:bg-muted/60"
-                          }`}
-                        >
-                          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: item.confluenceColor }} />
-                          <span className="flex-1 text-xs truncate">{item.name}</span>
-                          {val === true && <span className="text-[11px] flex-shrink-0">&#10003;</span>}
-                          {val === false && <span className="text-[11px] flex-shrink-0">&#10007;</span>}
-                        </button>
-                      );
-                    })}
+                  <div className={`grid grid-cols-1 gap-3 ${columns}`}>
+                    {setupGroups.map((c) => (
+                      <div key={c.id} role="group" aria-label={c.name} className="min-w-0">
+                        <div className="flex items-center gap-1.5 mb-1.5 text-xs font-medium text-foreground/80">
+                          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: c.color }} />
+                          <span className="truncate">{c.name}</span>
+                        </div>
+                        <div className={`grid grid-cols-1 gap-1.5 ${single ? "sm:grid-cols-2" : ""}`}>
+                          {c.check_items.map((item) => renderItem(item, c.color))}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               );

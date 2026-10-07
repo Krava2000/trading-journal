@@ -746,6 +746,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "confluences.checklist": "Чеклист",
     "confluences.addCheckItem": "Добавить пункт...",
     "confluences.checklistHint": "Условия входа для этого сетапа. Появятся в сделке при выборе сетапа.",
+    "confluences.moveUp": "Переместить выше",
+    "confluences.moveDown": "Переместить ниже",
+    "confluences.editItem": "Редактировать пункт",
+    "confluences.deleteItem": "Удалить пункт",
 
     "modal.setupChecklist": "Чеклист сетапов",
     "modal.setupCheckHint": "Условия входа по выбранным сетапам. Нажмите: 1 раз — да, 2 — нет, 3 — сброс.",
@@ -2652,6 +2656,10 @@ export const translations: Record<Lang, Record<string, string>> = {
     "confluences.checklist": "Checklist",
     "confluences.addCheckItem": "Add item...",
     "confluences.checklistHint": "Entry conditions for this setup. They'll appear in the trade when the setup is selected.",
+    "confluences.moveUp": "Move up",
+    "confluences.moveDown": "Move down",
+    "confluences.editItem": "Edit item",
+    "confluences.deleteItem": "Delete item",
 
     "modal.setupChecklist": "Setup Checklist",
     "modal.setupCheckHint": "Entry conditions for selected setups. Click: 1st — yes, 2nd — no, 3rd — reset.",

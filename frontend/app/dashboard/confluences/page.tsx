@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
-import { Plus, Pencil, Trash2, X, Check, BookOpen, ChevronDown, ChevronRight } from "lucide-react";
-import { useConfluences, useCreateConfluence, useUpdateConfluence, useDeleteConfluence, useAddCheckItem, useDeleteCheckItem } from "@/lib/queries";
+import { useRef, useState } from "react";
+import { Plus, Pencil, Trash2, X, Check, BookOpen, ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
+import { useConfluences, useCreateConfluence, useUpdateConfluence, useDeleteConfluence, useAddCheckItem, useUpdateCheckItem, useReorderCheckItems, useDeleteCheckItem } from "@/lib/queries";
 import { Confluence, CheckItem } from "@/lib/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -110,17 +110,52 @@ function ChecklistSection({ confluence, isMentorView }: { confluence: Confluence
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [newItem, setNewItem] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  // Id of the item whose edit is still open. Enter/Esc close it directly; the
+  // blur that may follow (or not, if the window has no focus) is then a no-op.
+  const openEdit = useRef<number | null>(null);
   const addItem = useAddCheckItem();
+  const updateItem = useUpdateCheckItem();
+  const reorderItems = useReorderCheckItems();
   const deleteItem = useDeleteCheckItem();
   const items = confluence.check_items ?? [];
 
   function doAdd() {
     if (!newItem.trim()) return;
     addItem.mutate(
-      { confluenceId: confluence.id, name: newItem.trim(), order_index: items.length },
+      { confluenceId: confluence.id, name: newItem.trim() },
       { onSuccess: () => setNewItem("") },
     );
   }
+
+  function startEdit(item: CheckItem) {
+    if (isMentorView) return;
+    openEdit.current = item.id;
+    setEditingId(item.id);
+    setDraft(item.name);
+  }
+
+  // Empty or unchanged = cancel; editing never deletes an item.
+  function finishEdit(item: CheckItem, save: boolean) {
+    if (openEdit.current !== item.id) return;
+    openEdit.current = null;
+    setEditingId(null);
+    const name = draft.trim();
+    if (save && name && name !== item.name) {
+      updateItem.mutate({ itemId: item.id, name });
+    }
+  }
+
+  function move(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= items.length) return;
+    const ids = items.map((i) => i.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    reorderItems.mutate({ confluenceId: confluence.id, itemIds: ids });
+  }
+
+  const ctrl = "p-0.5 rounded opacity-60 hover:opacity-100 disabled:opacity-20 disabled:pointer-events-none transition-opacity";
 
   return (
     <div className="mt-2 pt-2 border-t border-border/50">
@@ -135,18 +170,45 @@ function ChecklistSection({ confluence, isMentorView }: { confluence: Confluence
       </button>
       {expanded && (
         <div className="mt-1.5 space-y-1">
-          {items.map((item: CheckItem) => (
+          {items.map((item: CheckItem, idx: number) => (
             <div key={item.id} className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="w-1 h-1 rounded-full bg-muted-foreground/40 flex-shrink-0" />
-              <span className="flex-1 truncate">{item.name}</span>
-              {!isMentorView && (
-                <button
-                  type="button"
-                  onClick={() => deleteItem.mutate(item.id)}
-                  className="opacity-0 group-hover/card:opacity-60 hover:!opacity-100 hover:text-destructive transition-opacity"
-                >
-                  <X size={12} />
-                </button>
+              {editingId === item.id ? (
+                <input
+                  autoFocus
+                  value={draft}
+                  maxLength={200}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => finishEdit(item, true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); finishEdit(item, true); }
+                    else if (e.key === "Escape") { e.preventDefault(); finishEdit(item, false); }
+                  }}
+                  className="flex-1 min-w-0 text-xs text-foreground bg-transparent border-b border-primary py-0.5 px-0 focus:outline-none"
+                />
+              ) : (
+                <span className="flex-1 truncate" onDoubleClick={() => startEdit(item)}>{item.name}</span>
+              )}
+              {!isMentorView && editingId !== item.id && (
+                // Hover-revealed on desktop; always visible on touch (no hover below sm).
+                <div className="flex items-center gap-0.5 flex-shrink-0 sm:opacity-0 sm:group-hover/card:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                  <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0}
+                    aria-label={t("confluences.moveUp")} title={t("confluences.moveUp")} className={`${ctrl} hover:text-foreground`}>
+                    <ChevronUp size={12} />
+                  </button>
+                  <button type="button" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}
+                    aria-label={t("confluences.moveDown")} title={t("confluences.moveDown")} className={`${ctrl} hover:text-foreground`}>
+                    <ChevronDown size={12} />
+                  </button>
+                  <button type="button" onClick={() => startEdit(item)}
+                    aria-label={t("confluences.editItem")} title={t("confluences.editItem")} className={`${ctrl} hover:text-foreground`}>
+                    <Pencil size={11} />
+                  </button>
+                  <button type="button" onClick={() => deleteItem.mutate(item.id)}
+                    aria-label={t("confluences.deleteItem")} title={t("confluences.deleteItem")} className={`${ctrl} hover:text-destructive`}>
+                    <X size={12} />
+                  </button>
+                </div>
               )}
             </div>
           ))}
@@ -156,6 +218,7 @@ function ChecklistSection({ confluence, isMentorView }: { confluence: Confluence
                 value={newItem}
                 onChange={(e) => setNewItem(e.target.value)}
                 placeholder={t("confluences.addCheckItem")}
+                maxLength={200}
                 className="flex-1 text-xs bg-transparent border-b border-border/50 py-0.5 px-0 focus:outline-none focus:border-primary placeholder:text-muted-foreground/50"
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doAdd(); } }}
               />

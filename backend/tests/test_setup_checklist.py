@@ -232,3 +232,105 @@ def test_setup_check_wrong_trade(client, auth_headers, confluence):
     """Saving checks for a non-existent trade returns 404."""
     resp = client.put("/api/confluences/setup-checks/99999", json=[], headers=auth_headers)
     assert resp.status_code == 404
+
+
+# ── Edit / reorder ───────────────────────────────────────────────────────────
+
+@pytest.fixture
+def other_client(client):
+    """A second user on its own client, so cookies don't cross-contaminate."""
+    resp = client.post("/api/auth/register", json={
+        "email": "intruder@test.com",
+        "username": "intruder",
+        "password": "secret123",
+    })
+    assert resp.status_code == 201
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    c2 = TestClient(app)
+    c2.post("/api/auth/login", json={"username": "intruder", "password": "secret123"})
+    return c2
+
+
+def _add(client, auth_headers, confluence_id, name, **extra):
+    resp = client.post(f"/api/confluences/{confluence_id}/checks",
+                       json={"name": name, **extra}, headers=auth_headers)
+    assert resp.status_code == 201
+    return resp.json()
+
+
+def _items(client, auth_headers, confluence_id):
+    confs = client.get("/api/confluences/", headers=auth_headers).json()
+    return next(c for c in confs if c["id"] == confluence_id)["check_items"]
+
+
+def test_rename_check_item_keeps_position(client, auth_headers, confluence):
+    """PATCH with only `name` must not reset order_index to 0."""
+    _add(client, auth_headers, confluence["id"], "A", order_index=0)
+    _add(client, auth_headers, confluence["id"], "B", order_index=1)
+    c = _add(client, auth_headers, confluence["id"], "C", order_index=2)
+
+    resp = client.patch(f"/api/confluences/checks/{c['id']}",
+                        json={"name": "  C renamed  "}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "C renamed"
+    assert resp.json()["order_index"] == 2
+    assert [i["name"] for i in _items(client, auth_headers, confluence["id"])] == ["A", "B", "C renamed"]
+
+
+def test_rename_check_item_rejects_blank_name(client, auth_headers, confluence):
+    item = _add(client, auth_headers, confluence["id"], "Keep me")
+    resp = client.patch(f"/api/confluences/checks/{item['id']}",
+                        json={"name": "   "}, headers=auth_headers)
+    assert resp.status_code == 422
+    assert [i["name"] for i in _items(client, auth_headers, confluence["id"])] == ["Keep me"]
+
+
+def test_add_without_order_index_appends_to_end(client, auth_headers, confluence):
+    a = _add(client, auth_headers, confluence["id"], "A")
+    _add(client, auth_headers, confluence["id"], "B")
+    _add(client, auth_headers, confluence["id"], "C")
+    client.delete(f"/api/confluences/checks/{a['id']}", headers=auth_headers)
+
+    d = _add(client, auth_headers, confluence["id"], "D")
+    assert d["order_index"] == 3
+    assert [i["name"] for i in _items(client, auth_headers, confluence["id"])] == ["B", "C", "D"]
+
+
+def test_reorder_check_items(client, auth_headers, confluence):
+    a = _add(client, auth_headers, confluence["id"], "A")
+    b = _add(client, auth_headers, confluence["id"], "B")
+    c = _add(client, auth_headers, confluence["id"], "C")
+
+    resp = client.put(f"/api/confluences/{confluence['id']}/checks/order",
+                      json={"item_ids": [c["id"], a["id"], b["id"]]}, headers=auth_headers)
+    assert resp.status_code == 200
+    assert [(i["name"], i["order_index"]) for i in resp.json()] == [("C", 0), ("A", 1), ("B", 2)]
+    assert [i["name"] for i in _items(client, auth_headers, confluence["id"])] == ["C", "A", "B"]
+
+
+@pytest.mark.parametrize("shape", ["missing", "extra", "duplicate", "foreign"])
+def test_reorder_rejects_bad_id_set(client, auth_headers, confluence, shape):
+    a = _add(client, auth_headers, confluence["id"], "A")
+    b = _add(client, auth_headers, confluence["id"], "B")
+    other = client.post("/api/confluences/", json={"name": "Other", "color": "#10B981"},
+                        headers=auth_headers).json()
+    foreign = _add(client, auth_headers, other["id"], "X")
+    ids = {
+        "missing": [a["id"]],
+        "extra": [a["id"], b["id"], 999999],
+        "duplicate": [a["id"], a["id"]],
+        "foreign": [a["id"], foreign["id"]],
+    }[shape]
+
+    resp = client.put(f"/api/confluences/{confluence['id']}/checks/order",
+                      json={"item_ids": ids}, headers=auth_headers)
+    assert resp.status_code == 400
+    assert [i["name"] for i in _items(client, auth_headers, confluence["id"])] == ["A", "B"]
+
+
+def test_reorder_other_users_confluence_404(client, auth_headers, confluence, other_client):
+    a = _add(client, auth_headers, confluence["id"], "A")
+    resp = other_client.put(f"/api/confluences/{confluence['id']}/checks/order",
+                            json={"item_ids": [a["id"]]})
+    assert resp.status_code == 404
