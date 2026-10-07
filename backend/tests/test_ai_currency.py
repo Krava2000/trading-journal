@@ -71,7 +71,9 @@ def _capture():
     def factory(*args, **kwargs):
         def create(**kw):
             captured.update(kw)
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text="Insight.")])
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="Insight.")], stop_reason="end_turn",
+            )
         return SimpleNamespace(messages=SimpleNamespace(create=create))
 
     return captured, factory

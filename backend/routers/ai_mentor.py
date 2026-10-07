@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-from ..config import settings
+from ..ai_client import ask_claude
 from ..database import get_db
 from ..models import User, AIMentorMessage
 from ..plan_utils import get_user_plan, is_pro
@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ai-mentor", tags=["ai-mentor"])
 
 MAX_PER_WEEK = 5  # 5 questions/week
+MENTOR_EFFORT = "low"  # chat-style short answer; see ai_client.ask_claude
 
 
 def _week_start() -> datetime:
@@ -142,8 +143,6 @@ def ask_mentor(
 
 
 def _call_haiku_mentor(context: str, question: str, lang: str, currency: str = "USD", *, has_missed: bool = False) -> str:
-    import anthropic
-
     cur_sym = currency_symbol(currency)
 
     lang_instruction = (
@@ -176,19 +175,4 @@ Rules:
 TRADER'S QUESTION:
 {question}"""
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        # Headroom so answers never truncate mid-sentence. The prompt still asks
-        # for a concise 100-150 words, so normal replies stay short; this cap is
-        # a safety net. 700 was too low for Russian (Cyrillic is ~2-3x more
-        # tokens/word), which cut answers off. Matches the diary endpoint.
-        max_tokens=1500,
-        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
-        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
-        extra_body={"temperature": 0.4},
-        system=system,
-        messages=[{"role": "user", "content": user_msg}],
-    )
-
-    return response.content[0].text.strip()
+    return ask_claude(system, user_msg, effort=MENTOR_EFFORT)

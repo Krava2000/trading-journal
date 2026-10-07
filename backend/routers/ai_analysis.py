@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
+from ..ai_client import ask_claude
 from ..config import settings
 from ..database import get_db
 from ..models import User, AIAnalysis
@@ -21,6 +22,11 @@ router = APIRouter(prefix="/ai-analysis", tags=["ai-analysis"])
 MAX_PER_WEEK_STATS_PRO = 5    # Pro limit for trade analysis
 MAX_PER_WEEK_DIARY_PRO = 5    # Pro limit for diary analysis
 MAX_PER_WEEK_FREE = 1         # Free limit (stats analysis only — diary/mentor stay Pro-only)
+
+# How hard Claude thinks before answering (see ai_client.ask_claude). Stats on
+# "medium" took ~2x longer than "low" for no better insights in a 2026-10-07 check.
+STATS_EFFORT = "low"
+DIARY_EFFORT = "medium"
 
 # Sample-size guardrail for missed-trade AI insights — mirror the Missed analytics
 # tab default (DEFAULT_MIN_TRADES = 5). A 100% would-win on 1 sample is hallucination
@@ -517,8 +523,6 @@ def _collect_stats(
 
 def _call_haiku(stats: dict, lang: str, currency: str = "USD") -> list[str]:
     """Call Claude Haiku and return a list of insight strings."""
-    import anthropic
-
     cur_sym = currency_symbol(currency)
 
     lang_instruction = (
@@ -551,18 +555,7 @@ commission/swap totals, and optionally by_setup (per-setup/confluence performanc
 
     user_msg = f"Here are the trader's aggregated statistics (currency: {currency}):\n\n{json.dumps(stats, ensure_ascii=False, indent=2)}"
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=1000,
-        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
-        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
-        extra_body={"temperature": 0.4},
-        system=system,
-        messages=[{"role": "user", "content": user_msg}],
-    )
-
-    text = response.content[0].text.strip()
+    text = ask_claude(system, user_msg, effort=STATS_EFFORT)
     insights = [line.strip() for line in text.split("\n") if line.strip()]
     return insights[:5]
 
@@ -777,8 +770,6 @@ def _collect_diary_data(user: User, db: Session, *, account_ids: list[int] | Non
 
 def _call_haiku_diary(data: dict, lang: str) -> list[str]:
     """Call Claude Haiku for diary/notes analysis."""
-    import anthropic
-
     lang_instruction = (
         "Отвечай ТОЛЬКО на русском языке. Обращайся к трейдеру на «вы»." if lang == "ru"
         else "Respond ONLY in English."
@@ -803,18 +794,7 @@ Rules:
 
     user_msg = f"Trade notes and diary entries:\n\n{json.dumps(data, ensure_ascii=False, indent=2)}"
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-    response = client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=1500,
-        # anthropic>=1.0 dropped the `temperature` kwarg from create(); Haiku 4.5
-        # still honours it, so it rides in extra_body (merged verbatim into the JSON).
-        extra_body={"temperature": 0.4},
-        system=system,
-        messages=[{"role": "user", "content": user_msg}],
-    )
-
-    text = response.content[0].text.strip()
+    text = ask_claude(system, user_msg, effort=DIARY_EFFORT)
     # Split into lines, keep non-empty
     lines = [line.strip() for line in text.split("\n") if line.strip()]
     return lines
