@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import and_, exists, or_
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -12,6 +13,7 @@ from ..email_service import send_email
 from ..models import SupportTicket, TicketMessage, User
 from ..schemas import TicketCreate, TicketMessageCreate, TicketOut, TicketListItem
 from ..auth import get_current_user, check_not_demo
+from ..ws_manager import notify_user_sync
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +123,40 @@ def _is_unread(ticket: SupportTicket) -> bool:
     return last_admin.created_at > ticket.user_read_at
 
 
+def is_admin_unread(ticket: SupportTicket) -> bool:
+    """Admin-side twin of _is_unread: a user message newer than the last time
+    an admin opened or answered the ticket. Keep in sync with admin_unread_clause."""
+    if ticket.status in ("resolved", "closed"):
+        return False
+    last_user = next((m for m in reversed(ticket.messages) if m.sender == "user"), None)
+    if not last_user:
+        return False
+    if not ticket.admin_read_at:
+        return True
+    return last_user.created_at > ticket.admin_read_at
+
+
+def admin_unread_clause():
+    """SQL twin of is_admin_unread, for counting without loading every thread."""
+    return and_(
+        SupportTicket.status.notin_(("resolved", "closed")),
+        exists().where(
+            TicketMessage.ticket_id == SupportTicket.id,
+            TicketMessage.sender == "user",
+            or_(
+                SupportTicket.admin_read_at.is_(None),
+                TicketMessage.created_at > SupportTicket.admin_read_at,
+            ),
+        ),
+    )
+
+
+def notify_admins_tickets_changed(db: Session) -> None:
+    """Push a live refresh of the unread-ticket badge to every admin."""
+    for (admin_id,) in db.query(User.id).filter(User.is_admin.is_(True)).all():
+        notify_user_sync(admin_id, {"type": "update", "resource": "tickets"})
+
+
 @router.get("/", response_model=List[TicketListItem])
 def list_my_tickets(category: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     query = db.query(SupportTicket).filter(SupportTicket.user_id == user.id)
@@ -188,6 +224,7 @@ def create_ticket(data: TicketCreate, db: Session = Depends(get_db), user: User 
         notify_admin_new_ticket(user, ticket, data.message)
     except Exception as e:
         logger.warning("notify_admin_new_ticket failed: %s", e)
+    notify_admins_tickets_changed(db)
 
     return ticket
 
@@ -229,6 +266,7 @@ def add_message(ticket_id: int, data: TicketMessageCreate, db: Session = Depends
         ticket.status = "open"
     db.commit()
     db.refresh(ticket)
+    notify_admins_tickets_changed(db)
     return ticket
 
 
@@ -243,3 +281,4 @@ def delete_ticket(ticket_id: int, db: Session = Depends(get_db), user: User = De
         raise HTTPException(status_code=404, detail="Ticket not found")
     db.delete(ticket)
     db.commit()
+    notify_admins_tickets_changed(db)

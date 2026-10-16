@@ -19,7 +19,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/lib/useT";
 import { useLangStore } from "@/store/lang";
-import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis } from "@/lib/queries";
+import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis, useAdminUnreadTicketCount } from "@/lib/queries";
 import Logo from "@/components/Logo";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import BottomNav from "@/components/BottomNav";
@@ -122,6 +122,9 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { viewingStudentId, viewingStudentName, clearViewing, isAdminView } = useMentorStore();
+  const showAdminLink = !viewingStudentId && !!user?.is_admin;
+  const { data: adminUnread } = useAdminUnreadTicketCount(showAdminLink);
+  const adminUnreadTotal = showAdminLink ? adminUnread?.total ?? 0 : 0;
   const qc = useQueryClient();
 
   // Close mobile sidebar on route change
@@ -385,11 +388,18 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
 
           <Separator className="bg-sidebar-border" />
           <div className={`${collapsed ? "p-1.5" : "p-3"} space-y-1`}>
-            {!viewingStudentId && user?.is_admin && (
+            {showAdminLink && (
               <Link href="/admin" className="group">
-                <Button variant="ghost" title={collapsed ? "Admin Panel" : undefined} className={`w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-red-400/60 hover:text-red-400`}>
+                <Button variant="ghost" title={collapsed ? "Admin Panel" : undefined} className={`relative w-full ${collapsed ? "justify-center px-0" : "justify-start gap-3"} text-red-400/60 hover:text-red-400`}>
                   <Shield size={16} className={NAV_POP} />
-                  {!collapsed && "Admin Panel"}
+                  {!collapsed && <span className="flex-1 text-left">Admin Panel</span>}
+                  {adminUnreadTotal > 0 && (collapsed ? (
+                    <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-red-500" aria-label={`${adminUnreadTotal} unread tickets`} />
+                  ) : (
+                    <span className="min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 shrink-0" aria-label={`${adminUnreadTotal} unread tickets`}>
+                      {adminUnreadTotal}
+                    </span>
+                  ))}
                 </Button>
               </Link>
             )}
@@ -472,7 +482,7 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
             {children}
           </ErrorBoundary>
         </main>
-        <BottomNav onMore={() => setMobileOpen(true)} moreBadge={unreadSupport > 0 || unreadFeature > 0} />
+        <BottomNav onMore={() => setMobileOpen(true)} moreBadge={unreadSupport > 0 || unreadFeature > 0 || adminUnreadTotal > 0} />
       </div>
 
       {/* Email verification blocking modal */}

@@ -43,6 +43,11 @@ export function useRealtimeSync() {
               queryClient.invalidateQueries({ queryKey: ["partner"] });
               queryClient.invalidateQueries({ queryKey: ["admin", "payouts"] });
             }
+            // Юзер создал тикет / написал в тикет — админам обновляем бейдж
+            // непрочитанных, списки и открытую переписку.
+            if (resource === "tickets") {
+              queryClient.invalidateQueries({ queryKey: ["admin", "tickets"] });
+            }
             // Сменилось `is_partner` (админ выдал партнёрку) — фронт перечитает
             // /auth/me и покажет/скроет вкладку "Кабинет партнёра".
             if (resource === "auth") {

@@ -22,6 +22,7 @@ from ..schemas import (
 )
 from ..auth import require_admin, DEMO_USERNAMES
 from ..ws_manager import notify_user_sync
+from .tickets import admin_unread_clause, is_admin_unread
 from ..text_budget import text_bytes_by_user
 
 logger = logging.getLogger(__name__)
@@ -638,8 +639,26 @@ def list_tickets(
             "updated_at": t.updated_at.isoformat() if t.updated_at else None,
             "message_count": len(msgs),
             "last_message": msgs[-1].body[:100] if msgs else None,
+            "unread": is_admin_unread(t),
         })
     return result
+
+
+@router.get("/tickets/unread-count")
+def tickets_unread_count(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Tickets with a user message no admin has seen yet, per category.
+    Declared before /tickets/{ticket_id} so the path isn't parsed as an id."""
+    rows = (
+        db.query(SupportTicket.category, func.count(SupportTicket.id))
+        .filter(admin_unread_clause())
+        .group_by(SupportTicket.category)
+        .all()
+    )
+    counts = {"support": 0, "feature": 0}
+    for category, n in rows:
+        key = category or "support"
+        counts[key] = counts.get(key, 0) + n
+    return {**counts, "total": sum(counts.values())}
 
 
 @router.get("/tickets/{ticket_id}")
@@ -647,6 +666,8 @@ def get_ticket_detail(ticket_id: int, admin: User = Depends(require_admin), db: 
     ticket = db.query(SupportTicket).filter(SupportTicket.id == ticket_id).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket.admin_read_at = datetime.now(timezone.utc)
+    db.commit()
     return {
         "id": ticket.id,
         "user_id": ticket.user_id,
@@ -680,6 +701,7 @@ def admin_reply(ticket_id: int, data: TicketMessageCreate, admin: User = Depends
         body=data.body,
     )
     db.add(msg)
+    ticket.admin_read_at = datetime.now(timezone.utc)
     if ticket.status == "open":
         ticket.status = "in_progress"
     db.commit()

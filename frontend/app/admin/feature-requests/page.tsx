@@ -130,7 +130,8 @@ export default function AdminFeatureRequestsPage() {
               <CardContent className="p-4 flex items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium text-sm truncate">{ticket.subject}</span>
+                    {ticket.unread && <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" aria-label="unread" />}
+                    <span className={`text-sm truncate ${ticket.unread ? "font-bold" : "font-medium"}`}>{ticket.subject}</span>
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${STATUS_COLORS[ticket.status] || STATUS_COLORS.open}`}>
                       {ticket.status.replace("_", " ").toUpperCase()}
                     </span>

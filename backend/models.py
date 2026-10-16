@@ -555,6 +555,9 @@ class SupportTicket(Base):
     category = Column(String, default="support", server_default="support")  # support | feature
     status = Column(String, default="open")  # open | in_progress | resolved | closed
     user_read_at = Column(DateTime(timezone=True), nullable=True)
+    # Shared by all admins: the last time any admin opened/answered the ticket.
+    # A user message after it makes the ticket unread in the admin panel.
+    admin_read_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

@@ -1013,10 +1013,36 @@ export function useAdminTickets(status = "", category = "") {
   });
 }
 
+export interface AdminUnreadTickets {
+  support: number;
+  feature: number;
+  total: number;
+}
+
+// Tickets with a user message no admin has opened yet. Live via the "tickets"
+// WebSocket push (useRealtimeSync); the interval covers a dropped socket.
+export function useAdminUnreadTicketCount(enabled = true) {
+  return useQuery({
+    queryKey: ["admin", "tickets", "unread-count"],
+    queryFn: () => api.get<AdminUnreadTickets>("/admin/tickets/unread-count").then((r) => r.data),
+    enabled,
+    staleTime: 1000 * 30,
+    refetchInterval: 1000 * 60,
+  });
+}
+
 export function useAdminTicketDetail(id: number) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["admin", "tickets", id],
-    queryFn: () => api.get<AdminTicketDetail>(`/admin/tickets/${id}`).then((r) => r.data),
+    queryFn: () => api.get<AdminTicketDetail>(`/admin/tickets/${id}`).then((r) => {
+      // Opening marks the ticket read on the backend: refresh the lists and the
+      // unread badge, but not this detail query itself (that would refetch forever).
+      qc.invalidateQueries({
+        predicate: (q) => q.queryKey[0] === "admin" && q.queryKey[1] === "tickets" && q.queryKey[2] !== id,
+      });
+      return r.data;
+    }),
     enabled: id > 0,
     staleTime: 1000 * 15,
   });
