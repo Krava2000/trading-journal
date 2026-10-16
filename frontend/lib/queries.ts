@@ -957,9 +957,11 @@ export function useTicket(id: number) {
   return useQuery({
     queryKey: ["tickets", id],
     queryFn: () => api.get<Ticket>(`/tickets/${id}`).then((r) => {
-      // Opening ticket marks it as read on backend, refresh unread count
-      qc.invalidateQueries({ queryKey: ["tickets", "unread-count"] });
-      qc.invalidateQueries({ queryKey: ["tickets"] });
+      // Opening ticket marks it as read on backend: refresh the lists and the
+      // unread count, but NOT this query. Invalidating itself mid-fetch cancels
+      // the in-flight request and refetches forever, so a just-sent message
+      // never shows up.
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "tickets" && q.queryKey[1] !== id });
       return r.data;
     }),
     enabled: id > 0,
