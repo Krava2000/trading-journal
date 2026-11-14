@@ -23,6 +23,7 @@ import { useMySubscription, useAccounts, useUnreadTicketCount, useAIAnalysis, us
 import Logo from "@/components/Logo";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import BottomNav from "@/components/BottomNav";
+import ShutdownNotice from "@/components/ShutdownNotice";
 
 // Per-icon hover animation for the sidebar nav. Plays on row hover (each row is a
 // Tailwind `group`), `motion-safe` so it respects prefers-reduced-motion. One-shot.
@@ -450,6 +451,10 @@ export default function DashboardLayoutClient({ children }: { children: React.Re
           >
             {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
           </button>
+          {/* Service shutdown (2026-11-30): daily popup + banner with the data
+              export. Not for the shared demo — it has no data of its own and
+              already opens with its welcome modal. */}
+          {user && !isDemo && <ShutdownNotice />}
           {viewingStudentId && (
             <div className="bg-primary/10 border-b border-primary/20 px-6 py-2.5 flex items-center justify-between">
               <p className="text-sm">

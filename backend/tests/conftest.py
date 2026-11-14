@@ -65,6 +65,15 @@ def _verification_optional(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _purchases_open(monkeypatch):
+    """Prod has purchases closed (service shutdown, PURCHASES_ENABLED=False).
+    The billing suites still exercise checkout/crypto submit, so the switch is
+    on here; test_service_shutdown.py flips it off to cover the block itself."""
+    from backend.config import settings
+    monkeypatch.setattr(settings, "PURCHASES_ENABLED", True)
+
+
+@pytest.fixture(autouse=True)
 def _no_sentry(monkeypatch):
     """Belt-and-suspenders: pytest already sets PYTEST_CURRENT_TEST which
     init_sentry() honors, but we also blank the DSN and force env=test in
@@ -129,8 +138,10 @@ def reset_rate_limiters():
         feature_request_limiter,
         demo_login_limiter,
         resend_verification_limiter,
+        data_export_limiter,
     )
     for lim in (
+        data_export_limiter,
         login_limiter,
         register_limiter,
         login_account_limiter,

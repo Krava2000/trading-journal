@@ -186,6 +186,11 @@ feature_request_limiter = RateLimiter(max_attempts=5, window_seconds=86400)
 # (auth router) bounds mail to one address; this bounds one client's probing.
 resend_verification_limiter = RateLimiter(max_attempts=10, window_seconds=900)
 
+# GET /export/all builds a ZIP of the user's whole dataset (every trade, note
+# and screenshot) — heavy disk + DB work per call. A user downloads it a couple
+# of times; 10/hour still covers a few retries after a failed download.
+data_export_limiter = RateLimiter(max_attempts=10, window_seconds=3600)
+
 # POST /auth/demo mints a full session for anyone. Per-IP so one visitor
 # can't hammer the seed/counter path; generous for a classroom behind one NAT.
 demo_login_limiter = RateLimiter(max_attempts=20, window_seconds=300)

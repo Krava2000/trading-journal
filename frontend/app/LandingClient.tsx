@@ -1,7 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Target, ChevronRight, ChevronUp, Check, Menu, X, Sun, Moon, Crown, Play } from "lucide-react";
+import { Target, ChevronRight, ChevronUp, Check, Menu, X, Sun, Moon, Crown, Play, AlertTriangle } from "lucide-react";
+import { PURCHASES_DISABLED } from "@/lib/shutdown";
 import type { ComponentType } from "react";
 import { AnimatePresence, LazyMotion, m, MotionConfig, domAnimation } from "motion/react";
 import ReadingProgress from "@/components/ReadingProgress";
@@ -976,6 +977,20 @@ export default function LandingPage() {
 
       {/* ── Pricing ────────────────────────────────────────────────────────── */}
       <section id="pricing" className="py-20 px-6">
+        {PURCHASES_DISABLED ? (
+          // Service shutdown: no plans on sale — the pricing block becomes the notice.
+          <Reveal className="max-w-2xl mx-auto text-center">
+            <div className={`rounded-2xl p-6 sm:p-10 border ${dark ? "bg-amber-500/[0.04] border-amber-500/20" : "bg-amber-50 border-amber-200"}`}>
+              <AlertTriangle size={32} className="mx-auto mb-4 text-amber-500" />
+              <h2 className="text-2xl md:text-3xl font-bold mb-4">{t("shutdown.title")}</h2>
+              <p className={`${mutedText} mb-3`}>{t("shutdown.landingBody")}</p>
+              <p className={`${mutedText} mb-8`}>{t("shutdown.purchasesClosedBody")}</p>
+              <Link href="/login" className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-sm font-semibold text-white transition-colors">
+                {t("shutdown.landingCta")}
+              </Link>
+            </div>
+          </Reveal>
+        ) : (
         <div className="max-w-5xl mx-auto">
           <Reveal className="text-center mb-16">
             <h2 className="text-3xl md:text-4xl font-bold mb-4">{t("landing.pricingTitle")}</h2>
@@ -1067,6 +1082,7 @@ export default function LandingPage() {
           </div>
           <p className={`text-xs ${dimText} text-center mt-6`}>{t("landing.paymentNote")}</p>
         </div>
+        )}
       </section>
 
       {/* ── FAQ ─────────────────────────────────────────────────────────────── */}

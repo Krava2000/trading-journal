@@ -26,6 +26,7 @@ from ..auth import get_current_user, require_admin, check_not_demo
 from ..models import User, CryptoPayment, Subscription
 from ..config import settings
 from ..email_service import send_email
+from ..service_shutdown import ensure_purchases_enabled
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/crypto", tags=["crypto"])
@@ -74,6 +75,9 @@ def _duration_label(days: int) -> str:
 @router.get("/info")
 def crypto_info(period: str = DEFAULT_CRYPTO_PERIOD, user: User = Depends(get_current_user)):
     """Return wallet address and amount for USDT payment for the requested period."""
+    # No wallet address once purchases are closed: a user must not be shown
+    # where to send money for a payment the server will then refuse.
+    ensure_purchases_enabled()
     if not settings.CRYPTO_WALLET_ADDRESS:
         raise HTTPException(status_code=503, detail="Crypto payments not configured")
     plan = _resolve_plan(period)
@@ -106,6 +110,7 @@ def submit_payment(
     db: Session = Depends(get_db),
 ):
     """User submits a TX hash after sending USDT."""
+    ensure_purchases_enabled()  # service is shutting down — no new payments
     check_not_demo(user)
 
     tx_hash = _validate_tx_hash(body.tx_hash)

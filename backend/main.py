@@ -267,6 +267,8 @@ from .routers import simulator
 api_router.include_router(simulator.router)
 from .routers import economic_calendar
 api_router.include_router(economic_calendar.router)
+from .routers import export as export_router
+api_router.include_router(export_router.router)
 app.include_router(api_router)
 
 # WebSocket and internal routes stay at root (no /api prefix)

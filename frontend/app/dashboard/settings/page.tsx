@@ -3,7 +3,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Trash2, Sun, Moon, Check, CreditCard } from "lucide-react";
+import { Trash2, Sun, Moon, Check, CreditCard, Download } from "lucide-react";
+import { useDataExport } from "@/lib/useDataExport";
 import { useMySubscription } from "@/lib/queries";
 import { useAuthStore } from "@/store/auth";
 import { useThemeStore } from "@/store/theme";
@@ -41,6 +42,7 @@ export default function SettingsPage() {
   const plan = sub?.plan || "free";
   const isPro = plan === "pro" || plan === "gold" || plan === "max";
   const [deleting, setDeleting] = useState(false);
+  const dataExport = useDataExport();
 
   const handleCurrencyChange = async (currency: string) => {
     await api.patch("/auth/me", { base_currency: currency });
@@ -67,6 +69,23 @@ export default function SettingsPage() {
   return (
     <div className="p-3 sm:p-6 max-w-2xl mx-auto space-y-4 sm:space-y-6">
       <h1 className="text-2xl font-bold">{t("nav.settings")}</h1>
+
+      {/* ── Data export (service shutdown 2026-11-30) ─────────────────────── */}
+      <Card className="border-amber-500/30">
+        <CardContent className="p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("shutdown.settingsTitle")}</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="font-medium text-sm">{t("shutdown.bannerText")}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{t("shutdown.exportHint")}</p>
+            </div>
+            <Button onClick={dataExport.download} disabled={dataExport.loading} className="gap-2 shrink-0">
+              <Download size={14} />
+              {dataExport.loading ? t("shutdown.exportLoading") : t("shutdown.exportButton")}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* ── Appearance ───────────────────────────────────────────────────── */}
       <Card>

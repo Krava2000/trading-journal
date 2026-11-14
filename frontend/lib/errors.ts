@@ -38,6 +38,9 @@ export function resolveError(err: unknown, fallbackKey?: string): Resolved {
     if (status === 403 && detail === "Demo account is read-only") {
       return { code: "demo_readonly", message: localize("demo_readonly", ""), severity: "warning" };
     }
+    if (status === 403 && detail === "purchases_disabled") {
+      return { code: "purchases_disabled", message: localize("purchases_disabled", ""), severity: "warning" };
+    }
     if (err.response === undefined && err.request) {
       return { code: "network", message: localize("network", ""), severity: "error" };
     }

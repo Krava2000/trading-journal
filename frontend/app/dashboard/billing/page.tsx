@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CreditCard, Download, ExternalLink, Crown, Check, Copy, CheckCircle, X } from "lucide-react";
+import { CreditCard, Download, ExternalLink, Crown, Check, Copy, CheckCircle, X, AlertTriangle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,8 @@ import { useMySubscription } from "@/lib/queries";
 import { useInvoices, useCreateCheckout, useCreatePortal, useSubmitCryptoPayment } from "@/lib/queries";
 import api from "@/lib/api";
 import { getErrorMessage } from "@/lib/errors";
+import { PURCHASES_DISABLED } from "@/lib/shutdown";
+import { useDataExport } from "@/lib/useDataExport";
 
 export default function BillingPage() {
   const t = useT();
@@ -30,6 +32,7 @@ export default function BillingPage() {
   const [cryptoInfo, setCryptoInfo] = useState<{ wallet_address: string; amount: number } | null>(null);
   const [myPayments, setMyPayments] = useState<{ id: number; tx_hash: string; status: string; admin_note?: string; amount?: number; currency?: string; duration_label?: string }[]>([]);
   const submitCrypto = useSubmitCryptoPayment();
+  const dataExport = useDataExport();
 
   // Fetch crypto info only when user clicks upgrade — returns true if crypto available.
   // The amount is period-specific, so pass the currently selected billing period.
@@ -116,6 +119,26 @@ export default function BillingPage() {
         </CardContent>
       </Card>
 
+      {/* Service shutdown: no new purchases — the plan cards (and with them
+          every checkout / crypto entry point) are replaced by the notice. */}
+      {PURCHASES_DISABLED ? (
+        <Card className="border-amber-500/30">
+          <CardContent className="p-6 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-amber-500/10 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+              </div>
+              <h3 className="font-semibold text-lg">{t("shutdown.purchasesClosedTitle")}</h3>
+            </div>
+            <p className="text-sm text-muted-foreground">{t("shutdown.purchasesClosedBody")}</p>
+            <p className="text-sm text-muted-foreground">{t("shutdown.exportHint")}</p>
+            <Button onClick={dataExport.download} disabled={dataExport.loading} className="gap-2">
+              <Download size={14} />
+              {dataExport.loading ? t("shutdown.exportLoading") : t("shutdown.exportButton")}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (<>
       {/* Plans — 2 columns matching landing page */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
         {/* Free */}
@@ -198,6 +221,7 @@ export default function BillingPage() {
       </div>
 
       <p className="text-xs text-muted-foreground text-center">{t("landing.paymentNote")}</p>
+      </>)}
 
       {/* Invoices */}
       <div>

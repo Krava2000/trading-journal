@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     STRIPE_PRICE_PRO: str = ""            # Pro monthly ($12)
     STRIPE_PRICE_PRO_PLUS_6: str = ""     # Pro+ 6 months ($65)
     STRIPE_PRICE_PRO_PLUS_12: str = ""    # Pro+ 12 months ($97)
+    # The service shuts down on 2026-11-30: no new purchases (Stripe checkout,
+    # crypto submit). Already-paid subscriptions, the Stripe portal (so users
+    # can cancel) and the webhook keep working. Mirrored on the frontend by
+    # lib/shutdown.ts (PURCHASES_DISABLED) — keep the two in step.
+    PURCHASES_ENABLED: bool = False
     ANTHROPIC_API_KEY: str = ""            # Claude Haiku for AI trade analysis
     CRYPTO_WALLET_ADDRESS: str = ""        # TRC-20 USDT wallet for crypto payments
     CRYPTO_NOTIFY_EMAIL: str = ""          # Email to notify on new crypto payments

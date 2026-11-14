@@ -12,6 +12,7 @@ from ..config import settings
 from ..database import get_db
 from ..models import User, Subscription, PartnerCommission
 from ..auth import get_current_user, check_not_demo, is_demo_user
+from ..service_shutdown import ensure_purchases_enabled
 from ..ws_manager import notify_user_sync
 from ..email_service import send_email
 
@@ -248,6 +249,7 @@ def _get_or_create_customer(user: User, db: Session) -> str:
 @router.post("/checkout")
 def create_checkout(data: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Create a Stripe Checkout session for subscription."""
+    ensure_purchases_enabled()  # service is shutting down — no new subscriptions
     check_not_demo(user)  # never create a Stripe customer for the shared demo identity
     plan = data.get("plan")
     if plan == "pro":
